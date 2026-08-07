@@ -22,6 +22,21 @@ records; later chapters add more.
 Also includes the mobile `bem.dat` reader (a flat list of pascal SJIS
 strings used for ability/monster name lookups).
 
+2026-08-07: the 64-byte body is now fully closed.  GameClass::LoadMonsterData
+(libjniproxy.so_new.c:151256) unpacks each record into an 0x50-byte in-memory
+struct; that mapping pinned the drop/steal/model tail:
+
+    body[46]  u8      item-drop rate, out of 255 (0 = no drop)
+    body[47]  u8      common-drop weight        body[50] u8      rare-drop weight
+    body[48]  u16-BE  common drop item id       body[51] u16-BE  rare drop item id
+    body[53]  u8      steal enable / rate       body[54] u16-BE  steal item id
+    body[56]  u16-BE  battle model id           body[58] u8      model variant
+    body[59]  u8      model sub-index
+
+Verified across all 645 Android records: drop_rate is 10 for 454 monsters
+(~3.9%), 0 for 156, 255 for 7; common+rare weights are 75/25 or 100/0 and sum
+to exactly 100 wherever a drop exists.
+
 Attribution: Mobile-side section identification builds on GuyPerfect's
 ``class_20.java`` research; Android decoding from libjniproxy.so.
 """
@@ -122,35 +137,53 @@ def decode_monster_body(body: bytes) -> dict:
     if len(body) < _MONSTER_BODY_SIZE:
         return {}
     return {
-        # body[0] is NOT the battle sprite (it increments per monster -- a book/order
-        # index, also (mis)used as enemy level by the FMN2 bake).  The real battle
-        # graphic is mon{sprite_group}_{sprite_variant}.png -- group = BE-u16 body[56..57],
-        # variant = body[58] (SetBtlEnemyModel mon%d_%d; LoadMonsterData +0x46/+0x48).
+        # --- header block (LoadMonsterData c:151256 -> in-mem struct +0x08..) ---
+        # body[0] doubles as the enemy LEVEL (SetBtlEnemyParam uses it as the
+        # actor's attack stat) and as a book/order index.  The real battle
+        # graphic is mon{model_id}_{model_variant}.png -- SetBtlEnemyModel is
+        # fed in-mem +0x46 / +0x48, i.e. body[56..57] BE and body[58].
         "sprite_id":  body[0],
-        "sprite_group":   be_u16(body, 56),
-        "sprite_variant": body[58],
+        "level":      body[0],
         "field9":     body[1],
         "max_hp":     be_u32(body, 2),
+        "exp":        be_u32(body, 6),
+        "gil":        be_u32(body, 10),
+        "ap":         body[14],
+        "skills":     bytes(body[15:33]),
+
+        # --- drop / steal block (AddEnemyDropData c:89860, CalcSteal c:94620) ---
+        # Item drop: chance = drop_rate/255 (Rand(0xff00) <= drop_rate*0x100,
+        # scaled by the party's drop-rate bonus%).  On a hit, common vs rare is
+        # picked by weight; observed weights are 75/25 or 100/0 and sum to 100.
+        "drop_rate":            body[46],   # +0x3c, out of 255; 0 = never drops
+        "drop_common_weight":   body[47],   # +0x3d
+        "drop_common_item":     be_u16(body, 48),   # +0x40
+        "drop_rare_weight":     body[50],   # +0x3e
+        "drop_rare_item":       be_u16(body, 51),   # +0x42
+        # SetBtlEnemyParam c:88564: steal_rate == 0 or steal_item < 1 -> the
+        # actor is flagged "nothing to steal".  Gil steal is MAX(1, gil>>2).
+        "steal_rate":           body[53],   # +0x3f
+        "steal_item":           be_u16(body, 54),   # +0x44
+        "steal_gil":            max(1, be_u32(body, 10) >> 2),
+
+        # --- battle model block (SetBtlEnemyModel) ---
+        "model_id":       be_u16(body, 56),   # +0x46
+        "model_variant":  body[58],           # +0x48
+        "model_sub":      body[59],           # +0x49  (actor+0x1c = value - 1)
+
+        # Legacy aliases kept so existing callers/bakes don't break.
+        "sprite_group":   be_u16(body, 56),
+        "sprite_variant": body[58],
         "stat_b":     be_u32(body, 6),
         "stat_c":     be_u32(body, 10),
         "field14":    body[14],
-        "skills":     bytes(body[15:33]),
-        # tentative tail fields (see module docstring)
+
+        # Still-undecoded tail fields (see module docstring / battles.md).
         "tail_u16_33": be_u16(body, 33),
         "tail_u8_35":  body[35],
         "tail_u16_36": be_u16(body, 36),
         "tail_u32_38": be_u32(body, 38),
         "tail_u32_42": be_u32(body, 42),
-        "tail_u8_46":  body[46],
-        "tail_u8_47":  body[47],
-        "tail_u16_48": be_u16(body, 48),
-        "tail_u8_50":  body[50],
-        "tail_u16_51": be_u16(body, 51),
-        "tail_u8_53":  body[53],
-        "tail_u16_54": be_u16(body, 54),
-        "tail_u16_56": be_u16(body, 56),
-        "tail_u8_58":  body[58],
-        "tail_u8_59":  body[59],
         "tail_u16_60": be_u16(body, 60),
         "tail_u16_62": be_u16(body, 62),
     }

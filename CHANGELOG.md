@@ -17,6 +17,49 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-08-07
+
+### Added
+- **Monster drop / steal / battle-model fields decoded and parsed** —
+  `decode_monster_body` now returns `drop_rate` (out of 255), `drop_common_item`
+  / `drop_common_weight`, `drop_rare_item` / `drop_rare_weight`, `steal_rate`,
+  `steal_item`, `steal_gil` (= `MAX(1, gil>>2)`), and `model_id` /
+  `model_variant` / `model_sub`, from the 0x50-byte in-memory struct built by
+  `GameClass::LoadMonsterData` (c:151256). This closes the 64-byte body except
+  for `body[1, 33, 35, 36, 38, 42, 60, 62]`. Verified across all 645 Android
+  records: common+rare weights are 75/25 or 100/0 and sum to exactly 100
+  wherever a drop exists.
+- **Named reward fields** — `level`, `exp`, `gil`, `ap` are now returned under
+  their real names (the old `sprite_id` / `stat_b` / `stat_c` / `field14`
+  aliases are retained so existing bakes and tabs keep working).
+- **Monsters tab** shows a full drop / steal / model breakdown for Android
+  records instead of the raw `stat_b` / `stat_c` dump.
+
+### Fixed
+- **`0x50 StartBattle` operand format** — was `WBBB`; the engine
+  (`FieldClass::ScriptEncount` c:120374) reads **7 × (u8 indirect flag +
+  u16-BE value)**, so the command is 22 bytes. The disassembler now names all
+  seven params (formation, bg, bg_water, effect, bgm, bgm_cmp, flags) and marks
+  indirect operands. `formats/events.md` already had this right — only the code
+  was stale.
+- **`0x03 SetReferenceVariable` operand order** — the `BBWWWWWL` reading
+  mislabelled every field. Correct layout (`FieldClass::SetReferenceVariable`
+  c:134863) is `u8 ref_target · u8 indirection_mask · u16BE var_type · u16BE
+  var_idx · u16BE calc_op · u16BE ref_p2 · u16BE ref_k · u32BE ref_i`. The
+  disassembler now prints readable statements
+  (`var[2][1] = map(0,0,0)`, `var[0][15] += 1`, …), which is what made the
+  random-encounter driver legible.
+- `GetReference` target `0x12` (encounter areas) added to the `ScriptIf` and
+  `SetReferenceVariable` pretty-printers.
+
+### Notes
+- **Random-encounter roll decoded** (docs only, no code change): it is not
+  engine code but **common event 262, boot condition 4**, byte-identical in all
+  15 chapter packs. Base chance `encount_ratio/255` per step, doubling per step
+  once past `255/encount_ratio` steps (cap ×256), with a 5-step grace period and
+  a rate-weighted pick among the encounter areas containing the player. Full
+  listing in `docs/formats/battles.md`.
+
 ## [0.9.0] - 2026-07-11
 
 ### Added

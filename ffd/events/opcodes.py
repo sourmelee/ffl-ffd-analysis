@@ -29,7 +29,7 @@ EVENT_SCRIPT_OPCODES = {
     0x00: {"name": "SetMessage",          "fmt": "WBWBBB*", "desc": "Show dialogue text box (msg_id, flags, wait bit)"},
     0x01: {"name": "ScriptSentence",      "fmt": "B*",     "desc": "Advance/chain message sentence"},
     0x02: {"name": "SetScrollMode",       "fmt": "BW",     "desc": "Set message text scroll mode + delay (BE word)"},
-    0x03: {"name": "SetReferenceVariable","fmt": "BBWWWWWL","desc": "var[w3][w5] = var OP ref(w7,w9,w11,L13); b1=calc op (0=set,1..8=+,-,*,/,%,&,|,^), b2=indirection mask"},
+    0x03: {"name": "SetReferenceVariable","fmt": "BBWWWWWL","desc": "var[type][idx] = var OP GetReference(target,p2,k,i). Layout: b1=ref target, b2=indirection mask, w3=var_type, w5=var_idx, w7=calc op (0=set,1..8=+,-,*,/,%,&,|,^), w9=ref p2, w11=ref k, L13=ref i (FieldClass::SetReferenceVariable c:134863)"},
     0x04: {"name": "SetReferenceFlag",    "fmt": "BWWW",   "desc": "Flag write: mask@1, then BE words type,bit,control (0=clear,1=set,2=toggle); types 0-4 field banks, 5=global"},
     0x05: {"name": "SetLightingMode",     "fmt": "B*",     "desc": "Map lighting toggle [Mobile]"},
     0x06: {"name": "SetDarkness",         "fmt": "BB",     "desc": "Fade darkness on/off with timer"},
@@ -84,7 +84,7 @@ EVENT_SCRIPT_OPCODES = {
     0x42: {"name": "ChangeViewMode",      "fmt": "B*",     "desc": "Toggle field/cinematic camera"},
     0x43: {"name": "SetOblique",          "fmt": "BBBB",   "desc": "Set oblique / isometric camera angle"},
     0x4f: {"name": "OpenShop",            "fmt": "BB",     "desc": "Open shop menu"},
-    0x50: {"name": "StartBattle",         "fmt": "WBBB",   "desc": "Trigger battle encounter (BE word + flags)"},
+    0x50: {"name": "StartBattle",         "fmt": "BWBWBWBWBWBWBW", "desc": "FieldClass::ScriptEncount (c:120374) -- 22 bytes: 7 x (u8 indirect flag + u16-BE value). p0=formation id -> LoadFormation, p1/p2=battle bg pair, p3=encounter transition effect (1..3), p4/p5=bgm (p4==p5 keeps current), p6=flags (bit0 clear -> 0x10, bit1 -> escape flag). indirect!=0 means the value is a script-variable index. This is the ONLY entry point to battle in the Android build"},
     0x51: {"name": "OpenItemBag",         "fmt": "B",      "desc": "Open item bag / equipment menu"},
     0x52: {"name": "ReadString",          "fmt": "*",      "desc": "Read string from script buffer"},
     0x53: {"name": "SetConnectCertify",   "fmt": "B*",     "desc": "Online network cert check [Android]"},
@@ -229,7 +229,8 @@ def disassemble_script_block(data: bytes, version: str = "mobile") -> str:
                    6: "&", 7: "!both", 8: "!="}
             REF = {1: "flag", 2: "bool", 3: "var", 4: "chara", 5: "party",
                    6: "event", 7: "item", 8: "battle", 9: "imm", 10: "imm",
-                   0xb: "etc", 0xe: "mappos", 0xf: "rand", 0x11: "map"}
+                   0xb: "etc", 0xe: "mappos", 0xf: "rand", 0x11: "map",
+                   0x12: "encount"}
 
             def _ref(t, p2, k, i):
                 nm = REF.get(t, f"t{t}")
@@ -238,6 +239,33 @@ def disassemble_script_block(data: bytes, version: str = "mobile") -> str:
                 return f"{nm}({p2},{k},{i})"
             detail += (f"  ; ifnot {_ref(lt, lp, lk, li)} {OPS.get(op, '?')} "
                        f"{_ref(rt, rp, rk, ri)} -> block {tgt}")
+        elif opcode == 0x50 and len(args) >= 21:
+            names = ["formation", "bg", "bg_water", "effect", "bgm", "bgm_cmp",
+                     "flags"]
+            parts = []
+            for i, nm in enumerate(names):
+                ind = args[3 * i]
+                val = (args[3 * i + 1] << 8) | args[3 * i + 2]
+                parts.append(f"{nm}={'var' if ind else ''}{val}")
+            detail += "  ; " + " ".join(parts)
+        elif opcode == 0x03 and len(args) >= 15:
+            REF = {0: "op", 1: "flag", 2: "bool", 3: "var", 4: "chara",
+                   5: "party", 6: "event", 7: "item", 8: "battle", 9: "imm",
+                   10: "imm", 0xb: "etc", 0xe: "mappos", 0xf: "rand",
+                   0x11: "map", 0x12: "encount"}
+            CALC = {0: "=", 1: "+=", 2: "-=", 3: "*=", 4: "/=", 5: "%=",
+                    6: "&=", 7: "|=", 8: "^="}
+            tgt, mask = args[0], args[1]
+            vt = (args[2] << 8) | args[3]
+            vi = (args[4] << 8) | args[5]
+            op = (args[6] << 8) | args[7]
+            p2 = (args[8] << 8) | args[9]
+            k = (args[10] << 8) | args[11]
+            i = (args[12] << 24) | (args[13] << 16) | (args[14] << 8) | args[15]
+            nm = REF.get(tgt, f"t{tgt}")
+            rhs = str(i) if tgt in (9, 10) else f"{nm}({p2},{k},{i})"
+            detail += (f"  ; var[{vt}][{vi}] {CALC.get(op, f'op{op}')} {rhs}"
+                       + (f"  (indirect mask 0x{mask:02x})" if mask else ""))
         elif opcode == 0x3c and len(args) >= 2:
             n = args[1]
             pairs = [((args[2 + 4*i] << 8) | args[3 + 4*i],

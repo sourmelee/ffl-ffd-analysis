@@ -43,7 +43,7 @@ A bits: `&0xF` 4-dir passability (HIGH); bit8 animated, 9–10 anim type, 11–1
 ## Unknowns
 
 - Per-map wrap flags (CheckMovePass wraps via record+3/+4 when set) — location in the chunk header not pinned; not baked.
-- The per-step random-encounter **roll formula** (how rate × encount_ratio × steps decide a battle) — areas/ids are decoded (above), the roll is not; FFSmith's `--encounters` uses an approximation.
+- ~~The per-step random-encounter **roll formula**~~ **DECODED 2026-08-07** — it is not engine code at all but common event 262 (boot 4). Base chance = `encount_ratio/255` per step, doubling per step once past `255/encount_ratio` steps (cap ×256), 5-step grace period; area pick is rate-weighted among areas containing the player. Full listing in `formats/battles.md`. FFSmith's `--encounters` approximation can now be replaced.
 - The 27% mc_id tail; `chunk[18]`/`chunk[5]` bucket bytes' real meaning (the bucketing works empirically — Inferred).
 - Layer attribute planes flag_a/flag_b content (skipped over, never decoded).
 - Mobile capk equivalent (Mobile collision source unparsed; Mobile maps render without a pass grid).

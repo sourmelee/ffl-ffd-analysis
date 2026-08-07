@@ -253,18 +253,47 @@ class MonsterTab(TabBase):
             self.stats_text.insert("1.0", "\n".join(lines))
         elif stats and "max_hp" in stats:
             # Android record format (parse_monsters_android)
+            def _pct(w, total):
+                return f" ({100.0 * w / total:.0f}%)" if total else ""
+
+            wc = stats.get("drop_common_weight", 0)
+            wr = stats.get("drop_rare_weight", 0)
+            wt = wc + wr
+            rate = stats.get("drop_rate", 0)
+
             lines = [
-                f"Name:       {stats['name']}",
-                f"Sprite ID:  {stats['sprite_id']}",
-                f"field9:     {stats['field9']}",
-                f"HP / stat A: {stats['max_hp']}",
-                f"Stat B:     {stats['stat_b']}",
-                f"Stat C:     {stats['stat_c']}",
-                f"field14:    {stats['field14']}",
+                f"Name:        {stats['name']}",
+                f"Level:       {stats.get('level', stats['sprite_id'])}",
+                f"HP:          {stats['max_hp']}   (enemy MP = HP/8"
+                f" = {stats['max_hp'] // 8})",
+                f"EXP:         {stats.get('exp', 0)}",
+                f"Gil:         {stats.get('gil', 0)}",
+                f"AP:          {stats.get('ap', 0)}",
+                f"field9:      {stats['field9']}",
                 f"Skills (18 raw bytes):  {stats['skills'].hex(' ')}",
                 "",
-                "(Android-only record — full field meanings still being",
-                " decoded from libjniproxy.so. Raw body for inspection:)",
+                "--- Drops (AddEnemyDropData) ---",
+                f"Drop rate:   {rate}/255"
+                + (f"  ({100.0 * rate / 255:.1f}%)" if rate else "  (never drops)"),
+                f"  common:    item {stats.get('drop_common_item', 0)}"
+                f"   weight {wc}{_pct(wc, wt)}",
+                f"  rare:      item {stats.get('drop_rare_item', 0)}"
+                f"   weight {wr}{_pct(wr, wt)}",
+                "",
+                "--- Steal (CalcSteal / CalcStealGil) ---",
+                f"Steal rate:  {stats.get('steal_rate', 0)}"
+                + ("" if stats.get("steal_rate") else "   (nothing to steal)"),
+                f"Steal item:  {stats.get('steal_item', 0)}",
+                f"Steal gil:   {stats.get('steal_gil', 0)}   (MAX(1, gil >> 2))",
+                "",
+                "--- Battle model (SetBtlEnemyModel) ---",
+                f"Model:       mon{stats.get('model_id', 0)}"
+                f"_{stats.get('model_variant', 0)}.png"
+                f"   sub {stats.get('model_sub', 0)}",
+                "",
+                "Party bonuses at battle end scale EXP/gil/AP and the drop and",
+                "rare-drop weights (BattleScaduleWin, actor +0x160..+0x170).",
+                "Undecoded tail: body[1,33,35,36,38,42,60,62]. Raw body:",
                 f"{stats['_body'].hex(' ')}",
             ]
             self.stats_text.insert("1.0", "\n".join(lines))

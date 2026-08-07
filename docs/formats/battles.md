@@ -5,8 +5,115 @@
 ## Monster records — HIGH
 
 boot_data: Mobile **§8** (BE pointer; chapter-scoped, 0xff sentinels, 93 active in Ch1/Online), Android **§9** (LE pointer; 645 records). Record = pstr name + **64-byte body** (no desc); body multi-byte fields **BE on both** platforms. Goblin 62/64 bytes identical cross-platform.
-Decoded body fields (extended 2026-06-10 via `LoadMonsterData` c:151254 + `SetBtlEnemyParam` c:88427): **level = body[0]**; **HP = BE u32 @ body[2]** (enemy MP = HP/8); **EXP = BE u32 @ body[6]**; **gil = BE u32 @ body[10]**; AP = body[14]; **weapon-attack = body[15]**; body[16/17] → BTLACT 0x50/0x54 (unnamed/hit-count-class); **DEF = body[18]**; **MDEF = body[19]**; **evade = body[20]**; **magic-evade = body[21]**; body[22/23] → damage-taken multipliers (0x148/0x150); **attack-stat range = body[24..25]** (base + Rand(max−min+1)); body[26] → VIT/INT-class (0x44/0x48); body[27] flags (bit0 → BTLACT 0xb4|=0x2000 path, bits 1-2 → 0xa4); body[28] → 0x80/0x84; body[29..32] → element groups (0x70..0x7c); body[33..] → BE16/byte run mapped to rec 0x2c..0x46 (semantics open). The enemy's attack STAT (BTLACT+0x3c/0x40) is its **LEVEL**. Old `stat_b` was accidentally body[15] (right value); `stat_c` was NOT the real DEF — both replaced in the FMN2 bake.
+Decoded body fields (extended 2026-06-10 via `LoadMonsterData` c:151254 + `SetBtlEnemyParam` c:88427): **level = body[0]**; **HP = BE u32 @ body[2]** (enemy MP = HP/8); **EXP = BE u32 @ body[6]**; **gil = BE u32 @ body[10]**; AP = body[14]; **weapon-attack = body[15]**; body[16/17] → BTLACT 0x50/0x54 (unnamed/hit-count-class); **DEF = body[18]**; **MDEF = body[19]**; **evade = body[20]**; **magic-evade = body[21]**; body[22/23] → damage-taken multipliers (0x148/0x150); **attack-stat range = body[24..25]** (base + Rand(max−min+1)); body[26] → VIT/INT-class (0x44/0x48); body[27] flags (bit0 → BTLACT 0xb4|=0x2000 path, bits 1-2 → 0xa4); body[28] → 0x80/0x84; body[29..32] → element groups (0x70..0x7c); body[33..45] → BE16/byte run mapped to rec 0x2c..0x3b (semantics open); **body[46..59] closed 2026-08-07** — see "Drops / steal / model" below. The enemy's attack STAT (BTLACT+0x3c/0x40) is its **LEVEL**. Old `stat_b` was accidentally body[15] (right value); `stat_c` was NOT the real DEF — both replaced in the FMN2 bake.
 History: README/older code claimed Mobile monsters in §12 — §12 is the tileset preload pack table; §8 located empirically by Goblin byte-signature search (2026-05-22).
+
+## Drops / steal / battle model — HIGH (decoded 2026-08-07)
+
+`GameClass::LoadMonsterData` (c:151256) unpacks each record into an **0x50-byte in-memory struct**; that mapping closes the body tail. The record ends at exactly body[64], matching the long-standing `body = 64` constant.
+
+| body | size | in-mem | field |
+|---|---|---|---|
+| 46 | u8 | +0x3c | **item-drop rate, out of 255** (0 = never drops) |
+| 47 | u8 | +0x3d | **common-drop weight** |
+| 48 | u16BE | +0x40 | **common drop item id** |
+| 50 | u8 | +0x3e | **rare-drop weight** |
+| 51 | u16BE | +0x42 | **rare drop item id** |
+| 53 | u8 | +0x3f | **steal rate %** (0 ⇒ actor flagged "nothing to steal") |
+| 54 | u16BE | +0x44 | **steal item id** |
+| 56 | u16BE | +0x46 | **battle model id** (`mon{id}_{variant}.png`) |
+| 58 | u8 | +0x48 | **model variant** |
+| 59 | u8 | +0x49 | model sub-index (`actor+0x1c = value − 1`) |
+
+Still open in the tail: body[1, 33, 35, 36, 38, 42, 60, 62].
+
+**Verified on all 645 Android records:** drop_rate = 10 for 454 monsters (≈3.9 %), 0 for 156, 255 for 7, plus a few 5/6/8/50/100. `common+rare` weights are **75/25 or 100/0 and sum to exactly 100** wherever a drop exists. Item ids max at 462/487/462 — inside the ~640-entry item table. body[53] takes only {100, 0, 50, 10, 20, 25} — a clean percentage. 149 of the 160 distinct `model_id` values resolve to an existing `mon<id>_*.png`; the 11 that don't are all ≥ 516 (a second model namespace, consistent with `SetBtlEnemyModel`'s low-range fallbacks 0x42/0x52/0x53).
+
+## Rewards: EXP / gil / AP / drops — HIGH (decoded 2026-08-07)
+
+**Per kill** — `BattleClass::AddEnemyDropData` (c:89860), gated on `actor+0x14 == 1`:
+
+```
+exp_pool += (rate_exp% * rec.exp) / 100     cap 9,999,999   rate_exp @ g_myApplet+0x169d4
+gil_pool += (rate_gil% * rec.gil) / 100     cap 9,999,999   rate_gil @ g_myApplet+0x169d8
+ap_pool  += (rate_ap%  * rec.ap ) / 100     cap       999   rate_ap  @ g_myApplet+0x169dc
+```
+
+All three globals are initialised to **100** (c:149527-149528). Standalone setters `AddDropExp`/`AddDropGil`/`AddDropAP` (c:90069/90089/90105) use the same formula — reachable from `bsc.dat` battle scripts.
+
+**Item drop roll** (same function):
+
+```
+if rec.drop_rate != 0:
+    base      = rec.drop_rate * 0x100
+    threshold = base + (drop_bonus% * base)/100
+    if Rand(0xff00) <= threshold:                # chance = drop_rate / 255
+        total = w_common + w_rare
+        if rare_bonus > 0: total += (rare_bonus * w_rare)/100
+        r = Rand(total + 1) - w_common
+        if r < 1:  drop = common_item
+        else:      r -= w_rare
+                   if rare_bonus > 0: r += (rare_bonus * w_rare)/100/100
+                   drop = rare_item  if r <= 0  else  nothing
+```
+
+**Payout at battle end** — `BattleClass::BattleScaduleWin` (c:78620-78665). Every **living, non-KO** member contributes a bonus %, summed:
+
+| actor off | pool | battle member |
+|---|---|---|
+| +0x160 | **gil** | +0x7e1c |
+| +0x164 | EXP | +0x7e18 |
+| +0x168 | AP | +0x7e20 |
+| +0x16c | item-drop rate | +0x7e24 |
+| +0x170 | rare-drop weight | +0x7e28 |
+
+```
+gil = pool + (Σ(+0x160) * pool)/100  →  GameClass::AddMoney(gil)
+exp = pool + (Σ(+0x164) * pool)/100
+ap  = pool + (Σ(+0x168) * pool)/100
+```
+
+Pools: `BattleClass +0x7e04` EXP, **`+0x7e08` gil**, `+0x7e0c` AP; zeroed by `InitDropData` (c:90049).
+
+**Steal** — `CalcStealGil` (c:94595) `gil = MAX(1, enemy_gil >> 2)` → `AddMoney` immediately; `CalcSteal` (c:94620) takes `rec+0x44`. `SetBtlEnemyParam` (c:88564): `steal_rate == 0` or `steal_item < 1` → actor flag `0xc0 |= 2`; `gil < 1` → `|= 1`.
+
+## Random-encounter roll — HIGH (decoded 2026-08-07) — **it is an event script, not engine code**
+
+This is why earlier passes never found it. `GetMapData` (c:134173) exposes the constants but **nothing in C consumes them**. `BattleClass::InitDropData` has exactly one caller — `FieldClass::ScriptEncount` (c:120391), the handler for event opcode **`0x50`** — and `ScriptEncount` is the only writer of the formation id (`g_myApplet+0x4cb44`) fed to `LoadFormation`. **Every battle in the Android build, random encounters included, is launched by opcode `0x50`.**
+
+The driver is **common event 262, boot condition 4 (auto/parallel)**, with a 4-way entry dispatch in blocks 0-3 (subroutine 0 = per-step check, 1 = "player inside area i?", 2/3 = pre-battle setup). Verified **byte-identical in all 15 extant chapter packs** (`mpk0_6 mpk1_2 mpk2_3 mpk3_5 mpk4_3 mpk5_3 mpk6_4 mpk7_5 mpk8_4 mpk9_4 mpk10_4 mpk11_6 mpk12_4 mpk14_2 mpk15_0`).
+
+Subroutine 0, decoded:
+
+```
+if var[2][29] != 1:            end     # field-active gate
+if map.encount_ratio == 0:     end     # blk 7  — map has no encounters
+if map.area_count   == 0:      end     # blk 9
+if player_chara.state == 3:    end     # blk 12 — vehicle / chocobo suppression
+steps = ++var[0][15]                   # blk 14 — step counter
+if steps <= 5:                 end     # blk 15 — grace period after load/battle
+
+A = 255                                # blk 21
+T = map.encount_ratio                  # blk 22
+N = A / T                              # blk 23-24  expected steps between battles
+
+if N < steps:                          # blk 25-33  overdue → escalate
+    k = steps - N
+    for i in range(min(k, 8)):         # cap 8 doublings
+        T *= 2
+
+if Rand(0 .. A) >= T:          end     # blk 34 — THE ROLL
+                                       #   encounter iff rand(0..255) < T
+
+# blk 36-44: sum the rates of every area containing the player
+# blk 45-56: weighted pick — r = Rand(0..sum); walk areas until acc > r
+# blk 59-63: var[2][0] = picked area's formation-set id, plus bg/bgm/flags
+# blk 64:    CallEvent 257  →  opcode 0x50 StartBattle
+```
+
+So the **base per-step chance is `encount_ratio / 255`**, and once the player has walked past the expected `255 / ratio` steps the chance **doubles per extra step, capped at ×256**. `A = 255` is deliberately parked in `var[2][0]` from blk 21 until after the roll — it is the `Rand` bound.
+
+Area data (`FieldClass::LoadEncountData` c:119077) is 7 bytes per record — `u16BE set_id, u8 rate, u8 x, u8 y, u8 w, u8 h` — stored as 6 ints `[set_id, rate, x1, y1, x2, y2]` clamped to map bounds. Script access: `GetReference` **target `0x11`** = `GetReferenceMap` (index 0 ratio, 1 area count, 2/3 battle bg, 4/5 bgm, 6 rate sum), **target `0x12`** = `GetReferenceEncount(k, i)` = `area[i + k*6]`, **target `0x0f`** = `Rand`.
 
 ## Level/growth (boot §8 tail) — HIGH
 
@@ -22,7 +129,7 @@ Decoded fields and offsets: see BTLACT_MAP.md. **Not decoded:** SetJobStatus der
 
 Android `form.bin` (79 KB, in the OBB — `BufferControl::Set(+0x4df58, "form.bin")` c:149554; reader `BattleClass::LoadFormation` c:103535): u32-LE per-story-bank TOC at [4+bank·4] ([0] = bank count 16); per bank a BE u16 record-offset table by formation id (0 = none); record = no_escape u8 + battle-script i16BE (id into **`bsc.dat`** — battles have their own script VM, `StartBattleScript`/`BattleScriptExec` — undecoded) + u8 n × **(enemy_id i16, x i16, y i16, flags u8)** (≤8 kept; → `SetBtlEnemyParam(actor, id, x, y)`) + u8 m party-entry overrides (slot, value, i16). Verified: 1,887 formations, 5,259 enemy refs all < 645; bank-0 fid 1 = Goblin×2, fid 150 = the no-escape prologue boss (enemy 48 "???", bsc 1000). Parser `parse_form_bin_android`; baked as `data/encounters.bin` (FENC).
 
-**Random encounters:** per-map areas (set id = formation id, rate, rect) decoded from the LoadMapInfo tail (maps.md) and baked (FFM5). The per-step **roll formula is still open** — `GetMapData` (c:134195) exposes ratio/areas/rate-sums but the consuming roll wasn't located this pass.
+**Random encounters:** per-map areas (set id = formation id, rate, rect) decoded from the LoadMapInfo tail (maps.md) and baked (FFM5). The per-step **roll formula is now decoded** (2026-08-07) — see "Random-encounter roll" above; it lives in an event script, not in engine C.
 
 **Mobile `form.bin`** (legacy heuristic parser): field naming `(x,y,z,enemy_type)` is now **suspect** given the Android record is `(enemy_id, x, y, flags)` — re-verify before trusting (parser docstring flags this).
 

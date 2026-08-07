@@ -17,6 +17,9 @@
 | boot_data TOC + section maps | HIGH | HIGH | n/a | loader dispatch + empirical sections |
 | Items / Jobs / Monsters / Chara records | HIGH (structure) | HIGH | HIGH (baked) | cross-platform byte identity |
 | Monster body combat fields | HIGH (2026-06-10) | HIGH (FMN2) | HIGH | LoadMonsterData/SetBtlEnemyParam map; Goblin verified |
+| Monster drops / steal / model (body[46..59]) | HIGH (2026-08-07) | HIGH (parser + Monsters tab) | — | LoadMonsterData 0x50 struct map; weights sum to 100 across all 645 records |
+| Battle rewards pipeline (EXP/gil/AP + drop roll) | HIGH (2026-08-07) | — | partial (FFSmith rewards) | AddEnemyDropData / BattleScaduleWin decompile chain |
+| Random-encounter roll | HIGH (2026-08-07) | HIGH (readable disassembly) | approximated | common event 262 decoded; byte-identical in all 15 chapter packs |
 | Item/job/magic **body fields** | MEDIUM/partial | partial | heuristic consumers | offsets pinned only where listed in formats/ |
 | §8 EXP thresholds + growth | HIGH | HIGH | HIGH | Sol/Aigis curves |
 | §1 scenario/start | HIGH | HIGH | HIGH | New Game boots real m0 |

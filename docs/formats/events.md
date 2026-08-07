@@ -38,7 +38,8 @@ Lives in the map-chunk tail after tile + attribute data; the true offset is **re
 - `0x41 MapChange` = five BE words **map, layer, x, y, dir** with a per-operand var-indirection mask (all 15 real uses fully indirect). x/y were once mis-slotted — fixed 0.7.25.
 - `0x66` = **CallEvent(id, startBlock)** — the old "SetEntityAction action 0x04 = warp" reading was an artifact of id 0x104 being the shared move-map routine (Incorrect → corrected 0.7.25).
 - `0x6b BulkSetVars` sub2 writes (key,val) into var bank 2 — the door-warp preamble (var0=map, 2=x, 3=y, 4=dir consumed by 0x104's 0x41).
-- `0x03/0x04` set variable/flag with calc-op/bank semantics; `0x00` SetMessage, `0x01` ScriptSentence (cinematic text).
+- `0x03 SetReferenceVariable` — operand order **corrected 2026-08-07** from the engine (`FieldClass::SetReferenceVariable` c:134863): `u8 ref_target · u8 indirection_mask · u16BE var_type · u16BE var_idx · u16BE calc_op · u16BE ref_p2 · u16BE ref_k · u32BE ref_i`, i.e. `var[type][idx] = var[type][idx] OP GetReference(target,p2,k,i)` with ops `0=set 1=+ 2=− 3=× 4=÷ 5=% 6=& 7=| 8=^`. The previous `BBWWWWWL` reading mislabelled every field; the disassembler now prints readable statements. `0x04` set flag with bank semantics; `0x00` SetMessage, `0x01` ScriptSentence (cinematic text).
+- **`GetReference` target table** (`FieldClass::GetReference` c:134451): 0 operator, 1 flag, 2 bool, 3 var, 4 chara, 5 party, 6 event, 7 item, 8 battle, 0xb etc, 0xe map-position, 0xf random, 0x11 **map data** (`GetReferenceMap` — 0 encount ratio, 1 area count, 2/3 battle bg, 4/5 bgm, 6 area-rate sum), 0x12 **encounter areas** (`GetReferenceEncount(k,i)` = `area[i + k*6]`). Indirect operands index the script work array at `this + 0xe9ac + n*4` (`GetReferenceIndex` c:134438).
 - Boot conditions: 0 auto, 1 talk, 4/5 parallel-while-appear, 6 range-in step, 7 range-in always (fires on load), 8 confirm-in-rect; **2/3 hypothesized step variants, unconfirmed**.
 - **Spawn position can select story branches** (HIGH, found via a live bug 2026-06-10): m0 places adjacent 1-tile boot-7 dispatchers — (1,1) = light-side prologue (23 scripts → m101 chain), (2,1) = dark-side/Nacht intro (11 scripts → m1500 chain). Getting the map-default spawn wrong by one tile plays a different chapter's intro. Engines must apply the FFM header spawn *before* any center-fallback (FFSmith `loadInto` had this order swapped; fixed).
 
@@ -69,6 +70,10 @@ bake block (0.9.0); FFSmith: `Field::tickWander` (0.3.0). Bonus locate: the
 per-LAYER **wrap flags** live at bytes +3/+4 of the 0x28-byte layer records
 (FieldClass+0xdc40), applied modulo map w/h in CheckMovePass/GetPassFlags —
 the N6 world-map-wrap prerequisite.
+
+## Random encounters are script-driven (decoded 2026-08-07, HIGH)
+
+`BattleClass::InitDropData` (c:90049) has exactly **one** caller — `ScriptEncount` (c:120391), the `0x50` handler — and `ScriptEncount` is the only writer of the formation id handed to `LoadFormation`. So **every battle in the Android build is launched from the event script**, random encounters included. The per-step roll lives in **common event 262, boot condition 4**, blocks 0-3 being a 4-way subroutine dispatch. Byte-identical in all 15 chapter packs. Full decoded listing and the resulting formula: `formats/battles.md` § "Random-encounter roll". This also explains why every encounter constant is exposed to the VM through `GetReference` targets `0x11`/`0x12` — the script, not the engine, is the consumer.
 
 ## Hypotheses / open
 

@@ -1,6 +1,6 @@
 # FFL / FFD Toolkit
 
-[![version](https://img.shields.io/badge/version-0.9.0-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.9.1-blue.svg)](CHANGELOG.md)
 
 Reverse-engineering toolkit for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. The two builds share roughly 80% of their asset format DNA — the Android port re-encoded the mobile data files almost field-for-field, mostly flipping big-endian to little-endian and stuffing the obfuscated payloads inside an XOR-wrapped OBB. This codebase parses both.
 
@@ -104,7 +104,7 @@ The four panes (Mobile | Android | Preview | Inspector) sit inside a `ttk.PanedW
 
 **Battle Effects** — animated battle-effect sprite viewer.
 
-**Monsters** — bestiary. Mobile uses big-endian boot_data section 8 (the old §12 claim was wrong — §12 is the tileset preload pack table; see `ffd/monsters/parser.py`); Android uses LE section 9 via the shared name+desc+body record layout.
+**Monsters** — bestiary. Mobile uses big-endian boot_data section 8 (the old §12 claim was wrong — §12 is the tileset preload pack table; see `ffd/monsters/parser.py`); Android uses LE section 9 via the shared name+desc+body record layout. Android records show the full **drop / steal / battle-model** breakdown decoded from `GameClass::LoadMonsterData` — drop rate out of 255, common/rare item ids and weights, steal rate + item + gil, and the `mon{id}_{variant}.png` model.
 
 **Music** — `snd.dat` and `res.bin`. `snd.dat` is an uncompressed 3-bank container of raw MFi (`melo…`) melodies exported as `.mld` (banks 0/1 = BGM, bank 2 = SFX); the Music tab pulls them from every loaded Mobile chapter and the Android `.obb` (single save or **Export all**). The audio-name list comes from `res.bin`. MFi v5 → `.mid` conversion is deferred.
 
