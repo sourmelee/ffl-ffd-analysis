@@ -1,0 +1,441 @@
+# Format: Battle scripts (`bsc.dat`) and the battle-script VM
+
+*Decoded 2026-09-21. Toolkit: `ffd/bsc/` (container, opcode table, disassembler,
+reference VM), `tools/bsc_disasm.py` (CLI), `tools/bsc_oracle.py` (runs the
+original ARM64 routine under Unicorn), `tests/test_bsc.py`.*
+
+**Citation key.** `c:N` = line in `Decomp/FFV_FFD_compare/libjniproxy.so_new.c`
+(the export the rest of `docs/formats/` cites); `fx:N` = line in
+`Decomp/Functions/libjniproxy_c.c` (the export FFSeraph's ledger cites; same
+binary, different line numbers). `VA` = ELF virtual address in the verified
+`libjniproxy.so` (arm64-v8a, SHA-256 `4c6dec4c…b38ef93e`; Ghidra addresses in
+both exports are VA + 0x100000).
+
+**Confidence.** HIGH = read from the decompile **and** confirmed either by the
+original machine code (Unicorn oracle) or by every retail record; MEDIUM =
+decompile-backed, consumer not fully traced; LOW = shape known, meaning
+unconfirmed.
+
+---
+
+## 1. What battle scripts are — HIGH
+
+`bsc.dat` is one OBB file (146,178 bytes, loaded by `BufferControl` at
+`g_myApplet+0x4df38`) holding **two banks of bytecode**:
+
+| bank | script id | used by | meaning |
+|---|---|---|---|
+| 0 | **monster id** 0..644 | every enemy actor | the monster's **AI** — `SetBtlEnemyParam` (c:88427, fx:79679) stores the monster id at `BTLACT+0x18`, and every scheduler call is `StartBattleScript(0, actor, mode, actor+0x18)` |
+| 0 | 1000..1004 | `form.bin` battle-script field | **formation battle-event scripts** (13 retail formations: bank 0 fid 150 → 1000 prologue, banks 1/2 fid 0 → 1001, bank 4 fid 0/71–77 → 1002, bank 7 fid 150 → 1003, bank 8 fid 151 → 1004); `BattleClass+0x8bc0` |
+| 1 | action id | command abilities, magic | **action choreography** (Jump, Steal, summons, Meteor…): `ChrActionStart` (c:97290, fx:87742) runs `StartBattleScript(1, actor, 4, ability.body[20..21] − 1)`; `ChrActionMagic` (c:98591, fx:88636) runs `StartBattleScript(1, actor, 4, magic.body[28..29])` (debug string `"MgcScriptStart:%d"`). A value < 1 means "no script, play the default action" |
+
+This answers the long-standing "where does enemy AI live?" (`ai.md`): **enemy
+AI is data, one bytecode script per monster**; nothing in the monster body
+selects it (the body's open bytes are *not* an AI pointer).
+
+## 2. Container — HIGH
+
+```
+file      u32-LE  bank_count            (retail 2)
+          u32-LE  section_offset[bank_count]      (retail 16, 109875)
+          u32-LE  end_offset            (== file size; never read by the engine)
+section   u32-BE  record_offset[1025]   relative to the section start;
+                                        first value == 4*1025 == table length
+record    s16-BE  hook[4]               relative to the hook word ITSELF;
+                                        negative = hook absent
+          ...     main body at record+8
+```
+
+The engine reads the section pointer natively (`*(int*)(buf+4+bank*4)`, LE) but
+every other multi-byte value big-endian: `GetBuffToLong` (u32) and
+`GetBuffToWord` (**sign-extended** s16 — `ldrsb`+`bfi` at VA 0x382114, verified
+by FFSeraph and again here).
+
+**Empty slots** (HIGH): the compiler writes an unused slot as a zero-length
+record, `offset[i] == offset[i+1]`. The engine cannot see record extents, so an
+empty slot **runs the next non-empty record**. Retail bank 0 empties: 245,
+384–387 (*Soldier 1–4*, never placed in any formation → would run Ninja 388's
+AI), 645–999 (alias formation script 1000; no such monsters exist). Slots whose
+offset is ≥ the section size (bank 0: 1005–1024; bank 1: 849–1024) are "past
+end". Retail: bank 0 = 645 distinct records, bank 1 = 195 (829 empty slots —
+most abilities/spells have no action script).
+
+**Entry selection** — `StartBattleScript(bank, actor, mode, id)` (c:70852, fx:67978):
+
+```
+if stack_top >= 31 or id == -1: fail
+mode' = mode
+if mode == 4 and (actor.+0xb4 & 0x400): mode' = 2     # Confuse
+if mode' in (4, 100): pc = record + 8                  # main body
+else:                 pc = record + 2*mode' + hook[mode']; fail if hook[mode'] < 0
+if bank == 0 and mode' == 4: actor.turn_count(+0x19c) += 1
+push frame {bank, mode(original), priority = ++BattleClass+0x8130,
+            owner = selected = attacker = target = actor.slot(+4),
+            pc, cur_op 0xFF, preset target -1/-1}; BattleClass+0x81c8 = 0;
+actor.+0x174 = -1
+```
+
+## 3. When scripts run — HIGH (call sites)
+
+| mode | hook | name | started by |
+|---|---|---|---|
+| 0 | hook 0 | **init** | `InitBtl` (c:64067): formation script hook 0 once *per actor* at battle start (only if that hook exists); `BattleScaduleMain` (c:78042): each actor's own script hook 0, once per actor (`BattleClass+0x8b8d[i]`) |
+| 100 | main | **monitor** | `BattleScaduleMain`: the formation script's main body, on the first present actor, **every scheduler pass** in which nothing else is running |
+| 3 | hook 3 | **death** | `DeadBtlCharacter(actor, true)` (c:69451, fx:66705) **defers the death** when the actor's script has hook 3 (and `+0xc1` bit 1 is clear): it only sets `+0xbc` bit 28; `CheckDeadScript` (c:71683) / `BattleScaduleMain` then run hook 3 (last words, final attacks, transformations), and the closing `FF` of a mode-3 frame calls `DeadBtlCharacter(owner, false)` for the real death. Actors with the no-death byte (`+0x62f`) never die |
+| 1 | hook 1 | **counter** | `CheckCounter` (c:77103): actor hit (`+0xbc` bit 23) by an **opposing-side** attacker (`+0x4f0`) |
+| 4 | main | **turn** | `BattleScaduleMain` ready-queue pop: enemy whose ATB is full (`CheckEnemyAutoAction` first — see below). Players: at every full ATB `CheckPlayerAutoCommand` (c:70594) tries `StartBattleScript(0, player, 4, BTLACT+0x18)` and only opens the command menu if that fails. A player's `+0x18` is −1 (`BTLACT::Init`) unless a **form.bin party-entry record** `(u8 index, u8 chara, s16 script)` forces that character into the party with an AI script (`InitBtlPlayerParam` c:87007, fx:78421) — the mechanism for AI-controlled guests. Retail: all 1,887 formations have zero entries, so no player is script-driven. |
+| 2 | hook 2 | **confused turn** | a mode-4 start while `+0xb4 & 0x400` (Confuse) |
+
+`CheckEnemyAutoAction` (c:71631): **Berserk** (`+0xb4 & 0x200`) → auto-attack a
+random party member (confused *and* berserk: 70 % own side); **Confuse** alone →
+if the monster has hook 2 its script decides, otherwise auto-attack 70 % own
+side / 30 % party. (Bit names MEDIUM: behaviour matches FF Berserk/Confuse.)
+
+Scheduler order in one `BattleScaduleMain` pass: per-actor init scripts →
+formation monitor (mode 100) → `CalcBattleFieldParam` → death scripts →
+`CheckCounter` → `CheckBattleEnd` → `CheckChrStatusInterval` → pop one ready
+actor (ring buffer `+0x8060`, 13 slots) → enemy turn script / player command.
+`BattleScadule` (c:66033, fx:64107) lowers `+0x8130` to the minimum live frame priority,
+then runs `ChrActionExec`, then `BattleScriptExec`.
+
+## 4. Frame model and execution — HIGH (ARM-verified)
+
+Stack: `BattleClass+0x81c0` = top index (−1 empty), 32 frames of 0x2c bytes at
+`+0x81cc`: `bank, mode, priority, owner, selected, pc, cur_op, attacker,
+target, preset_mode(-1), preset_target(-1)`. `InitBattleScript` (c:63193) also
+zeroes **128 battle flag bytes** (`+0x874c`) and **128 battle vars** (s32,
+`+0x87cc`) — they persist for the whole battle and are shared by *all* scripts
+(monsters coordinate through them).
+
+`BattleScriptExec` (c:71734, fx:68793, VA 0x38c4d8) runs **only the top
+frame**, only if `frame.priority >= BattleClass+0x8130`; a saved PC of 0 means
+"nothing". It loops over instructions until one of:
+
+* **yield** — a wait bit is set in `BattleClass+0x7df4` (or an action/transform
+  was queued); PC saved after the instruction; returns 1. `IsBtlWait`
+  (c:64850) clears the bits: `0x002` frame timer (`+0x7df8`), `0x004` objects
+  still moving, `0x008` effects playing, `0x010`/`0x020` fade layer 0/1,
+  `0x100` top message, `0x200` bottom message, `0x400` BG fade, `0x001` input.
+* **return** — F0/F1/F2/FD: PC saved, returns 0, frame stays on the stack.
+* **end** — 0x00, 0xFE, 0xFF, 0x68 and **every opcode without a handler**:
+  frame popped, returns 0. (For modes other than 100, 0xFF re-inits the
+  owner's ATB wait when mode ≥ 2 of bank 0, and a mode-3 frame then calls
+  `DeadBtlCharacter(owner)`.)
+
+Dispatch: u16 jump table at VA 0x31812c indexed by `opcode−1`; **70 opcodes
+have handlers**, the other 185 share the END path.
+
+## 5. Operands, selectors and banks
+
+Encoding: `u8`, `s16` (BE, sign-extended), `s32` (BE), `rel` = s16 relative to
+the address of the rel word. Branches (`0x01`, `0x09`) are the only control
+flow; there is no call/return inside a script.
+
+**Character search** (`BSC_SearchCharacter`, c:101969): `0` owner, `1` party
+member whose character id (`BTLACT+0x10`) == id (slots 0..party−1), `2` enemy
+whose monster id == id (slots 5..12), `3` current target list[id]. An
+`indirect` byte replaces id by `battle_var[id]`.
+
+**Selector** (0x17, 0xD2, 0xDC/DD, 0xFA–FC; `BSC_SetEventStartParam` c:103484):
+`0` selected actor, `1` all party, `2` all enemies (slots 5–12), `3` current
+targets, other = all 13 actors.
+
+**Target modes** (0x0A → `BSC_SetTarget` c:102027 → `SetAtkTargetBuf` c:90819;
+"party" = slots 0–4 regardless of who acts): 0 one party member (random if
+none preset), 1 all party, 2 random party member, 3 all KO'd party, 4 one enemy,
+5 all enemies, 6 random enemy, 7 all KO'd enemies, 8 everyone, 9 the preset
+actor, 10 random anyone, 11 own side except self, 12 random own side except
+self; special: `0xFA` **last attacker** (`BTLACT+0x4f0`), `0xFB` preset list,
+`0xFC`/`0xFF` self, `0xFD` previous target (`+0x618`), `0xFE` copy the current
+action's target list.
+
+**Value banks** (`BSC_GetValue`/`SetValue` c:101706/101785):
+
+| bank | read | write |
+|---|---|---|
+| 0 | immediate (the key) | ignored |
+| 1 | actor var: selected `BTLACT+0x270+4k` | same |
+| 2 | actor **param** k (`BSC_GetParamValue` c:103219, table below) | `BSC_SetParamValue` (clamps negatives to 0 for k < 100) |
+| 3 | **battle var** `+0x87cc+4k` | same |
+| 4 | item: `k>>16` = item id (0x1000 = the actor's current item `+0x470`); `k&0xffff` 0 = inventory count, 1 = item data +0x38 | 0: set count (`AddItem(id,0)`) |
+| 5 | **random** `Rand(hi−lo+1)+lo`, `lo = k>>16`, `hi = k&0xffff` (`lo` if hi < lo) | — |
+| 6 | other: 0 gil, 1/2/3 EXP/gil/AP pools, 4 stolen item, 5 stolen gil, 0x32 `+0x7de0`, 0x33 tick counter `+0x7dc0`, 0x34 their quotient, 100 `+0x8bc4`, 0x65 target count, 0x66/0x67 average level of living party/enemies, 0x68 party joins, 0x69 enemies spawned | 0 gil, 1–5 pools, 0x33, 100 |
+
+**Actor params** (key → `BTLACT` offset; jump table VA 0x3186cc, all 113
+entries machine-verified by FFSeraph `tools/audit_binary.py`): 0 turn count
+`+0x19c`, 1 `+0x1a0`, 2 level `+0x28`, 3 max HP `+0x2c`, 4 max MP `+0x34`,
+5 HP `+0x30`, 6 MP `+0x38`, 7 HP lost, 8 MP lost, 9 **HP %** (`HP*100/maxHP`,
+32-bit wrap, sdiv), 10 MP %, 11 `+0x4c` weapon attack, 12 `+0x54`, 13 `+0x58`,
+14 `+0x5c`, 15 `+0x60`, 16 `+0x64`, 17 `+0x3c`, 18 `+0x40`, 19 `+0x48`,
+20 `+0x44`, 21 `+0x68`, 22 `+0x148`, 23 `+0x150`, 24 `+0x138`, 25 `+0x140`,
+26 `+0x144`, 27 `+0x14c`, 50 row `+0xa0` (write re-places the actor),
+51 is_enemy `+0x14`, 52 player job byte (`MEMBER+0x31`) / monster **body[1]**,
+53 `+0x174`, 54 `+0xa4`, 55 slot, 56 character id / monster id, 100 pending HP
+damage `+0xc8`, 101 pending MP damage `+0xd0`, 102 `+0xcc`, 103 `+0xd4`, 110
+steal item, 111 steal rate, 112 monster gil, 200–243 `+0x1b0+4(k−200)`,
+250–281 players only `MEMBER_STATUS+0x138+4(k−250)`; anything else 0.
+
+**Flag banks** (`BSC_GetFlag`/`SetFlag` c:101472/101581):
+
+| bank | storage |
+|---|---|
+| 0 | actor flag bytes `BTLACT+0x260+k` |
+| 1 | actor bits: `0x1000|b` → `+0xb8` bit b, `0x2000|b` → `+0xbc`, `0x3000|b` → `+0xc0`; `0x8000` → byte `+0x62f` **no-death** (`DeadBtlCharacter` returns immediately — story battles set it in init hooks; HIGH), `0x8001` → `+0x630` (1 after `BTLACT::Init` / `ChrActionStart` / `EndCommandAction`; LOW), `0x8002` → `+0x631` **leave 1 HP** (`CalcMagicDmg` returns `1 − target HP`; MEDIUM), `0x8003` → `+0x15c` (read-only) |
+| 2 | **battle flags** `+0x874c+k` (128 bytes) |
+| 3 / 4 | **field flags** banks 2 / 4 (`FieldClass::IsFlagEnabled`/`SetFlag`) — story flags are readable and writable from battle |
+| 5 | battle control: `0x0000|b` → `+0x7de8` bit b, `0x1000|b` → **`+0x7dec` bit b** (result bits: 8 victory, 9 defeat, 10 escaped, 14 roster changed), `0x8000|n` → byte `+0x6e0c`/`+0x6e7b`/`+0x6e7c`/`+0x6e7d` |
+
+**Status fields** (0x09/2 and 0x37; `BSC_GetStatus`/`SetStatus`
+c:101911/101945): 0 `+0xb4`, 1 `+0xb8`, 2–5 `+0x70/+0x74/+0x78/+0x7c` (from
+monster body[29..32]), 6 `+0x84` (body[28]), 7 **hits taken since the last
+counter check** `+0x1a4`, 8 `+0x1a8`, 9 `+0x94` (body[36..37]). Field 7 bits
+(HIGH, writers `SetNormalPhysicAttack` c:92229, `SetNormalMagicAttack`,
+`SetMagicDamage`, `ChrActionMagicUse`, `ReflectionDamageOne`): `0x001` physical
+hit, `0x002` magic hit, `0x004` magic with effect_cat 3, `0x010` an item used on
+me, `0x040` attacker `+0xb8` bit 10, `0x080` by a player, `0x100` by an enemy,
+`0x200` reflected. `CheckCounter` clears it.
+
+## 6. Opcode reference
+
+Lengths: **HIGH for every row** (ARM oracle, 270/270 shapes; retail corpus).
+Semantics confidence in the last column.
+
+| op | name | operands | effect | conf |
+|---|---|---|---|---|
+| 00 | END | — | pop frame | HIGH |
+| 01 | JMP | rel | jump | HIGH |
+| 02 | WAIT | u8 n | `wait = max(wait, n)`, bit 0x002, yield | HIGH |
+| 03 | BGM | u8 id | `ReserveBGM(id)` | HIGH |
+| 04 | BGM_0 | — | `ReserveBGM(0)` | MEDIUM |
+| 05 | SE | u8 id | `ReserveSE2(id)` | HIGH |
+| 06 | SE_0 | — | `ReserveSE2(0)` | MEDIUM |
+| 07 | FLAG | u8 bank, s16 key, u8 mode | 0 set, 1 clear, 2 toggle, other rewrite | HIGH |
+| 08 | CALC | u8 dbank, s32 dkey, u8 op, u8 sbank, s32 skey | `d = d op s`: 0 `=`, 1 `+`, 2 `−`, 3 `×`, 4 `/`, 5 `%`, 6 min, 7 max, 8 `abs(s)`; `/0`,`%0` → 0; **op > 8 writes d back unchanged**; 32-bit wrap | HIGH |
+| 09 | IF | u8 sub … rel | see §6.1 | HIGH |
+| 0A | TARGET | u8 mode | build the target list (§5) | HIGH |
+| 0B | SELECT | u8 kind, u8 ind, s16 id | selected = search(kind,id) or −1 | HIGH |
+| 0C | MSG | s16 msg, u8 hold | top message = **`system_message.msd` §4** record msg (`BattleClass+8` = `GameClass+0x44d88`, filled by `LoadMessageData`); hold=0 timed `max(1, speed·40/16)` | HIGH |
+| 0D | MSG_CLOSE | — | hide top message | HIGH |
+| 0E | MSG_WAIT | — | bit 0x100 (open-ended → default duration), yield | HIGH |
+| 0F | BOTTOM_MSG | s16 msg | `StartBottomMessage` (same §4 table; story dialogue in formation scripts) | HIGH |
+| 10 | BOTTOM_MSG_END | — | free bottom-message list | MEDIUM |
+| 11 | BOTTOM_MSG_WAIT | — | bit 0x200, yield | HIGH |
+| 15 | ANIM | u8 anim, u8 hold | selected actor anim (0xFF = wait anim) | HIGH |
+| 16 | PAL_FX | u8 who, u8 kind, u8 color | palette fade (0) / rotate (1), who 0 selected / 1 targets | MEDIUM |
+| 17 | PAL_RESET | u8 selector | `BSC_SetPaletteNormal` | MEDIUM |
+| 18 | FADE | u8 layer, u8 color, u8 ×4 | fade layer 0 (`+0x50`), 1 screen (`+0xa8`), 2 BG | MEDIUM |
+| 19 | FADE_CLEAR | u8 layer | | MEDIUM |
+| 1A | FADE_WAIT | u8 layer | bit 0x10/0x20/0x400, yield | HIGH |
+| 1B | EFFECT | u8 spread, u8 hit_only, u8 kind, s16 effect, u8, u8 | `EffectPlay(kind+1, effect)` attacker→target(s) | MEDIUM |
+| 1C | EFFECT_WAIT | — | bit 0x008, yield | HIGH |
+| 1D | ACTOR_EVENT | u8, s16, u8 | `BTLACT+0x190/+0x194/+0x198` | LOW |
+| 1E | SET_ROLE | u8 which, u8 kind, u8 ind, s16 id | frame attacker (0) / target (≠0) = search() | HIGH |
+| 32 | SHAKE | u8 ×3 | screen shake | MEDIUM |
+| 33 | SHAKE_STOP | — | | MEDIUM |
+| 34 | LOAD_BG | u8 bg, u8 variant | load `btlbg{bg}_{variant}.dat` | HIGH |
+| 35 | ENEMY_MODEL | s16 model, u8 variant, u8 flag | enemy transform (`SetBtlEnemyModel` + action 0x15), yields when applied | HIGH |
+| 36 | BG_EFFECT | u8 mode, u8 slot, u8 kind, s16, u8 | start / stop BG effect | MEDIUM |
+| 37 | STATUS_BITS | u8 field, s32 mask, u8 mode | field `|= mask` (0) / `&= ~mask` (1) | HIGH |
+| 38 | PLAYER_MODEL | s16 model, u8, u8 | player model override | MEDIUM |
+| 3C | PLAY_ACTION_1D | — | `SetStartAction(0x1d)`, yield | MEDIUM |
+| 3D | JOIN_PARTY | u8 chara | mid-battle join into the first free party slot | HIGH |
+| 47 / 48 | TARGET_SAVE / LOAD | u8 slot | 9 saved target lists | HIGH |
+| 50 | MOVE | u8 mode, s16 x, s16 y, u8 speed | relative / base / action / absolute move | MEDIUM |
+| 51 | NOP3 | u8 ×3 | nothing | HIGH |
+| 52 | MOVE_WAIT | — | bit 0x004, yield | HIGH |
+| 53 | SET_POS | u8 mode, s16 x, s16 y | base position | MEDIUM |
+| 64 | ACTION | u8 type, s16 id | `BSC_SetAction`: 0 command ability, 1 **magic**, 2 item, 3 none; yields iff queued | HIGH |
+| 65 | ACTION_RANDOM | u8 n, n×(u8 weight, u8 type, s16 id) | weighted pick (bias below) then as 64 | HIGH |
+| 66 / 67 | EVENT_PARAM / CLEAR | u8, s16, u8 / — | `BattleClass+0x81a8..0x81b4` | LOW |
+| 68 | COMMAND | u8 cmd | flush actions, `SetCommand`, **end frame** | HIGH |
+| 69 | CLEAR_COMMAND | — | clear command/guard, re-init ATB wait | MEDIUM |
+| 6E | ATTACK | u8 sub, u8 flag, u8 p3, u8 ind, s16 power … | §6.2 | HIGH (shapes) / MEDIUM (math consumers) |
+| 6F / 70 | POWER / RESET | u8 ind, s16 % / — | action power % `BTLACT+0xa8` (default 100) | HIGH |
+| 71 / 72 | ATTACK_MODS / CLEAR | u8, u8, s16 status / — | `+0xac`, `+0xb0`, attack-status bits for the next action | MEDIUM |
+| D2 | PAL_FADE | u8 sel, u8 color, u8, u8, u8 | `BSC_SetPaletteFade` | MEDIUM |
+| DC / DD | SHOW / HIDE | u8 selector | draw flag on / off | HIGH |
+| E6 | ACTOR_ORDER | u8 | obj+0x160 | LOW |
+| F0 | BATTLE_END | — | phase 6 (`BattleScaduleEnd`: fade, EndBattle); return | HIGH |
+| F1 | SCENE_4 | — | EndBattle immediately; return | MEDIUM |
+| F2 | BATTLE_PHASE_5 | — | phase 5; return | MEDIUM |
+| F3, F5, F6, F7 | — | — | menu / target-list / flag housekeeping (F5, F6 yield) | LOW |
+| FA / FB / FC | EVENT_START_ON / _REVIVE / _OFF | u8 selector | `+0xc0` bit 24 on/off; FB also revives KO'd players to 1 HP | MEDIUM |
+| FD | OPEN_MENU | — | `AddMenuQueue(owner)`; return | MEDIUM |
+| FE | END_TURN | — | owner turn count = 0, then as FF | HIGH |
+| FF | END_ACTION | — | end frame (ATB / death handling, §4) | HIGH |
+
+### 6.1 IF (0x09) — condition TRUE → fall through past the rel word; FALSE → jump
+
+| sub | operands (after sub) | condition | len |
+|---|---|---|---|
+| 0 IF_FLAG | u8 bank, s16 key, u8 invert, u8 clear, rel | `flag ^ invert`; clear → flag := 0 after reading | 9 |
+| 1 IF_CMP | u8 abank, s32 akey, u8 cmp, u8 bbank, s32 bkey, rel | signed `a cmp b`: 0 `==` 1 `!=` 2 `<` 3 `<=` 4 `>` 5 `>=`, other false | 15 |
+| 2 IF_STATUS | u8 field, s32 mask, u8 mode, u8 clear, rel | 0 all bits set, 1 any, 2 none, other false; clear → `field &= ~mask` | 11 |
+| 3 IF_HIT_BY | u8 kind, s16 id, rel | last action that hit the selected actor: 0 command id (`+0x4f8`), 1 effect/magic id (`+0x4fc`), 2 command 2 (Item) and effect id | 7 |
+| 4 IF_EXISTS | u8 kind, u8 ind, s16 id, rel | search() found and its active byte ≠ 0 | 8 |
+| 5 IF_LEARNED | u8 kind, s16 id, rel | selected **player** has learned ability (0) / magic (1) | 7 |
+| other | rel | always FALSE (jumps) | 4 |
+
+`IF_HIT_BY` data: every action writes, for each target, `+0x4f0` attacker,
+`+0x4f8` attacker's command id, `+0x4fc` its magic/effect id
+(`SetTargetNormalPhysicAttack` c:92510 et al.). Items resolve to their effect
+magic id, so *Magic Pot* (409) tests `effect == 303 / 301 / 299` = Elixir /
+Ether / Hi-Potion.
+
+### 6.2 ATTACK (0x6E) — header `6E sub flag p3 ind power(s16)` (power = var[power] if ind)
+
+| sub | extra operands | effect | len |
+|---|---|---|---|
+| 0 ATK_PHYSICAL | u8, u8, s16 status | `SetTargetNormalPhysicAttack(actor, flag)` at power % | 11 |
+| 1 / 2 ATK_MAGIC(_ALL) | u8 ind2, s16 magic, u8, u8, s16 status | `SetTargetNormalMagicAttack(actor, single = sub==1, flag, magic)` | 14 |
+| 3 ATK_CAST | s16 magic | `SetActionMagicAttack` with magic id at power % | 9 |
+| 4 ATK_FORMULA | u8 stat, s8 lo, s8 hi, u8 sbank, s32 skey | per target: `v = value[s]·power/100` (selected := target if p3); `v += v·(Rand((hi−lo)·100)+lo·100)/10000`; stat 0 → pending HP `+0xc8` (cap 9,999, or 99,999 above 9,999 at half rate with break-limit), 1 → pending MP `+0xd0` (±999); flag ≠ 0 heals; targets immune per `+0xa4`/`+0xb9`/`+0xb4` bits get `+0xbc |= 2` | 15 |
+| 5 ATK_STEAL | s16 what | per target: 1 steal gil (`max(1, gil>>2)`), 2 steal item | 9 |
+| other | — | nothing | 7 |
+
+### 6.3 Weighted choice (0x65) — HIGH (ARM-verified, every r)
+
+`r = Rand(Σw)` where `GameClass::Rand(n) = (rand() & 0x7fffffff) % n` (0 for
+n = 0). Walk the entries subtracting each weight; the first entry where the
+remainder is **< 1** wins, i.e. entry k wins for `r ≤ cumsum[k]`. The first
+entry gets one extra slot and the last one fewer: (90,10) → 91/9; (1,1,1) →
+the last option can never be chosen; a zero-weight *first* entry still wins at
+r = 0. No retail script hits the degenerate cases (398 random-action sites,
+weights ≥ 2 on the last entry), but a faithful engine must use this rule.
+
+## 7. Worked examples (retail, read with `tools/bsc_disasm.py`)
+
+* **Goblin (1)** — `TARGET random_party; ACTION_RANDOM {90: ability 1 Attack,
+  10: magic 336 Goblin Punch}`.
+* **Prologue (formation 1000 + monster 48 "???")** — the formation monitor ends
+  the battle when either side drops below 30 % HP: it sets `btl_ctrl[0x1008]`
+  (victory bit) or `[0x1009]` (defeat bit) and executes `F0`. (It also tests
+  "hero's turn count ≥ 4", but a player's turn counter only advances when a
+  bank-0 turn script is started for them, which retail never does — that
+  branch is inert; MEDIUM.) Monster 48's own turn/counter hooks do the same. **This is
+  how scripted battles end without Game Over**: `CheckBattleEnd` only sends a
+  wiped party to phase 4 (lose); a script sets the result bit itself and leaves
+  through phase 6, and the field reads it with `GetReferenceBattle` type 3
+  (1 = not defeated, 0 = defeated, 2 = escaped; c:135841).
+* **Magic Pot (409–411)** — init draws a request count (1–3) into
+  `battle_var[32]`; each turn it shows one of three requests (msg 80/81/82 →
+  `var[34]` 0/1/2); the counter hook checks the item effect that hit it
+  (Elixir/Ether/Hi-Potion), decrements the count, and on 0 shows msg 83, sets
+  the victory bit and zeroes its HP. It also has a growing flee chance
+  (`var[36] += rand(35..45)` per turn).
+
+## 8. Bank 1 — action choreography and ability formulas — HIGH
+
+Every bank-1 record except two (ids 1, 183) is referenced by **exactly one**
+spell or command ability (magic body[28..29], ability body[20..21] − 1) —
+195 records, an independent check of both link fields. The only references to
+empty slots come from the unused abilities *Dummy 1/2* (40/41 → 840/841, which
+would run Boost Jump's record 845). The same VM runs them
+with the acting character as owner/selected and the chosen targets preset
+(`TARGET preset` = `0xFB`). Many ability *mechanics* are therefore bytecode,
+not engine C — the battle-fidelity work must read them:
+
+* **Steal (ability 30 → 830):** fails with "Doesn't have anything." if the
+  target was already robbed (`actor_bit 0x3001` = `+0xc0` bit 1), has steal
+  rate 0 or no steal item; otherwise
+  `rate = target.steal_rate × (thief.param[275] > 0 ? param[275]/100 : 1)`,
+  `chance = (thief.level + 50 − target.level) × rate / 100`, success iff
+  `chance > rand(0..99)` → `ATK_STEAL 2`, mark the target, "Stole X!".
+  (`param[275]` = `MEMBER_STATUS+0x19c`, a player-side steal-rate modifier —
+  its source, presumably a passive or equipment, is not traced; MEDIUM.)
+* **Mug (31 → 831):** `ACTION ability 1` (a normal Attack) and, only if it
+  landed physically (`hits_taken & 1`), the Steal formula without the
+  modifier.
+* **Jump (22 → 822 → 23 → 823):** 822 plays the take-off, sets the airborne
+  bit (`+0xb8` bit 10) and queues command 23 (`COMMAND 23` ends the frame);
+  823 lands with `ATK_PHYSICAL power=200%` (attack-status bits 1|4) and
+  clears airborne.
+* **Throw (37 → 837):** needs one of the current item; damage
+  `= item.f38 × 2 × max(1,level) × max(1,atk) × target.param[22](+0x148) / 100 / 255`
+  with a ±5 % spread (`ATK_FORMULA`, signed spread bytes), then consumes one.
+* Summons, Meteor/Ultima, blue magic (1000 Needles 782 B, Bad Breath, Pandora's
+  Box …) and every job's special attacks (Holy Blade arts, Dance, Aim, Dragon
+  Arts…) have scripts too — see `tools/bsc_disasm.py --bank 1 --all`.
+
+## 9. Side discoveries (persist elsewhere too)
+
+* **Magic body BE16 [28..29]** = bank-1 action script id (0 = none) — HIGH
+  (`LoadMagicData` loop index 10 → in-mem `+0x36`; 174 spells, none pointing at
+  an empty slot).
+* **Command-ability body BE16 [20..21]** = bank-1 script id + 1; body[19] = the
+  default play-action id; body[10] = target class — HIGH (`LoadCommandAbility`
+  → `+0x28`/`+0x26`/`+0x1c`; Jump 823 → 822, Steal 831 → 830).
+* **Item body BE16 [9..10]** = the item's **use-effect magic id** (Potion 420 →
+  298 … Phoenix Down 426 → 304, Megalixir 504 → 303 with a different target
+  byte). The heal amount then comes from the magic record: formula 6 (fixed)
+  `= power (body[19]) × factor (body[20])` — Potion 2×50 = 100, Hi-Potion
+  10×50 = 500, X-Potion 40×50 = 2000, Ether 1×50 = 50, Dry Ether 3×50 = 150, all
+  equal to the in-game descriptions. MEDIUM: `CalcMagicDmg` case 6
+  (c:93076, fx:83967) confirms `power × factor`; the element / `×0x40 … >>6`
+  scaling tail after the switch is not yet traced.
+
+## 10. Open questions
+
+* Exact meanings of `EVENT_PARAM` (0x66), `ACTOR_EVENT` (0x1d), `ACTOR_ORDER`
+  (0xe6), F3/F5/F6/F7, `ATTACK_MODS` bytes `+0xac`/`+0xb0`.
+* Status-word bit names (`+0xb4` 0x40/0x80 = KO/stone family, 0x200 Berserk,
+  0x400 Confuse are MEDIUM; the rest open).
+* Effect ids (0x1B) ↔ `btlefc_sp.dat` entries.
+* Player auto-scripts: what `BTLACT+0x18` holds for players
+  (`CheckPlayerAutoCommand`).
+* `ATTACK_MODS`/`BSC_SetAttackStatus` bit meanings (e.g. Jump's `status=5`),
+  `param[275]` (steal modifier) provenance, item data `+0x38` (Throw power)
+  body offset.
+
+## 12. Implementing the VM in an engine (FFSmith / FFSeraph) — spec for coders
+
+The reference implementation is `ffd/bsc/vm.py` (≈270 lines); port it, do not
+re-derive it from the decompile. Contract:
+
+1. **Load** `bsc.dat` through the container rules of §2 (keep the raw offset
+   table — empty slots must alias the next record, exactly as the engine does).
+2. **State per battle**: 32-frame stack + `min_priority` counter; 128 flag bytes
+   and 128 s32 vars (zeroed at battle start, shared by every script); the
+   result word (victory / defeat / escaped bits); per actor the fields listed
+   in §5 (params 0–27, 50–56, 100–103, 200–243), flag bytes `+0x260..+0x26f`,
+   s32 vars `+0x270+4k`, the four special bytes (no-death, leave-1-HP …), the
+   status words of §5, `hits_taken`, the last-hit record (`attacker`,
+   `command id`, `effect id`), and the script id (`+0x18`).
+3. **Start points** (§3): battle start → formation hook 0 per actor; each
+   scheduler pass → per-actor hook 0 once, then formation main (mode 100), then
+   death hooks, counters, battle-end check, then one ready actor's turn (mode 4,
+   or 2 when confused; players only if they have a script id). Enemy death goes
+   through hook 3 when present. Action execution → bank-1 script when the
+   ability/spell has one, else the default play action.
+4. **Run loop** = `BscVM.exec()`: only the top frame; stop on yield (a wait
+   condition the engine must later clear: timer, move, effect, fade, message),
+   on "return" ops, or on END (pop). An `ACTION` that the engine accepts
+   (`set_action → True`) yields; the action system runs; the script resumes
+   afterwards.
+5. **Quirks that must be reproduced** (all ARM-verified): unknown opcode = END;
+   unknown IF sub-op = jump; unknown compare = false; CALC op > 8 = no change;
+   `/0` and `%0` = 0; 32-bit wrap; signed s16 branches (backward jumps exist);
+   branch to the byte after a record = END; weighted choice bias (§6.3);
+   IF_FLAG clears after reading; IF_STATUS clear uses `field & ~mask`.
+6. **Tests**: replay `tests/fixtures/bsc_vm_vectors.json` (2,137 ARM-derived
+   vectors over synthetic programs — no game data, safe to vendor into the
+   engine repos) and assert the same `(ret, top, pc, selected, vars, flags,
+   status, actions)`. Regenerate with `tools/bsc_oracle.py export-vectors`.
+   For behaviour against real data, `tools/bsc_disasm.py --json` gives every
+   script as structured instructions.
+
+Current engine status (2026-09-21): FFSmith runs no battle scripts (random
+enemy attack placeholder, `Host::doEnemyAttack`); FFSeraph 0.1.18 implements
+opcodes 00/01/02/07/08/09(1,4)/0B/51/52/F0/FF for script 1000 and throws
+`Unsupported` elsewhere (its CALC/compare "unknown operator" throws are safe
+but should become the engine behaviour above).
+
+## 11. How to verify
+
+```
+python tools/bsc_disasm.py --validate            # corpus invariants
+python tools/bsc_oracle.py lengths               # needs unicorn + pyelftools + your .so
+python tools/bsc_oracle.py diff                  # reference VM vs original ARM64
+python tools/bsc_oracle.py export-vectors       # regenerate tests/fixtures/bsc_vm_vectors.json
+python -m unittest discover -s tests -v          # all tiers that have their inputs
+```

@@ -1,6 +1,6 @@
 # FFL / FFD Toolkit
 
-[![version](https://img.shields.io/badge/version-0.9.1-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.9.2-blue.svg)](CHANGELOG.md)
 
 Reverse-engineering toolkit for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. The two builds share roughly 80% of their asset format DNA — the Android port re-encoded the mobile data files almost field-for-field, mostly flipping big-endian to little-endian and stuffing the obfuscated payloads inside an XOR-wrapped OBB. This codebase parses both.
 
@@ -53,6 +53,7 @@ Python/
 │   ├── music/                # snd.dat (MFi/MLD) + res.bin audio-name parsers
 │   ├── animation/            # field_anm.dat parser
 │   ├── formats/              # form.bin (enemy formations)
+│   ├── bsc/                  # bsc.dat battle-script VM: container, opcodes, disassembler, reference VM
 │   ├── events/               # Event-script opcodes + per-platform extractors
 │   ├── cross_ref/            # Cross-reference tab (enemy ↔ sprite ↔ formation)
 │   ├── files_io/             # Files + Extract tabs
@@ -60,7 +61,10 @@ Python/
 ├── tools/
 │   ├── boot_data_analyze.py
 │   ├── seed_mc_overrides_from_engine.py
-│   └── regenerate_cpk_to_mc.py
+│   ├── regenerate_cpk_to_mc.py
+│   ├── bsc_disasm.py         # battle-script disassembler / corpus validator
+│   └── bsc_oracle.py         # runs the original ARM64 BattleScriptExec (optional deps)
+├── tests/                    # unittest suite (skips tiers whose local inputs are absent)
 └── data/                     # Sidecar JSONs (cpk_to_mc, mc_overrides,
                               # cpk_to_mc_overrides). Tracked in git.
 ```
@@ -212,6 +216,13 @@ All three are Android-only and use the same namedesc decoder, differing only in 
 ### `formats/form_bin.py`
 `parse_form_bin(data)` decodes `form.bin` enemy formations: BE u16 offset table, then per-formation `inner_id`, enemy count, per-enemy `(x, y, z, enemy_type)` BE u16/u8 records, plus drops.
 
+### `bsc/`
+The Android battle-script VM (`bsc.dat`), decoded 2026-09-21 — full spec in `docs/formats/battle_scripts.md`.
+- **`container.py`** — `parse_bsc(data)` → `BscFile`: 2 banks × 1025 slots (bank 0 = per-monster AI keyed by **monster id** + formation event scripts 1000–1004; bank 1 = ability/magic action scripts); `BscRecord.entry(mode)` resolves the init/counter/confused/death hooks and the main body; `is_empty_slot` (empty slots alias the next record, as in the engine).
+- **`opcodes.py`** — all 70 handled opcodes plus the IF (0x09) and ATTACK (0x6E) sub-ops with operand layouts, flow class and confidence; selector / target-mode / value-bank / flag-bank / actor-param tables.
+- **`disasm.py`** — `decode_instruction`, `iter_reachable`, `disassemble_script`, `format_script` (readable listing; optional name callback).
+- **`vm.py`** — `BscVM`/`BscHost`: an executable reference of `BattleScriptExec`'s frame loop (flow, flags, values, CALC, compares, weighted random choice); differential-tested against the original ARM64 code.
+
 ### `events/`
 - **`opcodes.py`** — `EVENT_SCRIPT_OPCODES` covers 96 opcodes in the range 0x00..0xAB (with gaps), each entry containing `name`, `fmt`, and `desc` (platform info is embedded in the desc as `[Mobile]` / `[Android]` tags). Sources:
   - Android: `FieldClass::MoveScript` switch (line 125488 of `libjniproxy_c.c`); `GetBuffToWord/GetBuffToLong` = big-endian.
@@ -239,6 +250,12 @@ Cross-reference browser. Subject = enemies or characters, filtered live, with sp
 ---
 
 ## Standalone tools
+
+### `tools/bsc_disasm.py`
+Battle-script disassembler. `--id N` (bank 0 = monster id), `--bank 1 --id N`, `--monster "Magic Pot"`, `--all`, `--json`, and `--validate` (corpus invariants: no unhandled opcode reachable, every branch on an instruction boundary, all action ids inside their tables). Reads `../Android/raw_obb/bsc.dat` and, for names, `../Android/proper_obb/system_message.msd` by default.
+
+### `tools/bsc_oracle.py`
+Independent verification: loads **your own** `libjniproxy.so` into a Unicorn ARM64 emulator and runs the original `BattleClass::BattleScriptExec`. `lengths` checks every opcode/sub-op length (270 shapes); `diff` runs the reference VM against the machine code (4,008 cases). Needs `pip install unicorn pyelftools`; nothing from the binary is stored.
 
 ### `tools/boot_data_analyze.py`
 Command-line decoder for `boot_data.dat`. Prints the section TOC with both endian interpretations side-by-side and Mobile/Android section identity labels. Mobile section identities are derived from `class_20.java` in the decompiled mobile sources; Android section identities come from the 2026-05-13 decoding pass and are listed in `MEMORY.md` (`ffd_boot_data_format.md`). Useful when investigating a new `.sp` or a different `.obb` version.
@@ -327,6 +344,7 @@ A compressed cheat sheet of the formats this toolkit parses. The full per-byte d
 | `.msd` | Android | LE | `text/parser.py` | Same shape as message.dat but UTF-8 |
 | `snd.dat` | Mobile + Android | BE | `music/parser.py` | 3-bank container of raw MFi (`melo…`) `.mld` melodies |
 | `form.bin` | Mobile | BE | `formats/form_bin.py` | u16 offset table → per-formation enemy+drop records |
+| `bsc.dat` | Android | LE bank TOC, BE inside | `bsc/` | 2 banks × 1025 battle scripts (monster AI, formation events, action choreography); 70-opcode VM |
 | event scripts | Both | BE operands | `events/opcodes.py` | Per-command length-prefixed packets; 96 opcodes catalogued (range 0x00..0xAB with gaps) |
 | `cpk_to_mc.json` | Both (sidecar) | — | `maps/mc_overrides.py`, `sprites/mobile_tile_to_android.py` | SAD-matcher output: `{chapter: {cpk_entry: {mc_id, variant, best_sad, by_palette: {N: {…}}}}}`. Regenerate via `tools/regenerate_cpk_to_mc.py` |
 | `cpk_to_mc_overrides.json` | Both (sidecar) | — | `maps/mc_overrides.py` | Manual user overrides. `{entries: {ChapterDense: {cpk: {mc_id, variant, by_palette?: {N: {mc_id, variant}}}}}}`. Takes precedence over `cpk_to_mc.json`. Written by the Sprite Converter's *Save override* button |
@@ -360,7 +378,7 @@ A 2026-06-10 repository audit produced an authoritative documentation tree under
 - **The Android map parser is at 73% strict match.** The remaining 27% are mostly "engine says no tileset" (renderer correctly falls back) plus a small tail of disagreements that need eyeball verification before promoting either interpretation.
 - **ICP is still partially undecoded.** The current `decode_icp` ports Colmines92's logic and produces the right output for most files, but there's a long tail of variant prefixes whose semantics aren't pinned down. See `MEMORY.md` (`ffd_obb_container_formats.md`).
 - **Only 6 of the 14 mobile chapters have been scratchpad-dumped** so far (Ch1, Ch3, Ch4, Ch5, GladiatorHall, Online). The rest are considered lost media until a dump appears.
-- **No automated tests yet.** Eyeball-verify is the current QA process; the renderer outputs are diffed visually against known-good images. If you're considering adding tests, parser-level fixtures of small known chunks would be the highest-value place to start.
+- **Automated tests are just starting.** `python -m unittest discover -s tests` (from `Python/`) runs the `bsc` suite: synthetic fixtures always, retail invariants when `../Android/raw_obb/bsc.dat` exists, and ARM64-oracle checks when `unicorn`/`pyelftools` and your `libjniproxy.so` are present (override paths with `FFD_BSC`, `FFD_FORM`, `FFD_LIBJNIPROXY`). Everything else is still eyeball-verified.
 
 ---
 

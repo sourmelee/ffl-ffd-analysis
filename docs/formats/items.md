@@ -1,6 +1,6 @@
 # Format: Items
 
-*Audit 2026-06-10; body fields re-verified 2026-06-13 from `LoadItemData`. Parser: `ffd/items/parser.py`. (Not in the original requested doc list — added because items are their own decoded table.)*
+*Audit 2026-06-10; body fields re-verified 2026-06-13 from `LoadItemData`; use-effect link added 2026-09-21. Parser: `ffd/items/parser.py`. (Not in the original requested doc list — added because items are their own decoded table.)*
 
 ## Records — HIGH
 
@@ -19,7 +19,8 @@ History (Incorrect→fixed 2026-05-22): the legacy Mobile parser passed a *secti
 - off 32 `primary_stat` — **HIGH**: the equip stat the game actually uses — **weapon ATK** for item_type 1–15, **armor DEF** for 16–23 (struct+0 in `LoadItemData`; the weapon path reads it in `CalcMagicDmg`'s `case 8` weapon branch). Verified against the localized "ATK n"/"DEF n" descriptions: **206/209 weapons + 164/167 armor match exactly**; the ~6 mismatches are stale flavour text, i.e. the body field is *more* accurate than the description. The FFSmith bake now uses this instead of the old desc-regex. FF5-PC corroborates the offset independently: FF5's `LoadItemData` (`FUN_0046b380`) reads on-disk body[32] into the in-memory item slot at `+0x18` (same byte, same meaning).
 - off 33 `accuracy` — HIGH (weapons): hit-rate (struct+2).
 - Other fields (`weight`, `flags`, `element`, `status`, `hp_bonus`, …) remain MEDIUM/exploratory and are not used by the bake.
-- Use-effect amount (how much HP a Potion *restores*) — still **unmapped**: it is not a literal body field (Potion's "100" appears nowhere in its body). `use_category` (body[5]) classifies the effect, but the magnitude lives in a separate effect table referenced from the use-item path — left for a follow-up.
+- off 9–10 **`use_magic`** — **HIGH (2026-09-21)**: BE u16 = the magic record that implements the item's use effect (Potion 420 → 298, Hi-Potion → 299, X-Potion → 300, Ether → 301, Dry Ether → 302, Elixir → 303, Phoenix Down → 304; Megalixir 504 → 303 with target byte body[11] = 2 instead of 5). Cross-checked from the battle side: an item that hits a monster is seen by its script as that magic id (`IF_HIT_BY effect == 303` = Elixir in Magic Pot's AI; `battle_scripts.md`).
+- Use-effect **amount** — **MEDIUM (2026-09-21)**: comes from the linked magic record, not the item: formula 6 (fixed) in `CalcMagicDmg` (c:93076) computes `power (magic body[19]) × factor (magic body[20])` — Potion 2×50 = 100, Hi-Potion 10×50 = 500, X-Potion 40×50 = 2000, Ether 1×50 = 50, Dry Ether 3×50 = 150, all equal to the descriptions. Still to trace: the element-point / fixed-point scaling applied after the formula switch. (Earlier note, kept for history: "Potion's 100 appears nowhere in its body" — true, because it lives in magic 298.)
 
 ## Multi-language
 

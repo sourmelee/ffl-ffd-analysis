@@ -47,3 +47,15 @@
 - `ffd_obb_extractor.py` — intentional back-compat alias (keep, it's documented).
 - `events/strings.py` `extract_sjis_strings` — utility, only ad-hoc usage.
 **Resolution:** sweep during the next MINOR release.
+
+## 12. `Engine/docs/BTLACT_MAP.md` swaps current/max HP and MP, mislabels +0x10/+0x14 (found 2026-09-21)
+**Evidence:** `+0x10` is the character/monster id (`SetBtlEnemyParam` writes the monster id; `BSC_SearchCharacter` matches ids there) and `+0x14` the side (0 player, 1 enemy), not "party slot" / "attack type". For HP/MP: the map says `+0x2c` current HP / `+0x30` max HP / `+0x34` current MP. The engine disagrees everywhere it matters: `SetBtlEnemyParam` (c:88427) writes max HP to `+0x2c` and current HP to `+0x30`; `BSC_GetParamValue` key 7 is `+0x2c − +0x30` ("HP lost") and key 9 is `+0x30·100 / +0x2c` (HP %, ARM-verified by FFSeraph); `BSC_SetParamValue` key 5 flags near-death when the new `+0x30` ≤ `+0x2c`/8. So `+0x2c` = **max HP**, `+0x30` = **current HP**, `+0x34` = **max MP**, `+0x38` = **current MP**.
+**Resolution:** corrected in `BTLACT_MAP.md` (2026-09-21). FFSmith does not use these offsets directly (it bakes its own stats), so no code change was needed.
+
+## 13. `formats/ai.md` "nothing decoded" + `ai_type` hypothesis (found 2026-09-21)
+**Evidence:** AI is bank-0 `bsc.dat` bytecode keyed by monster id; no body byte selects it.
+**Resolution:** `ai.md` rewritten; hypothesis moved to the discoveries log's negative results.
+
+## 14. Two decompile exports with different line numbers
+**Evidence:** Toolkit docs cite `libjniproxy.so_new.c` (`c:N`); FFSeraph's ledger cites `Decomp/Functions/libjniproxy_c.c`. Same binary (Ghidra addresses VA + 0x100000 in both), different line numbering and occasionally different decompiler output (e.g. `BattleScriptExec` is ~1,800 lines in `libjniproxy_c.c` and ~29,500 in `so_new.c`).
+**Resolution:** not a bug — `battle_scripts.md` cites both (`c:` / `fx:`) plus ELF VAs, which are unambiguous. Prefer VAs + function names in new docs.

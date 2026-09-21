@@ -17,6 +17,47 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-09-21
+
+### Added
+- **`ffd/bsc/` — the Android battle-script VM (`bsc.dat`) decoded.** Container
+  (`parse_bsc`: 2 banks × 1025 slots, s16 hooks relative to their own word,
+  empty slots alias the next record), the complete opcode table (70 handled
+  opcodes + IF/ATTACK sub-ops; every other byte is END), a reachability
+  disassembler with readable listings, and `vm.py`, an executable reference of
+  `BattleClass::BattleScriptExec`'s frame loop. Bank 0 = per-monster AI keyed
+  by monster id (`SetBtlEnemyParam` stores it at `BTLACT+0x18`) plus formation
+  event scripts 1000–1004; bank 1 = action choreography for command abilities
+  (body[20..21] − 1) and magic (body[28..29]). Spec:
+  `docs/formats/battle_scripts.md`.
+- **`tools/bsc_disasm.py`** — CLI (`--id`, `--bank`, `--monster`, `--all`,
+  `--json`, `--validate`). Retail corpus: 840 distinct records, zero unhandled
+  opcodes reachable, every branch on an instruction boundary, all 289 action
+  ids inside their tables.
+- **`tools/bsc_oracle.py`** — runs the *original* ARM64 `BattleScriptExec`
+  from the user's `libjniproxy.so` under Unicorn (optional deps `unicorn`,
+  `pyelftools`): 270/270 instruction shapes and 4,008/4,008 reference-VM
+  differential cases agree.
+- **`tests/`** — first automated test suite (`python -m unittest discover -s
+  tests`): synthetic fixtures and **2,137 ARM-derived VM vectors**
+  (`tests/fixtures/bsc_vm_vectors.json`, synthetic programs only — regenerate
+  with `tools/bsc_oracle.py export-vectors`) always run; retail invariants
+  skip without `Android/raw_obb/bsc.dat` / `boot_data.dat`; live-oracle tests
+  skip without `unicorn`/`pyelftools`/`libjniproxy.so`.
+- **`system_message.msd` §4 = battle message table** — added to
+  `SYSTEM_MESSAGE_SECTIONS` as `BattleMessage` (673 records × 6 languages; the
+  table behind battle-script `MSG`/`BOTTOM_MSG`). The disassembler prints the
+  English text inline.
+
+### Notes
+- The oracle caught one decompiler artifact: `CALC` op codes > 8 write the
+  destination back unchanged (Ghidra showed an assignment).
+- Side discoveries recorded in the docs: item body BE16 [9..10] = use-effect
+  magic id; consumable heal amounts = magic `power × factor` for formula 6
+  (Potion 2×50 = 100 … Dry Ether 3×50 = 150, all matching the descriptions;
+  MEDIUM until the post-switch scaling is traced); command-ability body[19]
+  = default play action, body[20..21] = action script + 1.
+
 ## [0.9.1] - 2026-08-07
 
 ### Added

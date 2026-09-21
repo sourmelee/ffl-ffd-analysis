@@ -31,6 +31,12 @@ interleaved): JP_name, JP_desc, EN_name, EN_desc, ... -- 12 slots total.
 Section -> asset mapping confirmed by record-count match against the
 Android boot_data namedesc tables and chara_set.dat:
 
+    sec 4   Battle messages 673 recs ×  6 slots  (decoded 2026-09-21:
+            GameClass::LoadMessageData stores this section at
+            GameClass+0x44d88 == BattleClass+8, the table indexed by the
+            battle-script MSG / BOTTOM_MSG opcodes -- e.g. 80 "Gimme an
+            Elixir!" in Magic Pot's AI. It is NOT field dialogue, which is
+            why it looked like a "coherent decoy" in 2026-05.)
     sec 5   Characters       21 recs ×  6 slots  (name only)
     sec 6   Command abilities 50 recs × 12 slots  (name + desc)
     sec 7   Items            640 recs × 12 slots  (name + desc)
@@ -53,6 +59,7 @@ LANGUAGES = ["ja", "en", "fr", "zh_cn", "zh_tw", "ko"]
 
 # Section ID -> (asset_name, slots_per_record, has_desc)
 SYSTEM_MESSAGE_SECTIONS = {
+    4:  ("BattleMessage",      6, False),   # BattleClass+8 table (MSG/BOTTOM_MSG in bsc.dat)
     5:  ("Character",          6, False),
     6:  ("CommandAbility",    12, True),
     7:  ("Item",              12, True),

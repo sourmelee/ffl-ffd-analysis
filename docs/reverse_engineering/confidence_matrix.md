@@ -1,6 +1,6 @@
 # Confidence Matrix
 
-*Audit 2026-06-10. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
+*Audit 2026-06-10; battle-script rows 2026-09-21. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
 
 | Area | Decode | Toolkit impl | Engine impl | Verified how |
 |---|---|---|---|---|
@@ -40,7 +40,10 @@
 | form.bin formations | HIGH | HIGH | — | offset-table walk |
 | BTLACT struct map | HIGH | n/a | partial consumer | SetMemberStatus/Calc reads |
 | Damage formula core | HIGH | n/a | HIGH (core) MEDIUM (modifiers absent) | formula reproduces scaling |
-| ATB / enemy AI / encounters | — | — | LOW placeholders | invented |
+| `bsc.dat` container + battle-script VM (lengths, flow, flags/values, compares, CALC, random choice) | HIGH (2026-09-21) | HIGH (`ffd/bsc`, disasm + reference VM) | — (FFSmith random attack placeholder; FFSeraph partial subset) | **ARM oracle**: original `BattleScriptExec` under Unicorn, 270/270 shapes + 4,008 differential cases; 840 retail records |
+| Enemy AI selection | HIGH (2026-09-21) | HIGH (disasm) | LOW placeholder | script id = monster id (`SetBtlEnemyParam`); Goblin / Magic Pot / prologue behave as known |
+| ATB scheduler | MEDIUM (call order + gauge shape) | — | LOW placeholder (fixed SPD) | `BattleScaduleMain` walk-through |
+| Item use-effect link + heal amount | HIGH (link) / MEDIUM (amount) | docs only | approximated (desc text) | 5/5 potion/ether descriptions = power × factor |
 | Original save.bin | — | — | n/a | open |
 | FSAV/SST (engine-own) | n/a | n/a | HIGH | round-trips + independent parser |
 | cpk→mc mapping | empirical | HIGH (tooling) | n/a | SAD + human overrides |

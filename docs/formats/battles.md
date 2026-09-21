@@ -1,6 +1,6 @@
 # Format: Battle Data
 
-*Audit 2026-06-10. Parsers: `ffd/monsters/parser.py`, `ffd/formats/form_bin.py`, boot §8 growth (baked via `ffsmith_bake._bake_menu_data`). Struct map: `Engine/docs/BTLACT_MAP.md` (keep that file — it's the canonical BTLACT spec).*
+*Audit 2026-06-10; battle scripts added 2026-09-21. Parsers: `ffd/monsters/parser.py`, `ffd/formats/form_bin.py`, boot §8 growth (baked via `ffsmith_bake._bake_menu_data`). Struct map: `Engine/docs/BTLACT_MAP.md` (keep that file — it's the canonical BTLACT spec).*
 
 ## Monster records — HIGH
 
@@ -127,18 +127,18 @@ Decoded fields and offsets: see BTLACT_MAP.md. **Not decoded:** SetJobStatus der
 
 ## Formations — DECODED (Android, 2026-06-10, HIGH)
 
-Android `form.bin` (79 KB, in the OBB — `BufferControl::Set(+0x4df58, "form.bin")` c:149554; reader `BattleClass::LoadFormation` c:103535): u32-LE per-story-bank TOC at [4+bank·4] ([0] = bank count 16); per bank a BE u16 record-offset table by formation id (0 = none); record = no_escape u8 + battle-script i16BE (id into **`bsc.dat`** — battles have their own script VM, `StartBattleScript`/`BattleScriptExec` — undecoded) + u8 n × **(enemy_id i16, x i16, y i16, flags u8)** (≤8 kept; → `SetBtlEnemyParam(actor, id, x, y)`) + u8 m party-entry overrides (slot, value, i16). Verified: 1,887 formations, 5,259 enemy refs all < 645; bank-0 fid 1 = Goblin×2, fid 150 = the no-escape prologue boss (enemy 48 "???", bsc 1000). Parser `parse_form_bin_android`; baked as `data/encounters.bin` (FENC).
+Android `form.bin` (79 KB, in the OBB — `BufferControl::Set(+0x4df58, "form.bin")` c:149554; reader `BattleClass::LoadFormation` c:103535): u32-LE per-story-bank TOC at [4+bank·4] ([0] = bank count 16); per bank a BE u16 record-offset table by formation id (0 = none); record = no_escape u8 + battle-script i16BE (bank-0 id into **`bsc.dat`**, decoded 2026-09-21 — see `battle_scripts.md`; retail uses 1000–1004 in 13 formations, 0 elsewhere) + u8 n × **(enemy_id i16, x i16, y i16, flags u8)** (≤8 kept; → `SetBtlEnemyParam(actor, id, x, y)`) + u8 m **party-entry records `(u8 index, u8 chara_id, s16 script_id)`** — `InitBtlPlayerParam` (c:87007) forces that character into the battle party and gives the player actor a bank-0 AI script (`BTLACT+0x18`), i.e. AI-controlled guests (HIGH from the code; **unused in retail**: m = 0 in all 1,887 formations). Verified: 1,887 formations, 5,259 enemy refs all < 645; bank-0 fid 1 = Goblin×2, fid 150 = the no-escape prologue boss (enemy 48 "???", bsc 1000). Parser `parse_form_bin_android`; baked as `data/encounters.bin` (FENC).
 
 **Random encounters:** per-map areas (set id = formation id, rate, rect) decoded from the LoadMapInfo tail (maps.md) and baked (FFM5). The per-step **roll formula is now decoded** (2026-08-07) — see "Random-encounter roll" above; it lives in an event script, not in engine C.
 
 **Mobile `form.bin`** (legacy heuristic parser): field naming `(x,y,z,enemy_type)` is now **suspect** given the Android record is `(enemy_id, x, y, flags)` — re-verify before trusting (parser docstring flags this).
 
-**Battle results to scripts:** `GetReference` target 8 = `GetReferenceBattle` (c:135841); type 3 → 1 won (result-flag bit9 clear) / 2 escaped (bit10). Types 0–2 read bytes off the battle-info struct (+0x44c90) — unmapped.
+**Battle results to scripts:** `GetReference` target 8 = `GetReferenceBattle` (c:135841); type 3 → 1 won (result-flag bit9 clear) / 2 escaped (bit10). Types 0–2 read bytes off the battle-info struct (+0x44c90) — unmapped. The result word is `BattleClass+0x7dec`: bit 8 victory (`CheckBattleEnd`, no living enemies → phase 3), bit 9 defeat (no living party → phase 4), bit 10 escaped. **Scripted battles end without Game Over** because a battle script sets bit 8 or 9 itself (`FLAG 5 0x1008/0x1009`) and leaves through `F0` (phase 6) — this closes the "per-formation loss handling" residue (HIGH; prologue script 1000 / monster 48).
 
 ## Items-as-equipment (battle-relevant)
 
 `item_type` (body off 0) is the real category; `equip_type` (off 1) is always 0 (verified across 640 names). **Caveat:** the baked FITM atk/def are regex-extracted from the English *descriptions* ("ATK 7"), not read from body bytes (`_bake_menu_data`) — MEDIUM until the item body offsets are pinned. (Monster stats were upgraded to the decoded body fields in 0.7.26/FMN2.) Item *combat effects* (use-effects, casts) undecoded.
 
-## AI
+## AI — DECODED 2026-09-21
 
-Nothing decoded — see `ai.md`.
+Enemy AI = one `bsc.dat` bank-0 script per monster id (`battle_scripts.md`, `ai.md`). The monster body holds no AI pointer.
