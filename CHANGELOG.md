@@ -17,6 +17,118 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-09-22
+
+### Added
+- **`ffd/shops/` — shops, money and the bag decoded** (spec: `docs/formats/shops.md`):
+  `parser.py` (event op 0x4f blocks, `iter_shops` census — 104 retail shops, run on your own
+  data, nothing stored; `python -m ffd.shops.parser`), `model.py` (money per side with the
+  99,999,999 cap, AddItem stacks of 99 and slot handling, sell price = price/2 or 1 gil for
+  item flags bit4, flags bit3 unsellable, ScriptShop, ShopItemNum, the buy / magic-buy /
+  sell screen steps — magic purchases teach the whole side), `vectors.py`.
+- **`tools/shop_oracle.py`** — ARM oracle (12 routine families, byte-exact at 1 500 states,
+  mutation-tested; keys stubbed as bit masks); `tests/fixtures/shop_oracle_vectors.json`
+  (120 synthetic vectors); `tests/test_shops.py`.
+
+### Changed
+- Event opcode 0x4f `OpenShop`: real operand layout (`BWWWBB*`, 138-byte blocks).
+- `decode_item_body` flags comment: bit3 cannot be sold, bit4 sells for 1 gil.
+
+## [0.9.5] - 2026-09-22
+
+### Added
+- **`ffd/battle/commands.py` — battle command menu, Memorandom and Recollect decoded**
+  (spec: `docs/formats/battle_resolution.md` §10), byte-exact models of the original
+  SetBtlPlayerAbility (normal list + the Memorandom roll), IsAbilityUse,
+  CheckBattleMenuCommand, StartSelectCommand, MakeListToCommand (item filters, spell
+  placeholders, Memorandom's castable-bitmap bypass), IsMagicLearn (boot §10 Spellblade
+  links, `parse_magic_links`), IsAbilityLearn, SetMemory/GetMemory/CheckMemory,
+  MenuClass::UpdateMemoryParam and FieldClass::SetPartyMemoryParam; `GameState`,
+  `MenuState`, `Ability`, `Command` byte images; `Ability/Command.from_def`.
+  **Memorandom is triggered by choosing a command with flags bit10 (retail: command 34)**;
+  it offers up to four distinct random learned commands + Defend + Change and can roll
+  itself. **Recollect swaps the five base stats for the party-wide Memory pool.**
+- **`tools/command_oracle.py`** — ARM oracle for the above (10 families, byte-exact at
+  1 500 states each, mutation-tested); `export-vectors` writes
+  `tests/fixtures/command_oracle_vectors.json` (154 synthetic vectors).
+- `ffd/battle/vectors.py`: `encode_game` / `decode_game` / `replay_game`.
+- `tests/test_commands.py` (synthetic, vectors, retail, oracle tiers).
+- `decode_item_body`: `field_event` (body[7..8]), `use_flags` (body[13..14]) and the
+  derived `memory_points` (Memory items 437–440: 3/5/10/30).
+- `BTLACT_CATALOG`: Focus charges, menu count / commands / enabled table, Memorandom picks,
+  menu depth; `Item` fields `field_event`, `use_flags`.
+
+### Changed
+- Event opcode 0x7b is `SetPartyMemory` with format `BBW` (flags, stat, value) — the Recollect
+  Memory pool, not an "inheritance param".
+
+### Fixed
+- `docs/formats/job_progression.md`: the command-slot disable mask is member `+0xac` (was
+  "+0x22c"); the Memorandom roll is per use, not per battle; the member castable bitmap is
+  64 bytes (contradictions #25–#28).
+
+## [0.9.4] - 2026-09-21
+
+### Added
+- **`ffd/battle/` — FFD battle action resolution decoded end to end** and expressed as
+  byte-exact executable models of the original Android routines (spec:
+  `docs/formats/battle_resolution.md`): `actor.py` (BTLACT / MEMBER_STATUS / item /
+  magic / monster byte-image structs, `BTLACT_CATALOG` with per-field confidence,
+  element / status / timed-status / state / act bit tables, `Battle` context, `Rng`),
+  `physical.py` (CalcElementPoint, CalcRacePoint, CalcRevisionDmg, IsAtkRangeBack,
+  CheckEquipFlag, IsPhysicAttackHit, CheckClitical, CalcPhysicAttackDmg,
+  CalcAttackAddStatus, AddDamageHP/MP, CalcTargetDivDamage, SetNormalPhysicAttack,
+  SetTarget, SetRandomTarget), `magic.py` (GetCharacterParam, IsMagicHit,
+  SetUseWeaponParam, CalcMagicDmg, CalcMagicHp/MpDamage, CalcAddStatus,
+  CalcMagicStatus, SetMagicDamage), `status.py` (SetMagicStatus, SetMagicStatusTime,
+  AddStatus, ClsStatus, CalcMyTimer, AddSlowlyStone, ReflectionDamageOne),
+  `derive.py` (SetMemberEquipStatus battle part, SetMemberStatus, SetBtlEquipParam,
+  SetBtlEnemyParam, BTLACT::Init defaults, SetBtlPlayerParam), `vectors.py`.
+- **`tools/arm_harness.py`** — the Unicorn ARM64 harness factored out of the oracles into
+  a reusable class (`ArmHarness`: loader, relocations, native/stub split, call log,
+  deterministic `GetRand`, memory helpers). `bsc_oracle.py` and `job_oracle.py` are now
+  built on it (behaviour unchanged). How-to: `docs/development/arm_oracle.md`.
+- **`tools/battle_oracle.py`** — runs 31 original battle routine families against the
+  models (`diff`: byte-exact on actors, return value, RNG draw count and out-of-scope
+  call order; 3 000 cases each clean, ≥ 99 % model statement coverage),
+  `probe-loaders` (every item / magic / monster body byte walked through the original
+  loaders) and `export-vectors`.
+- `tests/test_battle.py` (34 tests: hand-worked synthetic cases, 332 + 24 + 18 ARM
+  vectors, retail corroboration, live oracle) and
+  `tests/fixtures/battle_oracle_vectors.json` (synthetic inputs, ARM outputs, no game
+  data).
+- `docs/formats/battle_resolution.md` (implementation spec for FFSmith / FFSeraph),
+  `docs/development/arm_oracle.md`.
+- `decode_monster_body`: named combat block (weapon attack, power, hit, DEF, **evade =
+  body[19], MDEF = body[20]**, MEVA, taken %, SPD range, INT/MND, flags, race, element
+  words, on-hit status, immunities, auto statuses, hand items). `decode_magic_body`:
+  `hit`, `effect_kind`, `hp_basis`, `field_mask`, `timed_mask`, `timed_time`, `special`,
+  `script`, `status_mode`, `status_mask`, `flags`. `constants.TIMED_STATUSES`.
+
+### Changed
+- `decode_item_body` now returns the ARM-probed field map (`use_magic`, `item_power`,
+  `target_class`, `item_flags`, element/weakness, resist words, `status_mask`,
+  `add_status_rate`, `race`, `auto_status`, `mdef`, `mevade`, signed stat bonuses,
+  modifier, 24-bit `job_mask`); the wrong exploratory keys (`weight`, `flags`,
+  `element@13`, `status@14`, `hp_bonus`, `mp_bonus`, `use_effect`, `battle_flags`,
+  `job_mask@49`) are removed — Items-tab / ComparisonTab columns change accordingly.
+
+### Fixed
+- **The "physical hit roll reads MDEF" contradiction**: BTLACT `+0x5c` is evasion and
+  monster body[19] is evasion / body[20] MDEF (contradictions #18–#19). The FFSmith
+  bake fed them the other way round into FMN2 (`mdef = body[19]`, `eva = body[20]`);
+  it now writes `eva = body[19]`, `mdef = body[20]` (record layout unchanged — re-bake).
+- Element names: bit 3 = Dark, bit 5 = Wind (`abilities/parser.py _ELEMENT_NAMES` had
+  8 = Wind / 32 = Poison; `constants.ELEMENTS` had the wrong order).
+- `constants.STATUSES`: the status-word bit names (Poison, Venom, Blind, Silence, Mini,
+  Toad, Stone, KO, Petrifying, Berserk, Confuse, Sleep, Paralyze, Float, Curse, bit15).
+- Magic parser comment: body[16] values 5–8 are barrier types, not status modes.
+- Docs: `battles.md` (monster combat bytes), `items.md` (full body, use-effect amounts
+  HIGH, target class is body[12]), `battle_scripts.md` (ATTACK_MODS / BSC_SetAttackStatus
+  bits and status-word names resolved), living docs (discoveries, contradictions #18–#24,
+  confidence matrix, unresolved, assumptions, testing strategy, roadmap).
+
+
 ## [0.9.3] - 2026-09-21
 
 ### Added

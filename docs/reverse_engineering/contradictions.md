@@ -71,3 +71,55 @@
 ## 17. `ffd/jobs/derive.py` / FFSmith `memberStat` omit two stat terms (found 2026-09-21)
 **Evidence:** `SetJobStatus` adds the chara_set flat bonuses (#15) and `+job_level %` of the job-scaled base for the current AP-enabled job (ARM-verified). `derive.py` documents itself as the zero-bonus, zero-job-level case.
 **Resolution:** not a bug in the toolkit (documented scope); `progression.job_status_values` is the exact form. Engine work item (N2).
+
+## 18. BTLACT stat-slot names (`Engine/docs/BTLACT_MAP.md`) — the "hit roll reads MDEF" warning (found 2026-09-21)
+**Evidence:** the map labelled `+0x40` SPD-class, `+0x44` VIT-class, `+0x48` INT-class, `+0x54` attack count, `+0x5c` magic defence, `+0x60` evade, `+0x68` MND-class, `+0x140` hit-count, crit = state `0x4000000`. ARM-run write chain (item/monster loaders, SetBtlEnemyParam, SetMemberStatus, SetMemberEquipStatus) and ARM-run readers (IsPhysicAttackHit reads `+0x5c`, CalcMagicDmg `(255 − +0x60)`, IsMagicHit `+0x64`, GetCharacterParam k3/k4/k6/k7 = `+0x44/+0x48/+0x68/+0x40`) give **+0x40 VIT, +0x44 INT, +0x48 MND, +0x54 hit %, +0x5c EVA, +0x60 MDEF, +0x64 MEVA, +0x68 SPD, +0x140 attack factor**; crit = act bit10 (×1.5) + state bit13 (sure hit).
+**Resolution:** `BTLACT_MAP.md` rewritten as a pointer + corrected table (Engine CHANGELOG); canonical catalog `ffd.battle.actor.BTLACT_CATALOG`; `formats/battle_resolution.md` §1–§2.
+
+## 19. Monster body[19]/[20] swapped in `battles.md` and the FFSmith bake (found 2026-09-21)
+**Evidence:** `battles.md` "MDEF = body[19], evade = body[20]"; `ffsmith_bake.py` baked `mdef = bd[19]`, `eva = bd[20]` into FMN2. LoadMonsterData body[19] → +0x1d → SetBtlEnemyParam → BTLACT +0x5c (EVA), body[20] → +0x1e → +0x60 (MDEF), all ARM-verified; retail distributions agree (#18).
+**Resolution:** `battles.md` corrected; the bake now writes body[19] to the FMN2 *eva* field and body[20] to *mdef* (record layout unchanged — FFSmith consumers get correct values after a re-bake, no engine change).
+
+## 20. Element names (`constants.ELEMENTS`, `abilities/parser.py _ELEMENT_NAMES`) (found 2026-09-21)
+**Evidence:** retail Dark/ダーク spells carry 0x08, Aero/エアロ and Gale Raid 0x20, Quake 0x40, Water 0x80; the old tables said 8 = Wind, 32 = Poison, and `ELEMENTS` listed Fire, Ice, Lightning, Wind, Earth, Water, Holy, Dark.
+**Resolution:** both fixed (Fire, Ice, Thunder, Dark, Holy, Wind, Earth, Water by bit).
+
+## 21. `constants.STATUSES` order (found 2026-09-21)
+**Evidence:** the 12-name list (Poison, Blind, Sleep, Paralysis, …) was a Mobile-era guess; the status word is Poison, Venom, Blind, Silence, Mini, Toad, Stone, KO, Petrifying, Berserk, Confuse, Sleep, Paralyze, Float, Curse, (15) — retail cure items and AddStatus/ClsStatus side effects.
+**Resolution:** replaced (16 names) and `TIMED_STATUSES` added. GUI bit-list columns change accordingly.
+
+## 22. Item body exploratory labels (found 2026-09-21)
+**Evidence:** `_ITEM_FIELDS` had `weight` (body[9..10] — really the use-magic id), `flags` (11..12), `element` (13), `status` (14), `hp_bonus`/`mp_bonus` (34/35 — really MDEF/MEVA), `use_effect` (37..38 — VIT/INT bonuses), `battle_flags` (39..40), `job_mask` (49). The ARM loader probe maps every byte (`battle_resolution.md` §3.1).
+**Resolution:** replaced by the probed map (keys change in the Items tab / ComparisonTab).
+
+## 23. Magic body[16] "5..8 = status (SetMagicStatus)" comment (found 2026-09-21)
+**Evidence:** body[16] → +0x24 is the effect mode (1 damage, 2 recovery, 3 set, 4 caster-side); 5..8 are read only by ReflectionDamageOne as the barrier type of effect-kind-4 magic. Status effects live in body[22..27] and [32..34].
+**Resolution:** comment fixed; `decode_magic_body` gained `effect_kind`, `timed_mask`, `status_mode`, `status_mask`, `flags`, … .
+
+## 24. `BTLACT_MAP.md` physical formula sketch (found 2026-09-21)
+**Evidence:** it multiplied by "hit-count" (+0x140), applied "crit(×2)", named `0x48`/`0x68` as INT/MND and `0x5c` as magic defence in the magic sketch; the element/race/revision order was approximate.
+**Resolution:** superseded by the ARM-verified models and `battle_resolution.md` §6–§7.
+
+## 25. Member "+0x22c sealed-command bits" (`job_progression.md` §2.1) (found 2026-09-22)
+**Evidence:** `SetBtlPlayerAbility` reads `GameClass + idx·0x4c4 + 0x1a22c` = MEMBER_STATUS `+0xac` (0x1a22c − 0x1a180); the only write is the zeroing in `ReadStartData` (same address). ARM oracle (`command_oracle.py btlability`) matches the model that reads `+0xac`.
+**Resolution:** job_progression.md table corrected to `+0xac`; writer still unknown (only zeroed).
+
+## 26. "Memorandom drawn once per battle (bit29 caches them)" (`job_progression.md` §6) (found 2026-09-22)
+**Evidence:** `StartSelectCommand` clears bit29 whenever Memorandom is chosen, and `ClearCommand` clears bits 29/30 (`act &= 0x81f8071f`) after every action; bit29 only keeps the picks while the same menu is re-opened.
+**Resolution:** note rewritten (per use, not per battle); spec in `battle_resolution.md` §10.3.
+
+## 27. Event op 0x7b "Set party memory/inheritance param" (`ffd/events/opcodes.py`) (found 2026-09-22)
+**Evidence:** `MoveScript` case 0x7b → `FieldClass::SetPartyMemoryParam` → `GameClass::SetMemory` on the Recollect pool `+0x4deb4`; operand layout `[1]` flags, `[2]` stat, `[3..4]` BE value (the table had `BB*`).
+**Resolution:** opcode description and format fixed (`BBW`); events.md row added.
+
+## 28. Item body[7..8] / [13..14] "(open)" and member castable bitmap "32 B" (found 2026-09-22)
+**Evidence:** body[7..8] → +0x1a is read by the field item menu as `CallItemEvent(v − 1)`; body[13..14] → +0x20 is the use-flag word read by `MakeListToCommand` / `IsItemSelect`; `MakeListToCommand` indexes the member castable bitmap `+0x2b4` by spell id (up to 512 → 64 B; SetMemberEquipStatus clears 64 B).
+**Resolution:** parser fields `field_event`, `use_flags` (+ derived `memory_points`); job_progression.md table says 64 B.
+
+## 29. Event op 0x4f "OpenShop, fmt BB" (`ffd/events/opcodes.py`) (found 2026-09-22)
+**Evidence:** `FieldClass::ScriptShop` reads a 10-byte header (type, title word, an ignored word, two unused fields, count) and up to 64 BE 16-bit ids; every retail 0x4f block is 138 bytes.
+**Resolution:** format `BWWWBB*` and description fixed; `ffd.shops.parser.parse_shop_block`; `formats/shops.md`.
+
+## 30. "shops (`PurchaseScene`)" (`Engine/docs/development/roadmap.md` N7) (found 2026-09-22)
+**Evidence:** `PurchaseScene`, `MtxPurchaseManager`, `PurchaseDelegate` handle bundle ids, product requests and payment callbacks — the real-money store. In-game shops are `MenuClass::Shop*` driven by event op 0x4f.
+**Resolution:** Engine roadmap N7 now points at `formats/shops.md` (`Engine/ENGINE_RE_ROADMAP.md` already listed PurchaseScene as IAP); negative result in discoveries.

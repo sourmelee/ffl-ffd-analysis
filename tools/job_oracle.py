@@ -2,7 +2,7 @@
 """job_oracle.py — run the ORIGINAL job/AP/ability routines under emulation.
 
 Research/verification tool (optional deps ``unicorn`` >= 2, ``pyelftools``),
-built on :class:`bsc_oracle.Oracle` (same loader, relocation and stub logic).
+built on :class:`arm_harness.ArmHarness` (via ``bsc_oracle.Oracle``).
 It executes one GameClass routine at a time from **your own** Android
 ``libjniproxy.so`` against a synthetic ``GameClass`` image and compares the
 result with the Toolkit's reference model :mod:`ffd.jobs.progression`.
@@ -41,14 +41,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
-from bsc_oracle import (Oracle, HAVE_DEPS, HEAP, STACK, STACK_SZ, RET_SENTINEL,  # noqa: E402
-                        DEFAULT_SO)
+from bsc_oracle import Oracle, HAVE_DEPS, HEAP, DEFAULT_SO  # noqa: E402
 from ffd.jobs import progression as P  # noqa: E402
-
-if HAVE_DEPS:
-    from unicorn.arm64_const import (UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2,
-                                     UC_ARM64_REG_X3, UC_ARM64_REG_X4, UC_ARM64_REG_X30,
-                                     UC_ARM64_REG_SP, UC_ARM64_REG_TPIDR_EL0)
 
 SYM = {
     'AddAp': '_ZN9GameClass5AddApEii',
@@ -203,18 +197,8 @@ class JobOracle(Oracle):
 
     # ------------------------------------------------------------ call ----
     def call(self, name, *args, max_ins=2_000_000):
-        uc = self.uc
-        self.bse = self.syms[SYM[name]]
-        self.calls = []
-        uc.reg_write(UC_ARM64_REG_SP, STACK + STACK_SZ - 0x1000)
-        regs = (UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2, UC_ARM64_REG_X3,
-                UC_ARM64_REG_X4)
-        for r, v in zip(regs, (self.GC,) + args):
-            uc.reg_write(r, v & 0xFFFFFFFFFFFFFFFF)
-        uc.reg_write(UC_ARM64_REG_X30, RET_SENTINEL)
-        uc.reg_write(UC_ARM64_REG_TPIDR_EL0, STACK)
-        uc.emu_start(self.bse, RET_SENTINEL, count=max_ins)
-        return uc.reg_read(UC_ARM64_REG_X0)
+        """Run SYM[name] with this=GameClass (ArmHarness.call does the rest)."""
+        return super().call(self.syms[SYM[name]], self.GC, *args, max_ins=max_ins)
 
     def trace_names(self):
         short = {'_ZN9GameClass21InitMemberAbilitySlotER13MEMBER_STATUSb': 'init_slots',

@@ -1,6 +1,6 @@
 # Toolkit Capability Report
 
-*Audit snapshot 2026-06-10, toolkit **0.7.25** — **update 2026-09-21 (0.9.3):** `ffd/bsc` (battle-script VM) and `ffd/jobs/progression.py` (job/AP/ability chain) added, both verified against the original ARM64 code under Unicorn; `tests/` now holds 46 unittest cases (tiers skip when local game files are absent). (`ffd/__init__.py`), 65 commits, ~24K LOC in `ffd/` + `tools/`. Confidence labels: HIGH/MEDIUM/LOW; claim statuses per the audit method (Confirmed / Partial / Inferred / Unverified / Incorrect).*
+*Audit snapshot 2026-06-10, toolkit **0.7.25** — **update 2026-09-21 (0.9.3):** `ffd/bsc` (battle-script VM) and `ffd/jobs/progression.py` (job/AP/ability chain) added, both verified against the original ARM64 code under Unicorn. **Update 2026-09-22 (0.9.4–0.9.6):** `ffd/battle` (battle action resolution, command menu, Memorandom, Recollect) and `ffd/shops` (shops, money, bag), all ARM-verified; item / magic / monster bodies fully mapped; `tests/` holds 124 unittest cases (tiers skip when local game files are absent). (`ffd/__init__.py`), 65 commits, ~24K LOC in `ffd/` + `tools/`. Confidence labels: HIGH/MEDIUM/LOW; claim statuses per the audit method (Confirmed / Partial / Inferred / Unverified / Incorrect).*
 
 ## Shape
 
@@ -33,6 +33,8 @@ A Tk GUI (**20 tabs** — note README says "18 tabs", stale) over a headless par
 | Saves | n/a | original `save.bin` **undecoded**; FFSmith FSAV is engine-side | |
 | Battle/AI logic | tables only — runtime logic lives in the engine RE effort | `bsc.dat` VM decoded (0.9.2) | |
 | Job / AP / ability progression | layout shared (data cross-check) | ✅ HIGH — `jobs/progression.py`, ARM-verified (0.9.3) | spec: `formats/job_progression.md` |
+| Battle action resolution + command menu | — | ✅ HIGH — `battle/`, ARM-verified (0.9.4/0.9.5) | spec: `formats/battle_resolution.md` |
+| Shops / money / bag | — | ✅ HIGH — `shops/`, ARM-verified (0.9.6) | spec: `formats/shops.md` |
 
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
@@ -50,7 +52,7 @@ Item/monster/job/character record identity verified cross-platform by byte compa
 
 - Android map mc_id at 73% strict; fallback chain engine→by_map→by_group→mc0_0.
 - ICP variant-prefix tail unpinned; `decode_icp` is a port of Colmines92's logic, not a from-spec decoder.
-- **No automated tests anywhere in the repo** (README says so; confirmed — no test files). 0.7.22's "unit-tested headlessly" for sprite_grid refers to session-time checks, not checked-in tests.
+- Automated tests cover only the decoded battle/progression/shop systems (`tests/`); maps, tilesets, sprites, audio and the GUI are still eyeball-verified. (The audit's "no automated tests" was true on 2026-06-10.)
 - Only 6/14 chapters available; Mobile coverage is structurally chapter-limited.
 - MFi `trac` event stream undecoded → no MIDI conversion.
-- Monster/job/item body bytes only partially field-mapped (deltas exposed as `tail_uN_*` for the comparison tab).
+- Item / magic / monster / job bodies are fully mapped (2026-09-21); a few monster bytes and some flag bits remain unnamed (formats/battles.md, battle_resolution.md §3).

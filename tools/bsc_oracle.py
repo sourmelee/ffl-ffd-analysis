@@ -31,26 +31,12 @@ import os
 import struct
 import sys
 
-try:
-    from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE
-    from unicorn.arm64_const import (UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2,
-                                     UC_ARM64_REG_X3, UC_ARM64_REG_X4, UC_ARM64_REG_X30,
-                                     UC_ARM64_REG_PC, UC_ARM64_REG_SP, UC_ARM64_REG_TPIDR_EL0)
-    from elftools.elf.elffile import ELFFile
-    from elftools.elf.relocation import RelocationSection
-    HAVE_DEPS = True
-except ImportError:                                   # pragma: no cover
-    HAVE_DEPS = False
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
-PAGE = 0x1000
-STUB_BASE = 0x1000_0000
-HEAP = 0x2000_0000
-STACK = 0x3000_0000
-STACK_SZ = 0x100000
-RET_SENTINEL = 0x4000_0000
+from arm_harness import (ArmHarness, HAVE_DEPS, DEFAULT_SO, PAGE, STUB_BASE,  # noqa: E402,F401
+                         HEAP, STACK, STACK_SZ, RET_SENTINEL)
 
 #: Callees executed natively (pure w.r.t. the BattleClass object).
 NATIVE = ('GetBuffToWord', 'GetBuffToLong', 'BSC_GetFlag', 'BSC_SetFlag', 'BSC_GetValue',
@@ -58,16 +44,9 @@ NATIVE = ('GetBuffToWord', 'GetBuffToLong', 'BSC_GetFlag', 'BSC_SetFlag', 'BSC_G
           'BSC_GetParamValue', 'BSC_SetParamValue', 'BSC_GetOtherValue',
           'BSC_SetOtherValue', 'MATH_', '_ZN9GameClass4RandEi')
 
-DEFAULT_SO = os.path.join(os.path.dirname(os.path.dirname(HERE)),
-                          'Android', 'FF DIMENSIONS', 'lib', 'arm64-v8a', 'libjniproxy.so')
 
-
-def _align(x):
-    return (x + PAGE - 1) & ~(PAGE - 1)
-
-
-class Oracle:
-    """Minimal harness around the original BattleScriptExec."""
+class Oracle(ArmHarness):
+    """Minimal harness around the original BattleScriptExec (built on ArmHarness)."""
 
     BC = HEAP                 # BattleClass object
     GC = HEAP + 0x10000       # GameClass object
@@ -78,75 +57,9 @@ class Oracle:
     SCRIPT = HEAP + 0x100000  # script buffer
 
     def __init__(self, so_path=DEFAULT_SO, native=NATIVE):
-        if not HAVE_DEPS:
-            raise RuntimeError("bsc_oracle needs `pip install unicorn pyelftools`")
-        self._fh = open(so_path, 'rb')
-        self.elf = ELFFile(self._fh)
-        self.syms, self.fstarts = {}, {}
-        for s in self.elf.get_section_by_name('.dynsym').iter_symbols():
-            if s['st_value']:
-                self.syms[s.name] = s['st_value']
-                if s['st_info']['type'] == 'STT_FUNC':
-                    self.fstarts[s['st_value']] = s.name
-        uc = self.uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
-        loads = [g for g in self.elf.iter_segments() if g['p_type'] == 'PT_LOAD']
-        uc.mem_map(0, max(_align(g['p_vaddr'] + g['p_memsz']) for g in loads))
-        for g in loads:
-            uc.mem_write(g['p_vaddr'], g.data())
-        dynsym = self.elf.get_section_by_name('.dynsym')
-        self.imports = {}
-        uc.mem_map(STUB_BASE, 0x100000)
-        for sec in self.elf.iter_sections():
-            if not isinstance(sec, RelocationSection):
-                continue
-            for r in sec.iter_relocations():
-                add = r['r_addend'] if r.is_RELA() else 0
-                if r['r_info_type'] == 1027:          # R_AARCH64_RELATIVE
-                    val = add
-                else:
-                    sym = dynsym.get_symbol(r['r_info_sym'])
-                    if sym['st_value']:
-                        val = sym['st_value'] + add
-                    else:
-                        slot = self.imports.setdefault(sym.name, STUB_BASE + 8 * len(self.imports))
-                        val = slot + add
-                uc.mem_write(r['r_offset'], struct.pack('<Q', val))
-        uc.mem_write(STUB_BASE, bytes.fromhex('000080d2c0035fd6') * max(1, len(self.imports)))
-        self.stub_names = {v: k for k, v in self.imports.items()}
-        uc.mem_map(HEAP, 0x400000)
-        uc.mem_map(STACK, STACK_SZ)
-        uc.mem_map(RET_SENTINEL, PAGE)
-        self.native = tuple(native)
-        self.retval = {}
-        self.calls = []
+        super().__init__(so_path, native=native)
         self.bse = self.syms['_ZN11BattleClass16BattleScriptExecEv']
-        uc.hook_add(UC_HOOK_CODE, self._hook)
-        self._fh.close()
 
-    def _hook(self, uc, addr, size, _):
-        if addr in self.fstarts and addr != self.bse:
-            name = self.fstarts[addr]
-            if any(n in name for n in self.native):
-                return
-        elif STUB_BASE <= addr < STUB_BASE + 0x100000:
-            name = self.stub_names.get(addr, '?')
-        else:
-            return
-        args = [uc.reg_read(r) for r in (UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2,
-                                         UC_ARM64_REG_X3, UC_ARM64_REG_X4)]
-        self.calls.append((name, args))
-        rv = self.retval.get(name, 0)
-        if callable(rv):
-            rv = rv(args)
-        uc.reg_write(UC_ARM64_REG_X0, rv & 0xFFFFFFFFFFFFFFFF)
-        uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
-
-    # memory helpers
-    def w32(self, a, v): self.uc.mem_write(a, struct.pack('<I', v & 0xFFFFFFFF))
-    def w64(self, a, v): self.uc.mem_write(a, struct.pack('<Q', v))
-    def r32(self, a, signed=False):
-        return struct.unpack('<i' if signed else '<I', self.uc.mem_read(a, 4))[0]
-    def r8(self, a): return self.uc.mem_read(a, 1)[0]
     def actor(self, slot): return self.BC + 0x1a8 + slot * 0x840
 
     def reset(self, script, pc, mode=4, party=1, actors=((0, 0, 0), (5, 1, 1)),
@@ -176,14 +89,11 @@ class Oracle:
         self.calls = []
 
     def run(self, max_ins=500000):
-        uc = self.uc
-        uc.reg_write(UC_ARM64_REG_SP, STACK + STACK_SZ - 0x1000)
-        uc.reg_write(UC_ARM64_REG_X0, self.BC)
-        uc.reg_write(UC_ARM64_REG_X30, RET_SENTINEL)
-        uc.reg_write(UC_ARM64_REG_TPIDR_EL0, STACK)
-        uc.emu_start(self.bse, RET_SENTINEL, count=max_ins)
+        calls = self.calls
+        ret = self.call(self.bse, self.BC, max_ins=max_ins)
+        self.calls = calls + self.calls
         top = self.r32(self.BC + 0x81c0, signed=True)
-        return {'ret': uc.reg_read(UC_ARM64_REG_X0) & 0xFFFFFFFF, 'top': top,
+        return {'ret': ret & 0xFFFFFFFF, 'top': top,
                 'pc': self.r32(self.BC + 0x81cc + 0x14, signed=True),
                 'selected': self.r32(self.BC + 0x81cc + 0x10, signed=True),
                 'waits': self.r32(self.BC + 0x7df4)}

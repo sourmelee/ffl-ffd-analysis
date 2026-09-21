@@ -36,22 +36,32 @@ def parse_command_abilities_android(boot: bytes):
 #   body[6]  cost_type     struct+0x18  1/2 = spell costs MP.
 #   body[7]  mp_cost       struct+0x19  base MP — CONFIRMED: the value
 #                          GetMagicUseLostValue (@90534) returns as the cost.
-#   body[16] effect_cat    struct+0x24  1 = HP damage, 2 = HP recovery,
-#                          5..8 = status (SetMagicStatus @95336).
+#   body[15] effect_kind   struct+0x22  1 HP, 2 MP, 3 battlefield parameter,
+#                          4 element-shift barrier, 5 battlefield element
+#                          (SetMagicDamage, docs/formats/battle_resolution.md).
+#   body[16] effect_cat    struct+0x24  the effect MODE: 1 damage, 2 recovery
+#                          (undead reversed), 3 set HP/MP to |value|, 4 caster-side;
+#                          5..8 = barrier type for effect_kind 4 (weak/half/null/absorb).
+#                          (Corrected 2026-09-21: 5..8 are not status modes.)
 #   body[18] formula       struct+0x28  damage-formula selector
 #                          (CalcMagicDmg switch @93146: 1/2 = magic-stat
 #                          INT/MND, 3/4/5 = stat-derived, 6 = fixed, 7 = random,
 #                          8 = weapon-based).
 #   body[19] power         struct+0x2a  potency — CONFIRMED: iVar21 in CalcMagicDmg.
 #   body[20] factor        struct+0x2c  secondary multiplier (CalcMagicDmg).
-#   body[31] element       struct+0x3d  element mask fed to CalcElementPoint
-#                          (1=Fire 2=Ice 4=Thunder 16=Holy ...).
+#   body[31] element       struct+0x3d  element mask fed to CalcElementPoint:
+#                          1 Fire, 2 Ice, 4 Thunder, 8 Dark, 16 Holy, 32 Wind,
+#                          64 Earth, 128 Water (HIGH 2026-09-21 — every retail
+#                          Aero/Quake/Dark/Water-family spell; the old 8=Wind /
+#                          32=Poison labels were wrong).
+# Full ARM-probed body map: docs/formats/battle_resolution.md §3.2 and
+# ffd.battle.actor.Magic.from_body.
 # Verified by reconstructing the full table: every named spell's MP/power/element
 # matches canonical FF values (Fire/Fira/Firaga = 5/10/32 MP, pow 14/40/90; the
 # Cure->Curaga heal tiers; correct elements and summon affinities).
 
-_ELEMENT_NAMES = {0: "", 1: "Fire", 2: "Ice", 4: "Thunder", 8: "Wind",
-                  16: "Holy", 32: "Poison", 64: "Earth", 128: "Water"}
+_ELEMENT_NAMES = {0: "", 1: "Fire", 2: "Ice", 4: "Thunder", 8: "Dark",
+                  16: "Holy", 32: "Wind", 64: "Earth", 128: "Water"}
 
 
 # effect_cat -> coarse kind used by the engine bake (0 damage / 1 heal / 2 status)
@@ -79,4 +89,16 @@ def decode_magic_body(body: bytes) -> dict:
         "element":    el,
         "element_name": _ELEMENT_NAMES.get(el, f"?{el}"),
         "kind":       _magic_kind(body[16]),
+        # --- 2026-09-21 battle-resolution fields (HIGH, ARM loader probe) ---
+        "hit":         body[8],
+        "effect_kind": body[15],
+        "hp_basis":    body[17],
+        "field_mask":  body[21],
+        "timed_mask":  int.from_bytes(body[22:26], "big") if len(body) >= 26 else 0,
+        "timed_time":  body[26] if len(body) > 26 else 0,
+        "special":     body[27] if len(body) > 27 else 0,
+        "script":      int.from_bytes(body[28:30], "big") if len(body) >= 30 else 0,
+        "status_mode": body[32] if len(body) > 32 else 0,
+        "status_mask": int.from_bytes(body[33:35], "big") if len(body) >= 35 else 0,
+        "flags":       int.from_bytes(body[35:37], "big") if len(body) >= 37 else 0,
     }

@@ -1,6 +1,6 @@
 # Toolkit Testing Strategy
 
-*Audit 2026-06-10. Current state: no automated tests (README acknowledges this). QA = eyeball-verification by Jack + cross-platform byte comparisons done ad hoc in sessions.*
+*Audit 2026-06-10; updated 2026-09-21, 2026-09-22 (`test_commands.py`: command menu / Memorandom / Recollect, vectors `tests/fixtures/command_oracle_vectors.json`; `test_shops.py`: money / bag / shops, vectors `tests/fixtures/shop_oracle_vectors.json`, retail census tier needs `FFD_OBB`). Automated tests now exist for the decoded battle/progression systems (`python -m unittest discover -s tests` from Python/: `test_bsc.py`, `test_job_progression.py`, `test_battle.py`, `test_commands.py`, `test_shops.py`), each with synthetic / vector / retail / oracle tiers. The **ARM oracle** (`tools/arm_harness.py`, `docs/development/arm_oracle.md`) is the standard verification step for any isolatable FFD routine. Everything else is still eyeball-verified.*
 
 ## What implicitly tests the toolkit today
 

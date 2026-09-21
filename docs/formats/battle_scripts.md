@@ -251,7 +251,7 @@ Semantics confidence in the last column.
 | 69 | CLEAR_COMMAND | — | clear command/guard, re-init ATB wait | MEDIUM |
 | 6E | ATTACK | u8 sub, u8 flag, u8 p3, u8 ind, s16 power … | §6.2 | HIGH (shapes) / MEDIUM (math consumers) |
 | 6F / 70 | POWER / RESET | u8 ind, s16 % / — | action power % `BTLACT+0xa8` (default 100) | HIGH |
-| 71 / 72 | ATTACK_MODS / CLEAR | u8, u8, s16 status / — | `+0xac`, `+0xb0`, attack-status bits for the next action | MEDIUM |
+| 71 / 72 | ATTACK_MODS / CLEAR | u8, u8, s16 status / — | `+0xac` element override, `+0xb0` race-killer override, `BSC_SetAttackStatus` bits for the next action (bit meanings: `battle_resolution.md` §2.7) | HIGH (2026-09-21) |
 | D2 | PAL_FADE | u8 sel, u8 color, u8, u8, u8 | `BSC_SetPaletteFade` | MEDIUM |
 | DC / DD | SHOW / HIDE | u8 selector | draw flag on / off | HIGH |
 | E6 | ACTOR_ORDER | u8 | obj+0x160 | LOW |
@@ -377,15 +377,22 @@ not engine C — the battle-fidelity work must read them:
 ## 10. Open questions
 
 * Exact meanings of `EVENT_PARAM` (0x66), `ACTOR_EVENT` (0x1d), `ACTOR_ORDER`
-  (0xe6), F3/F5/F6/F7, `ATTACK_MODS` bytes `+0xac`/`+0xb0`.
-* Status-word bit names (`+0xb4` 0x40/0x80 = KO/stone family, 0x200 Berserk,
-  0x400 Confuse are MEDIUM; the rest open).
+  (0xe6), F3/F5/F6/F7. ~~`ATTACK_MODS` bytes `+0xac`/`+0xb0`~~ resolved
+  2026-09-21: element / race-killer overrides.
+* ~~Status-word bit names~~ **resolved 2026-09-21** (HIGH): 0x1 Poison, 0x2 Venom,
+  0x4 Blind, 0x8 Silence, 0x10 Mini, 0x20 Toad, **0x40 Stone, 0x80 KO**, 0x100
+  Petrifying, 0x200 Berserk, 0x400 Confuse, 0x800 Sleep, 0x1000 Paralyze,
+  0x2000 Float, 0x4000 Curse — `battle_resolution.md` §2.4 (state/act/result
+  words in §2.6–2.8).
 * Effect ids (0x1B) ↔ `btlefc_sp.dat` entries.
 * Player auto-scripts: what `BTLACT+0x18` holds for players
   (`CheckPlayerAutoCommand`).
-* `ATTACK_MODS`/`BSC_SetAttackStatus` bit meanings (e.g. Jump's `status=5`),
-  `param[275]` (steal modifier) provenance, item data `+0x38` (Throw power)
-  body offset.
+* ~~`BSC_SetAttackStatus` bit meanings~~ **resolved 2026-09-21**: bit0 sure hit,
+  1 ignore defence, 2 no row penalty, 3 MP damage, 4 heal, 5 drain, 6 may crit,
+  7 weapon on-hit status, 8 ground attack, 9 misses Float, 10 weapon specials,
+  11 override element only, 12 no crit — so Jump's `status=5` = sure hit + no
+  row penalty (`battle_resolution.md` §2.7). Item `+0x38` = body[32] (Throw
+  power = the weapon's ATK). Still open: `param[275]` (steal modifier) provenance.
 
 ## 12. Implementing the VM in an engine (FFSmith / FFSeraph) — spec for coders
 

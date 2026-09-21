@@ -54,6 +54,8 @@ Python/
 │   ├── animation/            # field_anm.dat parser
 │   ├── formats/              # form.bin (enemy formations)
 │   ├── bsc/                  # bsc.dat battle-script VM: container, opcodes, disassembler, reference VM
+│   ├── battle/               # battle resolution models (hit, damage, status, apply, targeting, actor setup, command menu / Memorandom / Memory)
+│   ├── shops/                # op 0x4f shops, money, bag, buy/sell rules (ARM-verified models)
 │   ├── events/               # Event-script opcodes + per-platform extractors
 │   ├── cross_ref/            # Cross-reference tab (enemy ↔ sprite ↔ formation)
 │   ├── files_io/             # Files + Extract tabs
@@ -62,9 +64,13 @@ Python/
 │   ├── boot_data_analyze.py
 │   ├── seed_mc_overrides_from_engine.py
 │   ├── regenerate_cpk_to_mc.py
+│   ├── arm_harness.py        # reusable Unicorn ARM64 harness for running original routines (optional deps)
+│   ├── battle_oracle.py      # runs the original ARM64 battle-resolution routines + loader probes (optional deps)
 │   ├── bsc_disasm.py         # battle-script disassembler / corpus validator
+│   ├── command_oracle.py     # runs the original command-menu / Memorandom / Memory routines (optional deps)
 │   ├── bsc_oracle.py         # runs the original ARM64 BattleScriptExec (optional deps)
 │   ├── job_progression.py    # job learn tables / ability sources / --validate
+│   ├── shop_oracle.py        # runs the original money / bag / shop routines (optional deps)
 │   └── job_oracle.py         # runs the original ARM64 AddAp/SetJobStatus/ability routines (optional deps)
 ├── tests/                    # unittest suite (skips tiers whose local inputs are absent)
 └── data/                     # Sidecar JSONs (cpk_to_mc, mc_overrides,
@@ -135,7 +141,7 @@ Endian-aware integer readers (`be_u8`, `be_s8`, `be_u16`, `be_u32`, `le_u16`, `l
 - `KNOWN_DAT_FILES` — every `.dat`/`.bin` filename that may appear inside a scratchpad.
 - `CPK_NAMES`, `MPK_NAMES` — `cpk0..9.dat` / `mpk0..9.dat`.
 - `CHARA_TABLE` — `(chara_set_index, japanese_name, romaji_name, chpk_entry, palette_index)` for every playable character.
-- `ELEMENTS`, `STATUSES` — element/status bit labels.
+- `ELEMENTS`, `STATUSES`, `TIMED_STATUSES` — element / status-word / timed-status bit labels (corrected 2026-09-21 from retail data + the battle code: bit 3 of the element byte is Dark and bit 5 Wind; the status word is Poison, Venom, Blind, Silence, Mini, Toad, Stone, KO, …).
 
 ### `gui_stub.py`
 Imports `tkinter` and `PIL.ImageTk` defensively, exposing `HAS_GUI` / `HAS_TK` / `HAS_IMAGETK` booleans and re-exporting Tk modules. Means `import ffd` works on a headless box; only `FFDApp().mainloop()` actually requires Tk.
@@ -189,10 +195,10 @@ Section labels for both platforms:
 `parse_mpk_index_mobile` / `parse_cpk_index_mobile` walk the variable-width pack indexes embedded in mobile `boot_data.dat`. `parse_android_tileset_lookup` reads the selector→mc_id map from the Android boot data. `flat_pack_index` flattens nested pack tables. `load_mobile_tileset` and `MobileTilesetResolver` provide a high-level "give me the right tile sheet for cpk entry X" API.
 
 ### `monsters/parser.py`
-`parse_enemies_mobile(boot)` — BE section 12 primary, falls back to section 16. `parse_monsters_android(boot)` — LE section 9 via the namedesc decoder. `parse_enemy_names_android` reads the bestiary name list. `parse_bem(data)` reads `bem.dat` (mobile), a flat array of length-prefixed Shift-JIS strings used for ability/monster name lookups.
+`parse_enemies_mobile(boot)` — BE section 12 primary, falls back to section 16. `parse_monsters_android(boot)` — LE section 9 via the namedesc decoder. `parse_enemy_names_android` reads the bestiary name list. `decode_monster_body` now names the whole combat block (DEF body[18], **evade body[19], MDEF body[20]**, MEVA, taken %, SPD range, INT/MND, race, elements, status/timed immunities, auto statuses, hand items). `parse_bem(data)` reads `bem.dat` (mobile), a flat array of length-prefixed Shift-JIS strings used for ability/monster name lookups.
 
 ### `items/parser.py`
-`parse_items_mobile` — BE section 4: name + desc + item_type + equip_type + price (BE u32) + atk/df/mag/… + element/status bitmasks. `parse_items_android` — LE section 5 via namedesc.
+`parse_items_mobile` — BE section 4: name + desc + item_type + equip_type + price (BE u32) + atk/df/mag/… + element/status bitmasks. `parse_items_android` — LE section 5 via namedesc. `decode_item_body` exposes the full ARM-probed body map (2026-09-21): `use_magic` (the spell an item casts), `item_power`, `target_class`, flags, element/weakness, resist words, status mask, race, auto statuses, ATK/DEF, hit/EVA, MDEF, MEVA, stat bonuses, modifier, job mask — the old exploratory keys (`weight`, `hp_bonus`, `use_effect`, …) were wrong and are gone.
 
 ### `jobs/parser.py`
 `parse_jobs_mobile` — BE section 5 (TOC byte 20); `parse_jobs_android` — LE section 6. `decode_job_body` flattens the whole 126-byte body (side mask, equip-type mask, growth %, equip class, base slots, innate abilities, the 20-entry AP learn table, menu order, flags).
@@ -205,6 +211,11 @@ All three are Android-only and use the same namedesc decoder, differing only in 
 - `parse_magic_android` — toc 0x08, body 54 (same layout as items).
 - `parse_passive_abilities_android` — toc 0x0c, body 24.
 - `parse_command_abilities_android` — toc 0x10, body 25.
+
+`decode_magic_body` also returns the battle fields (`hit`, `effect_kind`, `timed_mask`, `timed_time`, `special`, `status_mode`, `status_mask`, `flags`, …); element names corrected (8 = Dark, 32 = Wind).
+
+### `battle/`
+Executable reference of FFD battle resolution (spec: `docs/formats/battle_resolution.md`). `actor.py` — byte-image structs `Btlact` / `Member` / `Item` / `Magic` / `Monster` with named fields, `Item/Magic/Monster.from_body` (loader-probed), the `BTLACT_CATALOG` field table with per-field confidence, bit-name tables, the `Battle` context and `Rng`. `physical.py` — element/race/revision, hit, critical, damage, back row, on-hit status, swing application, damage clamps, targeting (`set_target`, `set_random_target`). `magic.py` — GetCharacterParam, IsMagicHit, SetUseWeaponParam, CalcMagicDmg (formulas 1–8), HP/MP application, CalcAddStatus/CalcMagicStatus, SetMagicDamage. `status.py` — SetMagicStatus (18 timed statuses), AddStatus, ClsStatus, CalcMyTimer, AddSlowlyStone, ReflectionDamageOne. `derive.py` — SetMemberEquipStatus (battle part), SetMemberStatus, SetBtlEquipParam, SetBtlEnemyParam, BTLACT::Init defaults, SetBtlPlayerParam. `commands.py` — the battle command menu (SetBtlPlayerAbility incl. **Memorandom**, IsAbilityUse, CheckBattleMenuCommand, StartSelectCommand), command sub-lists (MakeListToCommand), IsMagicLearn / IsAbilityLearn with the boot §10 Spellblade links (`parse_magic_links`), and the Recollect **Memory** stat pool (SetMemory/GetMemory/CheckMemory, the Memory screen's UpdateMemoryParam, event 0x7b's SetPartyMemoryParam); `GameState` / `MenuState` / `Ability` / `Command` byte images. `vectors.py` — vector encoding/replay (`replay`, `replay_equip`, `replay_game`). Every routine is ARM-verified byte-for-byte.
 
 ### `characters/parser.py`
 `parse_chara_set(data)` decodes `chara_set.dat`: per-character record with `chpk` sprite entry, palette indices, and an embedded equipment list. Pairs with `constants.CHARA_TABLE` for canonical romaji names.
@@ -261,6 +272,21 @@ Battle-script disassembler. `--id N` (bank 0 = monster id), `--bank 1 --id N`, `
 
 ### `tools/bsc_oracle.py`
 Independent verification: loads **your own** `libjniproxy.so` into a Unicorn ARM64 emulator and runs the original `BattleClass::BattleScriptExec`. `lengths` checks every opcode/sub-op length (270 shapes); `diff` runs the reference VM against the machine code (4,008 cases). Needs `pip install unicorn pyelftools`; nothing from the binary is stored.
+
+### `tools/arm_harness.py`
+The reusable Unicorn harness behind all five oracles: maps the `.so`, applies relocations, runs one routine with chosen callees native and the rest as logged stubs, deterministic `GetRand`. How-to and gotchas: `docs/development/arm_oracle.md`.
+
+### `tools/battle_oracle.py`
+Runs the original battle routines against `ffd.battle`: `probe-loaders` (every item/magic/monster body byte → struct offset), `diff [--n N] [--cases …]` (31 routine families incl. SetMemberEquipStatus, SetBtlEnemyParam and random targeting; byte-exact comparison of actors, return value, RNG draws and out-of-scope call order), `export-vectors` (regenerates `tests/fixtures/battle_oracle_vectors.json`, synthetic data only). Needs `pip install unicorn pyelftools`.
+
+### `tools/command_oracle.py`
+Runs the original command-menu / Memorandom / Memory routines against `ffd.battle.commands` (`diff [--n N] [--cases …]`, 10 routine families; `export-vectors` regenerates `tests/fixtures/command_oracle_vectors.json`, synthetic data only). Built on `battle_oracle.BattleOracle`. Needs `pip install unicorn pyelftools`.
+
+### `shops/`
+Shops, money and the bag (spec: `docs/formats/shops.md`). `parser.py` — `parse_shop_block` (event op 0x4f: type, title message id, up to 64 ids) and `iter_shops(files)` (census over your OBB's event packs; `python -m ffd.shops.parser --obb DIR [--boot boot_data.dat]` lists every shop with names and prices; nothing is stored). `model.py` — `Economy` / `ShopMenu`, money per side (99,999,999 cap), `add_item` (stacks of 99, type-0x19 items never stored), `sell_price` / `sellable`, the sell list, `script_shop`, `shop_item_num`, and the buy / sell screen steps. `vectors.py` — vector replay. ARM-verified byte-for-byte.
+
+### `tools/shop_oracle.py`
+Runs the original money / bag / shop routines against `ffd.shops.model` (`diff`, 12 routine families; `export-vectors` writes `tests/fixtures/shop_oracle_vectors.json`, synthetic data only). Needs `pip install unicorn pyelftools`.
 
 ### `tools/job_progression.py`
 Dumps job learn tables with localized names (`--boot boot_data.dat [--msd system_message.msd] [--job N]`), `--abilities` (who teaches / has each ability and the command it grants), `--json`, and `--validate` (15 corpus invariants: AP jobs = 2..18, thresholds > 0, kinds ⊆ {0,1,2,3}, ids inside their tables, slot gains at Lv10/19, no ability taught twice…).
@@ -389,7 +415,7 @@ A 2026-06-10 repository audit produced an authoritative documentation tree under
 - **The Android map parser is at 73% strict match.** The remaining 27% are mostly "engine says no tileset" (renderer correctly falls back) plus a small tail of disagreements that need eyeball verification before promoting either interpretation.
 - **ICP is still partially undecoded.** The current `decode_icp` ports Colmines92's logic and produces the right output for most files, but there's a long tail of variant prefixes whose semantics aren't pinned down. See `MEMORY.md` (`ffd_obb_container_formats.md`).
 - **Only 6 of the 14 mobile chapters have been scratchpad-dumped** so far (Ch1, Ch3, Ch4, Ch5, GladiatorHall, Online). The rest are considered lost media until a dump appears.
-- **Automated tests are just starting.** `python -m unittest discover -s tests` (from `Python/`) runs the `bsc` suite: synthetic fixtures always, retail invariants when `../Android/raw_obb/bsc.dat` exists, and ARM64-oracle checks when `unicorn`/`pyelftools` and your `libjniproxy.so` are present (override paths with `FFD_BSC`, `FFD_FORM`, `FFD_LIBJNIPROXY`). Everything else is still eyeball-verified.
+- **Automated tests cover the decoded battle/progression systems.** `python -m unittest discover -s tests` (from `Python/`) runs the `bsc`, job-progression, battle-resolution, command-menu and shop suites: synthetic fixtures and ARM-derived vectors always, retail invariants when `../Android/raw_obb/{bsc,boot_data}.dat` exist, and live ARM64-oracle checks when `unicorn`/`pyelftools` and your `libjniproxy.so` are present (override paths with `FFD_BSC`, `FFD_BOOT`, `FFD_FORM`, `FFD_LIBJNIPROXY`). Everything else is still eyeball-verified.
 
 ---
 

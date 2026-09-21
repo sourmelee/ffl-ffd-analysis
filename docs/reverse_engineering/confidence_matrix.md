@@ -1,6 +1,6 @@
 # Confidence Matrix
 
-*Audit 2026-06-10; battle-script and job-progression rows 2026-09-21. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
+*Audit 2026-06-10; battle-script, job-progression and battle-resolution rows 2026-09-21; command-menu / Memorandom / Recollect and shops rows 2026-09-22. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
 
 | Area | Decode | Toolkit impl | Engine impl | Verified how |
 |---|---|---|---|---|
@@ -20,7 +20,7 @@
 | Monster drops / steal / model (body[46..59]) | HIGH (2026-08-07) | HIGH (parser + Monsters tab) | — | LoadMonsterData 0x50 struct map; weights sum to 100 across all 645 records |
 | Battle rewards pipeline (EXP/gil/AP + drop roll) | HIGH (2026-08-07) | — | partial (FFSmith rewards) | AddEnemyDropData / BattleScaduleWin decompile chain |
 | Random-encounter roll | HIGH (2026-08-07) | HIGH (readable disassembly) | approximated | common event 262 decoded; byte-identical in all 15 chapter packs |
-| Item/job/magic **body fields** | job: HIGH (all 126 B, 2026-09-21); magic: HIGH for the listed fields; item: MEDIUM/partial | job: HIGH (`decode_job_body`, `JobRecord`) | heuristic consumers | job: LoadJobData + consumers + retail validate 15/15; others only where listed in formats/ |
+| Item/job/magic **body fields** | job: HIGH (all 126 B, 2026-09-21); magic + item + monster: HIGH (every byte, ARM loader probe 2026-09-21; a few fields unnamed) | job: HIGH (`decode_job_body`, `JobRecord`) | heuristic consumers | job: LoadJobData + consumers + retail validate 15/15; others only where listed in formats/ |
 | Ability ("passive", 113) + command (50) bodies | HIGH (fields in `job_progression.md` §1.2–1.3), MEDIUM (status/weapon mask bit names) | HIGH (`AbilityDef`, `CommandDef`) | FFSeraph partial (PASSIVES/ABILITY_SLOTS) | loaders + ARM-run consumers |
 | AP reward → AddAp → job levels / learn table / caps / JP | HIGH (2026-09-21) | HIGH (`ffd/jobs/progression.py`) | — | **ARM oracle**: AddAp + IsMemberAddApEnable 480-vector suite, 150 retail-table cases, 170 level-0→20 walks |
 | Slot capacity, job-level stat bonus (SetJobStatus core) | HIGH (2026-09-21) | HIGH | — (FFSmith derive = zero job level) | **ARM oracle** (SetJobStatus native, callees stubbed) |
@@ -43,12 +43,19 @@
 | snd.dat MFi | HIGH (container), — (trac) | HIGH | n/a | valid .mld exports |
 | Android OGG/bgm_loop/map BGM | HIGH | HIGH | HIGH | audible per-map BGM |
 | form.bin formations | HIGH | HIGH | — | offset-table walk |
-| BTLACT struct map | HIGH | n/a | partial consumer | SetMemberStatus/Calc reads |
-| Damage formula core | HIGH | n/a | HIGH (core) MEDIUM (modifiers absent) | formula reproduces scaling |
+| BTLACT struct map | HIGH (2026-09-21; stat/EVA/MDEF slots corrected) | HIGH (`ffd.battle.actor.BTLACT_CATALOG`) | partial consumer | **ARM** write chain (loaders, SetMemberStatus, SetMemberEquipStatus, SetBtlEnemyParam) + readers |
+| Physical resolution (hit, crit, damage, element, race, revision, back row, swing apply, on-hit status) | HIGH (2026-09-21) | HIGH (`ffd/battle/physical.py`) | core only (FFSmith) | **ARM oracle**, 3 000 cases per routine, byte-exact incl. RNG draws |
+| Magic / ability / item resolution (hit, formulas 1–8, HP/MP modes, drain, status modes, timed statuses, Runic) | HIGH (2026-09-21) | HIGH (`ffd/battle/magic.py`) | — | **ARM oracle** as above |
+| Status system (status word, 18 timed statuses, AddStatus/ClsStatus/SetMagicStatus, commit/apply) | HIGH mechanics; MEDIUM names for status bit15, timed 14/15, some state bits | HIGH (`ffd/battle/status.py`) | — | **ARM oracle** + retail add/cure data |
+| Target selection (eligibility, random pick weights) / class switch / cover / reflect | HIGH / MEDIUM / MEDIUM / MEDIUM | HIGH / docs | — | ARM SetRandomTarget+SetTarget; decompile for the rest |
+| Death / revival / counter flow | MEDIUM (sequence), HIGH (apply step) | docs + `reflection_damage_one` | — | ReflectionDamageOne ARM; CheckCounter/DamageActionExec decompile |
+| Member / enemy battle-parameter derivation (SetMemberEquipStatus battle part, SetMemberStatus, SetBtlEquipParam, SetBtlEnemyParam, BTLACT::Init) | HIGH (2026-09-21) | HIGH (`ffd/battle/derive.py`) | — | **ARM oracle** (24 exported vectors for SetMemberEquipStatus) |
 | `bsc.dat` container + battle-script VM (lengths, flow, flags/values, compares, CALC, random choice) | HIGH (2026-09-21) | HIGH (`ffd/bsc`, disasm + reference VM) | — (FFSmith random attack placeholder; FFSeraph partial subset) | **ARM oracle**: original `BattleScriptExec` under Unicorn, 270/270 shapes + 4,008 differential cases; 840 retail records |
 | Enemy AI selection | HIGH (2026-09-21) | HIGH (disasm) | LOW placeholder | script id = monster id (`SetBtlEnemyParam`); Goblin / Magic Pot / prologue behave as known |
 | ATB scheduler | MEDIUM (call order + gauge shape) | — | LOW placeholder (fixed SPD) | `BattleScaduleMain` walk-through |
-| Item use-effect link + heal amount | HIGH (link) / MEDIUM (amount) | docs only | approximated (desc text) | 5/5 potion/ether descriptions = power × factor |
+| Item use-effect link + heal amount | HIGH / HIGH (2026-09-21) | HIGH (`decode_item_body.use_magic` + `ffd.battle`) | approximated (desc text) | ARM CalcMagicDmg/CalcMagicHpDamage + retail: Potion 100 … Dry Ether 150 |
+| Battle command menu, Memorandom, command sub-lists, Recollect Memory pool | HIGH (2026-09-22) | HIGH (`ffd/battle/commands.py`) | — | **ARM oracle** `tools/command_oracle.py`: 10 routine families byte-exact at 1 500 states each, mutation-tested; retail command/ability/job/item tables; static Memory census. MEDIUM: Memory-screen press rules, ClearCommand mask, member +0xac writer (none found) |
+| Shops, money, bag (buy / sell rules, op 0x4f) | HIGH (2026-09-22) | HIGH (`ffd/shops/`) | — | **ARM oracle** `tools/shop_oracle.py`: 12 routine families byte-exact at 1 500 states, mutation-tested; static census of 190 op-0x4f blocks (104 shops); retail item/magic prices. MEDIUM: item flags bit3/bit4 names (code + distribution) |
 | Original save.bin | — | — | n/a | open |
 | FSAV/SST (engine-own) | n/a | n/a | HIGH | round-trips + independent parser |
 | cpk→mc mapping | empirical | HIGH (tooling) | n/a | SAD + human overrides |

@@ -58,8 +58,18 @@ CHARA_TABLE = [
     (19, "エドアルド",   "Eduardo (2)",  24, 12),
 ]
 
-ELEMENTS = ["Fire", "Ice", "Lightning", "Wind",
-            "Earth", "Water", "Holy", "Dark"]
-STATUSES = ["Poison", "Blind", "Sleep", "Paralysis",
-            "Confuse", "Silence", "Mini", "Toad",
-            "Petrify", "Death", "Berserk", "Float"]
+# Element bit j (HIGH, 2026-09-21: retail spell/armour data + CalcElementPoint;
+# docs/formats/battle_resolution.md §2.3).  Bit 8 (0x100) on a weapon = drain.
+ELEMENTS = ["Fire", "Ice", "Thunder", "Dark",
+            "Holy", "Wind", "Earth", "Water"]
+# Status-word (BTLACT +0xb4) bit j (HIGH, 2026-09-21: retail add/cure spells and
+# items + AddStatus/ClsStatus side effects; battle_resolution.md §2.4).
+STATUSES = ["Poison", "Venom", "Blind", "Silence",
+            "Mini", "Toad", "Stone", "KO",
+            "Petrifying", "Berserk", "Confuse", "Sleep",
+            "Paralyze", "Float", "Curse", "Status15"]
+# Timed-status bit j (magic body[22..25], item/monster auto-status; SetMagicStatus).
+TIMED_STATUSES = ["Float", "Haste", "Slow", "Stop", "Regen", "Sap",
+                  "Attack Up", "Attack Down", "Protect", "Defense Down",
+                  "Shell", "Magic Def Down", "Image", "Reflect",
+                  "Timed14", "Timed15", "ATB Reset", "Doom"]

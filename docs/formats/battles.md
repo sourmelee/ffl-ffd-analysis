@@ -1,11 +1,11 @@
 # Format: Battle Data
 
-*Audit 2026-06-10; battle scripts added 2026-09-21. Parsers: `ffd/monsters/parser.py`, `ffd/formats/form_bin.py`, boot §8 growth (baked via `ffsmith_bake._bake_menu_data`). Struct map: `Engine/docs/BTLACT_MAP.md` (keep that file — it's the canonical BTLACT spec).*
+*Audit 2026-06-10; battle scripts added 2026-09-21; **battle resolution 2026-09-21**. Parsers: `ffd/monsters/parser.py`, `ffd/formats/form_bin.py`, boot §8 growth (baked via `ffsmith_bake._bake_menu_data`). **Canonical BTLACT map and the whole hit/damage/status pipeline: `battle_resolution.md`** (ARM-verified; `Engine/docs/BTLACT_MAP.md` now points there).*
 
 ## Monster records — HIGH
 
 boot_data: Mobile **§8** (BE pointer; chapter-scoped, 0xff sentinels, 93 active in Ch1/Online), Android **§9** (LE pointer; 645 records). Record = pstr name + **64-byte body** (no desc); body multi-byte fields **BE on both** platforms. Goblin 62/64 bytes identical cross-platform.
-Decoded body fields (extended 2026-06-10 via `LoadMonsterData` c:151254 + `SetBtlEnemyParam` c:88427): **level = body[0]**; **HP = BE u32 @ body[2]** (enemy MP = HP/8); **EXP = BE u32 @ body[6]**; **gil = BE u32 @ body[10]**; AP = body[14]; **weapon-attack = body[15]**; body[16/17] → BTLACT 0x50/0x54 (unnamed/hit-count-class); **DEF = body[18]**; **MDEF = body[19]**; **evade = body[20]**; **magic-evade = body[21]**; body[22/23] → damage-taken multipliers (0x148/0x150); **attack-stat range = body[24..25]** (base + Rand(max−min+1)); body[26] → VIT/INT-class (0x44/0x48); body[27] flags (bit0 → BTLACT 0xb4|=0x2000 path, bits 1-2 → 0xa4); body[28] → 0x80/0x84; body[29..32] → element groups (0x70..0x7c); body[33..45] → BE16/byte run mapped to rec 0x2c..0x3b (semantics open); **body[46..59] closed 2026-08-07** — see "Drops / steal / model" below. The enemy's attack STAT (BTLACT+0x3c/0x40) is its **LEVEL**. Old `stat_b` was accidentally body[15] (right value); `stat_c` was NOT the real DEF — both replaced in the FMN2 bake.
+Decoded body fields (extended 2026-06-10 via `LoadMonsterData` c:151254 + `SetBtlEnemyParam` c:88427): **level = body[0]**; **HP = BE u32 @ body[2]** (enemy MP = HP/8); **EXP = BE u32 @ body[6]**; **gil = BE u32 @ body[10]**; AP = body[14]; **weapon-attack = body[15]**; body[16] → BTLACT 0x50 power factor (`<<6`), body[17] → 0x54 **hit %**; **DEF = body[18]**; **evade = body[19]**; **MDEF = body[20]**; **magic-evade = body[21]** (**corrected 2026-09-21** — body[19]/[20] were listed the other way round; ARM-verified, contradictions #19); body[22/23] → physical / magic damage-taken % (0x148/0x150); **SPD range = body[24..25]** (base + Rand(max−min+1) → 0x68); body[26] → INT and MND (0x44/0x48); body[27] flags (bit0 → result 0x2000 = no back-row penalty, bits 1-2 → 0xa4 airborne); body[28] race (0x80/0x84); body[29..32] → weak/half/null/absorb (0x70..0x7c); body[33..34] on-hit status, [35] chance, [36..37] status immunity, [38..41] timed-status immunity, [42..45] auto timed statuses (all HIGH 2026-09-21, `battle_resolution.md` §3.3); body[60..63] = hand item ids (SetBtlEquipParam); **body[46..59] closed 2026-08-07** — see "Drops / steal / model" below. The enemy's attack STAT (BTLACT+0x3c/0x40) is its **LEVEL**. Old `stat_b` was accidentally body[15] (right value); `stat_c` was NOT the real DEF — both replaced in the FMN2 bake.
 History: README/older code claimed Mobile monsters in §12 — §12 is the tileset preload pack table; §8 located empirically by Goblin byte-signature search (2026-05-22).
 
 ## Drops / steal / battle model — HIGH (decoded 2026-08-07)
@@ -121,7 +121,7 @@ Area data (`FieldClass::LoadEncountData` c:119077) is 7 bytes per record — `u1
 
 EXP threshold[i] = BE u32 @ `s8[0x10 + 9i]` (45/97/173/261…, 98 thresholds); per-level maxHP = BE u16 @ `s8[L*9+2]`, maxMP @ +4 (143 rows). Verified Sol L3→HP70, Aigis L10→HP199. **Hypothesis:** single global curve; per-job HP%/MP% multipliers exist in the original (`SetJobStatus`) but are undecoded.
 
-## BTLACT / damage formula — HIGH (struct map), MEDIUM (full pipeline)
+## BTLACT / damage formula — superseded 2026-09-21 by `battle_resolution.md` (HIGH, ARM-verified). The sketch below is kept for history; it omits the attack factor, criticals ×1.5, VIT, element/race, revision and back-row terms.
 
 `BattleClass::SetMemberStatus` (c:83626) / `SetBtlPlayerParam` (c:88079) / `SetBtlEquipParam` (c:83685) populate the BTLACT actor struct; `CalcPhysicAttackDmg` (c:91987) core:
 `damage = MAX(0, W·64·H/32 + Rand(max(0x80, W·64/20)) − D·64) × modifiers × MAX(0x40,(3A+L)·4) >> 12`.

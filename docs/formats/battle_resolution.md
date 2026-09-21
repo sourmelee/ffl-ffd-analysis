@@ -1,0 +1,458 @@
+# Behaviour: battle action resolution (hit, damage, status, death, counter)
+
+*Decoded 2026-09-21 (toolkit 0.9.4; §10 command menu / Memorandom / Recollect 2026-09-22, 0.9.5). Executable model: `ffd/battle/` (`actor.py` structs + field catalog, `physical.py`, `magic.py`, `status.py`, `derive.py`, `commands.py`). ARM oracle: `tools/battle_oracle.py` on the reusable `tools/arm_harness.py` (see `docs/development/arm_oracle.md`). Tests: `tests/test_battle.py` (+ `tests/fixtures/battle_oracle_vectors.json`: 332 routine vectors, 24 SetMemberEquipStatus vectors and 18 loader vectors — synthetic inputs, outputs of the original ARM code, no game data).*
+
+This is the implementation spec for FFSmith / FFSeraph. It covers the chain
+
+```
+command record / BSC ATTACK op ─► act/state flag words ─► target list (class, random pick, cover, reflect)
+   ─► per target: hit roll ─► damage formula (physical | magic formula 1-8) ─► element · race · status ·
+      side modifiers ─► PENDING deltas (+0xc8 HP, +0xd0 MP, +0xd8 remove, +0xe0 add, +0xe8 timed)
+   ─► DamageActionExec: pending → committed, result flags, counter eligibility
+   ─► ReflectionDamageOne: HP/MP applied, ClsStatus, AddStatus, SetMagicStatus, barrier, death/revival
+   ─► CheckCounter: player counter % (50 % damage) / enemy on-hit BSC scripts
+```
+
+**Evidence key.** `fx:N` = line in `Decomp/Functions/libjniproxy_c.c`; VAs are ELF addresses in the verified `libjniproxy.so` (SHA-256 `4c6dec4c…93e`, Ghidra = VA + 0x100000). **ARM** = the original routine was executed under Unicorn and matches the Python model byte-for-byte on the whole actor image, the return value, the number of RNG draws and the sequence of calls into out-of-scope routines — 3 000 random states per routine during development, 40–60 per routine in the test suite, plus the exported vectors. **DATA** = checked on the full retail table (645 monsters, 640 items, 512 spells). Confidence: **HIGH / MEDIUM / LOW**.
+
+**The model is the spec.** Every formula below is a summary; where prose and `ffd/battle/*.py` disagree, the code (which the ARM agrees with) wins. All arithmetic is C `int`: `/` truncates toward zero, `>>` is arithmetic, products wrap at 32 bits. `Rand(n) = (rand() & 0x7fffffff) % n`, and `Rand(0) = 0` **without** consuming a draw.
+
+---
+
+## 1. Resolving the MDEF contradiction (HIGH, ARM + DATA)
+
+The physical hit roll reads BTLACT `+0x5c`. The old `Engine/docs/BTLACT_MAP.md` called `+0x5c` "magic defense" and `+0x60` "evade", and `battles.md` called monster `body[19]` MDEF and `body[20]` evade. **Both were wrong; the names, not the code, were at fault.** The full write → read chain:
+
+| stat | item body | item struct | MEMBER_STATUS | monster body → struct | BTLACT | read by |
+|---|---|---|---|---|---|---|
+| DEF | armour [32] | +0x38 | +0x214 | [18] → +0x1c | **+0x58** | CalcPhysicAttackDmg (`DEF<<6` subtracted) |
+| **EVA** | armour **[33]** (shields 30–45) | +0x3a | +0x218 | **[19]** → +0x1d | **+0x5c** | **IsPhysicAttackHit**, SetNormalPhysicAttack |
+| **MDEF** | armour **[34]** (helms 5–15, robes 11–25) | +0x3c | +0x21c | **[20]** → +0x1e | **+0x60** | CalcMagicDmg `×(255−MDEF)/255` |
+| MEVA | armour [35] | +0x3e | +0x220 | [21] → +0x1f | +0x64 | IsMagicHit |
+| weapon hit % | weapon [33] | +0x3a | +0x228+2h → +0x210 | [17] → +0x1b | +0x54 | IsPhysicAttackHit |
+
+Evidence: the item / magic / monster loaders were run under the ARM oracle with every body byte walked (`battle_oracle.py probe-loaders`); `SetBtlEnemyParam` was run on a patterned monster struct; `SetMemberStatus`, `SetMemberEquipStatus`, `IsPhysicAttackHit`, `CalcMagicDmg`, `IsMagicHit` are ARM-matched. DATA: nonzero monster `body[19]` values are multiples of 5 in 85 % of monsters (like MEVA `body[21]`, 78 %) whereas DEF `body[18]` (40 %) and `body[20]` (49 %) are not — the evasion-type bytes are the "round percent" ones.
+
+The same audit corrected the old stat-slot labels: **+0x40 = VIT, +0x44 = INT, +0x48 = MND, +0x68 = SPD** (old: "SPD-class", "VIT-class", "INT-class", "MND-class"), +0x54 = hit % (old "attack count"), +0x140 = attack factor (old "hit-count"). Consequences fixed in 0.9.4: the FFSmith bake now feeds `body[19]` to the FMN2 *eva* field and `body[20]` to *mdef* (layout unchanged); `decode_monster_body` gained the named combat block. See `contradictions.md`.
+
+---
+
+## 2. State
+
+### 2.1 BTLACT fields used by resolution (0x840 bytes, `BattleClass + 0x1a8 + slot·0x840`, slots 0–4 party, 5–12 enemies)
+
+The machine-readable catalog with per-field confidence and evidence is `ffd.battle.actor.BTLACT_CATALOG`. Summary:
+
+| off | name | meaning | conf |
+|---|---|---|---|
+| +0x000 | present | actor exists | HIGH |
+| +0x004 | party_slot | slot index (IsBothHand key; identity in lists) | HIGH |
+| +0x008 | member* | → MEMBER_STATUS (party) | HIGH |
+| +0x010 / +0x014 / +0x018 | member_id / side / script id | side 0 party, 1 enemy | HIGH |
+| +0x028 | level | member +0x114 + 1; monster body[0] | HIGH |
+| +0x02c / +0x030 / +0x034 / +0x038 | max HP / HP / max MP / MP | enemy MP = HP/8 | HIGH |
+| +0x03c / +0x040 / +0x044 / +0x048 / +0x068 | STR / VIT / INT / MND / SPD | party: member totals through CalcParamLimitAdjust (>99 counts half); enemy STR = VIT = level, INT = MND = body[26], SPD = body[24] + Rand(body[25]−body[24]+1) | HIGH |
+| +0x04c | weapon_atk (W) | party member +0x20c; enemy body[15] | HIGH |
+| +0x050 | enemy_power | enemy body[16]; physical power = `v<<6` | HIGH |
+| +0x054 / +0x058 / +0x05c / +0x060 / +0x064 | hit % / DEF / EVA / MDEF / MEVA | §1 | HIGH |
+| +0x06c | attack element | weapon element (member +0x244) | HIGH |
+| +0x070 / +0x074 / +0x078 / +0x07c | element weak / half / null / absorb | | HIGH |
+| +0x080 / +0x084 / +0x088 | race-killer (attacker) / race (target; bit7 = undead) / race-resist | | HIGH |
+| +0x08c / +0x090 | on-hit status mask / chance | weapon body[25..26] / [27]; enemy body[33..35] | HIGH |
+| +0x094 / +0x098 / +0x09c | status immunity / timed immunity / auto timed statuses | party timed immunity always 0 | HIGH |
+| +0x0a0 | row | 1 = back row | HIGH (member +0x134) |
+| +0x0a4 | airborne flags | enemy body[27] & 6 | HIGH (write), MEDIUM (name) |
+| +0x0a8 | dmg_rate | % applied to every damage this actor deals (100; counterattacks 50) | HIGH |
+| +0x0ac / +0x0b0 | element / race override | set by BSC ATTACK (0x6E) and cleared after | HIGH |
+| +0x0b4 | **status word** | §2.4 | HIGH |
+| +0x0b8 | **state word** (timed statuses, transient) | §2.6 | HIGH/MED per bit |
+| +0x0bc | **result word** | §2.8 | MED |
+| +0x0c0 | **act word** (this action's flags) | §2.7 | HIGH/MED per bit |
+| +0x0c4 | statuses this actor inflicted this action | | HIGH |
+| +0x0c8 / +0x0cc | pending / committed HP delta (**negative = damage**) | | HIGH |
+| +0x0d0 / +0x0d4 | pending / committed MP delta | | HIGH |
+| +0x0d8 / +0x0dc | pending / committed status removal | | HIGH |
+| +0x0e0 / +0x0e4 | pending / committed status addition | | HIGH |
+| +0x0e8, +0x0ec + 4k | pending timed-status mask, time for bit k (k < 18) | | HIGH |
+| +0x134 | barrier magic id (effect kind 4) | | HIGH |
+| +0x138 | speed factor: 16, Haste 24, Slow 8 | ATB speed (CalcMyTimer uses SPD, not this; the per-frame ATB consumer is not traced) | HIGH (values) |
+| +0x13c | 100 (× magic +0x1e / 100 per spell; cast-time %?) | | LOW (use) |
+| +0x140 | attack factor: 32, up 40, down 24 (`dmg·f>>5`) | | HIGH |
+| +0x144 | physical taken factor: 32, Protect 24, down 40 | | HIGH |
+| +0x148 / +0x150 | physical / magic taken % (enemy body[22] / [23]; party 100) | | HIGH |
+| +0x14c | magic taken factor: 32, Shell 24, down 40 (`·f/32`) | | HIGH |
+| +0x154 / +0x158 | fixed-damage flag / value | returned by both damage routines | HIGH (read), LOW (writer) |
+| +0x15c | both hands hold weapons | SetBtlEquipParam | HIGH |
+| +0x160 / +0x164 / +0x168 / +0x16c / +0x170 | hand mode / hand item ids / hand item types | SetBtlEquipParam | HIGH |
+| +0x174 / +0x178 / +0x17c | hand in use (−1 both) / hand index / weapon id in use | SetUseWeaponParam | HIGH |
+| +0x1a4 / +0x1a8 / +0x1ac | display hit flags / element shown / times damaged | | MED |
+| +0x1b0 + 4·i | timers (i: 0 stop, 1 speed, 2 atk, 3 def, 4 mdef, 5 paralysis, 6/7 regen, 8/9 sap, 10 poison tick, 11 image, 12 reflect, 13/14 timed14/15, 15/16 doom, 17 petrify tick, 18 petrify count) | | HIGH (writers) |
+| +0x200 | charge damage % (state bit19) | | MED |
+| +0x204 / +0x208 | boost A pair (act bit2): % on STR/VIT/INT/MND/SPD | | HIGH (use), MED (name) |
+| +0x20c / +0x210, +0x214 / +0x218 | INT boost (act bit3), MND boost (act bit4) | | HIGH (use) |
+| +0x21c | parry chance % (target act bit8) | | HIGH (use) |
+| +0x220 / +0x224 / +0x228 | barrier mode (1 weak 2 half 3 null 4 absorb) / element mask / hits left | | HIGH |
+| +0x238 / +0x23c | confuse / berserk AI state | AddStatus | MED |
+| +0x240 / +0x244 / +0x248 / +0x24c / +0x250 | boost B % for STR / VIT / INT / MND / SPD (state bit26) | | HIGH (use) |
+| +0x258 / +0x25c | out / in damage % (act bit28) | | HIGH (use) |
+| +0x46c / +0x468 / +0x470 | magic id in use / action type (2 item) / item id in use | | HIGH |
+| +0x4f0 / +0x4f8 / +0x4fc | last attacker* / its command / its magic id (BSC IF_HIT_BY) | | HIGH |
+| +0x630 / +0x631 / +0x632 / +0x634 | suppress end-of-hit flag / "leave 1 HP" / set-HP pending / value | | HIGH (use) |
+
+Defaults after `BTLACT::Init` (ARM-extracted, `derive.INIT_DEFAULTS`): dmg_rate 100, +0x13c 100, attack/physical-taken/magic-taken factors 32, taken % 100/100, ids −1. SetBtlPlayerParam / SetBtlEnemyParam then set speed factor 16.
+
+### 2.2 BattleClass fields
+
+| off | meaning | conf |
+|---|---|---|
+| +0x11c + (side·6 + k)·4 | side modifiers %: k0 level, k3 physical attack, k4 INT/MND (GetCharacterParam idx) | HIGH (reads) |
+| +0x160 … | second side table summed in by CalcBattleFieldParam (song-type magic, effect kind 3) | MED |
+| +0x154 / +0x158 / +0x15c | battlefield element / % / duration (CalcActivateParam from effect kind 5: element, power, factor·time_unit·16) | HIGH |
+| +0x7de0 | time unit (timed-status durations are `t · time_unit`) | HIGH (use) |
+| +0x7df0 | bit0 counter running, bit1 (effect kind 5 / item flag6), bit9 counter or script action (no IF_HIT_BY update), **bit16 break damage limit** (+0x7df2 bit0) | HIGH (bit16), MED |
+| +0x7e8c | ATB base used by CalcMyTimer | HIGH (use) |
+| +0x7e9c / +0x7ea0 | working list (count / 13 pointers) | HIGH |
+| +0x7f08 / +0x7f10 / +0x7f80 | target count / targets / alternates (cover, reflect) | HIGH |
+
+### 2.3 Elements (HIGH, DATA + CalcElementPoint)
+
+Bit 0 Fire, 1 Ice, 2 Thunder, **3 Dark, 4 Holy, 5 Wind**, 6 Earth, 7 Water. Evidence: every retail Fire/Blizzard/Thunder/Holy/Quake/Dark/Aero/Water-family spell and the three elemental shields (Flame/Ice/Thunder Shield absorb 1/2/4). The old toolkit labels (8 = Wind, 32 = Poison; `constants.ELEMENTS` order) were wrong and are fixed. Weapon element **bit 8 (0x100) = drain** (SetNormalPhysicAttack).
+
+### 2.4 Status word `+0xb4` (HIGH — retail add/cure data + AddStatus/ClsStatus side effects)
+
+| bit | status | evidence / behaviour |
+|---|---|---|
+| 0 | Poison | Poison spell; Antidote/Poisona 0x3; tick timer +0x1d8 = CalcMyTimer·5/4 |
+| 1 | Venom | "猛毒" ability; setting it clears bit0 |
+| 2 | Blind | Eye Drops; attacker hit chance halved; blind target's EVA/MEVA halved |
+| 3 | Silence | Echo Herbs; blocks magic commands (command block masks); magic damage dealt halved; stops a song (state bit21) and Runic (act bit20) |
+| 4 | Mini | Mallet; **toggles** (casting again cures); physical: target always hit, DEF 0, attack ×2 base; attacker deals 0 physical |
+| 5 | Toad | Maiden's Kiss; toggles; as Mini, plus attacker's physical damage = 1 and magic damage 0; stops songs / Runic like Silence |
+| 6 | Stone | Break; party: stays (ClsDeadChrStatus); enemy: HP 0 |
+| 7 | KO | Death / Phoenix Down |
+| 8 | Petrifying | beak / petrifying gaze; each application adds 5 to +0x1f8, stone above 19 (4 hits); Gold Needle removes 0x140 |
+| 9 | Berserk | physical damage ×1.5; AI state +0x23c |
+| 10 | Confuse | AI state +0x238 = 8/9 + Rand(3) − 1; physical damage wakes it |
+| 11 | Sleep | timer +0x230 = CalcMyTimer/4; physical damage wakes it |
+| 12 | Paralyze | timer +0x1c4 = CalcMyTimer/4 |
+| 13 | Float | set by timed bit0 (Feather Boots auto-status); attacks with act bit14 miss; not curable by Esuna/Remedy |
+| 14 | Curse | Cross; physical and magic damage dealt halved; the cursed target's DEF is halved |
+| 15 | (unnamed) | removed by Remedy (0xdf7f) but not Esuna (0x5f7f); AddStatus never sets it — LOW |
+
+Note the sign-extension quirk: status masks are read as `s16`, so Remedy's 0xdf7f removes `0xffffdf7f` (bits 16–31 too).
+
+### 2.5 Timed statuses (magic body[22..25] bit k, SetMagicStatus case k) — HIGH (DATA + ARM)
+
+| k | status | SetMagicStatus effect (t = duration units; `T = t·time_unit`) |
+|---|---|---|
+| 0 | Float | status bit13 (never on actors with immunity bit13; never on enemies from spells) |
+| 1 / 2 | Haste / Slow | speed factor 24 / 8, timer +0x1b4 = T (a longer timer only if already hasted/slowed) |
+| 3 | Stop | state bit1, timer +0x1b0 = max(old, T), clears command/guard, parry stance |
+| 4 | Regen | state bit7, +0x1c8 = time_unit, +0x1cc = t |
+| 5 | Sap (Bio/slip) | state bit6, +0x1d0 = time_unit·16/6, +0x1d4 = t |
+| 6 / 7 | Attack up / down | attack factor 40 / 24, timer +0x1b8 |
+| 8 / 9 | Protect / defence down | physical taken 24 / 40, timer +0x1bc |
+| 10 / 11 | Shell / magic-defence down | magic taken 24 / 40, timer +0x1c0 |
+| 12 | Image | state bit2, count +0x1dc = min(2, t); each physical hit consumes one |
+| 13 | Reflect | state bit5, timer +0x1e0 |
+| 14 | (timed14) | state bit3: physical attacks auto-miss; timer +0x1e4 — name LOW |
+| 15 | (timed15) | state bit4: magic misses unless magic flags bit7; timer +0x1e8 — name LOW |
+| 16 | ATB reset | lands iff Rand(100) ≤ t; clears command/guard/boost states, InitATBWait |
+| 17 | Doom | state bit0, counter +0x1f0 = min(99, t), tick +0x1ec = time_unit·32/5; an existing lower counter is kept |
+
+Queueing (SetMagicDamage/CalcMagicStatus): skipped if `timed_immune` bit k; the time is **halved (toward 0) when the spell has ≥ 2 live targets**, except Doom. Accessories confirm the bits: Feather Boots 0x1, Hermes Sandals 0x2, Protect Ring 0x100, Shell Ring 0x400, Reflect Ring 0x2000, Regen Ring 0x10. Auto statuses (+0x9c) are re-applied with t = 10 at battle start (SetBtlEnemyParam) and **after every damage application** (ReflectionDamageOne).
+
+### 2.6 State word `+0xb8`
+
+bit0 Doom · 1 Stop · 2 Image · 3 timed14 (physical auto-miss) · 4 timed15 (magic miss) · 5 Reflect · 6 Sap · 7 Regen · 10/11 off-field (not targetable; excluded from multi-target counts; IsMagicHit miss) · 13 **sure hit** (critical / BSC) · 14 **ignore defence** (physical DEF/VIT/taken; magic MDEF/Shell/INT+MND) · 15 no row penalty · 16 status lock (no status can be added; enemy spawn flag bit1) · 19 **charge**: damage × +0x200 % once (consumed → act bit31) and own DEF halved · 20 damage halved (physical and magic) · 21 **singing** (effect-kind-3 song active, song id in +0x500; Silence/Toad stop it) · 22 element barrier active · 23 cleared by Stop · 24 immune to HP damage · 25 **decoy** (always picked by random targeting) · 26 boost B block · 28 cleared with the song by Silence/Toad · 29 **HP ≤ max/8** (enables Cover). Named bits HIGH where the table in §2.5 names them, the rest MEDIUM (usage only).
+
+### 2.7 Act word `+0xc0` (per action)
+
+bit0/1 enemy has no gil / nothing to steal · 2 boost A · 3 INT boost · 4 MND boost · **5 MP damage** · **6 heal** · **7 drain** · 8 parry stance · **10 critical ×1.5** · **11 may critical** · **12 weapon on-hit status** · **13 ground attack** (misses airborne `+0xa4`) · **14 misses Float** · **15 weapon specials** (heal/drain weapons, HP absorb) · 16/17 weapon drain / heal (from item flags 12/11) · **18 use the override element only** · 20 Runic stance (absorbs spells with magic flags bit9; name MEDIUM — the Runic command 39 exists) · 25 no random spread · 26 (Attack command flag 6, use open) · 27 fusion invoked · 28 damage-% modifiers (+0x258 out / +0x25c in) · 29/30 Memorandom · 31 charge consumed. HIGH for the bold bits (consumers ARM-verified), MEDIUM otherwise.
+
+**Who sets them.** Command record flags (+0x24, body[17..18]) in `ChrActionStart` (fx:87742): bit12 → act 11, bit13 → act 12, bit14 → act 15, bit15 → act 18, bit6 → act 26. The Attack command (id 1) carries 0x7041 → may crit, weapon on-hit status, weapon specials. BSC ATTACK ops call `BSC_SetAttackStatus(flags)`: bit0 → state 13, bit1 → state 14, bit2 → state 15, bit3 → act 5, bit4 → act 6, bit5 → act 7, bit6 → act 11, bit7 → act 12, bit8 → act 13, bit9 → act 14, bit10 → act 15, bit11 → act 18, bit12 clears act 11 (HIGH, fx straight-line). `BSC_ClearAttackStatus` afterwards: state &= 0xffff1fff, act &= 0xfffb071f, dmg_rate 100, overrides 0. Magic flags (+0x42): bit4 → state 14, bit5 → act 25, bit10 → state 15 (CalcMagicDmg).
+
+### 2.8 Result word `+0xbc` (MEDIUM unless noted)
+
+bit0 hit / bit1 miss / bit2 reflected (HIGH) · bit3 HP down, bit4 HP change, bit5 MP change (0x19 / 0x11 / 0x29 / 0x21 patterns, HIGH) · bit6 status removed · bit7 status added · bit8 timed status · bit10 part of this damage phase · bit12 barrier used · bit13 no back-row penalty (enemy flag) · bit14 model change (mini/toad) · bit16 dies this phase · bits19–21 auto-command states · **bit23 counter-eligible** · **bit24 is a counterattack** (no crits) · bit26 spawned dead · bit27 forced/scripted action (no cover, no crit, no HP absorb) · bit29 end-of-hit marker · bit30 ATB reset landed · bit31 revival to full HP (ClsStatus; writer open).
+
+---
+
+## 3. Tables (full body maps, ARM loader probe — HIGH)
+
+### 3.1 Item body (54 B) → struct (0x60 B at `GameClass + 0x25380 + id·0x60`)
+
+| body | struct | meaning |
+|---|---|---|
+| 0 | +0x10 | type: 1–15 weapons, 0x10 shield, 0x11–0x17 armour, 0/0x18/0x19 no stats |
+| 1–4 BE | +0x14 | price |
+| 5 | +0x18 | use category (menu/AI: 1 HP, 2 MP, 3 both, 4 all, 5 revive, 6 cure) |
+| 6 | +0x19 | ability id |
+| 9–10 BE | +0x1c | **use magic id** (item use executes this spell) |
+| 11 | +0x1e | item power (stat for formula 1/2 spells cast from an item) |
+| 12 | +0x1f | menu target class when used (`SelectItem` → `StartSelectTarget`; 5 single, 2 Last Elixir) — MEDIUM (menu class numbering) |
+| 15–16 / 17–18 BE | +0x22 / +0x24 | magic id for action types 3 / 4 |
+| 19–20 BE | +0x26 | flags: bit1 two-handable, bit2 dual-wieldable, bit5 ranged (no back-row penalty for the swing), bit6 (item use) BC+0x7df0 bit1, bit11 heal on hit, bit12 drain on hit, bit13 wearer has no back-row penalty, bit14 wearer draws random targets (50 %), bit15 wearer breaks the damage limit |
+| **21** | **+0x28 and +0x29** | weapon element **and** armour weakness — the loader writes the same byte twice (ARM-confirmed; not a decompiler artifact) |
+| 22 / 23 / 24 | +0x2a / +0x2b / +0x2c | armour half / null / absorb |
+| 25–26 BE | +0x2e | weapon on-hit status mask / armour status immunity |
+| 27 | +0x30 | weapon on-hit chance |
+| 28 | +0x31 | weapon race-killer / armour race-resist |
+| 29–31 | +0x34 | auto timed statuses (BE b29..30 · b31<<16) |
+| 32 / 33 / 34 / 35 | +0x38 / +0x3a / +0x3c / +0x3e | ATK or DEF / hit % or EVA / MDEF / MEVA |
+| 36–40 (s8) | +0x40..+0x48 | STR, SPD, VIT, INT, MND bonus |
+| 41 / 42 | +0x4a / +0x4c | member modifier type / value (types 26/27 take max, others add) |
+| 48–49 BE, 50 (s8) | +0x58, +0x5a | (open) |
+| 51–53 | +0x5c | job mask |
+
+### 3.2 Magic body (54 B) → MGC_DATA (0x58 B at `*(GameClass+0x343c0) + id·0x58`)
+
+| body | struct | meaning |
+|---|---|---|
+| 0 / 1 | +0x10 / +0x11 | category (1 white, 2 black, 3 summon, 0 item, 17 enemy…) / level |
+| 7 / 8 | +0x19 / +0x1a | MP cost / hit % |
+| 13 | +0x20 | target flags (bit3: may target airborne) |
+| 14 | +0x44 | menu target class (as item body[12]) |
+| 15 | +0x22 | effect kind: 1 HP, 2 MP, 3 field parameter, 4 element barrier, 5 battlefield element |
+| 16 | +0x24 | mode: 1 damage, 2 recovery, 3 set to value, 4 caster-side; 5–8 barrier type |
+| 17 | +0x26 | 2 = formulas 3–5 use the target's HP |
+| 18 / 19 / 20 | +0x28 / +0x2a / +0x2c | formula / power / factor |
+| 21 | +0x2e | field-parameter mask |
+| 22–25 BE | +0x38 | timed-status mask (§2.5) |
+| 26 / 27 | +0x32 / +0x34 | timed duration / special (1 HP full, 2 MP full, 3 both, 4 dispel, 5 forced status) |
+| 28–29 BE | +0x36 | bank-1 BSC script |
+| 31 | +0x3d | element |
+| 32 / 33–34 BE | +0x3e / +0x40 | status mode (1 add, 2 remove, 3 add one at random) / mask |
+| 35–36 BE | +0x42 | flags: bit0 reflectable, bit1 drain, bit2 sure hit, bit3 misses Float, bit4 ignore magic defence, bit5 no spread, bit6 break damage limit, bit7 hits off-field, bit8 no multi-target split, bit9 absorbable by Runic, bit10 no row penalty (formula 8) |
+
+(Fields +0x22..+0x34 are stored as u16.) Retail: Potion 298 = formula 6, power 2, factor 50, mode 2, flags 0x134.
+
+### 3.3 Monster body (64 B) → struct (0x50 B)
+
+body[0] level · [2..5] HP · [15] W · [16] power · [17] hit % · [18] DEF · **[19] EVA** · **[20] MDEF** · [21] MEVA · [22]/[23] physical/magic taken % · [24]/[25] SPD range · [26] INT = MND · [27] flags (bit0 no back-row penalty, bits1–2 airborne) · [28] race · [29..32] weak/half/null/absorb · [33..34] on-hit status · [35] chance · [36..37] status immunity · [38..41] timed immunity · [42..45] auto timed statuses · [46..59] drops/steal/model (battles.md) · **[60..61]/[62..63] hand item ids** (SetBtlEquipParam; previously "undecoded tail").
+
+---
+
+## 4. Building the actors
+
+* **Member totals** — `derive.member_equip_status` = the battle half of `SetMemberEquipStatus` (fx:138746, **ARM**, 24 vectors): base stats → selected-ability flat/% bonuses → per equipment slot (armour DEF/EVA/MDEF/MEVA, element words, race-resist, status immunity; weapons per hand ATK/hit/element/race-killer/on-hit; all items stat bonuses clamped 1..255, auto statuses, modifiers) → per hand: `ATK += (adj(STR)+Lv)/8 + 2`, `hit += (adj(SPD)+Lv)/16`, two-hand grip ×3/2 (ability flag bit1, empty other hand, item flag bit1), dual wield ×3/4 (ability bit2, both items flag bit2); unarmed dominant hand `ATK = (adj(STR)+Lv)/8 + 2`, `hit = (adj(SPD)+Lv)/16 + 80`; attack = sum, hit = average over active hands.
+* **Party actor** — `SetBtlPlayerParam` (fx:79351): Init, SetJobStatus, `SetMemberStatus` (**ARM**), HP/MP/status/row from the member, factors 32/32/32, speed 16, state bit29, `SetBtlEquipParam` (**ARM**). `derive.player_to_btlact` (MEDIUM-HIGH).
+* **Enemy actor** — `SetBtlEnemyParam` (fx:79679, **ARM**): one Rand for SPD, fixed factors, then auto statuses via SetMagicStatus(k, 10). `derive.enemy_to_btlact`.
+
+---
+
+## 5. Target selection
+
+* **Classes** (`SetAtkTargetBuf(class, actor, chosen, mask)`, fx:81740 — MEDIUM, decompile): 0 one party member (else random party), 1 all party, 2 random party, 3 all KO'd party, 4 one enemy (else first enemy by `CreateTargetIDList` for the party, else random enemy), 5 all enemies, 6 random enemy, 7 all KO'd enemies, 8 everyone, 9 as given, 10 random anyone, 11 own side except self, 12 random ally except self. mask: bit0 no fallback, bit1 allow stone, bit2 allow KO, bit3 exclude caster.
+* **Eligibility** (`SetTarget`, **ARM**): present, not already listed, state bits 10/17 clear, stone only with mask bit1, KO only with mask bit2, party members with state bit11 excluded.
+* **Random pick** (`SetRandomTarget`, **ARM**, 2 000 cases): dead enemies never; a decoy (state bit25, able to act) is taken immediately; then each candidate wearing an item with flag bit14 is taken with `Rand(100) < 50` in list order; else `r = Rand(Σw)` with **front row w = 3, back row w = 2**, walking `r −= w`, first entry with `r < 1` wins (so the first candidate gets one extra slot and the last one fewer — the same shape as the BSC weighted choice).
+* **Cover** (`CheckProtect`, fx:85323 — MEDIUM): only enemy → party, target has state bit29 (HP ≤ 1/8) and can act; every other able party member rolls `Rand(100) < member modifier 2 (+0x140)`; the highest-HP taker becomes the alternate target (+0x7f80) and the swing lands on it.
+* **Reflect** (`CheckRefrec`, fx:83824 — MEDIUM): reflectable spell (flags bit0), target has Reflect, caster not state bit12 → `SetRandomTarget(opposite side of the target)`; the target gets result bit2 and the new victim becomes its alternate; the reflected hit is re-rolled with `IsMagicHit(…, reflected = true)`.
+
+---
+
+## 6. Physical resolution
+
+### 6.1 The attack command (`ChrActionAttack`, fx:88273 — sequence MEDIUM, every called routine ARM)
+
+Per swing (swing 0, then swing 1 when both hands are armed): targets via class (first swing) → `SetUseWeaponParam(actor, swing)` loads that hand's W / hit / element / race-killer / on-hit status (and act bits 16/17 from item flags 12/11 when act bit15) → `CheckProtect` (cover) → **parry**: single target with act bit8, not Toad, opposite side, no counter running → target act bit28 set, `Rand(100) ≤ target +0x21c` ends the swing and the target counterattacks → `CheckClitical` (below) → each target gets IF_HIT_BY data → `SetNormalPhysicAttack(actor, target)` per target → act bit10 cleared. **Physical attacks on several targets are not divided** (CalcTargetDivDamage exists, ARM-verified, but the swing does not call it).
+
+### 6.2 Hit (`IsPhysicAttackHit` / inside `SetNormalPhysicAttack`, **ARM**)
+
+```
+miss  if target state & 0x808 (timed14 / off-field)        [swing only]
+image if target state bit2: image count −1 (bit cleared at 0) → miss
+miss  if (act bit13 and target airborne) or (act bit14 and target Float)
+hit   if attacker state bit13 (critical / sure hit) or target Mini/Toad/status bit25
+EVA'  = target EVA, halved (toward 0) if the target is Blind
+hit  iff Rand(10000) ≤ ((HIT − EVA')·10000 + 1 480 000) / 255  [>> 1 if the attacker is Blind]
+```
+i.e. ≈ `(HIT − EVA + 148) / 255`. HIT 100 vs EVA 10 → 9333/10000.
+
+### 6.3 Critical (`CheckClitical`, **ARM**)
+
+Needs act bit11, attacker not Mini/Toad, result bits 24/27 clear. Rate: enemies 5 %; party with one weapon 5 %, **two-handed grip (MenuClass::IsBothHand for either hand) 8 %, unarmed or dual-wielding 3 %**. A critical sets state bit13 (sure hit) and act bit10 (×1.5). **Decompiler error:** Ghidra shows `h1 || (h0 && !dual)`; the machine code is `(h1 | h0) && !dual` (VA 0x39e4b4), which is what makes dual wielding 3 %.
+
+### 6.4 Damage (`CalcPhysicAttackDmg(atk, tgt, pct)`, **ARM**)
+
+```
+atk +0x631 → return tgt.HP − 1          atk +0x154 → return atk +0x158
+PARTY attacker:
+  L'   = max(0, L + side_mod[0][0]·L/100)
+  A    = STR with boosts (act bit2 +0x208 %, state bit26 +0x240 %; two boosts: sum − 100)
+  A'   = max(0, A + side_mod[side][3]·A/100)
+  W    = weapon_atk (+ member +0x1a0 %·HP%, + member +0x1a4 %·missing-HP%)
+  power= max(64, (3·A' + L')·4)
+ENEMY attacker:  W = max(0, W + side_mod[side][3]·W/100);  power = enemy_power << 6
+pct > 0 → power = power·pct/100                     (BSC/formula-8 scaling)
+element = override, else weapon element (only the override when act bit18);  race mask likewise
+e    = CalcElementPoint(tgt, element)                (16 neutral, 24 weak, 8 half, 0 null, <0 absorb)
+base = W<<6  (W<<7 vs Mini/Toad);  d = base·atk_factor/32
+d   += Rand(max(128, (W<<6)/20))  unless act bit25    (act bit28 first: d = d·+0x258/100)
+unless attacker state bit14 (ignore defence):
+  d  = max(0, d − (DEF<<6 >> Curse(tgt) >> charge(tgt)))·phys_taken/32     (DEF 0 vs Mini/Toad)
+  d  = d·phys_taken_pct/100        (skipped when absorbing and pct ≤ 100)
+  party target: d = d·(256 − VIT')/256   (VIT' with boosts; +0x244 %)
+  target act bit28: d = d·+0x25c/100
+critical (act bit10): d = d·150/100
+d = d·|e|/16;  d = d·race/16   (race 24 if tgt race & mask, halved by race-resist)
+d = CalcRevisionDmg(atk, d, physical)   (Berserk ×1.5, Curse /2, Mini/Toad 0, member +0x184 %,
+                                         charge ×+0x200 %, ×dmg_rate %)
+back row (IsAtkRangeBack): d >>= (attacker back row) ; d >>= (target back row)
+v = (d >> damage-halved(tgt)) · power >> 12;  Toad attacker → 1;  v = max(0, v);  absorb → −v
+```
+Worked example (tested by hand): L10, STR 20, W 30 vs enemy DEF 5, spread 0 → power 280, d = 1920 − 320 = 1600 → **109**; critical 164; Protect 82; weak 164; absorb −109; Berserk 164; Toad target 262.
+
+`IsAtkRangeBack` (**ARM**): no penalty with a ranged weapon in the swinging hand (item flag bit5) — or in both hands when dual wielding —, member ability flag +0x12c bit4, attacker state bits 10/15, result bit13, or any worn item with flag bit13.
+
+### 6.5 Applying a swing (`SetNormalPhysicAttack`, **ARM**)
+
+Heal swing (argument or act 0x20040) negates unless the target is undead (race bit7). Drain (act 0x10080 or weapon element 0x100): the attacker gains what the target loses; **undead reverse the drain**; drain is capped at the victim's HP (MP for act bit5). State bit24 on the receiver zeroes the damage. Pending HP `+0xc8 −= dmg` with the |·| ≤ 9 999 clamp (**99 999, 9 999 + half the excess, while BattleClass+0x7df0 bit16 is set**). Party attacker with act bit15 and member +0x144 > 0: HP absorb `min(target HP, dmg·%)`; party target with member +0x148 > 0: MP `+ max(1, dmg·%)`. Physical damage wakes Sleep and cures Confuse (`+0xd8 |= 0xc00` when result bit4 and status 0x0c00). On-hit status: act bit12, target alive afterwards, not stone/KO, no state 10/11, not airborne, not immune (`+0x94`), not already afflicted (ignoring bit8), chance > 0 → `Rand(99) < chance` (and party targets without result 0x300000) → pending add (Float removed for enemies).
+
+Quirk: `AddDamageMP` and the MP routines clamp the **HP** pending delta (+0xc8), not the MP one (±9 999 / ±999). Reproduced.
+
+---
+
+## 7. Magic, abilities and items
+
+### 7.1 Dispatch
+
+`ChrActionMagic` (fx:88636): action type `+0x468` 2 = **item: magic id = item +0x1c (body[9..10])**, 3/4 = item +0x22/+0x24; `+0x13c ×= magic +0x1e / 100`; then `SetMagicHit` (IsMagicHit + reflect) and `SetTargetMagicDamage` → `SetMagicDamage` for every target with result bit0. BSC ATTACK sub-ops 1/2 use `SetTargetNormalMagicAttack` (CalcNormalMagicAttackDmg, not modelled — LOW), sub-op 3 (ATK_CAST) uses `SetActionMagicAttack` = IsMagicHit + SetMagicDamage with dmg_rate = power %.
+
+### 7.2 Hit (`IsMagicHit`, **ARM**)
+
+Miss: ground/Float act bits as physical; target state 0x0c10 unless flags bit7; KO or stone targets unless the spell removes that status; airborne unless target flags bit3; Float with flags bit3. Sure hit: special 5, flags bit2, attacker state bit13, **same side**, or an un-reflected reflectable spell against Reflect. Otherwise `h = hit% − (MEVA >> Blind)`, `stat` = INT (formula 1), MND (formula 2), else level' ; **hit iff `Rand(9999) ≤ h·100 + h·stat/2`**.
+
+### 7.3 Damage (`CalcMagicDmg`, **ARM**; returns the target's HP delta, negative = damage)
+
+```
+flags: bit10 → state15, bit4 → state14, bit5 → act25
+base by formula:  1,2: max(1,factor)·power     3: maxHP·power/100   4: HP·power/100
+                  5: (maxHP−HP)·power/100 (target's when hp_basis 2)   6: factor·power
+                  7: Rand(max(power,0)) + factor   8: |CalcPhysicAttackDmg(pct = power)|·factor/100
+                  other: 0
+d = base<<6
+mult: formula 1/2 — item: max(1, item power)<<4;  enemy: max(1,stat)<<4;
+                    party: ((L' + 2·stat)·64)/9 + 64   (stat = INT / MND with boosts, side_mod k4)
+      others — 64
+spread: d += Rand(max(128, d/20)) for every formula except 8 (unless flags bit5 / act bit25)
+d = (d·|e|/16)·mult >> 6
+opposite side, not ignore-defence, formula ≠ 6/8, mode ≠ 3:
+     d = d·(255 − min(255, MDEF))/255  (MDEF 0 vs Toad);  d = d·mag_taken/32 (skipped when absorbing and ≤ 100)
+     party target: d = d·max(0, 512 − INT' − MND')/512
+category ≠ 0, formula 1/2, not an item: CalcRevisionDmg(magic): Silence /2, Curse /2, Toad 0,
+     member +0x188 %, charge, dmg_rate;  categories 1/2 also × member +0x198 %
+d >>= damage-halved(target)   (all formulas but 8, opposite side)
+v = d >> 6;  unless flags bit8: live targets n ≥ 2 → v = v·(500 if target is party, else 700/n + 300)/1000
+v = max(0,v)·mag_taken_pct/100;  return −v (or +v when absorbing)
+```
+**Decompiler error:** Ghidra drops the path by which formulas 3–7 (and out-of-range values) reach the spread block with multiplier 64 and the damage-halved shift; the ARM code (VA 0x3a05b0–0x3a05fc) does both. Worked example (by hand): formula 1, power 14, L10 INT 30 → mult 561, d = 896 → **122** damage; MDEF 51 → 98.
+
+### 7.4 Applying HP/MP (`CalcMagicHpDamage` / `CalcMagicMpDamage`, **ARM**)
+
+Mode 1 subtracts, mode 2 adds (undead reversed), mode 3 sets HP to `max(1,|v|)` when lower (set-HP flag +0x632/+0x634), mode 4 applies to the caster side. Flags bit1 = drain (capped at the victim's committed + current value; undead swap roles). HP results clamp as §6.5; MP results clamp the HP delta to ±999 (quirk).
+
+### 7.5 Everything else a spell does (`SetMagicDamage`, **ARM**)
+
+Order: flags bit6 → break damage limit for the action · **Runic** (action type 1 = a cast spell, flags bit9, target in Runic stance act bit20 → the target's pending MP delta = the spell's MP cost, animation 8, nothing else happens — name MEDIUM, mechanics HIGH) · display flags · special 1/2/3 (pending HP 9 999 / MP 999) or 4 (dispel: timers, factors to neutral, Berserk and state bits 2–5,7 cleared) · effect kind (1 HP, 2 MP, 3 field parameter → CalcBattleFieldParam, 4 barrier id → target +0x134, 5 battlefield element) · status mode (1 add via CalcAddStatus rules — Float masked for enemies, `+0x94` immunity, state bit16 lock; special 5 forces it; 2 remove; 3 add one set bit chosen by `Rand(popcount)`) · timed statuses (§2.5).
+
+### 7.6 Item use (HIGH — DATA + ARM)
+
+Item body[9..10] → magic id → the spell above. Retail through the verified model: Potion 298 +100 HP, Hi-Potion 299 +500, X-Potion 300 +2 000, Ether 301 +50 MP, Dry Ether 302 +150 MP (formula 6 = factor 50 × power 2/10/40/1/3, mode 2, flags 0x134 = sure hit, ignore MDEF, no spread, no split — **no stat or level scaling**), Elixir/Last Elixir 303 special 3 (full HP/MP), Phoenix Down 304 removes KO (revival HP `Rand(max/16) + max/16`, min 1), Gold Needle 0x140, Maiden's Kiss 0x20, Mallet 0x10, Echo Herbs 0x8, Eye Drops 0x4, Antidote 0x3, Cross 0x4000, Remedy 0xdf7f.
+
+---
+
+## 8. Commit, apply, death, counter
+
+1. **DamageActionExec** (fx:70736 tail — MEDIUM): for every actor with result bit0|bit1: committed += pending, pending = 0, result = (result & 0x9ffff000) | 0x400, and **bit23 (counter-eligible) unless the action is itself a counter/script** (BC+0x7df0 & 3). Consumed charge (act bit31) resets +0x1fc and state bit19.
+2. **ReflectionDamageOne** (fx:85934, **ARM**) per actor with result bit10: result bit16 → death; HP += committed delta (set-HP overrides; damage bumps +0x1ac, clamps at 0; healing clamps at max); MP likewise; **ClsStatus** (removal; KO removal = revival HP, full when result bit31 or an enemy); **AddStatus** (per-status side effects, §2.4; enemy stone/KO → HP 0); a previously KO'd actor with HP > 0 → ReturnBtlCharacter; a stone that was cured → ATB restart; then queued timed statuses via SetMagicStatus with their queued time and the actor's auto statuses with t = 10; barrier bookkeeping (a used barrier counts down +0x228; effect-kind-4 magic installs mode `mode − 4`, element, `power` hits); state bit29 = HP ≤ max/8; HP < 1 → DeadBtlCharacter.
+3. **CheckCounter** (fx:70590 — MEDIUM): counterattack dmg_rate is reset to 100 first; for each counter-eligible actor able to act (not stone/KO/confused/asleep/paralysed, not berserk or stopped unless state bit16) whose last attacker is on the other side: enemies run their on-hit BSC script (`StartBattleScript(0, actor, 1, script id)` — script-driven, see battle_scripts.md); party members **physically hit** (hit flag bit0) roll `Rand(100) < member modifier 1 (+0x13c)` and counter with the Fight command at **dmg_rate 50** against the attacker (result bit24 → no crits, no counter chains).
+
+---
+
+## 9. Decompiler errors and quirks found (all ARM-confirmed)
+
+* CheckClitical guard grouping (§6.3).
+* CalcMagicDmg formulas 3–7 spread/halving path (§7.3).
+* LoadItemData body[21] double store is **real** (weapon element = armour weakness byte).
+* CalcPhysicAttackDmg's `| 0x1f` rounding is a compiler strength reduction valid because the low 6 bits are zero — it is ordinary truncating `/32`.
+* AddDamageMP / CalcMagicMpDamage clamp the HP delta, not MP.
+* Status masks are sign-extended (Remedy 0xdf7f → 0xffffdf7f).
+* Mini/Toad are toggles; a Mini attacker deals 0 physical damage; a Toad attacker deals exactly 1.
+* Timed status time is halved (toward 0) with ≥ 2 targets.
+
+---
+
+## 10. Command menu, Memorandom, Recollect (HIGH — ARM, `tools/command_oracle.py`)
+
+*Decoded 2026-09-22 (toolkit 0.9.5). Model: `ffd/battle/commands.py`. Oracle: `tools/command_oracle.py` — 10 routine families byte-exact at 1 500 random states each (actor, BattleClass menu block, members, select-list pool, sub-list, Memory pool, RNG draws, call trace). Vectors: `tests/fixtures/command_oracle_vectors.json` (154, synthetic). Tests: `tests/test_commands.py`.*
+
+### 10.1 Data flow
+
+```
+member +0x412/+0x414 command list (SetMemberCommandAbility: equipped abilities' commands + Item, Defend, Change)
+   │                                   ┌── act bit30 (Memorandom) ── CreateMemberSelectAbilityList(member, commands_only)
+   ▼                                   ▼                             → GameClass+0x21528 count / +0x2152c pool
+SetBtlPlayerAbility(actor) ─► BTLACT +0x2b0 count · +0x2b4 int[64] command ids (-1 terminated) · +0x3b4 u8[64] enabled
+   ─► CheckBattleMenuCommand ─► BattleClass +0x6e80 count · +0x6e84 ids · +0x6f84 u8[64] selectable (IsAbilityUse)
+   ─► player picks command c (BattleClass +0x6e28) ─► StartSelectCommand:
+        c.flags bit10 → act = act & ~0x60000000 | 0x40000000; StartBattleMenu (menu rebuilt → Memorandom roll)
+        c.menu_mode bit0 → StartBattleMenuSkill → MakeListToCommand(member, c, false, act bit30) → sub-list
+        c.target_class ≠ 0 → StartSelectTarget(class)       else → EndBattleMenu
+   ─► action (ChrActionStart …, §5–§8) ─► ClearCommand: act &= 0x81f8071f (bits 29/30 cleared — MEDIUM, decompile)
+```
+
+### 10.2 Command menu (**ARM**)
+
+* **SetBtlPlayerAbility** (fx:68278) runs whenever the command menu opens (BattleMenuExec state 0 after StartBattleMenu, SetAutoModeCommand, BattleMenuEquipChange, Fusion learning). It fills +0x2b4..+0x3b3 with −1 and zeroes +0x3b4..+0x3f3, then (normal mode) appends every member command `v` with `v ≠ 0 and v < 64` (signed; retail ids are 1–49) and sets `enabled[v] = !(member +0xac bit (slot & 31))`. Member +0xac is only ever zeroed (ReadStartData); no other writer was found, so every command is enabled in retail (MEDIUM for the absence of a writer).
+* **CheckBattleMenuCommand** (fx:72922): copies the −1-terminated list; `selectable[c] = IsAbilityUse(actor, c)` when `enabled[c]` or state bit17; Defend (3) and Change (4) are always selectable. (Its widget half only redraws.)
+* **IsAbilityUse** (fx:68418): usable iff `status & (s16)cmd.status_block == 0`, not (`cmd.flags` bit11 and state bit19 and +0x1fc ≥ 3 Focus charges), and — when `cmd.weapon_types ≠ 0` — a hand item (+0x164 / +0x168, id ≥ 1) has `1 << (type & 31)` in that mask (GetItemData returns NULL, and logs, for ids > 0x27f).
+* **StartSelectCommand** (fx:74036, VA 0x393dd8): clears byte `+0x48c + [+0x478]`, then dispatches as in §10.1.
+* **MakeListToCommand(member, c, include_unknown, memorandom)** (fx:136993) — the sub-list at GameClass+0x1766c, count +0x17654, returned. For each set bit *k* of `c.category_mask` (0..19): *k* = 0 lists bag items (`*(GC+0x25340)`, 640 slots) whose quantity (`*(GC+0x25338)[id]`) is > 0 and that pass the item filter below; *k* ≥ 1 walks the magic table in id order: a spell of category *k* that is known (IsMagicLearn for the member named by member +0x30) or `include_unknown` is listed **only if `memorandom`, or `c.menu_mode` bit13 is clear, or its bit in the member's castable bitmap +0x2b4 is set**; an unknown spell becomes a 0 placeholder unless `c.menu_flags` bit3. After each spell category, placeholders after the last real entry are dropped and the list is padded with 0 to a multiple of the columns (3 if `menu_mode` bit2, else 2). (The item branch does not advance that "last real entry" mark, so a command mixing category 0 with spell categories would lose its items; no retail command does.)
+  * **Item filter** (menu_mode vs item `use_flags` = struct +0x20 = body[13..14]): `u = bit8 and use_flags bit2 and the item is not equipment (type 0 or ≥ 0x18)`; `u |= use_flags bit6` if bit10; `u |= bit7` if bit11; include if `u`, or with bit12 if `u or use_flags bit8`. Retail: Item / W-Item (menu_mode 0x103) list the 17 non-equipment items with use_flags bit2; Throw (0x401) lists the 103 weapons with bit6; bits 7/8 occur only on two debug items.
+* **IsMagicLearn(member, spell)** (fx:138679): spell < 256 and (shared bag bit `GC+0x21494 + side·0x20` or member +0x5c bit), else — for spells of category 1..13 — any **boot_data §10** pair `(spell, other)` with `other` known (recursive). Retail §10 has ten pairs: the Spellblade techniques 137–146 (category 12) are known as soon as Fire, Blizzard, Thunder, Poison, Silence, Sleep, Drain, Osmose, Cure, Break (25, 26, 27, 28, 5, 29, 34, 37, 1, 35) are. `ffd.battle.commands.parse_magic_links`.
+
+### 10.3 Memorandom — what triggers it (**ARM** + DATA)
+
+* **Trigger: choosing a command whose record has flags bit10** (body[17..18] BE → +0x24, bit 10 = byte +0x25 bit2). In retail only **command 34 メモランダム (Memorandom)** has it; it comes from **ability 64** (cost 3), innate for the Memorist (job 13) and learned by it at its first learn entry (so other jobs can equip it), and innate for guest job 25. Nothing random, status-based or script-driven triggers it.
+* **Effect:** StartSelectCommand sets act bit30, clears bit29 and re-opens the same actor's command menu — no target, no action consumed. SetBtlPlayerAbility then (act bit30, bit29 clear):
+  1. `pool = CreateMemberSelectAbilityList(member, commands_only=True)` — learned abilities (member named by +0x30, or the current side's shared bag bits), ids 3..127, not hidden (`flags130 & 0xc`), one per category (higher `priority` replaces in place), with a command (ARM-verified here and in `job_oracle.py`).
+  2. `n = min(pool size, 4)`; for each pick: `i = Rand(pool size)` **repeated while `pool[i]` was already taken** (taken slots are overwritten with −1 in the GameClass pool), so the four picks are distinct abilities and the number of draws is ≥ n. Picks go to +0x3f8 (count +0x3f4).
+  3. menu = the picks' commands (all enabled) **+ Defend + Change — no Item**; `+0x2b0 = n` (Defend/Change are past the count but before the −1 terminator, so the menu shows them; SetAutoModeCommand only scans the first +0x2b0 entries). Act bit29 is set.
+  4. With bit29 set (menu re-opened, e.g. after backing out of a sub-list) the same picks are rebuilt without drawing.
+* **While act bit30 is set**, a picked spell command lists and allows **every known spell of its categories, ignoring the castable bitmap** (the ability-rank level words): `MakeListToCommand(…, memorandom=True)` (ARM), `CheckBattleMenuSkill` and `SetAutoModeCommand` skip `IsUseMagic` (decompile, fx:73237 / fx:68149). Silence, MP and `IsMagicUse` still apply. E.g. a rolled "White Magic" offers all learned white spells even without any White Magic LvN ability equipped.
+* **Consequences (retail data):** the pool holds every learned command ability — with everything learned it has 40 entries with 40 distinct commands (incl. debug-only ones never learnable in retail). Once ability 64 is learned **Memorandom can roll itself**; choosing it re-rolls (bit29 cleared) at no cost, with no limit. A Memorist who has learned nothing else rolls only Memorandom; before ability 64 itself is learned (its first learn-table entry, 235 AP; until then the Memorist has it only as an innate) the pool can be empty and the menu is just Defend and Change. Bits 29/30 end with the action (ClearCommand).
+
+### 10.4 Recollect and the Memory pool (**ARM** + DATA)
+
+* **Recollect = ability 65 メモリーズ** (Memorist innate and learned, cost 3): `flags12c` bit3 → member +0x12c bit3. Its only reader is **SetMemberEquipStatus** (ARM, `battle_oracle.py` equip vectors): base STR, SPD, VIT, INT, MND (+0x1dc..+0x1ec) are replaced by `min(255, Memory[k])` before ability and equipment bonuses. It does **not** touch command generation or execution. (The field ability menu, `MenuClass::AbilityFunc`, calls SetJobStatus, which recomputes the base stats, so the overwrite should not outlive unequipping — MEDIUM, decompile.)
+* **Memory pool** — `GameClass+0x4deb4` int[5] (STR, SPD, VIT, INT, MND), one for the whole party; 10 each on a new game (InitGameData fx:135039, also event 0x7b at map 0); saved as u8 at game-data +0x16c3..+0x16c7 (`SetGameData` fx:148898 / `GetGameData` fx:149183 — MEDIUM, offsets not checked against a real save). `SetMemory(k, d) = clamp(value + d, 10, 255)`, `CheckMemory(k) = value < 255`, `GetMemory(k)` (also event reference `GetReferenceParty` type 7).
+* **Growing it** — Memory items (use category 17, `use_flags` bit9; struct +0x38 = body[32] = points): **437 Small +3, 438 +5, 439 +10, 440 Secret +30**. Using one from the field Item menu opens the Memory screen (MenuClass::ItemFunc state 6): each +/− press on a stat moves one item's points in or out; a press is refused if the stat would fall below its current value, if more items would be used than owned, or if the total would exceed 255 by `points` or more (so the last item may overshoot; decompile, MEDIUM — `commands.memory_edit_step`). Confirming (dialog sysmsg 0x15c) runs **UpdateMemoryParam** (ARM): `AddItem(item, −used)`, `SetMemory(k, pending[k])` for every stat still below 255 (points pushed into a capped stat are lost), then SetMemberEquipStatus for every member.
+* **Events** — op `0x7b` (events.md): add or set one or all five stats via `FieldClass::SetPartyMemoryParam` (ARM). Retail: new-game reset to 10, and one event (map 501, chapter group 11) that resets all five to 10 and re-issues the Memory items for every Memory chest already opened. **Supply:** 53 chests hold 27 × 437, 12 × 438, 14 × 439 = **281 points**; item 440 was found in no chest, event script or monster drop (open).
+
+### 10.5 Fields added to the BTLACT catalog
+
+`+0x1fc` Focus charges · `+0x2b0` menu count · `+0x2b4` int[64] menu commands · `+0x3b4` u8[64] enabled by command id · `+0x3f4` / `+0x3f8` int[4] Memorandom picks · `+0x478` menu depth (byte `+0x48c + depth` cleared by StartSelectCommand) · act bit29 "picked", bit30 "Memorandom".
+
+## 11. Implementation checklist (FFSmith / FFSeraph)
+
+1. Decode items / magic / monsters per §3 (`Item/Magic/Monster.from_body` are the reference; the toolkit parsers now expose the same fields).
+2. Build actors per §4; keep all flag words as raw bit sets — every named bit above is read somewhere.
+3. Target selection per §5 (random pick and eligibility are exact; class switch MEDIUM).
+4. Physical per §6, magic/item per §7, in the stated order, with **one shared RNG** and the exact draw order (hit → spread → on-hit status; magic hit → formula 7 → spread → random status → ATB reset).
+5. Write only pending deltas during an action; commit and apply per §8.
+6. Command menu / Memorandom / Recollect per §10 (`ffd/battle/commands.py`; vectors in `tests/fixtures/command_oracle_vectors.json`, replayed by `ffd.battle.vectors.replay_game`).
+7. Port the functions of `ffd/battle/physical.py`, `magic.py`, `status.py` literally; replay `tests/fixtures/battle_oracle_vectors.json` (`ffd.battle.vectors.replay` shows how each record is interpreted: `state` = inputs, `args` = call, `expect` = return value, RNG draws used, BattleClass fields, out-of-scope call sequence ("hooks") and the **changed** bytes of every actor).
+
+## 12. Verification
+
+`python tools/command_oracle.py diff --n 1500` (§10: 10 routine families, byte-exact; mutation-tested; model coverage 90 % — the unexecuted lines are the retail `from_def` constructors and the decompile-only `memory_edit_step`) · `python tools/battle_oracle.py diff --n 3000` (31 routine families, all byte-exact at 3 000 cases each; coverage of the models ≥ 99 % of statements — the only unexecuted lines are unreachable) · `probe-loaders` · `export-vectors`. The Python models were then used on retail data only for corroboration (§1, §2.3–2.5, §7.6; `tests/test_battle.py` retail tier).
+
+## 13. Open
+
+* Exact ATB/scheduler (speed factor use, poison/regen/sap ticks, doom countdown, sleep/paralysis wear-off): the timers written here are HIGH, the per-frame consumer (CheckMagicStatusInterval etc.) is not read.
+* Status bit15, timed bits 14/15, state bits 10/11/20/23/24/28 names; act bit26; result bit31 writer.
+* `CalcNormalMagicAttackDmg` (BSC ATTACK sub-ops 1/2), `CalcBattleFieldParam` (song-type side tables), Fusion (`CheckInvokeFusion`), steal (`CalcSteal`), `DeadBtlCharacter` / `ReturnBtlCharacter` internals.
+* The target class numbers used by the command record (+0x1c) vs `SetAtkTargetBuf` classes (the menu maps them).
+* ~~Memorandom trigger~~ — resolved in §10.3 (command flags bit10, retail command 34).
+* §10 residue: a writer of member +0xac (command-slot disable mask; only zeroed); the exact Memory-screen press rules (inline in `MenuClass::ItemFunc`, decompile only); ClearCommand's act mask (decompile only); where item 440 (Secret Memory) is obtained; what the bytes at BTLACT +0x48c.. are.

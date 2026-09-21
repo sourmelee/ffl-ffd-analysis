@@ -115,6 +115,7 @@ AP jobs are exactly ids 2..18. Slot gains sit at job levels 10 and 19 on every A
 | +0x34 | u8 | current job | ChangeJob |
 | +0x5c | 32 B | learned magic bits (ids < 256) | AddAp type 2, LearnMagic, chara_set §2 |
 | +0x9c | 16 B | learned ability bits (ids < 128) | AddAp type 1, LearnAbility, chara_set §2 |
+| +0xac | u32 | command-slot disable bits (slot *i* → bit *i* & 31) | read by SetBtlPlayerAbility; only ever zeroed (ReadStartData) — corrected 2026-09-22, was listed as "+0x22c" (contradictions #25) |
 | +0xbc | u32 | bit0 = job system (JP, job menu, mastery); heroes 1, guests 2 | chara_set last byte |
 | +0xc0 | int | **JP** 0..255 | AddJp (event 0x73), JobFunc (−1 per cap raise) |
 | +0xc4 | s8[20] | **job levels** 0..20 | AddAp |
@@ -124,12 +125,11 @@ AP jobs are exactly ids 2..18. Slot gains sit at job levels 10 and 19 on every A
 | +0x138 | int[32] | modifier block (EXP/gil/AP/drop % at 11/10/12/13…) | AddPassiveAbility |
 | +0x1b8.. / +0x1d4.. | int[7] | stats without / with the job-level bonus | SetJobStatus |
 | +0x28c | u16[20] | command level words per magic category | AddPassiveAbility |
-| +0x2b4 | 32 B | castable-spell bits | SetMemberMgcLearnParam |
+| +0x2b4 | 64 B | castable-spell bits (spell ids < 512) | SetMemberMgcLearnParam; read by MakeListToCommand / IsUseMagic (skipped under Memorandom) |
 | +0x2f4 / +0x2f6 | s16 / s16[6] | innate list count / ids | InitMemberAbilitySlot |
 | +0x302 / +0x304 | s16 / s16[6] | slot capacity / equipped cells (head id, then −1,−2… continuation) | SetJobStatus / SetMemberSlotAbility |
 | +0x310 / +0x312 | s16 / s16[≤128] | selected ability list | SetMemberPassiveAbility |
 | +0x412 / +0x414 | s16 / s16[] | battle command list | SetMemberCommandAbility |
-| +0x22c | u32 | per-position "command sealed" bits | SetBtlPlayerAbility (writer not traced) |
 
 ### 2.2 Global (`GameClass`) — HIGH
 
@@ -221,7 +221,7 @@ Candidate order: **1 (Attack)** → innate list → equipped cells `[0, capacity
 
 * `SetMemberCommandAbility` fx:140694 (also inlined in SetMemberEquipStatus): `[u.command for u in selected if u.command] + [2 Item, 3 Defend, 4 Change]` → `+0x412/+0x414`.
 * Castable spells (`SetMemberMgcLearnParam` fx:139223): known spell *s* is castable iff `level(s) == 0` or bit `level−1` of `levels[category(s)]`. A command lists the castable spells of its `category_mask` (Red Magic = White|Black; Doublecast = White|Black|Summon|Magic Blade).
-* Battle (`SetBtlPlayerAbility` fx:68276): copy commands < 0x40 to `BTLACT+0x2b4` (−1 terminated), `enabled[cmd] = !(member+0x22c >> index & 1)`; `IsAbilityUse` fx:68418 then gates by status mask / weapon type / Focus charges (MEDIUM). In **Memorandom** mode (`BTLACT+0xc0` bit30) the list is instead up to 4 random command abilities from the `commands_only` equip list + Defend + Change, drawn once per battle (bit29 caches them) — MEDIUM.
+* Battle (`SetBtlPlayerAbility` fx:68276): copy commands `0 < c < 0x40` to `BTLACT+0x2b4` (−1 terminated), `enabled[c] = !(member+0xac >> slot & 1)`; `IsAbilityUse` fx:68418 then gates by status mask / weapon type / Focus charges. In **Memorandom** mode (`BTLACT+0xc0` bit30, set by choosing command 34) the list is instead up to 4 distinct random command abilities from the `commands_only` equip list + Defend + Change (no Item), rolled each time Memorandom is chosen and kept (bit29) only until the action ends. HIGH (ARM, `tools/command_oracle.py`); full spec `battle_resolution.md` §10.
 * Execution of the chosen command: bank-1 script = command body[20..21] − 1, spell script = magic body[28..29] (battle_scripts.md §8). Not expanded here.
 
 ## 7. Slot capacity — HIGH, ARM (SetJobStatus fx:135866)
@@ -274,7 +274,7 @@ Equip permission `+0x128` = job `equip_type_mask` | ability equip bits; dual wie
 ## 12. Open
 
 * `flags130` bit1 (guest innates 102–107); job flags bit1 exact semantics; gfx bytes b1–b4.
-* Writer of member `+0x22c` (sealed-command bits) and the Memorandom mode trigger (BTLACT `+0xc0` bit30).
+* ~~Memorandom trigger~~ — resolved 2026-09-22: choosing a command with flags bit10 (retail: command 34 Memorandom); `battle_resolution.md` §10.3. Still open: a writer of member `+0xac` (command-slot disable bits; only zeroed).
 * IsAbilityUse status / weapon masks' bit names (belongs to battle polish).
 * Whether any runtime path besides events grants JP (none found: AddJp's only caller is MoveScript); whether all-master is reachable in retail given the JP supply.
 * The save offsets (§2.3) against a real `save.bin`.

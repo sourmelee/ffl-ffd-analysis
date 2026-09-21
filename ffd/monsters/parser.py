@@ -178,6 +178,34 @@ def decode_monster_body(body: bytes) -> dict:
         "stat_c":     be_u32(body, 10),
         "field14":    body[14],
 
+        # --- combat block (HIGH 2026-09-21, ARM-verified LoadMonsterData +
+        # SetBtlEnemyParam; docs/formats/battle_resolution.md §3.3).  NB body[19]
+        # is EVASION and body[20] MAGIC DEFENCE (battles.md had them swapped).
+        "weapon_atk":      body[15],
+        "power":           body[16],
+        "hit":             body[17],
+        "defense":         body[18],
+        "evade":           body[19],
+        "mdef":            body[20],
+        "mevade":          body[21],
+        "phys_taken_pct":  body[22],
+        "mag_taken_pct":   body[23],
+        "spd_min":         body[24],
+        "spd_max":         body[25],
+        "magic_stat":      body[26],    # INT and MND
+        "flags":           body[27],    # bit0 -> result 0x2000; bits1-2 -> airborne (+0xa4)
+        "race":            body[28],
+        "elem_weak":       body[29],
+        "elem_half":       body[30],
+        "elem_null":       body[31],
+        "elem_absorb":     body[32],
+        "add_status":      be_u16(body, 33),
+        "add_status_rate": body[35],
+        "status_immune":   be_u16(body, 36),
+        "timed_immune":    be_u32(body, 38),
+        "auto_timed":      be_u32(body, 42),
+        "hand_items":      (be_u16(body, 60), be_u16(body, 62)),   # SetBtlEquipParam
+
         # Still-undecoded tail fields (see module docstring / battles.md).
         "tail_u16_33": be_u16(body, 33),
         "tail_u8_35":  body[35],

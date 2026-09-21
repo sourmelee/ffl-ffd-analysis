@@ -431,15 +431,19 @@ def _bake_menu_data(files, out_dir):
             # Real combat fields (GameClass::LoadMonsterData c:151254 +
             # BattleClass::SetBtlEnemyParam c:88427): level = body[0],
             # HP = BE u32 @ body[2], weapon-attack = body[15],
-            # DEF = body[18], MDEF = body[19], evade = body[20],
-            # magic-evade = body[21], attack-stat range = body[24..25].
+            # DEF = body[18], evade = body[19], MDEF = body[20],
+            # magic-evade = body[21], SPD range = body[24..25].
+            # (2026-09-21: body[19]/[20] were swapped here before — ARM-verified
+            # LoadMonsterData + SetBtlEnemyParam + IsPhysicAttackHit, see
+            # docs/formats/battle_resolution.md §3.3.  The FMN2 layout is unchanged;
+            # only the source bytes of the mdef/eva fields were corrected.)
             # The enemy's attack STAT (BTLACT+0x3c) is its LEVEL; MP = HP/8.
             lvl = bd[0] if bd else 1
             hp2 = int.from_bytes(bd[2:6], "big") if len(bd) >= 6 else hp
             watk = bd[15] if len(bd) > 15 else 0
             dfn = bd[18] if len(bd) > 18 else 0
-            mdef = bd[19] if len(bd) > 19 else 0
-            eva = bd[20] if len(bd) > 20 else 0
+            eva = bd[19] if len(bd) > 19 else 0
+            mdef = bd[20] if len(bd) > 20 else 0
             meva = bd[21] if len(bd) > 21 else 0
             amin = bd[24] if len(bd) > 24 else 0
             amax = bd[25] if len(bd) > 25 else 0

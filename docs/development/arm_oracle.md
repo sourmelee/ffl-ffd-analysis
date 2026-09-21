@@ -1,0 +1,59 @@
+# The ARM oracle — running original FFD routines under Unicorn
+
+*Added 2026-09-21 (toolkit 0.9.4). Code: `tools/arm_harness.py` (generic), `tools/bsc_oracle.py` (battle-script VM), `tools/job_oracle.py` (job/AP/ability progression), `tools/battle_oracle.py` (battle resolution, loaders, actor setup), `tools/command_oracle.py` (command menu, Memorandom, Memory pool; 2026-09-22), `tools/shop_oracle.py` (money, bag, shop screens; 2026-09-22).*
+
+The oracle executes **one routine of the user's own Android `libjniproxy.so`** (arm64-v8a) on a synthetic object image and compares the result with the Toolkit's Python reference model. It is the project's standard verification step for any isolatable routine: it has caught four decompiler errors so far (`BattleScriptExec` CALC ops > 8, `CheckClitical`'s guard grouping, the `CalcMagicDmg` formula-3–7 path, and confirmed a suspected-but-real double store in `LoadItemData`). Nothing from the binary is stored or redistributed: the `.so` is mapped at run time and exported vectors hold synthetic inputs and outputs only.
+
+## Requirements
+
+`pip install unicorn pyelftools` (Unicorn ≥ 2). Point `FFD_LIBJNIPROXY` (or `--so`) at the `.so`; the default is `Android/FF DIMENSIONS/lib/arm64-v8a/libjniproxy.so` under the project root. Verified build: SHA-256 `4c6dec4c…93e` (every oracle records the hash it ran against in its vector file).
+
+## How `ArmHarness` works
+
+1. Maps every `PT_LOAD` segment at its ELF VA and applies the dynamic relocations (`R_AARCH64_RELATIVE`, `GLOB_DAT`, `JUMP_SLOT`, `ABS64`). Imported symbols resolve to stub slots at `STUB_BASE`.
+2. A code hook intercepts (a) the entry of every *defined* function other than the one being run, unless its mangled name contains one of the `native=` substrings, and (b) every stub slot. An intercepted call is logged in `h.calls` as `(name, [x0..x4])`, returns `h.retval.get(name, 0)` — a value or a `callable(args)` (which may also write memory) — and resumes at `x30`.
+3. `h.call(symbol, *args)` loads `x0..x7`, sets `sp`, `x30 = RET_SENTINEL`, `TPIDR_EL0` (stack canary), runs to the sentinel and returns `x0`.
+4. Memory helpers: `w8/w16/w32/w64`, `r8/r16/r32/r64`, `read/write`, `alloc` (bump allocator in the 4 MB heap), `clear_heap`, `set_applet(gc)` (`g_myApplet` → cell → GameClass*), `rand_sequence([...])` (stubs `GetRand()`; `GameClass::Rand` runs natively on top of it, so draw counts are observable).
+
+## Recipe for a new routine
+
+1. Read the decompile; list what the routine reads (object fields, globals, callees).
+2. Decide the callee split: **pure helpers native** (math, table getters, sub-formulas you also model), **everything with side effects outside the contract stubbed** (animation, command queue, sound, death handling). Record stub calls in the model too (`Battle.hook(name)`) so the *order* is verified.
+3. Build the object image with the same byte layout your model uses (the battle models operate on byte images — `ffd.battle.actor.ByteStruct` — precisely so that install/readback is trivial).
+4. Fuzz: random states that cover every flag bit and out-of-retail values (negative evasion, 255 stats, random tables). Compare return value, **every byte** of the touched objects (pointers masked), RNG draws consumed, stub-call sequence.
+5. Mutation-test the harness (break one constant in the model, confirm the diff fires).
+6. Measure model coverage under the fuzz (`python -m coverage run tools/battle_oracle.py diff …`); any unexecuted line is either unreachable (document it) or needs a case.
+7. Export a vector file (`export-vectors`) with a fixed seed and the `.so` hash; add a replay test (vectors tier) and a short live-oracle test (skips without Unicorn / the `.so`).
+
+## Gotchas
+
+* `TPIDR_EL0` must point at readable memory or stack-protector prologues fault.
+* Address 0 is mapped (it is the ELF image), so a NULL dereference reads header bytes instead of faulting — when a result looks implausible, check `h.calls` and the globals you forgot to set.
+* The decompiler's register-reuse artefacts (a callee appearing to receive the wrong `this`) are harmless; trust the machine code.
+* `is_native` matches by substring of the mangled name; use the full mangled symbol for single functions.
+* Compiler strength reductions can look wrong in Ghidra (`x | 0x1f` instead of `x + 0x1f` before `>> 5` when the low bits are known zero) — the oracle settles it.
+* Imported libc functions (`memset`, `memcpy`, …) are stubs that return 0 and do nothing unless you give them a `retval` implementation — a routine that clears its output buffer with `memset` will otherwise appear to leave stale data (`command_oracle.py` implements `memset`).
+* Keep one fresh actor/object per case; several routines accumulate into fields (pending deltas) and stale bytes hide bugs.
+
+## Existing oracles
+
+| tool | routines | vectors |
+|---|---|---|
+| `bsc_oracle.py` | `BattleClass::BattleScriptExec` (+ BSC helpers) | `tests/fixtures/bsc_vm_vectors.json` |
+| `job_oracle.py` | AddAp, IsMemberAddApEnable, SetJobStatus core, ability slots/lists, passive/command/magic learn params | `tests/fixtures/job_oracle_vectors.json` |
+| `battle_oracle.py` | loaders (item/magic/monster byte probes), SetBtlEnemyParam, SetMemberStatus, SetMemberEquipStatus, SetBtlEquipParam, SetTarget/SetRandomTarget, CalcElementPoint, CalcRacePoint, CalcRevisionDmg, IsAtkRangeBack, IsPhysicAttackHit, CheckClitical, CalcPhysicAttackDmg, CalcAttackAddStatus, AddDamageHP/MP, CalcTargetDivDamage, SetNormalPhysicAttack, GetCharacterParam, IsMagicHit, SetUseWeaponParam, CalcMagicDmg, CalcMagicHp/MpDamage, CalcAddStatus, CalcMagicStatus, SetMagicDamage, SetMagicStatus, SetMagicStatusTime, AddStatus, ClsStatus, CalcMyTimer, ReflectionDamageOne | `tests/fixtures/battle_oracle_vectors.json` |
+| `shop_oracle.py` | Get/Set/AddMoney, AddItem, GetItemSealPrice, MakeList(4), FieldClass::ScriptShop, ShopItemNum, ShopFuncItemBuySelect / BuyItem / BuyMagic, ShopFuncItemSealSelect / SealItem / SealComplete (keys stubbed as bit masks) | `tests/fixtures/shop_oracle_vectors.json` |
+| `command_oracle.py` | SetBtlPlayerAbility (+ native CreateMemberSelectAbilityList), IsAbilityUse, CheckBattleMenuCommand, StartSelectCommand, MakeListToCommand, IsMagicLearn, IsAbilityLearn, SetMemory/GetMemory/CheckMemory, MenuClass::UpdateMemoryParam, FieldClass::SetPartyMemoryParam | `tests/fixtures/command_oracle_vectors.json` |
+
+```
+python tools/battle_oracle.py probe-loaders            # body byte -> struct offset maps
+python tools/battle_oracle.py diff --n 3000            # all routine families
+python tools/battle_oracle.py diff --cases swing,mdmg  # a subset
+python tools/battle_oracle.py export-vectors           # regenerate the fixture (fixed seed)
+python tools/command_oracle.py diff --n 1500           # command menu / Memorandom / Memory
+python tools/command_oracle.py export-vectors
+python tools/shop_oracle.py diff --n 1500              # money / bag / shops
+python tools/shop_oracle.py export-vectors
+```
+
+`command_oracle.py` subclasses `BattleOracle` and adds two harness conventions worth reusing: libc `memset` is given a real implementation through `retval` (imported libc calls are otherwise no-op stubs, which silently leaves stale memory that a routine expects cleared), and each case records only the GameClass tables its routine can read (`READS`), which keeps exported vectors small.
