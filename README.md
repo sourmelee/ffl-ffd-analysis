@@ -1,6 +1,6 @@
 # FFL / FFD Toolkit
 
-[![version](https://img.shields.io/badge/version-0.9.2-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.9.3-blue.svg)](CHANGELOG.md)
 
 Reverse-engineering toolkit for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. The two builds share roughly 80% of their asset format DNA — the Android port re-encoded the mobile data files almost field-for-field, mostly flipping big-endian to little-endian and stuffing the obfuscated payloads inside an XOR-wrapped OBB. This codebase parses both.
 
@@ -46,7 +46,7 @@ Python/
 │   ├── tilesets/             # Mobile mpk/cpk indexes + Android tileset lookup
 │   ├── monsters/             # Enemy parsers + bem.dat name table
 │   ├── items/                # Item parsers (mobile + Android)
-│   ├── jobs/                 # Job class parsers (mobile + Android)
+│   ├── jobs/                 # Job class parsers (mobile + Android) + progression.py (AP → job level → abilities → commands model)
 │   ├── abilities/            # Magic / passive / command ability parsers (Android)
 │   ├── characters/           # chara_set.dat parser
 │   ├── text/                 # message.dat / .msd parsers
@@ -63,7 +63,9 @@ Python/
 │   ├── seed_mc_overrides_from_engine.py
 │   ├── regenerate_cpk_to_mc.py
 │   ├── bsc_disasm.py         # battle-script disassembler / corpus validator
-│   └── bsc_oracle.py         # runs the original ARM64 BattleScriptExec (optional deps)
+│   ├── bsc_oracle.py         # runs the original ARM64 BattleScriptExec (optional deps)
+│   ├── job_progression.py    # job learn tables / ability sources / --validate
+│   └── job_oracle.py         # runs the original ARM64 AddAp/SetJobStatus/ability routines (optional deps)
 ├── tests/                    # unittest suite (skips tiers whose local inputs are absent)
 └── data/                     # Sidecar JSONs (cpk_to_mc, mc_overrides,
                               # cpk_to_mc_overrides). Tracked in git.
@@ -193,7 +195,10 @@ Section labels for both platforms:
 `parse_items_mobile` — BE section 4: name + desc + item_type + equip_type + price (BE u32) + atk/df/mag/… + element/status bitmasks. `parse_items_android` — LE section 5 via namedesc.
 
 ### `jobs/parser.py`
-`parse_jobs_mobile` — BE section 20: name + desc + job_id + sprite_ow/sprite_btl + palette_ow/palette_btl + base stats (HP, MP, str, …). `parse_jobs_android` — LE section 6.
+`parse_jobs_mobile` — BE section 5 (TOC byte 20); `parse_jobs_android` — LE section 6. `decode_job_body` flattens the whole 126-byte body (side mask, equip-type mask, growth %, equip class, base slots, innate abilities, the 20-entry AP learn table, menu order, flags).
+
+### `jobs/progression.py`
+Executable reference of the Android job/AP/ability chain (spec: `docs/formats/job_progression.md`): typed `JobRecord` / `AbilityDef` / `CommandDef` decoders, `MemberProgress` state, `add_ap` (AddAp), `is_member_add_ap_enable`, `slot_capacity`, `job_status_values` (fixed-point stats incl. the +1 %/job-level bonus), `job_menu`, `raise_job_cap` / `add_jp`, `is_job_all_master`, `innate_abilities`, `selectable_abilities`, `add_passive` / `collect_passives`, `battle_commands`, `castable_spells`, `battle_rewards`. The functions marked ARM-verified are pinned by `tests/fixtures/job_oracle_vectors.json`.
 
 ### `abilities/parser.py`
 All three are Android-only and use the same namedesc decoder, differing only in TOC offset + body size:
@@ -256,6 +261,12 @@ Battle-script disassembler. `--id N` (bank 0 = monster id), `--bank 1 --id N`, `
 
 ### `tools/bsc_oracle.py`
 Independent verification: loads **your own** `libjniproxy.so` into a Unicorn ARM64 emulator and runs the original `BattleClass::BattleScriptExec`. `lengths` checks every opcode/sub-op length (270 shapes); `diff` runs the reference VM against the machine code (4,008 cases). Needs `pip install unicorn pyelftools`; nothing from the binary is stored.
+
+### `tools/job_progression.py`
+Dumps job learn tables with localized names (`--boot boot_data.dat [--msd system_message.msd] [--job N]`), `--abilities` (who teaches / has each ability and the command it grants), `--json`, and `--validate` (15 corpus invariants: AP jobs = 2..18, thresholds > 0, kinds ⊆ {0,1,2,3}, ids inside their tables, slot gains at Lv10/19, no ability taught twice…).
+
+### `tools/job_oracle.py`
+Like `bsc_oracle.py`, for the progression routines: runs the original `AddAp`, `IsMemberAddApEnable`, `SetJobStatus`, `InitMemberAbilitySlot`, `CreateMemberSelectAbilityList`, `SetMemberPassiveAbility`/`AddPassiveAbility`, `SetMemberCommandAbility`, `SetMemberMgcLearnParam`, `GetPassiveAbilityLearnJobLvFromDivision` and `IsJobAllMaster` against a synthetic GameClass and compares them with `ffd.jobs.progression`. `diff` (synthetic), `retail --boot boot_data.dat` (real tables incl. a level-0→20 walk of every AP job) and `export-vectors` (regenerates the clean-room test fixture). Needs `pip install unicorn pyelftools`.
 
 ### `tools/boot_data_analyze.py`
 Command-line decoder for `boot_data.dat`. Prints the section TOC with both endian interpretations side-by-side and Mobile/Android section identity labels. Mobile section identities are derived from `class_20.java` in the decompiled mobile sources; Android section identities come from the 2026-05-13 decoding pass and are listed in `MEMORY.md` (`ffd_boot_data_format.md`). Useful when investigating a new `.sp` or a different `.obb` version.

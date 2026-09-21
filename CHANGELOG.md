@@ -17,6 +17,43 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-09-21
+
+### Added
+- **`ffd/jobs/progression.py` — the Job / AP / ability progression chain decoded
+  end to end** and expressed as an executable model: typed job (126 B), ability
+  (the 113-entry "passive" table, 24 B) and command (25 B) records; `add_ap`
+  (AddAp: per-job s16 AP, s16 per-level thresholds, carry-over, cap/master
+  discard, level-20 gate quirk), learn-entry kinds (1 ability / 2 magic /
+  3 special id 1 = +1 ability slot), `slot_capacity`, `job_status_values`
+  (fixed-point stats incl. the newly found +1 %-per-job-level bonus and the
+  per-character flat bonuses), `job_menu`, JP / cap raising, all-master,
+  `innate_abilities`, `selectable_abilities`, passive selection + command level
+  words, `battle_commands`, `castable_spells`, `battle_rewards`.
+  Spec: `docs/formats/job_progression.md`.
+- **`tools/job_oracle.py`** — runs ten original ARM64 routines (AddAp,
+  IsMemberAddApEnable, SetJobStatus, InitMemberAbilitySlot,
+  CreateMemberSelectAbilityList, SetMemberPassiveAbility + AddPassiveAbility,
+  SetMemberCommandAbility, SetMemberMgcLearnParam,
+  GetPassiveAbilityLearnJobLvFromDivision, IsJobAllMaster) under Unicorn and
+  compares them with the model: 480/480 synthetic vectors, 600/600 retail-table
+  cases and 170/170 level-0→20 walks agree.
+- **`tools/job_progression.py`** — learn-table / ability-source dumps with
+  localized names and a 15-check `--validate` (all pass on retail).
+- `tests/test_job_progression.py` (26 tests: synthetic hand-computed cases,
+  ARM vectors, retail and live-oracle tiers) and
+  `tests/fixtures/job_oracle_vectors.json` (synthetic tables only).
+
+### Changed
+- `decode_job_body` now decodes every byte: side mask, equip-type mask,
+  equip class, base slots, innate abilities, the AP learn table, menu order and
+  flags. The legacy `stat_a` / `equip_flags` / `move_type` keys were wrong
+  guesses and are kept only as deprecated aliases.
+- `ffd.jobs` re-exports the progression API.
+- Docs: `jobs.md`, `events.md` (opcodes 0x0b/0x0d/0x0e/0x6d/0x73),
+  `battles.md` (AP distribution), `saves.md` (member job fields), discoveries,
+  unresolved questions, confidence matrix, assumptions, contradictions #15–#17.
+
 ## [0.9.2] - 2026-09-21
 
 ### Added

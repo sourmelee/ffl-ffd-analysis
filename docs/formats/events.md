@@ -1,6 +1,6 @@
 # Format: Event Scripts
 
-*Audit 2026-06-10 (rev. 2026-07-11). Parsers: `ffd/events/{opcodes,android,mobile}.py`. Execution semantics: `Engine/docs/systems/event_vm.md` + `scripting.md`. Sources: `FieldClass::MoveScript` (c:125488/139119), `MoveEventScript` (c:138937), `ScriptIf` (c:134322); Mobile `class_16.method_785` (l:11586).*
+*Audit 2026-06-10 (rev. 2026-09-21: job/ability/JP opcodes). Parsers: `ffd/events/{opcodes,android,mobile}.py`. Execution semantics: `Engine/docs/systems/event_vm.md` + `scripting.md`. Sources: `FieldClass::MoveScript` (c:125488/139119), `MoveEventScript` (c:138937), `ScriptIf` (c:134322); Mobile `class_16.method_785` (l:11586).*
 
 ## Shared command encoding — HIGH
 
@@ -70,6 +70,20 @@ bake block (0.9.0); FFSmith: `Field::tickWander` (0.3.0). Bonus locate: the
 per-LAYER **wrap flags** live at bytes +3/+4 of the 0x28-byte layer records
 (FieldClass+0xdc40), applied modulo map w/h in CheckMovePass/GetPassFlags —
 the N6 world-map-wrap prerequisite.
+
+## Job / ability / JP opcodes (decoded 2026-09-21, HIGH)
+
+From `FieldClass::MoveScript` (Decomp/Functions/libjniproxy_c.c fx:125768–125840, fx:127006; VA 0x3d2918). Semantics of the effects: `job_progression.md`.
+
+| op | operands (after the opcode byte) | effect |
+|---|---|---|
+| `0x0b` ChangeJob | 2 BE words via `ReadScriptVariableParamsOfShort` (member < 0x18, job) | `ChangeJob(member, job)` only if `IsLearnJob(job)` — unequips all items, clears equipped abilities |
+| `0x0d` LearnForgetAbility | `[1]` member, `[2]` ability id, `[3]` bit1 shared(bag) / bit0 learn(1) or forget(0) | LearnAbility / ForgetAbility / *Global variants |
+| `0x0e` LearnForgetMagic | `[1]` member, `[2..3]` BE magic id, `[4]` same flag bits | LearnMagic / ForgetMagic / *Global variants |
+| `0x6d` LearnForgetJob | `[1]` unused, `[2]` job, `[3]` bit0 learn/forget | sets/clears the job's bit in `GameClass+0x21524` |
+| `0x73` AddJP | `[1]` flags (bit0 all 24 members, bit2 member from script var, bit3 amount from var), `[2]` member, `[3]` amount | `AddJp` = clamp(0,255) on job-system members |
+
+Retail census (all 1,679 map packs, static): 48 × `0x6d` — jobs 2–8 at maps 0/201/2011, then Dragoon 1012/1062/1327, Ranger 1327, Bard 1015, D. Knight 813, Memorist 1125, Dancer 720, Paladin 1500, Ninja 900, Seer 100/1150, Magus 1025, job 19 learned and forgotten at 600; 156 × `0x73` over 41 events (typically +3…+7 to members 0–3 or 4–7; four all-member grants); 9 × `0x0d` (hidden White/Black Magic Lv8 = abilities 108/109 to members 0–3 / 4–7, White Magic Lv8 to member 0); 255 × `0x0e` (magic grants, e.g. the Transfusion list at map 0); 3 × `0x0b`.
 
 ## Random encounters are script-driven (decoded 2026-08-07, HIGH)
 

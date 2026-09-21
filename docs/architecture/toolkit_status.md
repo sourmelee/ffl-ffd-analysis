@@ -1,6 +1,6 @@
 # Toolkit Capability Report
 
-*Audit snapshot 2026-06-10, toolkit **0.7.25** (`ffd/__init__.py`), 65 commits, ~24K LOC in `ffd/` + `tools/`. Confidence labels: HIGH/MEDIUM/LOW; claim statuses per the audit method (Confirmed / Partial / Inferred / Unverified / Incorrect).*
+*Audit snapshot 2026-06-10, toolkit **0.7.25** — **update 2026-09-21 (0.9.3):** `ffd/bsc` (battle-script VM) and `ffd/jobs/progression.py` (job/AP/ability chain) added, both verified against the original ARM64 code under Unicorn; `tests/` now holds 46 unittest cases (tiers skip when local game files are absent). (`ffd/__init__.py`), 65 commits, ~24K LOC in `ffd/` + `tools/`. Confidence labels: HIGH/MEDIUM/LOW; claim statuses per the audit method (Confirmed / Partial / Inferred / Unverified / Incorrect).*
 
 ## Shape
 
@@ -31,7 +31,8 @@ A Tk GUI (**20 tabs** — note README says "18 tabs", stale) over a headless par
 | Audio | ✅ HIGH (snd.dat MFi banks → .mld) | ✅ HIGH (OGG banks, bgm_loop, res.bin names) | MFi→MIDI deferred (trac stream undecoded) |
 | Formations | ✅ HIGH (form.bin) | — Android formation source unconfirmed | |
 | Saves | n/a | original `save.bin` **undecoded**; FFSmith FSAV is engine-side | |
-| Battle/AI logic | tables only — runtime logic lives in the engine RE effort | | |
+| Battle/AI logic | tables only — runtime logic lives in the engine RE effort | `bsc.dat` VM decoded (0.9.2) | |
+| Job / AP / ability progression | layout shared (data cross-check) | ✅ HIGH — `jobs/progression.py`, ARM-verified (0.9.3) | spec: `formats/job_progression.md` |
 
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 

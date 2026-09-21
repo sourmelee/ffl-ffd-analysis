@@ -75,6 +75,8 @@ ap  = pool + (Σ(+0x168) * pool)/100
 
 Pools: `BattleClass +0x7e04` EXP, **`+0x7e08` gil**, `+0x7e0c` AP; zeroed by `InitDropData` (c:90049).
 
+**Distribution (2026-09-21, HIGH — `BattleScaduleWin` fx:71760–71965, model `progression.battle_rewards`).** EXP is split: each living member gets `max(1, exp / living)`. AP is **not** split: the AP bonus is applied once and only if at least one living member passes `IsMemberAddApEnable` (else the pool is zeroed), then *every* living AP-enabled member receives the whole pool through `AddAp` (current job only; nothing is banked for members in non-AP jobs or at their cap). The job-level-up / learned-ability message sequence and everything downstream: `job_progression.md` §3–§5.
+
 **Steal** — `CalcStealGil` (c:94595) `gil = MAX(1, enemy_gil >> 2)` → `AddMoney` immediately; `CalcSteal` (c:94620) takes `rec+0x44`. `SetBtlEnemyParam` (c:88564): `steal_rate == 0` or `steal_item < 1` → actor flag `0xc0 |= 2`; `gil < 1` → `|= 1`.
 
 ## Random-encounter roll — HIGH (decoded 2026-08-07) — **it is an event script, not engine code**

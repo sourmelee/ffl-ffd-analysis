@@ -1,10 +1,12 @@
 # Format: Saves
 
-*Audit 2026-06-10.*
+*Audit 2026-06-10; member job fields 2026-09-21.*
 
 ## Original game save (`save.bin`) — UNDECODED
 
 Known surface only (MEDIUM, from function reading): `GameClass::SaveGameData`/`SetGameData` write ~15 KB per slot containing full party `MEMBER_STATUS` (records at `GameClass + idx*0x4c4 + 0x1a180`), inventory, gil, position, flags. No byte-level layout has been recovered; no parser exists. **This is the canonical RE gap if save-compat with the real game ever matters.**
+
+*Partial (2026-09-21, MEDIUM — offsets read from `GameClass::ReadMemberData` fx:148219, not yet checked against a real save):* member records are 0xd1 bytes apart (`SetGameData` loop); relative to a member's save base, `+0x1761` name (pstr), `+0x1791` job, `+0x1792` byte → `+0x134`, `+0x1793` BE32 EXP, `+0x1797`/`+0x1799` BE16 current HP/MP, `+0x179b`/`+0x179d` BE16 permanent HP/MP bonus (`+0x3c`/`+0x3e`; the decompile reads these two *without* the member offset — verify against the machine code before relying on it), `+0x179f` status byte, `+0x17a0..+0x17a9` 5 × BE16 equipment, `+0x17aa` byte → `+0x58`, `+0x17ab..` equipped ability cells (u8 ids, re-inserted with slot semantics after `SetJobStatus(m,true)`); for members 0–7 only: `+0x17e1` **JP**, `+0x17e2` **20 job levels**, `+0x17f6` **20 job-level caps**, `+0x180a` **20 × BE16 job AP**. Learned-jobs mask `GameClass+0x21524..+0x21526` ↔ save `+0x1758..+0x175a` (3 bytes); Recollect's five memory counters `GameClass+0x4deb4..` ↔ save `+0x16c3..+0x16c7` (`SetGameData` fx:~148904 / `GetGameData` fx:~149189). See `job_progression.md` §2.
 
 ## FFSmith `save.dat` (`FSAV`) — HIGH (engine-defined, fully specified)
 

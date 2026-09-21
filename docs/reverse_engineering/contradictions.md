@@ -59,3 +59,15 @@
 ## 14. Two decompile exports with different line numbers
 **Evidence:** Toolkit docs cite `libjniproxy.so_new.c` (`c:N`); FFSeraph's ledger cites `Decomp/Functions/libjniproxy_c.c`. Same binary (Ghidra addresses VA + 0x100000 in both), different line numbering and occasionally different decompiler output (e.g. `BattleScriptExec` is ~1,800 lines in `libjniproxy_c.c` and ~29,500 in `so_new.c`).
 **Resolution:** not a bug — `battle_scripts.md` cites both (`c:` / `fx:`) plus ELF VAs, which are unambiguous. Prefer VAs + function names in new docs.
+
+## 15. chara_set "stat" bytes are flat HP/MP/STR/SPD/VIT/INT/MND bonuses, not STR..MND (found 2026-09-21)
+**Evidence:** `ReadStartData` (fx:135140) stores the seven bytes as u16 at member `+0x40..+0x4c`; `SetJobStatus` (fx:135918–135990, ARM-run) adds `(+0x3c + +0x40)·256` to HP, `(+0x3e + +0x42)·256` to MP and `+0x44..+0x4c` ·256 to STR/SPD/VIT/INT/MND. Sol's bytes are 20, 5, 3, 3, 2, 0, 0 (+20 HP, +5 MP…). `ffd/characters/parser.py` labels bytes 0–4 `str/spd/vit/int/mnd`, `jobs.md` called them "initial/display only", and `ffsmith_bake.py` bakes those shifted keys into `chars.bin` (FCHR).
+**Resolution:** docs corrected (`jobs.md`, `job_progression.md` §8.1). **Code fix pending** (bake-format change → needs an engine rebuild): rename the parser keys to `hp_bonus, mp_bonus, str..mnd` over all 7 bytes and carry all 7 in FCHR; FFSmith's `memberStat` should add them. Recorded as a Codex-sized task in `development/roadmap.md`.
+
+## 16. Legacy job-body keys `stat_a` / `equip_flags` / `move_type` (found 2026-09-21)
+**Evidence:** `LoadJobData` stores b5–8 at `+0x18` (equip-type mask read by `SetMemberEquipStatus`/`IsEquip`), b124 at `+0x90` (job-menu sort key in `CreateJobList`), b125 at `+0x91` (flags; bit0 gates AddAp).
+**Resolution:** `decode_job_body` gained the correct keys; the old ones stay as deprecated aliases for ComparisonTab continuity (remove at the next MINOR).
+
+## 17. `ffd/jobs/derive.py` / FFSmith `memberStat` omit two stat terms (found 2026-09-21)
+**Evidence:** `SetJobStatus` adds the chara_set flat bonuses (#15) and `+job_level %` of the job-scaled base for the current AP-enabled job (ARM-verified). `derive.py` documents itself as the zero-bonus, zero-job-level case.
+**Resolution:** not a bug in the toolkit (documented scope); `progression.job_status_values` is the exact form. Engine work item (N2).

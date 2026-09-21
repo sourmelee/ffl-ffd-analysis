@@ -1,6 +1,6 @@
 # Confidence Matrix
 
-*Audit 2026-06-10; battle-script rows 2026-09-21. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
+*Audit 2026-06-10; battle-script and job-progression rows 2026-09-21. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
 
 | Area | Decode | Toolkit impl | Engine impl | Verified how |
 |---|---|---|---|---|
@@ -20,7 +20,12 @@
 | Monster drops / steal / model (body[46..59]) | HIGH (2026-08-07) | HIGH (parser + Monsters tab) | — | LoadMonsterData 0x50 struct map; weights sum to 100 across all 645 records |
 | Battle rewards pipeline (EXP/gil/AP + drop roll) | HIGH (2026-08-07) | — | partial (FFSmith rewards) | AddEnemyDropData / BattleScaduleWin decompile chain |
 | Random-encounter roll | HIGH (2026-08-07) | HIGH (readable disassembly) | approximated | common event 262 decoded; byte-identical in all 15 chapter packs |
-| Item/job/magic **body fields** | MEDIUM/partial | partial | heuristic consumers | offsets pinned only where listed in formats/ |
+| Item/job/magic **body fields** | job: HIGH (all 126 B, 2026-09-21); magic: HIGH for the listed fields; item: MEDIUM/partial | job: HIGH (`decode_job_body`, `JobRecord`) | heuristic consumers | job: LoadJobData + consumers + retail validate 15/15; others only where listed in formats/ |
+| Ability ("passive", 113) + command (50) bodies | HIGH (fields in `job_progression.md` §1.2–1.3), MEDIUM (status/weapon mask bit names) | HIGH (`AbilityDef`, `CommandDef`) | FFSeraph partial (PASSIVES/ABILITY_SLOTS) | loaders + ARM-run consumers |
+| AP reward → AddAp → job levels / learn table / caps / JP | HIGH (2026-09-21) | HIGH (`ffd/jobs/progression.py`) | — | **ARM oracle**: AddAp + IsMemberAddApEnable 480-vector suite, 150 retail-table cases, 170 level-0→20 walks |
+| Slot capacity, job-level stat bonus (SetJobStatus core) | HIGH (2026-09-21) | HIGH | — (FFSmith derive = zero job level) | **ARM oracle** (SetJobStatus native, callees stubbed) |
+| Innate / equip list / passive selection / battle command list / castable spells | HIGH (2026-09-21) | HIGH | FFSeraph partial | **ARM oracle** (InitMemberAbilitySlot, CreateMemberSelectAbilityList, SetMemberPassiveAbility+AddPassiveAbility, SetMemberCommandAbility, SetMemberMgcLearnParam) incl. retail tables |
+| Job menu, cap raise, all-master, job change, job/ability/JP event opcodes | HIGH (decompile) | HIGH (model) | — | CreateJobList / JobFunc / ChangeJob / MoveScript reading + 1,679-map event census (not ARM-run) |
 | §8 EXP thresholds + growth | HIGH | HIGH | HIGH | Sol/Aigis curves |
 | §1 scenario/start | HIGH | HIGH | HIGH | New Game boots real m0 |
 | Event packs + opcode table | HIGH | HIGH | n/a | disassembly vs MoveScript switch |

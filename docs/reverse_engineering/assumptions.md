@@ -25,3 +25,5 @@
 13. **Toolkit output = ground truth for the engine** — engine loaders are validated against Python bytes/pixels, not against the original game (original-game validation is a separate, mostly undone axis — see testing strategy).
 14. **Ghidra structure is trustworthy, Ghidra types are not** — trust control flow, verify arithmetic behaviorally (roadmap Part 6).
 15. **Pixel art: integer nearest-neighbor only** — hard rule.
+16. **Oracle stubs are neutral** (2026-09-21) — `tools/job_oracle.py` runs one routine at a time and replaces its callees (`IsMagicLearn` = "member bit set", `SetJobStatus`/`InitMemberAbilitySlot`/`SetMemberEquipStatus` = recorded no-ops). The routine's own arithmetic and control flow are therefore proven; the composition with the real callees is reasoned from the decompile (and `IsMagicLearn`'s linked-spell rule comes from FFSeraph). Dependents: `job_progression.md` "ARM" labels.
+17. **Static event census ≈ reachable grants** (2026-09-21) — JP / job-unlock counts in `events.md` and `job_progression.md` §9 count unique (map, event, script) sites; branches, repeats and mutually exclusive scenes are not simulated.

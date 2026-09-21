@@ -14,9 +14,9 @@ Counts: Mobile Chapter 1 has 31 records; Android has 33. Mobile is
 chapter-scoped (like chara_set / monsters) -- early chapters fill later
 id slots with duplicate placeholder names until the real job appears.
 
-Body decode is BE-on-both. The high-confidence prefix (sprite/palette
-indices) plus the HP%/MP%/stat% growth multipliers are decoded by
-`decode_job_body`; the rest is exposed as a `tail` blob for ComparisonTab.
+Body decode is BE-on-both and now complete (2026-09-21): see the layout
+table above `decode_job_body` and ffd/jobs/progression.py (typed
+`JobRecord`, learn tables, AP/slot/command model).
 """
 
 from __future__ import annotations
@@ -52,31 +52,43 @@ def parse_jobs_android(boot: bytes):
 # Body decode (BE on both platforms)
 # ---------------------------------------------------------------------------
 #
-# High-confidence fields traced from the legacy parser and verified by
-# eyeball against Warrior id=2:
-#   body[0]      job_id   (often matches the dropdown id; sometimes shifted)
-#   body[1]      sprite_ow
-#   body[2]      sprite_btl
-#   body[3]      palette_ow
-#   body[4]      palette_btl  (or palette_btl2)
+# FULL layout — HIGH (2026-09-21), from GameClass::LoadJobData
+# (Decomp/Functions/libjniproxy_c.c fx:133867, VA 0x3de4cc) and its consumers;
+# the executable model + spec live in ffd/jobs/progression.py and
+# docs/formats/job_progression.md:
 #
-# Growth multipliers -- HIGH confidence (2026-06-13). Traced from
-# GameClass::SetJobStatus (libjniproxy.so_new.c @152572): the engine computes
-#   maxHP = base_hp[level] * jobStruct[0x1d] / 100   (and likewise MP / stats),
-# where jobStruct[0x1d] = body[9] and [0x1e] = body[10] (LoadJobData @150402
-# stores body[9]->struct+0x1d, body[10]->struct+0x1e, body[11..15]->+0x1f..+0x23).
-# Validated by archetype: Monk 142% HP, Black Mage 143% MP / 71 INT, Summoner
-# 67% HP / 150% MP, Warrior 138% HP / 33% MP -- exactly the expected FF curves.
+#   b0        side_mask      struct+0x10  1 Light / 2 Dark / 3 both (vs member +0x32;
+#                                         CreateJobList, IsJobAllMaster)
+#   b1..b4    gfx            +0x11/+0x14/+0x12/+0x15 (legacy names sprite_ow /
+#                            sprite_btl / palette_ow / palette_btl kept below; MEDIUM)
+#   b5..8     equip_type_mask BE32 +0x18: seeds member +0x128, IsEquip tests
+#                            bit (item_type - 1)   [legacy key "stat_a"]
+#   b9..15    growth %       +0x1d..+0x23 (HP, MP, STR, SPD, VIT, INT, MND)
+#   b16       equip_class    +0x1c: an item's job mask (+0x5c) must have bit b16+1
+#   b17       base_slots     +0x24: ability-slot capacity before job-level gains
+#   b18..23   innate         +0x25..+0x2a: built-in ability ids (0 = none)
+#   b24..123  learn[20]      5 B each: s16 AP threshold (+0x2c+2k), u8 kind
+#                            (+0x54+k: 1 ability, 2 magic, 3 special), s16 id (+0x68+2k)
+#   b124      menu_order     +0x90: ascending job-menu sort key [legacy "equip_flags" — WRONG]
+#   b125      flags          +0x91: bit0 AP/job levels, bit1 listed [legacy "move_type" — WRONG]
+#
+# Growth multipliers (2026-06-13): GameClass::SetJobStatus scales the shared
+# level-table base: maxHP = base_hp[level] * body[9] / 100 (likewise MP / stats),
+# PLUS +job_level % of that value for the member's current AP-enabled job
+# (2026-09-21, ARM-verified — see progression.job_status_values).
 #
 # Stat derivation (2026-06-14): the five attribute percents body[11..15] all
 # scale the SAME per-level base-stat byte (boot section 8 row +6) -- see
-# ffd/jobs/derive.py and Python/docs/formats/jobs.md. There is no separate
-# per-character base stat in the derivation.
+# ffd/jobs/derive.py and Python/docs/formats/jobs.md.
+
 
 def decode_job_body(body: bytes) -> dict:
     if len(body) < _JOB_BODY_SIZE:
         return {}
+    import struct as _struct
+    learn = [_struct.unpack_from(">hBh", body, 24 + 5 * k) for k in range(20)]
     return {
+        # legacy keys (graphics bytes; names kept for ComparisonTab continuity)
         "sprite_ow":   body[1],
         "sprite_btl":  body[2],
         "palette_ow":  body[3],
@@ -89,11 +101,20 @@ def decode_job_body(body: bytes) -> dict:
         "vit_pct":     body[13],
         "int_pct":     body[14],
         "mnd_pct":     body[15],
-        # u32 BE @5 is the learn/EXP block per the legacy decode (kept for diffing)
+        # progression / equipment fields -- HIGH (2026-09-21, LoadJobData)
+        "side_mask":        body[0],
+        "equip_type_mask":  be_u32(body, 5),
+        "equip_class":      body[16],
+        "base_slots":       body[17],
+        "innate_abilities": [a for a in body[18:24] if a],
+        "learn_table":      learn,        # [(ap_threshold, kind, id)] x 20
+        "ap_to_master":     sum(t for t, _, _ in learn),
+        "menu_order":       body[124],
+        "job_flags":        body[125],
+        "ap_enabled":       bool(body[125] & 1),
+        # deprecated aliases of the above (old guesses; values unchanged)
         "stat_a":      be_u32(body, 5),
-        # equip/move flags live near the end per the legacy decode
         "equip_flags": body[124],
         "move_type":   body[125],
-        # bag of unmapped bytes for ComparisonTab to highlight diffs in
         "tail":        bytes(body[16:124]),
     }
