@@ -163,12 +163,17 @@ OPCODES: Dict[int, OpSpec] = {o.op: o for o in [
         "wait-state bits, InitATBWait."),
     # 0x6E ATTACK is variable
     _op(0x6F, "POWER", [("indirect", U8), ("percent", S16)],
-        doc="Selected actor BTLACT+0xa8 (action power %) = value."),
+        doc="Selected actor BTLACT+0xa8 (action power %) = value (var[value] if indirect == 1). "
+            "ATTACK sub-ops 0-3 reset it to 100."),
     _op(0x70, "POWER_RESET", doc="Selected actor BTLACT+0xa8 = 100."),
-    _op(0x71, "ATTACK_MODS", [("p1", U8), ("p2", U8), ("status", S16)],
-        doc="Selected actor BTLACT+0xac = p1, +0xb0 = p2, BSC_SetAttackStatus(status); "
-            "BattleClass+0x81c8 = status (applied to the next ACTION)."),
-    _op(0x72, "ATTACK_MODS_CLEAR", doc="Undo ATTACK_MODS."),
+    _op(0x71, "ATTACK_MODS", [("element", U8), ("race", U8), ("status", S16)],
+        doc="Selected actor BTLACT+0xac = element override, +0xb0 = race-killer override, "
+            "BSC_SetAttackStatus(status); BattleClass+0x81c8 = status (re-applied by the next "
+            "ACTION via BSC_SetAction).  ATTACK sub-ops 0-2 clear +0xac/+0xb0 and the attack-status "
+            "bits afterwards, so mods meant for a later ATTACK must be set after it.  (Operands "
+            "were p1/p2 before 2026-09-22.)"),
+    _op(0x72, "ATTACK_MODS_CLEAR", doc="Selected actor +0xac = +0xb0 = 0, BSC_ClearAttackStatus "
+        "(state &= 0xffff1fff, act &= 0xfffb071f); BattleClass+0x81c8 = 0."),
     _op(0xD2, "PAL_FADE", [("who", U8), ("color", U8), ("p3", U8), ("p4", U8), ("p5", U8)],
         doc="BSC_SetPaletteFade(who, _color_tbl[color], p3, p4, p5!=0)."),
     _op(0xDC, "SHOW", [("who", U8)], doc="Draw flag on (obj+0x8e = 1) for selector `who`."),
@@ -235,24 +240,37 @@ IF_DEFAULT = _op(-1, "IF_FALSE", [("rel", REL)], "cond",
 # Common header: [0x6E][sub][flag u8][p3 u8][indirect u8][power s16] (7 bytes)
 ATTACK_HEADER = (("sub", U8), ("flag", U8), ("p3", U8), ("indirect", U8), ("power", S16))
 ATTACK_SUBOPS: Dict[int, OpSpec] = {o.op: o for o in [
-    _op(0, "ATK_PHYSICAL", [("p7", U8), ("p8", U8), ("status", S16)], "next",
-        "SetTargetNormalPhysicAttack(actor, flag!=0) at power% (BTLACT+0xa8), "
-        "+0xac=p7, +0xb0=p8, attack-status bits `status`."),
-    _op(1, "ATK_MAGIC", [("ind2", U8), ("magic", S16), ("p10", U8), ("p11", U8), ("status", S16)],
-        "next", "SetTargetNormalMagicAttack(actor, single=True, flag!=0, magic) at power%."),
-    _op(2, "ATK_MAGIC_ALL", [("ind2", U8), ("magic", S16), ("p10", U8), ("p11", U8), ("status", S16)],
-        "next", "As ATK_MAGIC with single=False.", "MEDIUM"),
+    _op(0, "ATK_PHYSICAL", [("element", U8), ("race", U8), ("status", S16)], "next",
+        "Normal physical attack on every resolved target: SetUseWeaponParam(actor, hand_in_use), "
+        "then dmg_rate +0xa8 = power%, element override +0xac, race-killer override +0xb0, "
+        "attack status (BSC_SetAttackStatus), SetTargetNormalPhysicAttack(actor, heal=flag!=0); "
+        "afterwards +0xa8=100, +0xac=+0xb0=0 and the attack-status bits are cleared "
+        "(ffd.battle.script_attack, ARM-verified).  (Operands were p7/p8 before 2026-09-22.)"),
+    _op(1, "ATK_MAGIC", [("ind2", U8), ("base", S16), ("element", U8), ("race", U8), ("status", S16)],
+        "next", "INT-based normal magic attack on every resolved target: SetTargetNormalMagicAttack("
+        "actor, use_int=True, heal=flag!=0, base) — base power (var[base] if ind2 == 1) x64 scaled "
+        "by INT/level, element -> BTLACT+0xac, race mask -> +0xb0, dmg_rate +0xa8 = power%, attack "
+        "status (BSC_SetAttackStatus); reset afterwards as ATK_PHYSICAL. power 0 = a no-damage "
+        "'touch' that only resolves the targets and marks them hit (retail: 7 of 9 sites). "
+        "ARM-verified: battle_resolution.md §7.7."),
+    _op(2, "ATK_MAGIC_MND", [("ind2", U8), ("base", S16), ("element", U8), ("race", U8), ("status", S16)],
+        "next", "As ATK_MAGIC but MND-based (use_int=False).  (Was mislabelled ATK_MAGIC_ALL / "
+        "'single=False' before 2026-09-22; retail: Runic Requiem only.)"),
     _op(3, "ATK_CAST", [("magic", S16)], "next",
-        "SetActionMagicAttack: cast magic id (>0) at power%."),
+        "SetActionMagicAttack: actor.magic = magic (if > 0), dmg_rate = power%; IsMagicHit + "
+        "SetMagicDamage on every chosen target (reflection not applied); dmg_rate reset to 100."),
     _op(4, "ATK_FORMULA", [("stat", U8), ("spread_lo", U8), ("spread_hi", U8),
                            ("src_bank", U8), ("src_key", S32)], "next",
-        "For every current target: v = value[src]*power/100 (evaluated with selected = "
-        "target when p3!=0); v += v*(Rand((hi-lo)*100)+lo*100)/10000 with lo/hi as "
-        "SIGNED bytes (Throw uses -5..5 %); stat 0 -> "
-        "pending HP (+0xc8), 1 -> pending MP (+0xd0); flag!=0 heals. Caps 9999/999 "
-        "(99999 with break-limit)."),
+        "For every RESOLVED target (BC+0x7e9c list built by a previous ATTACK 0-3 / 0xF5): "
+        "skipped (result bit1) when a battle actor is selected and the target is airborne vs "
+        "a ground attack, off-field, Stone or KO; else v = value[src]*power/100 (selected = "
+        "target while reading when p3!=0); v += v*(Rand((hi-lo)*100)+lo*100)/10000 with lo/hi "
+        "SIGNED bytes; stat 0 -> pending HP (+0xc8, magnitude cap 9999, or 9999+half the "
+        "excess up to 99999 with break-limit), 1 -> pending MP (+0xd0, +-999); flag!=0 heals."),
     _op(5, "ATK_STEAL", [("what", S16)], "next",
-        "For every current target: what 1 = steal gil (MAX(1,gil>>2)), 2 = steal item."),
+        "Selected battle actor, what > 0, for every RESOLVED target (no success roll — the "
+        "script decides): 1 = gil max(1, monster gil/4) -> BC+0x7e10 + AddMoney, "
+        "2 = the monster's steal item -> BC+0x7e14 + AddItem(item, 1)."),
 ]}
 ATTACK_DEFAULT = _op(-1, "ATK_NONE", [], "next", "Unknown ATTACK sub-op: no effect.")
 

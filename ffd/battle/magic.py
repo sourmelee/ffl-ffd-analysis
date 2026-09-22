@@ -600,3 +600,87 @@ def _status_add(t, mask, force):
             t.or32(0xbc, 0x81)
             return
     t.or32(0xbc, 2)
+
+
+# ------------------------------------------------- BSC "normal magic attack" ---
+
+def calc_normal_magic_attack_dmg(bt: Battle, a: Btlact, t: Btlact, use_int: bool, base: int) -> int:
+    """BattleClass::CalcNormalMagicAttackDmg fx:83494 — the damage of BSC ATTACK
+    sub-ops 1 (INT) / 2 (MND): a stat-scaled magic hit of fixed ``base`` power
+    with the element / race-killer masks of the ATTACK operands (BTLACT +0xac / +0xb0).
+
+    Unlike CalcMagicDmg: race factor 24/16 (halved by race-resist), no
+    multi-target split, CalcRevisionDmg always applies, and the result is
+    ``(v >> 6 if v > 63 else 0) * mag_taken_pct / 100``.  Returns the HP delta
+    for ``t`` (negative = damage, positive when absorbed)."""
+    if a.b[0x631]:
+        return s32(t.hp - 1)
+    if a.b[0x154]:
+        return a.fixed_dmg
+    stat = get_character_param(bt, a, 4, 3 if use_int else 4)
+    if a.side == 0:
+        lv = max(0, cdiv(s32(bt.side_mod[0][0] * a.level), 100) + a.level)
+        mult = cdiv(s32((lv + stat * 2) * 64), 9) + 64
+    else:
+        mult = max(stat, 1) << 4
+    race_mask = a.u32(0xb0)
+    e = calc_element_point(bt, t, a.i32(0xac), True)
+    ae = abs(e)
+    d = s32(base * 0x40)
+    race = 0x18 if t.u32(0x84) & race_mask else 0x10
+    if not bit(a.act, 25):
+        d = s32(bt.rand(max(0x80, cdiv(d, 0x14))) + d)
+    d = cdiv(s32(d * ae), 16)
+    d = cdiv(s32(d * (race >> (1 if t.u32(0x88) & race_mask else 0))), 16)
+    v = asr(s32(d * mult), 6)
+    if a.side != t.side and not bit(a.state, 14):
+        md = 0 if (t.status & 0x20) else t.mdef
+        v = cdiv(s32((0xff - min(0xff, md)) * v), 0xff)
+        if e >= 0 or t.mag_taken > 100:
+            v = cdiv(s32(v * t.mag_taken), 32)
+        if t.side == 0:
+            s = get_character_param(bt, t, 4, 3) + get_character_param(bt, t, 4, 4)
+            v = cdiv(s32(max(0, 0x200 - s) * v), 512)
+    v = calc_revision_dmg(bt, a, v, False)
+    r = asr(v, 6) if v > 0x3f else 0
+    r = cdiv(s32(r * t.mag_taken_pct), 100)
+    return r if e < 0 else -r
+
+
+def set_normal_magic_attack(bt: Battle, a: Btlact, t: Btlact, use_int: bool, heal: bool, base: int):
+    """BattleClass::SetNormalMagicAttack fx:83631 — apply one BSC normal magic
+    attack to ``t``: miss (result bit1) on an airborne / Float / off-field
+    target when the act word says so; heal flag or act bit6 negates (undead
+    reverse it); element bit8 (0x100 on +0xac) drains into the attacker (roles
+    swapped against undead).  Only pending HP (+0xc8) and result bits change."""
+    if ((bit(a.act, 13) and t.i32(0xa4) != 0) or (bit(a.act, 14) and bit(t.status, 13))
+            or t.b[0xb9] & 0xc):
+        t.or32(0xbc, 2)
+        return
+    t.or32(0x1a4, 2)
+    if a.side == 0:
+        t.or32(0x1a4, 0x82)
+    elif a.side == 1:
+        t.or32(0x1a4, 0x102)
+    v = calc_normal_magic_attack_dmg(bt, a, t, use_int, base)
+    dv = v
+    if heal or bit(a.act, 6):
+        dv = v if t.b[0x84] & 0x80 else s32(-v)
+    elem = a.u32(0xac)
+    victim, drainer = t, None
+    if bit(elem, 8):
+        victim, drainer = (a, t) if t.u32(0x84) & 0x80 else (t, a)
+        drainer.or32(0xbc, 0x19 if dv >= 1 else 0x11)
+        drainer.set32(0xc8, _clamp_pending(bt, s32(drainer.i32(0xc8) - dv)))
+    victim.or32(0xbc, 0x19 if dv < 0 else 0x11)
+    victim.set32(0xc8, _clamp_pending(bt, s32(victim.i32(0xc8) + dv)))
+    if a.b[0x630]:
+        return
+    victim.or32(0xbc, 0x20000000)
+    if drainer is not None:
+        drainer.or32(0xbc, 0x20000000)
+
+
+def _clamp_pending(bt: Battle, v: int) -> int:
+    from .physical import clamp_hp_delta
+    return clamp_hp_delta(bt, v)

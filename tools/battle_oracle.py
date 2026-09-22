@@ -60,6 +60,7 @@ NATIVE = ('MATH_', '_ZN9GameClass4RandEi', '_ZN9GameClass11GetItemDataEi',
           '_ZN11BattleClass19CalcTargetDivDamageEiii',
           '_ZN11BattleClass10IsMagicHitER6BTLACTS1_b',
           '_ZN11BattleClass12CalcMagicDmgER6BTLACTS1_',
+          '_ZN11BattleClass24CalcNormalMagicAttackDmgER6BTLACTS1_bi',
           '_ZN11BattleClass17SetUseWeaponParamER6BTLACTi',
           '_ZN11BattleClass17CalcMagicHpDamageER8MGC_DATAR6BTLACTS3_',
           '_ZN11BattleClass17CalcMagicMpDamageER8MGC_DATAR6BTLACTS3_',
@@ -72,7 +73,19 @@ NATIVE = ('MATH_', '_ZN9GameClass4RandEi', '_ZN9GameClass11GetItemDataEi',
           '_ZN11BattleClass11CalcMyTimerER6BTLACT',
           '_ZN11BattleClass14AddSlowlyStoneER6BTLACTi',
           '_ZN11BattleClass16SetBtlEquipParamER6BTLACT',
-          '_ZN11BattleClass9SetTargetER6BTLACTi')
+          '_ZN11BattleClass9SetTargetER6BTLACTi',
+          '_ZN11BattleClass21SetNormalPhysicAttackER6BTLACTS1_b',
+          '_ZN11BattleClass20SetNormalMagicAttackER6BTLACTS1_bbi',
+          '_ZN11BattleClass14SetMagicDamageER6BTLACTS1_',
+          '_ZN11BattleClass19BSC_SetAttackStatusER6BTLACTi',
+          '_ZN11BattleClass21BSC_ClearAttackStatusER6BTLACT',
+          '_ZN11BattleClass27SetTargetNormalPhysicAttackER6BTLACTb',
+          '_ZN11BattleClass26SetTargetNormalMagicAttackER6BTLACTbbi',
+          '_ZN11BattleClass20SetActionMagicAttackER6BTLACT',
+          '_ZN11BattleClass24CheckMagicStatusIntervalER6BTLACTi',
+          # BattleScriptExec helpers (pure w.r.t. BattleClass, as in tools/bsc_oracle.py)
+          'GetBuffToWord', 'GetBuffToLong', 'BSC_GetFlag', 'BSC_GetValue', 'BSC_GetStatus',
+          'BSC_SearchCharacter', 'BSC_GetParamValue', 'BSC_GetOtherValue')
 
 BTLACT_SIZE = 0x840
 ACTOR_BASE = 0x1a8
@@ -206,6 +219,25 @@ def install(o, bt, actors):
         o.write(o.item(iid), it.b)
     for mid, m in bt.magic.items():
         o.write(o.magic(mid), m.b)
+    for mid, m in bt.monsters.items():
+        o.write(o.MON + mid * MON_SIZE, m.b)
+    o.w32(bc + 0x7e10, bt.stolen_gil)
+    o.w32(bc + 0x7e14, bt.stolen_item)
+    for name, (off, size) in A.BCX.items():
+        v = getattr(bt, name) & 0xFFFFFFFF
+        if size == 4:
+            o.w32(bc + off, v)
+        else:
+            o.write(bc + off, bytes([v & 0xff]))
+    o.w32(o.syms['g_ActivePartyCount'], bt.party_count)
+    for name, (off, size) in A.GCX.items():
+        o.w32(o.GC + off, getattr(bt, name) & 0xFFFFFFFF)
+    for i in range(13):
+        q = bt.cmd_queue[i]
+        o.w64(bc + 0x8060 + 8 * i, o.actor(q.party_slot) if q is not None else 0)
+        q = bt.menu_queue[i]
+        o.w64(bc + 0x7ff0 + 8 * i, o.actor(q.party_slot) if q is not None else 0)
+    o.write(bc + 0x8b8d, bytes(bt.hook0_done))
     addr = {}
     for slot, a in actors.items():
         data = bytearray(a.b)
@@ -223,6 +255,11 @@ def install(o, bt, actors):
     o.w32(bc + 0x7f08, len(bt.targets))
     for i, x in enumerate(bt.targets):
         o.w64(bc + 0x7f10 + 8 * i, o.actor(x.party_slot) if x is not None else 0)
+    for i, x in enumerate(bt.alt_targets):
+        o.w64(bc + 0x7f80 + 8 * i, o.actor(x.party_slot) if x is not None else 0)
+    o.w32(bc + 0x7e9c, len(bt.cur_targets))
+    for i, x in enumerate(bt.cur_targets):
+        o.w64(bc + 0x7ea0 + 8 * i, o.actor(x.party_slot) if x is not None else 0)
     used = o.rand_sequence(bt.rng.raw)
     o.retval[ISBOTHHAND] = lambda args: int(bt.both_hand.get((args[1] & 0xFFFFFFFF, s32(args[2])), False))
     return addr, used
@@ -241,6 +278,41 @@ def readback(o, actors):
         mem = o.read(o.member(a.member_id), MEMBER_SIZE) if a.member is not None else None
         out[slot] = (bytes(data), mem)
     return out
+
+
+def slot_of(o, ptr):
+    """Actor slot for a BTLACT pointer (None for null; raises on anything else)."""
+    if ptr == 0:
+        return None
+    k, rem = divmod(ptr - o.actor(0), BTLACT_SIZE)
+    if rem or not 0 <= k < 13:
+        raise ValueError(f'not an actor pointer: {ptr:#x}')
+    return k
+
+
+def readback_lists(o, actors):
+    """The resolved target list (BC+0x7e9c/+0x7ea0; slots past the count must be
+    null) and every actor's +0x4f0 last-attacker pointer, as slots."""
+    n = o.r32(o.BC + 0x7e9c, signed=True)
+    ptrs = [o.r64(o.BC + 0x7ea0 + 8 * i) for i in range(13)]
+    cur = [slot_of(o, p_) for p_ in ptrs[:max(0, n)]]
+    if any(ptrs[max(0, n):]):
+        cur.append('stale')
+    hit_by = {str(s): slot_of(o, o.r64(o.actor(s) + 0x4f0)) for s in actors}
+    return cur, hit_by
+
+
+def read_bcx(o):
+    d = {name: (o.r32(o.BC + off) if size == 4 else o.read(o.BC + off, 1)[0])
+         for name, (off, size) in A.BCX.items()}
+    d.update({name: o.r32(o.GC + off) for name, (off, size) in A.GCX.items()})
+    return d
+
+
+def read_queues(o):
+    return {'cmd': [slot_of(o, o.r64(o.BC + 0x8060 + 8 * i)) for i in range(13)],
+            'menu': [slot_of(o, o.r64(o.BC + 0x7ff0 + 8 * i)) for i in range(13)],
+            'hook0': list(o.read(o.BC + 0x8b8d, 13))}
 
 
 def model_state(actors):
@@ -498,6 +570,23 @@ SYM = {
     'mdmg': '_ZN11BattleClass12CalcMagicDmgER6BTLACTS1_',
     'mhp': '_ZN11BattleClass17CalcMagicHpDamageER8MGC_DATAR6BTLACTS3_',
     'mmp': '_ZN11BattleClass17CalcMagicMpDamageER8MGC_DATAR6BTLACTS3_',
+    'nmdmg': '_ZN11BattleClass24CalcNormalMagicAttackDmgER6BTLACTS1_bi',
+    'nmswing': '_ZN11BattleClass20SetNormalMagicAttackER6BTLACTS1_bbi',
+    'atkset': '_ZN11BattleClass19BSC_SetAttackStatusER6BTLACTi',
+    'atkclr': '_ZN11BattleClass21BSC_ClearAttackStatusER6BTLACT',
+    'tnphys': '_ZN11BattleClass27SetTargetNormalPhysicAttackER6BTLACTb',
+    'tnmagic': '_ZN11BattleClass26SetTargetNormalMagicAttackER6BTLACTbbi',
+    'tacast': '_ZN11BattleClass20SetActionMagicAttackER6BTLACT',
+    'bse': '_ZN11BattleClass16BattleScriptExecEv',
+    'msint': '_ZN11BattleClass24CheckMagicStatusIntervalER6BTLACTi',
+    'csint': '_ZN11BattleClass22CheckChrStatusIntervalEv',
+    'atbwait': '_ZN11BattleClass11InitATBWaitER6BTLACT',
+    'clsdead': '_ZN11BattleClass16ClsDeadChrStatusER6BTLACT',
+    'sched': '_ZN11BattleClass17BattleScaduleMainEv',
+    'basetimer': '_ZN11BattleClass13InitBaseTimerEv',
+    'startatb': '_ZN11BattleClass11SetStartATBEv',
+    'cmdq': '_ZN11BattleClass15AddCommandQueueER6BTLACT',
+    'menuq': '_ZN11BattleClass12AddMenuQueueER6BTLACT',
     'caddst': '_ZN11BattleClass13CalcAddStatusEiR6BTLACTb',
     'cmstat': '_ZN11BattleClass15CalcMagicStatusER6BTLACTiii',
     'setmdmg': '_ZN11BattleClass14SetMagicDamageER6BTLACTS1_',
@@ -518,6 +607,11 @@ A_GETRAND = '_Z7GetRandv'
 
 def demangle(n):
     """Tiny Itanium demangler for ``_ZN<len>Class<len>MethodE...`` stubs."""
+    if n.startswith('_Z') and n[2:3].isdigit():          # free function _Z<len><name>...
+        j = 2
+        while n[j].isdigit():
+            j += 1
+        return n[j:j + int(n[2:j])]
     if not n.startswith('_ZN'):
         return n
     i, parts = 3, []
@@ -543,9 +637,9 @@ def case(name):
     return deco
 
 
-def run_case(o, name, r):
-    """Build one random case, run ARM + model, return (ok, problems, record)."""
-    bt, actors, a, t, meta, call_arm = CASES[name](r)
+def run_case(o, name, r, built=None):
+    """Build one random case (or use ``built``), run ARM + model, return (ok, problems, record)."""
+    bt, actors, a, t, meta, call_arm = built if built is not None else CASES[name](r)
     meta = dict(meta, a=a.party_slot, t=t.party_slot)
     state = V.encode_state(bt, actors)
     addr, used = install(o, bt, actors)
@@ -560,8 +654,14 @@ def run_case(o, name, r):
         exp_actors[str(sl)] = {
             'b': V.changed(b0, arm_state[sl][0]),
             'member': V.changed(V.unruns(m0, A.MEMBER_SIZE), arm_state[sl][1]) if m0 is not None else None}
+    cur, hit_by = readback_lists(o, actors)
+    bt0, _ac0 = V.decode_state(state)
+    bcx_after, q_after = read_bcx(o), read_queues(o)
     expect = {'ret': s32(arm_ret), 'rand_used': len(used), 'bc': arm_bc, 'hooks': arm_hooks,
-              'actors': exp_actors}
+              'actors': exp_actors, 'cur_targets': cur, 'hit_by': hit_by,
+              'loot': [o.r32(o.BC + 0x7e10, signed=True), o.r32(o.BC + 0x7e14, signed=True)],
+              'bcx': V._changed_dict(V._bcx(bt0), bcx_after),
+              'queues': q_after if q_after != V._queues(bt0) else None}
     vec = {'case': name, 'routine': V.MODEL_CALLS[name][0], 'args': meta, 'state': state, 'expect': expect}
     ok, problems = V.replay(vec)
     return ok, problems, vec
@@ -693,6 +793,399 @@ def _c_mdmg(r):
     bt, actors, a, t = rand_pair(r, 4, extra=r.randint(0, 3))
     return bt, actors, a, t, {}, \
         lambda o, ad: s32(o.call(SYM['mdmg'], o.BC, ad[a.party_slot], ad[t.party_slot]))
+
+
+@case('nmdmg')
+def _c_nmdmg(r):
+    bt, actors, a, t = rand_pair(r, 4)
+    use_int = r.random() < 0.5
+    base = pick(r, 32, 128, r.randint(0, 300), r.randint(-50, 5000))
+    return bt, actors, a, t, {'int': use_int, 'base': base}, \
+        lambda o, ad: s32(o.call(SYM['nmdmg'], o.BC, ad[a.party_slot], ad[t.party_slot], int(use_int), base))
+
+
+@case('nmswing')
+def _c_nmswing(r):
+    bt, actors, a, t = rand_pair(r, 4)
+    use_int, heal = r.random() < 0.5, r.random() < 0.2
+    base = pick(r, 32, 128, r.randint(0, 300), r.randint(0, 20000))
+    if r.random() < 0.25:
+        a.set32(0xac, a.u32(0xac) | 0x100)            # drain element
+    return bt, actors, a, t, {'int': use_int, 'heal': heal, 'base': base}, \
+        lambda o, ad: o.call(SYM['nmswing'], o.BC, ad[a.party_slot], ad[t.party_slot], int(use_int),
+                             int(heal), base) * 0
+
+
+def rand_target_lists(r, bt, actors):
+    """Chosen targets with per-target alternates (the reflect bounce, used when
+    the target's result bit2 is set), a stale resolved list, a command id."""
+    pool = list(actors.values())
+    bt.targets = r.sample(pool, r.randint(0, len(pool))) if r.random() < 0.9 else []
+    for x in bt.targets:
+        if r.random() < 0.3:
+            x.set32(0xbc, x.u32(0xbc) | 4)
+    bt.alt_targets = [r.choice(pool) for _ in bt.targets]
+    bt.cur_targets = [r.choice(pool) for _ in range(r.randint(0, 4))]
+    for x in pool:
+        x.set32(0x418, pick(r, 0, r.randint(1, 60), -1))
+        x.set32(0x4f8, pick(r, 0, r.randint(1, 60)))
+        x.set32(0x4fc, pick(r, 0, r.randint(1, 8)))
+
+
+def rand_attack_status(r):
+    return pick(r, 0, rbits(r, 13, 0.25), rbits(r, 16, 0.3), 5, 3, 1 << r.randint(0, 12))
+
+
+@case('atkstat')
+def _c_atkstat(r):
+    bt, actors, a, t = rand_pair(r, 0)
+    st, setb = rand_attack_status(r), r.random() < 0.7
+    if setb:
+        return bt, actors, a, t, {'set': True, 'status': st}, \
+            lambda o, ad: o.call(SYM['atkset'], o.BC, ad[a.party_slot], st) * 0
+    return bt, actors, a, t, {'set': False, 'status': 0}, \
+        lambda o, ad: o.call(SYM['atkclr'], o.BC, ad[a.party_slot]) * 0
+
+
+@case('tnphys')
+def _c_tnphys(r):
+    bt, actors, a, t = rand_pair(r, 12, extra=r.randint(0, 3))
+    rand_target_lists(r, bt, actors)
+    heal = r.random() < 0.15
+    a.set32(0xb8, a.u32(0xb8) | (rand_attack_status(r) & 7) << 13)
+    return bt, actors, a, t, {'heal': heal}, \
+        lambda o, ad: o.call(SYM['tnphys'], o.BC, ad[a.party_slot], int(heal)) * 0
+
+
+@case('tnmagic')
+def _c_tnmagic(r):
+    bt, actors, a, t = rand_pair(r, 12, extra=r.randint(0, 3))
+    rand_target_lists(r, bt, actors)
+    use_int, heal = r.random() < 0.5, r.random() < 0.2
+    base = pick(r, 32, 128, r.randint(0, 300), r.randint(0, 20000))
+    if r.random() < 0.25:
+        a.set32(0xac, a.u32(0xac) | 0x100)
+    return bt, actors, a, t, {'int': use_int, 'heal': heal, 'base': base}, \
+        lambda o, ad: o.call(SYM['tnmagic'], o.BC, ad[a.party_slot], int(use_int), int(heal), base) * 0
+
+
+@case('tacast')
+def _c_tacast(r):
+    bt, actors, a, t = rand_pair(r, 24, extra=r.randint(0, 3))
+    rand_target_lists(r, bt, actors)
+    return bt, actors, a, t, {}, lambda o, ad: o.call(SYM['tacast'], o.BC, ad[a.party_slot]) * 0
+
+
+SCRIPT_START = 16
+
+
+def attack_var_refs(code):
+    """Battle variables an ATTACK instruction reads (power / base / ATK_FORMULA bank 3)."""
+    refs = set()
+    if code[4] == 1:
+        refs.add(struct.unpack('>h', bytes(code[5:7]))[0])
+    if code[1] in (1, 2) and code[7] == 1:
+        refs.add(struct.unpack('>h', bytes(code[8:10]))[0])
+    if code[1] == 4 and code[10] == 3:
+        refs.add(struct.unpack('>i', bytes(code[11:15]))[0])
+    return sorted(k for k in refs if 0 <= k < 256)
+
+
+def run_bse(o, code, sel, vars_):
+    """Run BattleScriptExec on one instruction followed by MOVE_WAIT (0x52,
+    yields) with frame 0 selecting ``sel``; return the instruction length the
+    machine code consumed."""
+    script = b'\0' * SCRIPT_START + bytes(code) + b'\x52' * 32
+    o.write(o.BUF, script)
+    web = o.BUF + 0x20000                        # self-pointing page for pointer chains
+    o.write(web, struct.pack('<Q', web) * 0x200)
+    bc = o.BC
+    o.w64(bc + 0x6e40, web)
+    o.w32(o.syms['g_ActivePartyCount'], 5)
+    o.w32(bc + 0x81c0, 0)
+    o.w32(bc + 0x8130, 0)
+    o.w64(bc + 0x81b8, o.BUF)
+    fr = bc + 0x81cc
+    for off, v in ((0, 0), (4, 4), (8, 1), (0xc, sel), (0x10, sel), (0x14, SCRIPT_START), (0x18, 0xff),
+                   (0x1c, sel), (0x20, sel), (0x24, -1), (0x28, -1)):
+        o.w32(fr + off, v)
+    for k, v in vars_.items():
+        o.w32(bc + 0x87cc + 4 * int(k), v)
+    waits0 = o.r32(bc + 0x7df4)
+    o.call(SYM['bse'], bc, max_ins=4000000)
+    pc = o.r32(fr + 0x14, signed=True)
+    if o.r32(bc + 0x81c0, signed=True) != 0 or not o.r32(bc + 0x7df4) & 4:
+        raise RuntimeError('script did not yield at the MOVE_WAIT')
+    o.w32(bc + 0x7df4, waits0 | (o.r32(bc + 0x7df4) & ~0x4 & 0xFFFFFFFF))   # drop MOVE_WAIT's own bit
+    if o.r32(fr + 0x10, signed=True) != sel:
+        raise RuntimeError('selected actor changed')
+    return pc - SCRIPT_START - 1
+
+
+def rand_attack_code(r, bt, actors, a, vars_):
+    sub = pick(r, 0, 1, 1, 2, 2, 3, 4, 4, 5, r.randint(6, 255))
+    flag = pick(r, 0, 0, 1, r.randint(2, 255))
+    p3 = pick(r, 0, 0, 1)
+    ind = pick(r, 0, 0, 0, 1, 2)
+    power = pick(r, 100, 100, r.randint(0, 400), r.randint(-100, 1000))
+    if ind == 1:
+        k = r.randint(0, 31)
+        vars_[str(k)] = pick(r, 100, r.randint(-50, 500))
+        power = k
+    code = [0x6e, sub, flag, p3, ind] + list(struct.pack('>h', power))
+    if sub == 0:
+        code += [rbits(r, 8, 0.2), rbits(r, 8, 0.2)] + list(struct.pack('>H', rand_attack_status(r)))
+    elif sub in (1, 2):
+        ind2 = pick(r, 0, 0, 0, 1, 3)
+        base = pick(r, 32, 128, 0, r.randint(0, 300), r.randint(-100, 3000))
+        if ind2 == 1:
+            k = r.randint(0, 31)
+            vars_.setdefault(str(k), pick(r, 32, r.randint(-50, 3000)))
+            base = k
+        code += [ind2] + list(struct.pack('>h', base)) + [pick(r, 0, 0, rbits(r, 9, 0.2) & 0xff, 0x100 >> 1),
+                                                           rbits(r, 8, 0.2)]
+        code += list(struct.pack('>H', rand_attack_status(r)))
+    elif sub == 3:
+        mids = sorted({x.i32(0x46c) for x in actors.values()})
+        code += list(struct.pack('>h', pick(r, r.choice(mids), r.choice(mids), 0, -r.randint(1, 5))))
+    elif sub == 4:
+        stat = pick(r, 0, 0, 1, 1, 2)
+        lo = r.randint(-20, 10)
+        hi = pick(r, lo, lo + r.randint(0, 30), lo - r.randint(1, 5))
+        bank = pick(r, 0, 2, 2, 2, 3, 5, 1)
+        if bank == 0:
+            key = pick(r, r.randint(0, 5000), r.randint(0, 200000), r.randint(5000, 60000), -r.randint(1, 3000))
+        elif bank == 2:
+            key = pick(r, *sorted(set(range(0, 9)) | set(range(11, 28)) | {100, 101, 102, 103, 200, 243}))
+        elif bank == 3:
+            key = r.randint(0, 31)
+            vars_.setdefault(str(key), pick(r, r.randint(0, 9999), r.randint(-9999, 200000)))
+        elif bank == 1:
+            key = r.randint(0, 3)
+        else:
+            lo5 = r.randint(0, 300)
+            key = (lo5 << 16) | pick(r, lo5 + r.randint(0, 500), max(0, lo5 - r.randint(1, 5)))
+        code += [stat, lo & 0xff, hi & 0xff, bank] + list(struct.pack('>i', key))
+    elif sub == 5:
+        code += list(struct.pack('>h', pick(r, 1, 2, 2, 0, 3, -1)))
+    else:
+        pass
+    return code
+
+
+@case('bscatk')
+def _c_bscatk(r, fixed_code=None):
+    bt, actors, a, t = rand_pair(r, 24, extra=r.randint(0, 3))
+    rand_target_lists(r, bt, actors)
+    for x in actors.values():
+        m = A.Monster()
+        m.set32(0x14, pick(r, 0, r.randint(1, 3), r.randint(0, 50000), -r.randint(1, 40)))
+        m.put(0x44, pick(r, 0, r.randint(1, 600)), 'i16')
+        bt.monsters[x.i32(0x10)] = m
+        for k in range(4):
+            x.set32(0x270 + 4 * k, pick(r, 0, r.randint(-100, 5000)))
+        for off in (0x19c, 0x1a0):
+            x.set32(off, r.randint(0, 50))
+    if r.random() < 0.4:
+        bt.break_limit = True
+    for x in actors.values():
+        if r.random() < 0.2:
+            x.hp_delta = pick(r, -9000, 9000, r.randint(-99000, 99000))
+    vars_ = {}
+    if fixed_code is None:
+        code = rand_attack_code(r, bt, actors, a, vars_)
+    else:                                        # a retail instruction: randomise what it reads
+        code = list(fixed_code)
+        for k in attack_var_refs(code):
+            vars_[str(k)] = pick(r, 0, 100, r.randint(-50, 500), r.randint(0, 20000))
+    sel = pick(r, a.party_slot, a.party_slot, a.party_slot, 13, 0xff, t.party_slot)
+    return bt, actors, a, t, {'code': bytes(code).hex(), 'sel': sel, 'vars': vars_}, \
+        lambda o, ad: run_bse(o, code, sel, vars_)
+
+
+def rand_status_actor(r, x):
+    """Bias an actor towards the periodic statuses and their counters."""
+    x.status = (x.status & ~0x19c3) | rbits(r, 16, 0.02) | (
+        pick(r, 0, 1, 2, 3) | pick(r, 0, 0x100) | pick(r, 0, 0x800) | pick(r, 0, 0x1000)
+        | pick(r, 0, 0, 0, 0x40, 0x80) | pick(r, 0, 0x400, 0x200))
+    x.state = (x.state & ~0x200000ff) | rbits(r, 8, 0.3) | pick(r, 0, 0, 0x4000000) | pick(r, 0, 0x20000000)
+    x.speed_factor = pick(r, 16, 16, 24, 8, r.randint(-4, 40))
+    x.atk_factor = pick(r, 32, 32, 40, 24)
+    x.phys_taken = pick(r, 32, 32, 24, 40)
+    x.mag_taken = pick(r, 32, 32, 24, 40)
+    for off in range(0x1b0, 0x1f0, 4):
+        x.set32(off, pick(r, 0, r.randint(-2, 3), r.randint(0, 40), r.randint(10, 3000)))
+    x.set32(0x1ec, pick(r, 0, r.randint(-20, 40), r.randint(0, 500)))
+    x.set32(0x1f0, pick(r, 0, r.randint(0, 3), r.randint(0, 99)))
+    for off in (0x1c4, 0x1d8, 0x1f4, 0x230):
+        x.set32(off, pick(r, r.randint(-20, 20), r.randint(0, 60), r.randint(0, 2000)))
+    x.set32(0x1f8, pick(r, 0, r.randint(0, 25)))
+    for off in (0x22c, 0x234):
+        x.set32(off, pick(r, -25600, r.randint(-30000, 90000), r.randint(70000, 100000)))
+    for off in (0x204, 0x20c, 0x214, 0x238, 0x23c):
+        x.set32(off, pick(r, 0, r.randint(-1, 3), r.randint(0, 10)))
+    x.set32(0x13c, pick(r, 100, 100, r.randint(0, 300)))
+    x.set32(0x9c, pick(r, 0, 0, 0, rbits(r, 18, 0.1)))
+    x.b[0x62f] = pick(r, 0, 0, 0, 1)
+    x.b[0x504] = pick(r, 0, 0, 1)
+    if r.random() < 0.3:
+        x.hp = r.randint(0, 20)
+    x.set32(0xc8, pick(r, 0, r.randint(-500, 500)))
+
+
+def rand_status_battle(r, bt, actors):
+    for s_ in range(2):
+        bt.side_mod[s_][1] = pick(r, 0, 0, r.randint(-100, 100), r.randint(-300, 300))
+        bt.side_mod[s_][2] = pick(r, 0, 0, r.randint(-100, 100))
+    bt.hp_regen_timer = pick(r, 0, r.randint(-5, 40), r.randint(0, 400))
+    bt.mp_regen_timer = pick(r, 0, r.randint(-5, 40), r.randint(0, 400))
+    if r.random() < 0.3:
+        bt.field_element = rbits(r, 9, 0.3)
+        bt.field_element_turns = pick(r, 0, r.randint(-3, 40), r.randint(0, 300))
+    bt.wait_time = pick(r, 0, r.randint(0, 20))
+    bt.script_hold = pick(r, 0, 0, 1)
+    bt.time_unit = pick(r, 60, 76, 90, 100, 112, 124, r.randint(1, 400))
+    for x in actors.values():
+        rand_status_actor(r, x)
+    pool = list(actors.values())
+    bt.targets = r.sample(pool, r.randint(0, len(pool)))
+    bt.alt_targets = [r.choice(pool) for _ in bt.targets]
+    bt.cur_targets = [r.choice(pool) for _ in range(r.randint(0, 3))]
+
+
+@case('msint')
+def _c_msint(r):
+    bt, actors, a, t = rand_pair(r, 2, extra=r.randint(0, 2))
+    rand_status_battle(r, bt, actors)
+    k = pick(r, r.randint(0, 18), 1, 3, 4, 5, 13, 17, 17, 4, 5)
+    return bt, actors, a, t, {'k': k}, \
+        lambda o, ad: s32(o.call(SYM['msint'], o.BC, ad[t.party_slot], k))
+
+
+@case('csint')
+def _c_csint(r):
+    bt, actors, a, t = rand_pair(r, 24, extra=r.randint(0, 4))
+    rand_status_battle(r, bt, actors)
+    return bt, actors, a, t, {}, lambda o, ad: o.call(SYM['csint'], o.BC) & 0xff
+
+
+@case('atbwait')
+def _c_atbwait(r):
+    bt, actors, a, t = rand_pair(r, 2)
+    rand_status_battle(r, bt, actors)
+    if r.random() < 0.3:
+        t.set32(0xbc, t.u32(0xbc) | 0x1000000)
+    return bt, actors, a, t, {}, lambda o, ad: o.call(SYM['atbwait'], o.BC, ad[t.party_slot]) * 0
+
+
+@case('clsdead')
+def _c_clsdead(r):
+    bt, actors, a, t = rand_pair(r, 2)
+    rand_status_battle(r, bt, actors)
+    return bt, actors, a, t, {}, lambda o, ad: o.call(SYM['clsdead'], o.BC, ad[t.party_slot]) * 0
+
+
+def call_with_native(o, extra, sym, *args):
+    """Run ``sym`` with additional callees executed natively (restored afterwards)."""
+    saved = o.native
+    o.native = saved + tuple(extra)
+    try:
+        return o.call(sym, *args)
+    finally:
+        o.native = saved
+
+
+def rand_scheduler(r, bt, actors):
+    rand_status_battle(r, bt, actors)
+    for x in actors.values():
+        x.set32(0xbc, (x.u32(0xbc) & ~0x10380000) | pick(r, 0, 0, 0x80000, 0x100000, 0x200000)
+                | pick(r, 0, 0, 0, 0x10000000))
+        thr = pick(r, r.randint(1, 60), r.randint(1, 2000))
+        x.set32(0x40c, thr)
+        x.set32(0x408, pick(r, thr - r.randint(0, 30), r.randint(0, thr)))
+        x.set32(0x414, pick(r, r.randint(0, 40), 12))
+        x.set32(0x410, r.randint(0, 40))
+        for off in range(0x474, 0x4d4, 4):
+            x.set32(off, pick(r, 0, r.randint(-1, 60)))
+        x.set32(0x19c, r.randint(0, 20))
+        x.set32(0x1b0, pick(r, 0, 0, 0, r.randint(-3, 3)))
+        if r.random() < 0.7:
+            x.status &= ~0x19c0
+            x.state &= ~0x2
+    for s_ in range(2):
+        bt.side_mod[s_][5] = pick(r, 0, 0, r.randint(-100, 100))
+    pool = list(actors.values())
+    bt.cmd_queue = [pick(r, None, None, r.choice(pool)) for _ in range(13)]
+    bt.menu_queue = [pick(r, None, None, None, r.choice(pool)) for _ in range(13)]
+    bt.cmd_head, bt.cmd_tail = r.randint(0, 12), pick(r, r.randint(0, 12), 0)
+    if r.random() < 0.3:
+        bt.cmd_tail = bt.cmd_head
+    bt.menu_tail = r.randint(0, 12)
+    bt.party_count = r.randint(0, 5)
+    bt.control_flags = pick(r, 0, 0, 1, rbits(r, 16, 0.1))
+    bt.start_flags = pick(r, 0, 0, 1, 2, 0x10, rbits(r, 8, 0.2))
+    bt.wait_mode = pick(r, 0, 1)
+    bt.cfg_active = pick(r, 0, 0, 1)
+    bt.menu_busy = pick(r, 0, 0, 1)
+    bt.menu_depth = pick(r, 0, 1, 2)
+    bt.hooks_off = pick(r, 1, 1, 0)
+    bt.hook0_done = [pick(r, 1, 1, 0) for _ in range(13)]
+    bt.formation_script = pick(r, 0, 0, 1003)
+    bt.tick_count = r.randint(0, 1000)
+    bt.enemy_turns = r.randint(-2, 5)
+
+
+def quiet(r, bt, actors):
+    """Most passes in a real battle have nothing to tick: calm the status fields."""
+    bt.field_element_turns = 0
+    bt.hp_regen_timer = pick(r, 0, 0, bt.hp_regen_timer)
+    bt.mp_regen_timer = pick(r, 0, 0, bt.mp_regen_timer)
+    for x in actors.values():
+        x.status &= ~0x1903
+        x.state &= ~0xf3
+        x.set32(0x9c, 0)
+        for off in range(0x1b0, 0x1f0, 4):
+            x.set32(off, 0)
+        x.speed_factor = pick(r, 16, 24, 8)
+        x.atk_factor = x.phys_taken = x.mag_taken = 32
+        if r.random() < 0.5:
+            x.set32(0xbc, (x.u32(0xbc) & ~0x380000) | 0x200000)     # ready: queue pop can start it
+    bt.wait_mode = pick(r, 0, 0, 1)
+    bt.control_flags &= ~1 if r.random() < 0.7 else ~0
+
+
+@case('sched')
+def _c_sched(r):
+    bt, actors, a, t = rand_pair(r, 24, extra=r.randint(0, 4))
+    rand_scheduler(r, bt, actors)
+    if r.random() < 0.6:
+        quiet(r, bt, actors)
+    return bt, actors, a, t, {}, lambda o, ad: call_with_native(
+        o, ('CheckChrStatusInterval', 'AddCommandQueue', 'AddMenuQueue'), SYM['sched'], o.BC) * 0
+
+
+@case('basetimer')
+def _c_basetimer(r):
+    bt, actors, a, t = rand_pair(r, 0, extra=r.randint(0, 4))
+    bt.party_count = r.randint(0, 5)
+    return bt, actors, a, t, {}, lambda o, ad: o.call(SYM['basetimer'], o.BC) * 0
+
+
+@case('startatb')
+def _c_startatb(r):
+    bt, actors, a, t = rand_pair(r, 16, extra=r.randint(0, 4))
+    rand_scheduler(r, bt, actors)
+    bt.start_flags = pick(r, 0, 0, 1, 2, 3)
+    return bt, actors, a, t, {}, lambda o, ad: call_with_native(o, ('InitATBWait',), SYM['startatb'], o.BC) * 0
+
+
+@case('queue')
+def _c_queue(r):
+    bt, actors, a, t = rand_pair(r, 0, extra=r.randint(0, 4))
+    rand_scheduler(r, bt, actors)
+    menu = r.random() < 0.5
+    return bt, actors, a, t, {'menu': menu}, \
+        lambda o, ad: o.call(SYM['menuq' if menu else 'cmdq'], o.BC, ad[t.party_slot]) * 0
 
 
 @case('mhp')
@@ -1048,7 +1541,10 @@ def cmd_diff(o, args):
 
 
 EXPORT_N = {'swing': 24, 'pdmg': 24, 'mdmg': 24, 'setmdmg': 24, 'apply': 16, 'mhp': 16, 'mmp': 16,
-            'addstatus': 16, 'setstat': 16, 'crit': 12, 'hit': 12, 'mhit': 12}
+            'addstatus': 16, 'setstat': 16, 'crit': 12, 'hit': 12, 'mhit': 12,
+            'atkstat': 12, 'tnphys': 12, 'tnmagic': 12, 'tacast': 12, 'bscatk': 36,
+            'msint': 24, 'csint': 16, 'atbwait': 12, 'clsdead': 8, 'sched': 24, 'basetimer': 6,
+            'startatb': 12, 'queue': 8}
 
 
 def cmd_export(o, args):
@@ -1096,6 +1592,103 @@ def cmd_probe(o, args):
             json.dump(result, fh, indent=1)
 
 
+def corpus_attack(o, bsc_data, k=20, seed=1, subs=None, verbose=False, boot_data=None):
+    """Every reachable retail ATTACK (0x6E) instruction of ``bsc_data``, run by the
+    original BattleScriptExec and by :func:`ffd.battle.script_attack.bsc_attack`
+    on ``k`` random battle states each.  Returns {sub: [sites, runs, mismatches]}."""
+    from ffd.bsc import parse_bsc
+    from ffd.bsc.census import find_sites
+    bsc = parse_bsc(bsc_data)
+    r = random.Random(seed)
+    spells = {}
+    if boot_data is not None:                    # ATK_CAST: the spell's real record
+        from ffd.abilities.parser import parse_magic_android
+        spells = {m['id']: A.Magic.from_body(m['body']) for m in parse_magic_android(boot_data)}
+    out = {}
+    seen = set()
+    for site in find_sites(bsc, 0x6E):
+        sub = site.args['sub']
+        if subs is not None and sub not in subs:
+            continue
+        ln = V.SA.ATTACK_LEN.get(sub, 7)
+        code = bytes(bsc.data[site.pc:site.pc + ln])
+        st = out.setdefault(sub, [0, 0, 0])
+        if code in seen:
+            continue
+        seen.add(code)
+        st[0] += 1
+        for _ in range(k):
+            built = _c_bscatk(r, fixed_code=code)
+            if sub == 3:
+                mid = struct.unpack('>h', code[7:9])[0]
+                if mid in spells:
+                    built[0].magic[mid] = A.Magic(bytes(spells[mid].b))
+            ok, problems, _v = run_case(o, 'bscatk', r, built=built)
+            st[1] += 1
+            if not ok:
+                st[2] += 1
+                if verbose:
+                    print(f'  mismatch sub {sub} @ {site.pc:#x}: {problems[:2]}')
+    return out
+
+
+def corpus_status(o, boot_data, k=3, seed=1, verbose=False):
+    """Every retail monster, built by the (ARM-verified) enemy derivation with its real
+    stats, auto statuses and immunities, given random periodic statuses and timers, then
+    one CheckChrStatusInterval pass and one BattleScaduleMain pass — original vs model.
+    Returns {case: [runs, mismatches]}.  Nothing from the data is stored."""
+    from ffd.monsters.parser import parse_monsters_android
+    from ffd.items.parser import parse_items_android
+    r = random.Random(seed)
+    items = {it['id']: A.Item.from_body(it['body']) for it in parse_items_android(boot_data) if it}
+    out = {'csint': [0, 0], 'sched': [0, 0]}
+    for rec in parse_monsters_android(boot_data):
+        if not rec or not rec.get('body') or not any(rec['body']):
+            continue
+        mon = A.Monster.from_body(rec['body'])
+        for case in ('csint', 'sched'):
+            for _ in range(k):
+                bt, actors, a, t = rand_pair(r, 24)
+                slot = r.randint(5, 12)
+                x = DV.btlact_init()
+                bt.items.update({i: items[i] for i in (mon.get(0x4a, 'i16'), mon.get(0x4c, 'i16')) if i in items})
+                DV.enemy_to_btlact(bt, x, mon, rec['id'])
+                DV.btl_equip_param(bt, x, (mon.get(0x4a, 'i16'), mon.get(0x4c, 'i16')))
+                for kk in range(18):
+                    if (x.u32(0x9c) >> kk) & 1:
+                        ST.set_magic_status(bt, x, kk, 10)
+                x.party_slot = slot
+                x.member_id = rec['id']
+                keep = {off: x.i32(off) for off in (0x9c, 0x98, 0x94, 0x2c, 0x30, 0x34, 0x38, 0x40, 0x48, 0x68)}
+                rand_status_actor(r, x)
+                for off, v in keep.items():
+                    x.set32(off, v)
+                if r.random() < 0.3:
+                    x.hp = r.randint(1, 20)
+                actors = {a.party_slot: a, slot: x}
+                for y in actors.values():
+                    if y.hit_by is not None and y.hit_by not in actors.values():
+                        object.__setattr__(y, 'hit_by', None)
+                bt.targets, bt.alt_targets, bt.cur_targets = [x], [x], []
+                bt.rng = A.Rng([r.getrandbits(32) for _ in range(24)])
+                if case == 'sched':
+                    rand_scheduler(r, bt, actors)
+                    for off, v in keep.items():
+                        x.set32(off, v)
+                    quiet(r, bt, actors) if r.random() < 0.5 else None
+                    built = (bt, actors, a, x, {}, lambda o_, ad: call_with_native(
+                        o_, ('CheckChrStatusInterval', 'AddCommandQueue', 'AddMenuQueue'), SYM['sched'], o_.BC) * 0)
+                else:
+                    built = (bt, actors, a, x, {}, lambda o_, ad: o_.call(SYM['csint'], o_.BC) & 0xff)
+                ok, problems, _v = run_case(o, case, r, built=built)
+                out[case][0] += 1
+                if not ok:
+                    out[case][1] += 1
+                    if verbose:
+                        print(f'  mismatch {case} monster {rec["id"]}: {problems[:2]}')
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--so', default=os.environ.get('FFD_LIBJNIPROXY', DEFAULT_SO))
@@ -1111,6 +1704,15 @@ def main(argv=None):
     p.add_argument('--seed', type=int, default=20260921)
     p.add_argument('--out', default=os.path.join(os.path.dirname(HERE), 'tests', 'fixtures',
                                                  'battle_oracle_vectors.json'))
+    p = sub.add_parser('corpus-attack', help='replay every retail ATTACK instruction (needs bsc.dat)')
+    p.add_argument('--bsc', default=os.environ.get('FFD_BSC'))
+    p.add_argument('--boot', default=os.environ.get('FFD_BOOT'), help='boot_data.dat (real spell records)')
+    p.add_argument('--k', type=int, default=20)
+    p.add_argument('--seed', type=int, default=1)
+    p = sub.add_parser('corpus-status', help='status ticks / scheduler on every retail monster (needs boot_data.dat)')
+    p.add_argument('--boot', default=os.environ.get('FFD_BOOT'))
+    p.add_argument('--k', type=int, default=3)
+    p.add_argument('--seed', type=int, default=1)
     args = ap.parse_args(argv)
     if not HAVE_DEPS:
         sys.exit('needs `pip install unicorn pyelftools`')
@@ -1121,6 +1723,24 @@ def main(argv=None):
         sys.exit(1 if cmd_diff(o, args) else 0)
     elif args.cmd == 'export-vectors':
         cmd_export(o, args)
+    elif args.cmd == 'corpus-status':
+        with open(args.boot, 'rb') as fh:
+            res = corpus_status(o, fh.read(), args.k, args.seed, verbose=True)
+        for case, (runs, mis) in res.items():
+            print(f'{case}: {runs - mis}/{runs} runs match (every retail monster)')
+        sys.exit(1 if any(m for _, m in res.values()) else 0)
+    elif args.cmd == 'corpus-attack':
+        boot = None
+        if args.boot:
+            with open(args.boot, 'rb') as fh:
+                boot = fh.read()
+        with open(args.bsc, 'rb') as fh:
+            res = corpus_attack(o, fh.read(), args.k, args.seed, verbose=True, boot_data=boot)
+        bad = 0
+        for sub_, (n, runs, mis) in sorted(res.items()):
+            print(f'ATTACK sub {sub_}: {n:3d} distinct retail instructions, {runs - mis}/{runs} runs match')
+            bad += mis
+        sys.exit(1 if bad else 0)
 
 
 if __name__ == '__main__':

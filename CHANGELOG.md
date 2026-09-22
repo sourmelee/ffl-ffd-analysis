@@ -17,6 +17,68 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-09-22
+
+### Added
+- **Battle status lifecycle and the ATB scheduler** (spec: `docs/formats/battle_resolution.md`
+  §8.5): `ffd/battle/status.py` gained `check_chr_status_interval` (one scheduler pass of every
+  periodic status: side HP/MP ticks, auto statuses, poison/venom, sleep and paralysis recovery
+  rolls, petrification, battlefield-element expiry), `check_magic_status_interval` (Haste/Slow,
+  Stop, Regen, Sap, Atk/Def/MDef factors, Reflect, Doom), `init_atb_wait` (per-turn counters:
+  Confuse, Berserk, boosts; ATB threshold), `cls_dead_chr_status` (what KO/Stone wipes);
+  new `ffd/battle/scheduler.py` — `battle_scadule_main` (the whole `BattleScaduleMain` pass:
+  hold rule, script hooks, counters, battle end, status ticks, command-queue pop, ATB step),
+  `set_start_atb`, `init_base_timer`, the menu/command queues.
+- `tools/battle_oracle.py`: cases `msint`, `csint`, `atbwait`, `clsdead`, `sched`, `startatb`,
+  `basetimer`, `queue` (callees made native per case with `call_with_native`); readback of
+  BattleClass/GameClass scalars (`BCX`/`GCX`) and the two queues; `corpus-status --boot` runs
+  the ticks and the scheduler on every retail monster. Free-function stubs are demangled.
+- Tests: `TestStatusLifecycle` (hand-worked poison/venom, regen, sap, Doom, sleep roll,
+  confuse/berserk turns, ATB pass, battle-start gauges, KO wipe). Vectors regenerated: 542
+  routine vectors (BattleClass scalar and queue changes stored as diffs).
+- BTLACT catalog: timers, recovery accumulators, turn counters, ATB gauge/threshold/charge.
+
+### Changed
+- Doc corrections (contradictions #33–#35): result bits 19–21 are the ATB states, +0x238/+0x23c
+  are turns left, +0x13c is the next-turn delay %, auto statuses are re-applied every pass.
+
+## [0.9.7] - 2026-09-22
+
+### Added
+- **`ffd/battle/script_attack.py` — the battle-script `ATTACK` op (0x6E) end to end**
+  (spec: `docs/formats/battle_resolution.md` §7.7, `battle_scripts.md` §6.2):
+  `bsc_attack` (sub-ops 0 physical, 1 INT / 2 MND normal magic, 3 cast, 4 formula,
+  5 steal, with var indirection and the post-attack register reset),
+  `BSC_SetAttackStatus` / `BSC_ClearAttackStatus`, the SetTarget* target-copy prologue
+  (reflect alternates, last-attacker stamps), `SetTargetNormalPhysicAttack`,
+  `SetTargetNormalMagicAttack`, `SetActionMagicAttack` (original-target quirk), and a
+  reference subset of `BSC_GetValue`. `ffd/battle/magic.py` gained
+  `calc_normal_magic_attack_dmg` / `set_normal_magic_attack` (`CalcNormalMagicAttackDmg`,
+  `SetNormalMagicAttack`).
+- **`ffd/bsc/census.py`** + `tools/bsc_disasm.py --census OP [--boot] [--form]` — who uses an
+  opcode (per sub-op), attributed to monsters (with form.bin placement), formation scripts,
+  spells and command abilities; computed from your files, nothing stored.
+- `tools/battle_oracle.py`: cases `atkstat`, `tnphys`, `tnmagic`, `tacast`, `nmdmg`,
+  `nmswing` and **`bscatk`** (the op run inside the original `BattleScriptExec`); readback of
+  the resolved target list, last-attacker pointers and stolen gil/item;
+  `corpus-attack --bsc --boot` replays every distinct retail ATTACK instruction.
+- Tests: `TestScriptAttack` (hand-worked: Chocobo 280, Runic Requiem 1 122 / 242, touches,
+  register reset, cast-on-original-target, formula caps, steal), retail ATTACK census
+  (`test_bsc.TestAttackCensus`), retail corpus replay (oracle tier). Vectors regenerated:
+  456 routine vectors (+124).
+
+### Changed
+- BSC opcode table: ATTACK sub 2 renamed **`ATK_MAGIC_MND`** (was `ATK_MAGIC_ALL`,
+  "single = false"); sub 1/2 operands `ind2, base, element, race, status` (was `magic,
+  p10, p11`); `ATK_PHYSICAL` and `ATTACK_MODS` operands `element, race` (were `p7/p8`,
+  `p1/p2`); ATK_FORMULA / ATK_STEAL / ATTACK_MODS_CLEAR / POWER docs match the machine code.
+- Disassembler: ATTACK `ind`/`ind2` and POWER `indirect` mean "variable" only when == 1
+  (the machine code's test), not when non-zero; ATK_FORMULA with a stat other than 0/1 is
+  shown as having no effect.
+- `battle_oracle.py`: `run_case(..., built=)`; `BattleClass` model gained `alt_targets`,
+  `cur_targets`, `monsters`, `stolen_gil`, `stolen_item` (vector state keys are optional,
+  older vectors still replay).
+
 ## [0.9.6] - 2026-09-22
 
 ### Added

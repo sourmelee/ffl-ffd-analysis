@@ -17,6 +17,8 @@ from . import derive as DV
 from . import magic as MG
 from . import physical as P
 from . import status as ST
+from . import script_attack as SA
+from . import scheduler as SC
 from .cint import s32
 
 
@@ -76,7 +78,36 @@ def encode_state(bt: A.Battle, actors: dict) -> dict:
                             'member': runs(a.member.b) if a.member is not None else None,
                             'hit_by': a.hit_by.party_slot if a.hit_by is not None else None}
                    for s, a in actors.items()},
+        **({'monsters': {str(i): runs(m.b) for i, m in bt.monsters.items()}} if bt.monsters else {}),
+        **({'bcx': _bcx(bt, nonzero=True)} if _bcx(bt, nonzero=True) else {}),
+        **({'party_count': bt.party_count} if bt.party_count else {}),
+        **({'queues': _queues(bt)} if not _queues_default(bt) else {}),
+        **({'alt_targets': [_slot(x) for x in bt.alt_targets]} if bt.alt_targets else {}),
+        **({'cur_targets': [_slot(x) for x in bt.cur_targets]} if bt.cur_targets else {}),
     }
+
+
+_BCX_ALL = {**A.BCX, **A.GCX}
+_BCX_IN = [k for k in _BCX_ALL if k not in ('field_element', 'field_element_turns', 'atb_base')]  # 'field'/'atb_base' keys
+
+
+def _bcx(bt, nonzero=False):
+    names = _BCX_IN if nonzero else list(_BCX_ALL)
+    d = {k: getattr(bt, k) & 0xFFFFFFFF for k in names}
+    return {k: v for k, v in d.items() if v} if nonzero else d
+
+
+def _queues(bt):
+    return {'cmd': [_slot(x) for x in bt.cmd_queue], 'menu': [_slot(x) for x in bt.menu_queue],
+            'hook0': list(bt.hook0_done)}
+
+
+def _queues_default(bt):
+    return (not any(x is not None for x in bt.cmd_queue + bt.menu_queue)) and not any(bt.hook0_done)
+
+
+def _slot(x):
+    return x.party_slot if x is not None else None
 
 
 def _noptr(b):
@@ -106,6 +137,17 @@ def decode_state(d: dict):
         if v['hit_by'] is not None:
             object.__setattr__(actors[int(k)], 'hit_by', actors[v['hit_by']])
     bt.targets = [actors[s] for s in d['targets']]
+    bt.monsters = {int(k): A.Monster(unruns(v, A.MONSTER_SIZE)) for k, v in d.get('monsters', {}).items()}
+    for k, v in d.get('bcx', {}).items():
+        setattr(bt, k, s32(v) if _BCX_ALL[k][1] == 4 else v)
+    bt.party_count = d.get('party_count', 0)
+    bt.alt_targets = [actors[s] if s is not None else None for s in d.get('alt_targets', [])]
+    bt.cur_targets = [actors[s] if s is not None else None for s in d.get('cur_targets', [])]
+    if 'queues' in d:
+        q = d['queues']
+        bt.cmd_queue = [actors[s] if s is not None else None for s in q['cmd']]
+        bt.menu_queue = [actors[s] if s is not None else None for s in q['menu']]
+        bt.hook0_done = list(q['hook0'])
     return bt, actors
 
 
@@ -121,7 +163,27 @@ def result_state(bt, actors, ret, before):
                                   if a.member is not None else None)}
     return {'ret': s32(ret), 'rand_used': bt.rng.pos,
             'bc': [bt.flags_7df0 & 0xFFFFFFFF, bt.field_magic & 0xFFFFFFFF, bt.wait_count & 0xFFFFFFFF],
-            'hooks': [h[0] for h in bt.hooks], 'actors': out}
+            'hooks': [h[0] for h in bt.hooks], 'actors': out,
+            'cur_targets': [_slot(x) for x in bt.cur_targets],
+            'hit_by': {str(s): _slot(a.hit_by) for s, a in actors.items()},
+            'loot': [s32(bt.stolen_gil), s32(bt.stolen_item)],
+            'bcx': _changed_dict(_bcx_of_state(before), _bcx(bt)),
+            'queues': _queues(bt) if _queues(bt) != _queues_of_state(before) else None}
+
+
+def _bcx_of_state(before):
+    bt0, _ = decode_state(before)
+    return _bcx(bt0)
+
+
+def _queues_of_state(before):
+    bt0, _ = decode_state(before)
+    return _queues(bt0)
+
+
+def _changed_dict(a, b):
+    """Entries of ``b`` that differ from ``a`` (the BattleClass scalars an oracle call changed)."""
+    return {k: v for k, v in b.items() if a.get(k) != v}
 
 
 # ---------------------------------------------------------------- routines ---
@@ -166,6 +228,34 @@ MODEL_CALLS = {
             lambda b, ac, m: MG.calc_magic_hp_damage(b, MG.magic_of(b, _a(ac, m)), _a(ac, m), _t(ac, m)) or 0),
     'mmp': ('BattleClass::CalcMagicMpDamage',
             lambda b, ac, m: MG.calc_magic_mp_damage(b, MG.magic_of(b, _a(ac, m)), _a(ac, m), _t(ac, m)) or 0),
+    'nmdmg': ('BattleClass::CalcNormalMagicAttackDmg',
+              lambda b, ac, m: MG.calc_normal_magic_attack_dmg(b, _a(ac, m), _t(ac, m), m['int'], m['base'])),
+    'nmswing': ('BattleClass::SetNormalMagicAttack',
+                lambda b, ac, m: MG.set_normal_magic_attack(b, _a(ac, m), _t(ac, m), m['int'], m['heal'],
+                                                            m['base']) or 0),
+    'atkstat': ('BattleClass::BSC_SetAttackStatus / BSC_ClearAttackStatus',
+                lambda b, ac, m: (SA.bsc_set_attack_status(_a(ac, m), m['status']) if m['set']
+                                  else SA.bsc_clear_attack_status(_a(ac, m))) or 0),
+    'tnphys': ('BattleClass::SetTargetNormalPhysicAttack',
+               lambda b, ac, m: SA.set_target_normal_physic_attack(b, _a(ac, m), m['heal']) or 0),
+    'tnmagic': ('BattleClass::SetTargetNormalMagicAttack',
+                lambda b, ac, m: SA.set_target_normal_magic_attack(b, _a(ac, m), m['int'], m['heal'],
+                                                                   m['base']) or 0),
+    'tacast': ('BattleClass::SetActionMagicAttack',
+               lambda b, ac, m: SA.set_action_magic_attack(b, _a(ac, m)) or 0),
+    'bscatk': ('BattleClass::BattleScriptExec (op 0x6E ATTACK)',
+               lambda b, ac, m: _bscatk(b, ac, m)),
+    'msint': ('BattleClass::CheckMagicStatusInterval',
+              lambda b, ac, m: ST.check_magic_status_interval(b, _t(ac, m), m['k'])),
+    'csint': ('BattleClass::CheckChrStatusInterval',
+              lambda b, ac, m: ST.check_chr_status_interval(b, ac)),
+    'atbwait': ('BattleClass::InitATBWait', lambda b, ac, m: ST.init_atb_wait(b, _t(ac, m)) or 0),
+    'clsdead': ('BattleClass::ClsDeadChrStatus', lambda b, ac, m: ST.cls_dead_chr_status(b, _t(ac, m)) or 0),
+    'sched': ('BattleClass::BattleScaduleMain', lambda b, ac, m: SC.battle_scadule_main(b, ac) or 0),
+    'basetimer': ('BattleClass::InitBaseTimer', lambda b, ac, m: SC.init_base_timer(b, ac) or 0),
+    'startatb': ('BattleClass::SetStartATB', lambda b, ac, m: SC.set_start_atb(b, ac) or 0),
+    'queue': ('BattleClass::AddCommandQueue / AddMenuQueue',
+              lambda b, ac, m: (SC.add_menu_queue if m['menu'] else SC.add_command_queue)(b, _t(ac, m)) or 0),
     'caddst': ('BattleClass::CalcAddStatus',
                lambda b, ac, m: int(MG.calc_add_status(m['mask'], _t(ac, m), m['force']))),
     'cmstat': ('BattleClass::CalcMagicStatus',
@@ -180,6 +270,13 @@ MODEL_CALLS = {
     'settime': ('BattleClass::SetMagicStatusTime',
                 lambda b, ac, m: ST.set_magic_status_time(b, _t(ac, m), m['idx'], m['t_'], m['force']) or 0),
 }
+
+
+def _bscatk(b, ac, m):
+    def var(k):
+        return m['vars'].get(str(k), 0)
+    return SA.bsc_attack(b, ac.get(m['sel']) if m['sel'] < 13 else None, bytes.fromhex(m['code']), var,
+                         SA.bsc_value_subset(b, ac, var), m['sel'])
 
 
 def replay(vec: dict):
@@ -198,6 +295,9 @@ def replay(vec: dict):
         probs.append(f"battleclass {got['bc']} != {exp['bc']}")
     if got['hooks'] != exp['hooks']:
         probs.append(f"hooks {got['hooks']} != {exp['hooks']}")
+    for k in ('cur_targets', 'hit_by', 'loot', 'bcx', 'queues'):  # newer vectors only
+        if k in exp and got[k] != exp[k]:
+            probs.append(f'{k} {got[k]} != {exp[k]}')
     for s, v in exp['actors'].items():
         if got['actors'][s]['b'] != v['b']:
             probs.append(f'actor {s} bytes differ')

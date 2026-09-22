@@ -123,3 +123,23 @@
 ## 30. "shops (`PurchaseScene`)" (`Engine/docs/development/roadmap.md` N7) (found 2026-09-22)
 **Evidence:** `PurchaseScene`, `MtxPurchaseManager`, `PurchaseDelegate` handle bundle ids, product requests and payment callbacks — the real-money store. In-game shops are `MenuClass::Shop*` driven by event op 0x4f.
 **Resolution:** Engine roadmap N7 now points at `formats/shops.md` (`Engine/ENGINE_RE_ROADMAP.md` already listed PurchaseScene as IAP); negative result in discoveries.
+
+## 31. BSC ATTACK sub-ops 1/2 "ATK_MAGIC / ATK_MAGIC_ALL (single = sub == 1), s16 magic" (`battle_scripts.md` §6.2, `ffd/bsc/opcodes.py`) (found 2026-09-22)
+**Evidence:** `SetTargetNormalMagicAttack(a, bool, bool, int)` passes the first bool to `SetNormalMagicAttack` → `CalcNormalMagicAttackDmg`, which uses it only to pick `GetCharacterParam(a, 4, 3 = INT / 4 = MND)`; both sub-ops loop over every resolved target. The s16 is multiplied by 64 as the damage base (never looked up as a magic id); bytes [10]/[11] are the element / race overrides (+0xac / +0xb0). Machine code: `nmdmg`, `nmswing`, `tnmagic`, `bscatk` oracle cases; retail: Runic Requiem (sub 2, base 128) is MND-based holy damage.
+**Resolution:** sub 2 renamed `ATK_MAGIC_MND`, operands `ind2, base, element, race, status`; ATK_PHYSICAL `p7/p8` and ATTACK_MODS `p1/p2` renamed `element/race`; `ind`/`ind2` indirection is `== 1` (was "non-zero" in the disassembler); battle_scripts.md §6.2 and battle_resolution.md §7.7 rewritten.
+
+## 32. "ATTACK_MODS … bits for the next action" / ATK_FORMULA "for every current target" (`battle_scripts.md` §6.1–6.2) (found 2026-09-22)
+**Evidence:** ATTACK sub-ops 0–2 end with `+0xb0 = 0; *(u64*)(+0xa8) = 100; BSC_ClearAttackStatus` — the ATTACK_MODS / POWER registers do not survive an ATTACK. ATK_FORMULA and ATK_STEAL iterate `BattleClass+0x7e9c/+0x7ea0` (the list the SetTarget* prologue builds), not the chosen targets `+0x7f08/+0x7f10`. ARM `bscatk` (target lists and stale resolved lists randomised).
+**Resolution:** both documented (§6.2 "Reset", "Resolved target list"); retail scripts are consistent with it (Vacuum Wave sets ATTACK_MODS after its zero-power touch).
+
+## 33. Result bits 19–21 "auto-command states", BTLACT +0x238/+0x23c "confuse / berserk AI state", +0x13c "cast-time %? (LOW)", +0x138 "the per-frame ATB consumer is not traced" (`battle_resolution.md` §2.1/§2.8) (found 2026-09-22)
+**Evidence:** `BattleScaduleMain` sets result bit19 when a player's gauge fills (menu queue), bit20 when an enemy's fills (charge), bit21 when the charge ends (command queue), and pops only bit21 actors; `InitATBWait` clears 19–21. `InitATBWait` decrements +0x238 / +0x23c once per own turn and clears Confuse / Berserk at 0; it sets the gauge threshold to `CalcMyTimer·(+0x13c)/100` and resets +0x13c to 100. The gauge adds the speed factor +0x138 every pass. ARM: `sched`, `atbwait` (3 000/3 000).
+**Resolution:** field and bit descriptions corrected (§2.1, §2.4, §2.8); lifecycle in §8.5.
+
+## 34. "Auto statuses are re-applied at battle start and after every damage application" (`battle_resolution.md` §2.5) (found 2026-09-22)
+**Evidence:** `CheckChrStatusInterval` re-applies every +0x9c bit with `SetMagicStatus(k, 10)` on every scheduler pass for every living on-field actor, and `ClsDeadChrStatus` does so at KO. ARM: `csint`, `clsdead`.
+**Resolution:** §2.5 extended — auto statuses never expire.
+
+## 35. "ATB gauge … (enemies 0x10) … MEDIUM, formula tail unverified" (`unresolved_questions.md` #3) (found 2026-09-22)
+**Evidence:** the gauge step is the actor's own speed factor for both sides (with side modifier k5); enemies additionally charge `time_unit/8` after the gauge fills. ARM: `sched`.
+**Resolution:** #3 marked resolved for the scheduler; formula in `battle_resolution.md` §8.5.

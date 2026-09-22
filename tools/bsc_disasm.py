@@ -9,6 +9,7 @@ Examples::
     python tools/bsc_disasm.py --all > bsc_all.txt     # every distinct record
     python tools/bsc_disasm.py --validate              # corpus invariants (exit 1 on failure)
     python tools/bsc_disasm.py --id 48 --json          # machine-readable
+    python tools/bsc_disasm.py --census 0x6e --form form.bin   # who uses ATTACK, per sub-op
 
 Names (monsters/abilities/magic/items/characters) come from
 ``system_message.msd`` when found (``--msd``); the listing works without it.
@@ -104,6 +105,44 @@ def validate(bsc, boot=None):
     return out
 
 
+def census(bsc, op, namer=None, boot_path=None, form_path=None):
+    """Print every reachable use of ``op`` with its owners (``ffd.bsc.census``)."""
+    from ffd.bsc import census as C
+    ml = cl = mons = None
+    placed = fscripts = None
+    if boot_path and os.path.isfile(boot_path):
+        from ffd.abilities.parser import parse_magic_android, parse_command_abilities_android
+        from ffd.monsters.parser import parse_monsters_android
+        with open(boot_path, 'rb') as f:
+            boot = f.read()
+        mr, cr = parse_magic_android(boot), parse_command_abilities_android(boot)
+        if namer:
+            for r in mr:
+                r['name'] = namer('magic', r['id']) or r['name']
+            for r in cr:
+                r['name'] = namer('ability', r['id']) or r['name']
+        ml, cl = C.action_links(mr, cr)
+        mons = {r['id']: (namer('monster', r['id']) if namer else None) or r['name']
+                for r in parse_monsters_android(boot)}
+    if form_path and os.path.isfile(form_path):
+        from ffd.formats.form_bin import parse_form_bin_android
+        with open(form_path, 'rb') as f:
+            placed, fscripts = C.form_usage(parse_form_bin_android(f.read()))
+    sites = C.find_sites(bsc, op)
+    key = (lambda s: s.args.get('sub')) if op in (0x09, 0x6E) else (lambda s: None)
+    for k, v in C.summarize(sites, key).items():
+        print(f'== {sites and [x.name for x in sites if key(x) == k][0]} (sub {k}): {v}')
+        for s in sites:
+            if key(s) != k:
+                continue
+            args = ' '.join(f'{n}={x}' for n, x in s.args.items() if n != 'sub')
+            own = C.owners(s, monster_names=mons, placed=placed, formation_scripts=fscripts,
+                           magic_links=ml, command_links=cl)
+            print(f'  bank {s.bank} @{s.pc:#07x} slots {s.slots[0]}' + (f'-{s.slots[-1]}' if len(s.slots) > 1 else '')
+                  + f'  {args}  <- ' + ('; '.join(own) or '(no owner)'))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Disassemble FFD bsc.dat battle scripts.')
     ap.add_argument('--bsc', default=_first(DEFAULT_BSC), help='path to bsc.dat')
@@ -115,6 +154,9 @@ def main(argv=None):
     ap.add_argument('--no-bytes', action='store_true')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--validate', action='store_true')
+    ap.add_argument('--census', metavar='OP', help='who uses opcode OP (e.g. 0x6e), grouped by sub-op')
+    ap.add_argument('--boot', default=_first(DEFAULT_BOOT), help='boot_data.dat (spell/command links)')
+    ap.add_argument('--form', help='form.bin (formation placement)')
     a = ap.parse_args(argv)
     if not a.bsc or not os.path.isfile(a.bsc):
         ap.error('bsc.dat not found; pass --bsc')
@@ -127,6 +169,9 @@ def main(argv=None):
         for name, ok, detail in res:
             print(f"{'PASS' if ok else 'FAIL'}  {name}: {detail}")
         return 0 if all(ok for _, ok, _ in res) else 1
+
+    if a.census:
+        return census(bsc, int(a.census, 0), namer, a.boot, a.form)
 
     targets = []
     if a.monster:

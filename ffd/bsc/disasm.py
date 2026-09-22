@@ -222,15 +222,21 @@ def render(ins: Instruction, namer: Optional[Namer] = None) -> str:
         txt = f' "{txt}"' if txt else ""
         return f"{n} {a['msg']}{txt}" + (" hold" if a.get("hold") else "")
     if n.startswith("ATK_"):
-        pw = f"var[{a['power']}]" if a["indirect"] else f"{a['power']}%"
+        pw = f"var[{a['power']}]" if a["indirect"] == 1 else f"{a['power']}%"
         extra = {k: v for k, v in a.items() if k not in ("sub", "indirect", "power")}
         if n == "ATK_FORMULA":
+            if a['stat'] not in (0, 1):
+                return f"{n} stat={a['stat']} (no effect)"
             return (f"{n} {'heal' if a['flag'] else 'damage'} {'MP' if a['stat'] else 'HP'} = "
                     f"{_val(a['src_bank'], a['src_key'])} * {pw} "
                     f"spread[{_s8(a['spread_lo'])}%..{_s8(a['spread_hi'])}%]"
                     f"{' per-target' if a['p3'] else ''}")
-        if n in ("ATK_CAST", "ATK_MAGIC", "ATK_MAGIC_ALL"):
+        if n == "ATK_CAST":
             extra["magic"] = named("magic", a["magic"])
+        if n in ("ATK_MAGIC", "ATK_MAGIC_MND"):
+            if a.get("ind2") == 1:
+                extra["base"] = f"var[{a['base']}]"
+            extra.pop("ind2", None)
         return f"{n} power={pw} " + " ".join(f"{k}={v}" for k, v in extra.items())
     if n in ("SHOW", "HIDE", "PAL_RESET", "EVENT_START_ON", "EVENT_START_REVIVE",
              "EVENT_START_OFF"):
@@ -239,7 +245,7 @@ def render(ins: Instruction, namer: Optional[Namer] = None) -> str:
         return (f"{STATUS_FIELDS.get(a['field'], a['field'])} "
                 f"{'|=' if a['mode'] == 0 else '&= ~' if a['mode'] == 1 else '?'} 0x{a['mask'] & 0xffffffff:x}")
     if n == "POWER":
-        return f"POWER {'var[' + str(a['percent']) + ']' if a['indirect'] else str(a['percent']) + '%'}"
+        return f"POWER {'var[' + str(a['percent']) + ']' if a['indirect'] == 1 else str(a['percent']) + '%'}"
     if n == "JOIN_PARTY":
         return f"JOIN_PARTY {named('chara', a['chara'])}"
     if n == "ENEMY_MODEL":

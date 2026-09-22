@@ -151,7 +151,8 @@ BTLACT_CATALOG = [
     ('status_add',       0x0e0, 'u32', 'HIGH', 'pending status add mask'),
     ('status_add_commit', 0x0e4, 'u32', 'HIGH', 'AddStatus input'),
     ('timed_add',        0x0e8, 'u32', 'HIGH', 'pending timed-status mask (SetMagicDamage)'),
-    ('speed_factor',     0x138, 'i32', 'HIGH', '16 normal, 24 Haste, 8 Slow'),
+    ('speed_factor',     0x138, 'i32', 'HIGH', '16 normal, 24 Haste, 8 Slow; ATB step per scheduler pass'),
+    ('next_turn_pct',    0x13c, 'i32', 'HIGH', 'ATB threshold % for the next turn (x magic +0x1e/100), back to 100'),
     ('atk_factor',       0x140, 'i32', 'HIGH', '32 normal, 40 attack-up, 24 attack-down; dmg*f>>5'),
     ('phys_taken',       0x144, 'i32', 'HIGH', '32 normal, 24 Protect, 40 defence-down; dmg*f>>5'),
     ('phys_taken_pct',   0x148, 'i32', 'HIGH', 'enemy body[22]; % of physical damage taken'),
@@ -169,8 +170,29 @@ BTLACT_CATALOG = [
     ('weapon_in_use',    0x17c, 'i32', 'MED',  'SetUseWeaponParam'),
     ('hit_flags',        0x1a4, 'u32', 'MED',  'display: 1 hit, 0x40 ..., 0x80 by party, 0x100 by enemy'),
     ('hit_element',      0x1a8, 'i32', 'MED',  'element shown for the hit'),
+    ('turn_count',       0x19c, 'i32', 'HIGH', 'BSC param 0; +1 when a queued player command starts (BattleScaduleMain)'),
+    ('stop_timer',       0x1b0, 'i32', 'HIGH', 'Stop: -1 per scheduler pass (CheckMagicStatusInterval)'),
+    ('speed_timer',      0x1b4, 'i32', 'HIGH', 'Haste/Slow: -1 per pass, then speed factor 16'),
+    ('paralysis_timer',  0x1c4, 'i32', 'HIGH', '-speed factor per pass; recovery roll at 0 (CheckChrStatusInterval)'),
+    ('regen_timer',      0x1c8, 'i32', 'HIGH', '-2 per pass; tick (maxHP/64) when it was < 2, reload time_unit'),
+    ('regen_ticks',      0x1cc, 'i32', 'HIGH', 'regen ticks left'),
+    ('sap_timer',        0x1d0, 'i32', 'HIGH', '-16 per pass; tick (-maxHP/128 HP) at 0, reload 16*time_unit/6'),
+    ('sap_ticks',        0x1d4, 'i32', 'HIGH', 'sap ticks left'),
+    ('poison_timer',     0x1d8, 'i32', 'HIGH', '-speed factor per pass; tick at 0, reload CalcMyTimer*5/4'),
     ('blink_count',      0x1dc, 'i32', 'HIGH', 'images left (SetMagicStatus bit12: min(2, t))'),
-    ('doom_count',       0x1f0, 'i32', 'HIGH', 'SetMagicStatus bit17: min(99, t)'),
+    ('doom_timer',       0x1ec, 'i32', 'HIGH', '-speed factor per pass; count-1 at 0, reload 32*time_unit/5'),
+    ('doom_count',       0x1f0, 'i32', 'HIGH', 'SetMagicStatus bit17: min(99, t); death below 0'),
+    ('petrify_timer',    0x1f4, 'i32', 'HIGH', '-speed factor per pass; AddSlowlyStone(+1) at 0'),
+    ('petrify_count',    0x1f8, 'i32', 'HIGH', 'stone above 19 (AddSlowlyStone)'),
+    ('paralysis_acc',    0x22c, 'i32', 'HIGH', 'recovery accumulator: starts -25600, += (VIT*100+51200)/16'),
+    ('sleep_timer',      0x230, 'i32', 'HIGH', '-speed factor per pass; wake roll at 0, reload CalcMyTimer/4'),
+    ('sleep_acc',        0x234, 'i32', 'HIGH', 'wake accumulator: starts -25600, += (MND*100+51200)/16'),
+    ('confuse_turns',    0x238, 'i32', 'HIGH', 'own turns left (InitATBWait)'),
+    ('berserk_turns',    0x23c, 'i32', 'HIGH', 'own turns left (InitATBWait)'),
+    ('atb_gauge',        0x408, 'i32', 'HIGH', '+= speed per pass (BattleScaduleMain)'),
+    ('atb_threshold',    0x40c, 'i32', 'HIGH', 'max(1, CalcMyTimer * next_turn_pct / 100) (InitATBWait)'),
+    ('charge_gauge',     0x410, 'i32', 'HIGH', 'enemy charge after a full ATB'),
+    ('charge_len',       0x414, 'i32', 'HIGH', 'time_unit/8'),
     ('dmg_rate2',        0x200, 'i32', 'MED',  'charge: % applied to damage dealt while state bit19'),
     ('boost_a_pct',      0x208, 'i32', 'MED',  'STR/VIT % while act bit2'),
     ('riposte_rate',     0x21c, 'i32', 'MED',  'ChrActionAttack counter chance'),
@@ -461,6 +483,22 @@ class Rng:
         return u % abs(n)
 
 
+#: BattleClass scalar fields carried by oracle vectors (name -> (offset, size)).
+BCX = {
+    'hp_regen_timer': (0x14c, 4), 'mp_regen_timer': (0x150, 4), 'field_element': (0x154, 4),
+    'field_element_turns': (0x15c, 4), 'atb_base': (0x7e8c, 4), 'wait_flags': (0x7df4, 4),
+    'wait_time': (0x7df8, 4), 'dmg_phase': (0x7db0, 1), 'dmg_phase_hold': (0x7db1, 1),
+    'regen_display': (0x7db3, 1), 'apply_pending': (0x7db4, 1), 'apply_flag': (0x7db5, 1),
+    'script_hold': (0x6e7c, 1), 'bg_dirty': (0x20, 1), 'start_flags': (0x7de8, 4),
+    'control_flags': (0x7dec, 4), 'wait_mode': (0x6e0d, 1), 'menu_busy': (0x7c4c, 1),
+    'menu_depth': (0x6e18, 4), 'hooks_off': (0x8b8c, 1), 'formation_script': (0x8bc0, 4),
+    'tick_count': (0x7dc0, 4), 'enemy_turns': (0x7e80, 4), 'cmd_head': (0x8058, 4),
+    'cmd_tail': (0x805c, 4), 'menu_tail': (0x7fec, 4),
+}
+#: GameClass scalars carried the same way (name -> (offset, size)).
+GCX = {'cfg_active': (0x1a14c, 4)}
+
+
 class Battle:
     """The BattleClass fields and GameClass tables the resolution code reads.
 
@@ -484,6 +522,40 @@ class Battle:
         self.flags_7df0 = 0                                  # BC+0x7df0 (bit16 = break damage limit)
         self.both_hand = {}                                  # (hand, party_slot) -> bool (MenuClass::IsBothHand)
         self.targets = []                                    # BC+0x7f08 count / +0x7f10 pointers
+        self.alt_targets = []                                # BC+0x7f80: per-target alternate (reflect bounce)
+        self.cur_targets = []                                # BC+0x7e9c count / +0x7ea0: resolved list
+        # periodic-status / damage-phase fields (CheckChrStatusInterval, BattleScadule)
+        self.hp_regen_timer = 0                              # BC+0x14c: side HP tick every 4*time_unit (16/pass)
+        self.mp_regen_timer = 0                              # BC+0x150: side MP tick
+        self.wait_flags = 0                                  # BC+0x7df4 (bit1 = wait timer +0x7df8 running)
+        self.wait_time = 0                                   # BC+0x7df8
+        self.dmg_phase = 0                                   # BC+0x7db0 (u8): DamageActionExec pending
+        self.dmg_phase_hold = 0                              # BC+0x7db1 (u8)
+        self.regen_display = 0                               # BC+0x7db3 (u8): regen-style numbers
+        self.apply_pending = 0                               # BC+0x7db4 (u8): ReflectionDamage pending
+        self.apply_flag = 0                                  # BC+0x7db5 (u8)
+        self.script_hold = 0                                 # BC+0x6e7c (u8): script owns the apply step
+        self.bg_dirty = 0                                    # BC+0x20 (u8)
+        self.start_flags = 0                                 # BC+0x7de8: bit0 preemptive, bit1 back attack
+        # scheduler (BattleScaduleMain)
+        self.control_flags = 0                               # BC+0x7dec (bank-5 battle control bits)
+        self.wait_mode = 0                                   # BC+0x6e0d (u8): wait-mode ATB
+        self.menu_busy = 0                                   # BC+0x7c4c (u8)
+        self.menu_depth = 0                                  # BC+0x6e18
+        self.cfg_active = 0                                  # GameClass+0x1a14c (config: 0 = wait mode honoured)
+        self.hooks_off = 0                                   # BC+0x8b8c (u8): no per-actor init hooks
+        self.hook0_done = [0] * 13                           # BC+0x8b8d[13] (u8)
+        self.formation_script = 0                            # BC+0x8bc0
+        self.tick_count = 0                                  # BC+0x7dc0: scheduler passes that reached the ATB
+        self.enemy_turns = 0                                 # BC+0x7e80
+        self.cmd_queue = [None] * 13                         # BC+0x8060[13]: actors ready to act (ring)
+        self.cmd_head = 0                                    # BC+0x8058
+        self.cmd_tail = 0                                    # BC+0x805c
+        self.menu_queue = [None] * 13                        # BC+0x7ff0[13]: players waiting for a command
+        self.menu_tail = 0                                   # BC+0x7fec
+        self.monsters = {}                                   # id -> Monster (GameClass::GetEnemyData)
+        self.stolen_gil = 0                                  # BC+0x7e10 (ATTACK sub 5)
+        self.stolen_item = 0                                 # BC+0x7e14
         self.wait_count = 0                                  # BC+0x6ce8
         self.actors = {}                                     # slot -> Btlact (all 13 BattleClass actors)
         self.party_count = 0                                 # g_ActivePartyCount

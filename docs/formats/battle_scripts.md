@@ -96,7 +96,10 @@ formation monitor (mode 100) → `CalcBattleFieldParam` → death scripts →
 `CheckCounter` → `CheckBattleEnd` → `CheckChrStatusInterval` → pop one ready
 actor (ring buffer `+0x8060`, 13 slots) → enemy turn script / player command.
 `BattleScadule` (c:66033, fx:64107) lowers `+0x8130` to the minimum live frame priority,
-then runs `ChrActionExec`, then `BattleScriptExec`.
+then runs `ChrActionExec`, then `BattleScriptExec`. The whole pass — hold rule, queues,
+ATB arithmetic, status ticks — is ARM-verified and modelled in `battle_resolution.md` §8.5
+(`ffd/battle/scheduler.py`, 2026-09-22); a status tick (poison, regen …) makes the actor
+counter-eligible, so mode-1 counter hooks also run after ticks (§8.5).
 
 ## 4. Frame model and execution — HIGH (ARM-verified)
 
@@ -249,9 +252,9 @@ Semantics confidence in the last column.
 | 66 / 67 | EVENT_PARAM / CLEAR | u8, s16, u8 / — | `BattleClass+0x81a8..0x81b4` | LOW |
 | 68 | COMMAND | u8 cmd | flush actions, `SetCommand`, **end frame** | HIGH |
 | 69 | CLEAR_COMMAND | — | clear command/guard, re-init ATB wait | MEDIUM |
-| 6E | ATTACK | u8 sub, u8 flag, u8 p3, u8 ind, s16 power … | §6.2 | HIGH (shapes) / MEDIUM (math consumers) |
-| 6F / 70 | POWER / RESET | u8 ind, s16 % / — | action power % `BTLACT+0xa8` (default 100) | HIGH |
-| 71 / 72 | ATTACK_MODS / CLEAR | u8, u8, s16 status / — | `+0xac` element override, `+0xb0` race-killer override, `BSC_SetAttackStatus` bits for the next action (bit meanings: `battle_resolution.md` §2.7) | HIGH (2026-09-21) |
+| 6E | ATTACK | u8 sub, u8 flag, u8 p3, u8 ind, s16 power … | §6.2 | **HIGH (ARM end-to-end, 2026-09-22)** |
+| 6F / 70 | POWER / RESET | u8 ind, s16 % / — | action power % `BTLACT+0xa8` (default 100; `var[%]` iff ind == 1); ATTACK sub-ops 0–3 reset it to 100 | HIGH |
+| 71 / 72 | ATTACK_MODS / CLEAR | u8 element, u8 race, s16 status / — | `+0xac` element override, `+0xb0` race-killer override, `BSC_SetAttackStatus` bits, `BattleClass+0x81c8 = status` (re-applied by the next `ACTION`); CLEAR zeroes `+0xac`/`+0xb0`, runs `BSC_ClearAttackStatus`, `+0x81c8 = 0`. **ATTACK sub-ops 0–2 do the same clear afterwards** (§6.2) | HIGH |
 | D2 | PAL_FADE | u8 sel, u8 color, u8, u8, u8 | `BSC_SetPaletteFade` | MEDIUM |
 | DC / DD | SHOW / HIDE | u8 selector | draw flag on / off | HIGH |
 | E6 | ACTOR_ORDER | u8 | obj+0x160 | LOW |
@@ -282,16 +285,82 @@ Semantics confidence in the last column.
 magic id, so *Magic Pot* (409) tests `effect == 303 / 301 / 299` = Elixir /
 Ether / Hi-Potion.
 
-### 6.2 ATTACK (0x6E) — header `6E sub flag p3 ind power(s16)` (power = var[power] if ind)
+### 6.2 ATTACK (0x6E) — HIGH (ARM end-to-end, 2026-09-22)
 
-| sub | extra operands | effect | len |
+Header `6E sub flag p3 ind power(s16)`; `power = var[power]` iff `ind == 1`.
+The op acts for the frame's **selected** actor `a` (`BattleClass+0x81dc`);
+when that is not a battle actor (slot ≥ 13) the operands are consumed and
+nothing happens (sub-op 4 still runs its per-target loop, without the skip
+test). Reference model: `ffd/battle/script_attack.py` (`bsc_attack`),
+verified against the original `BattleScriptExec` (`tools/battle_oracle.py`
+case `bscatk`, 1 500/1 500 random states) and on **every distinct retail
+ATTACK instruction** (`battle_oracle.py corpus-attack`, 204 byte patterns ×
+30 states, all match). Damage maths: `battle_resolution.md` §7.7.
+
+| sub | operands after the header | native path | len |
 |---|---|---|---|
-| 0 ATK_PHYSICAL | u8, u8, s16 status | `SetTargetNormalPhysicAttack(actor, flag)` at power % | 11 |
-| 1 / 2 ATK_MAGIC(_ALL) | u8 ind2, s16 magic, u8, u8, s16 status | `SetTargetNormalMagicAttack(actor, single = sub==1, flag, magic)` | 14 |
-| 3 ATK_CAST | s16 magic | `SetActionMagicAttack` with magic id at power % | 9 |
-| 4 ATK_FORMULA | u8 stat, s8 lo, s8 hi, u8 sbank, s32 skey | per target: `v = value[s]·power/100` (selected := target if p3); `v += v·(Rand((hi−lo)·100)+lo·100)/10000`; stat 0 → pending HP `+0xc8` (cap 9,999, or 99,999 above 9,999 at half rate with break-limit), 1 → pending MP `+0xd0` (±999); flag ≠ 0 heals; targets immune per `+0xa4`/`+0xb9`/`+0xb4` bits get `+0xbc |= 2` | 15 |
-| 5 ATK_STEAL | s16 what | per target: 1 steal gil (`max(1, gil>>2)`), 2 steal item | 9 |
+| 0 ATK_PHYSICAL | u8 element, u8 race, s16 status | `SetUseWeaponParam(a, a+0x174)`; `a+0xb0 = race`, `+0xa8 = power`, `+0xac = element`; `BSC_SetAttackStatus(a, status)`; `SetTargetNormalPhysicAttack(a, heal = flag ≠ 0)`; reset | 11 |
+| 1 ATK_MAGIC | u8 ind2, s16 base, u8 element, u8 race, s16 status | `base = var[base]` iff ind2 == 1; overrides and status as sub 0; `SetTargetNormalMagicAttack(a, use_int = true, heal = flag ≠ 0, base)`; reset | 14 |
+| 2 ATK_MAGIC_MND | as 1 | as 1 with `use_int = false` (**MND**) | 14 |
+| 3 ATK_CAST | s16 magic | if magic > 0: `a+0x46c = magic`, `+0xa8 = power`, `SetActionMagicAttack(a)`, `+0xa8 = 100` | 9 |
+| 4 ATK_FORMULA | u8 stat, s8 lo, s8 hi, u8 sbank, s32 skey | per **resolved** target: skip test, value × power, spread, pending HP/MP (below) | 15 |
+| 5 ATK_STEAL | s16 what | if a battle actor is selected and what > 0, per **resolved** target: 1 gil, 2 item (below) | 9 |
 | other | — | nothing | 7 |
+
+**Reset after sub-ops 0–2** (one 8-byte store and two masks): `+0xb0 = 0`,
+`+0xa8 = 100`, `+0xac = 0`, `state &= 0xffff1fff`, `act &= 0xfffb071f` —
+exactly `ATTACK_MODS_CLEAR` + `POWER_RESET`. Anything set earlier by
+`POWER`/`ATTACK_MODS` is consumed by the attack and gone afterwards (retail
+scripts set `ATTACK_MODS` *after* a zero-power touch when the mods are meant for
+the following `ATK_FORMULA`, e.g. Vacuum Wave). Sub-op 3 only restores `+0xa8`.
+
+**Resolved target list.** Sub-ops 0–3 first rebuild `BattleClass+0x7e9c`
+(count) / `+0x7ea0` from the chosen targets `+0x7f08`/`+0x7f10`, substituting
+the alternate `+0x7f80[i]` for a target whose result bit2 is set, and — unless
+`BattleClass+0x7df0` bit9 — stamp every resolved target with the attacker
+(`+0x4f0`), its command id `+0x418` → `+0x4f8` and magic id `+0x46c` → `+0x4fc`
+(what `IF_HIT_BY` tests, §6.1). Sub-ops 4 and 5 do **not** rebuild it: they act
+on whatever list the last ATTACK 0–3 (or op 0xF5) left. Sub-op 3 builds the
+list but damages the **original** targets (no reflect substitution).
+
+**Sub-op 4** (for each resolved target x): if a battle actor is selected and
+(`a.act` bit13 *ground attack* and `x+0xa4 ≠ 0`) or x is off-field (state bits
+10/11) or Stone/KO (status bits 6/7) → `x.result |= 2`, next. Otherwise
+`v = BSC_GetValue(sbank, skey)` — read with the frame's selected actor
+temporarily set to x when `p3 ≠ 0` — `v = v·power/100`,
+`v += v·(Rand((hi−lo)·100) + lo·100)/10000` (C division; `Rand` is drawn even for
+an unknown stat); stat 0: `x+0xc8 ∓= v` (`+` when flag ≠ 0), `result |= 0x19`,
+magnitude capped at 9 999 — with break-limit (`+0x7df0` bit16) values ≥ 10 000
+become `9999 + (|v| − 9999)/2`, capped at 99 999; stat 1: `x+0xd0`, `result |=
+0x29`, clamped to ±999.
+
+**Sub-op 5**: monster record of `x+0x10`; what 2 → `BattleClass+0x7e14 =
+steal item (+0x44)`, `GameClass::AddItem(item, 1)`; what 1 → `+0x7e10 =
+max(1, gil(+0x14)/4)`, `GameClass::AddMoney`. No success roll or "already
+stolen" check — the calling script does that (§8 Steal).
+
+**Retail census** (`tools/bsc_disasm.py --census 0x6e`; `ffd/bsc/census.py`;
+reachable code only):
+
+| sub | sites | bank 0 records (monster AI + formation scripts) | bank 1 records (actions) | who |
+|---|---|---|---|---|
+| 0 | 50 | 10 | 31 | Vata / Death Claw / Hellclaw / Chaos Claw … (150–200 %, sure hit ± no row penalty); Jump 823, Boost Jump, Throw's touch, monk/samurai/dancer arts (Final Heaven 300 % element 0x40, Doubleshot …) |
+| 1 | 8 | 0 | 8 | **Chocobo** summon (base 32, 100 %) — the only damaging one; 7 zero-power touches (below) |
+| 2 | 1 | 0 | 1 | **Runic Requiem** (base 128, MND, status 3 = sure hit + ignore defence), only against undead targets |
+| 3 | 288 | 34 (2 are formation scripts 1003/1004) | 120 | monster spell casts, blue magic, the status blades, Aim, Lotus Strike's Sleep/Stunner/Slow/Death … |
+| 4 | 91 | 22 | 37 | fixed/HP-% damage: Throw, 1000/10000 Needles, Lancet, Gravity, Vacuum Wave, Self-Destruct … |
+| 5 | 6 | 0 | 5 | Steal / Mug (item), Pickpocket / Nab Gil (gil); two in the unreferenced record 1 |
+
+Every monster whose AI uses ATTACK is placed in at least one `form.bin`
+formation; no monster AI uses sub-ops 1, 2 or 5. **Zero-power `ATK_MAGIC`
+"touch"** (7 of the 9 normal-magic sites: Lotus Strike ×2, Vacuum Wave, Runic
+Requiem's non-undead branch, Steal Hearts, Battle Orders, Misty Charge): with
+power 0 the damage is 0, but the op still resolves the targets, stamps
+`+0x4f0/+0x4f8/+0x4fc`, marks them hit (`+0x1a4 |= 2|0x80/0x100`,
+`result |= 0x11 | 0x20000000`) and clears the attack registers; the scripts
+then either flip the result to a *Miss* (`actor_bit 0x2000 off, 0x2004 off,
+0x2001 on`), change rows (Battle Orders / Misty Charge), or follow with
+`ATK_FORMULA` on the resolved list (Vacuum Wave: `HP × 50 %` as a ground attack).
 
 ### 6.3 Weighted choice (0x65) — HIGH (ARM-verified, every r)
 
@@ -424,7 +493,14 @@ re-derive it from the decompile. Contract:
    `/0` and `%0` = 0; 32-bit wrap; signed s16 branches (backward jumps exist);
    branch to the byte after a record = END; weighted choice bias (§6.3);
    IF_FLAG clears after reading; IF_STATUS clear uses `field & ~mask`.
-6. **Tests**: replay `tests/fixtures/bsc_vm_vectors.json` (2,137 ARM-derived
+6. **ATTACK (0x6E)** is the one opcode whose effect is battle maths rather than
+   VM state: implement it by porting `ffd/battle/script_attack.py`
+   (`bsc_attack` + the target-copy prologue, §6.2) on top of the resolution
+   routines of `battle_resolution.md`; accept it with the `bscatk` / `tnphys` /
+   `tnmagic` / `tacast` / `atkstat` vectors in
+   `tests/fixtures/battle_oracle_vectors.json` (`ffd.battle.vectors.replay`), then
+   run `tools/battle_oracle.py corpus-attack` against the retail file.
+7. **Tests**: replay `tests/fixtures/bsc_vm_vectors.json` (2,137 ARM-derived
    vectors over synthetic programs — no game data, safe to vendor into the
    engine repos) and assert the same `(ret, top, pc, selected, vars, flags,
    status, actions)`. Regenerate with `tools/bsc_oracle.py export-vectors`.
@@ -441,6 +517,8 @@ but should become the engine behaviour above).
 
 ```
 python tools/bsc_disasm.py --validate            # corpus invariants
+python tools/bsc_disasm.py --census 0x6e --form form.bin   # who uses ATTACK (any opcode works)
+python tools/battle_oracle.py corpus-attack --bsc bsc.dat --boot boot_data.dat  # every retail ATTACK vs ARM
 python tools/bsc_oracle.py lengths               # needs unicorn + pyelftools + your .so
 python tools/bsc_oracle.py diff                  # reference VM vs original ARM64
 python tools/bsc_oracle.py export-vectors       # regenerate tests/fixtures/bsc_vm_vectors.json

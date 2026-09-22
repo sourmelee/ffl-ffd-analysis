@@ -321,6 +321,59 @@ class TestBank1Links(unittest.TestCase):
         self.assertEqual(max(refs.values()), 1)
 
 
+@unittest.skipUnless(BSC and BOOT, 'retail bsc.dat / boot_data.dat not found')
+class TestAttackCensus(unittest.TestCase):
+    """Who uses each ATTACK (0x6E) sub-op — purpose evidence for the labels
+    (docs/formats/battle_scripts.md §6.2, battle_resolution.md §7.7)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from ffd.bsc import census as C
+        from ffd.abilities.parser import parse_magic_android, parse_command_abilities_android
+        with open(BSC, 'rb') as f:
+            cls.bsc = parse_bsc(f.read())
+        with open(BOOT, 'rb') as f:
+            boot = f.read()
+        cls.ml, cls.cl = C.action_links(parse_magic_android(boot), parse_command_abilities_android(boot))
+        cls.sites = C.find_sites(cls.bsc, 0x6E)
+        cls.C = C
+
+    def _owners(self, s):
+        return sorted(i for sid in s.slots for i, _ in self.ml.get(sid, []))
+
+    def test_counts(self):
+        by = self.C.summarize(self.sites)
+        self.assertEqual({k: (v['sites'], v['bank0_records']) for k, v in by.items() if k in (1, 2, 5)},
+                         {1: (8, 0), 2: (1, 0), 5: (6, 0)})     # monsters never use normal magic / steal
+        self.assertTrue(all(k in (0, 1, 2, 3, 4, 5) for k in by))
+
+    def test_normal_magic_sites(self):
+        s12 = [s for s in self.sites if s.args['sub'] in (1, 2)]
+        real = [(s.args['sub'], s.args['power'], s.args['base'], s.args['status'], self._owners(s))
+                for s in s12 if s.args['power']]
+        # the two damaging uses: summon Chocobo (magic 50, INT) and Runic Requiem (122, MND,
+        # sure hit + ignore defence) — the rest are zero-power "touches"
+        self.assertEqual(sorted(real), [(1, 100, 32, 0, [50]), (2, 100, 128, 3, [122])])
+        self.assertEqual(sum(1 for s in s12 if s.args['power'] == 0), 7)
+
+    def test_steal_sites_belong_to_steal_commands(self):
+        from ffd.bsc import census as C
+        whats = sorted((s.args['what'], tuple(sorted(i for sid in s.slots for i, _ in self.cl.get(sid, []))))
+                       for s in self.sites if s.args['sub'] == 5)
+        self.assertIn((2, (30,)), whats)          # Steal
+        self.assertIn((2, (31,)), whats)          # Mug
+        self.assertIn((1, (28,)), whats)          # Pickpocket (gil)
+
+    @unittest.skipUnless(FORM, 'form.bin not found')
+    def test_bank0_users_are_placed(self):
+        from ffd.formats.form_bin import parse_form_bin_android
+        with open(FORM, 'rb') as f:
+            placed, fscripts = self.C.form_usage(parse_form_bin_android(f.read()))
+        mons = {sid for s in self.sites if s.bank == 0 for sid in s.slots if sid < 1000}
+        self.assertTrue(mons)
+        self.assertEqual(mons - placed, set())
+
+
 try:
     import bsc_oracle
     HAVE_ORACLE = bsc_oracle.HAVE_DEPS and SO is not None

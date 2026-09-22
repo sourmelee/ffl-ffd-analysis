@@ -30,6 +30,8 @@ from ffd.battle import actor as A  # noqa: E402
 from ffd.battle import derive as DV  # noqa: E402
 from ffd.battle import magic as MG  # noqa: E402
 from ffd.battle import physical as P  # noqa: E402
+from ffd.battle import script_attack as SA  # noqa: E402
+from ffd.battle import scheduler as SC  # noqa: E402
 from ffd.battle import status as ST  # noqa: E402
 from ffd.battle import vectors as V  # noqa: E402
 from ffd.battle.cint import cdiv, param_limit_adjust  # noqa: E402
@@ -47,6 +49,7 @@ def _find(env, *rel):
 
 
 BOOT = _find('FFD_BOOT', ('Android', 'raw_obb', 'boot_data.dat'), ('Android', 'proper_obb', 'boot_data.dat'))
+BSC = _find('FFD_BSC', ('Android', 'raw_obb', 'bsc.dat'), ('Android', 'proper_obb', 'bsc.dat'))
 SO = _find('FFD_LIBJNIPROXY', ('Android', 'FF DIMENSIONS', 'lib', 'arm64-v8a', 'libjniproxy.so'))
 VECTORS = os.path.join(HERE, 'fixtures', 'battle_oracle_vectors.json')
 
@@ -269,6 +272,20 @@ class TestMagic(unittest.TestCase):
         ST.reflection_damage_one(bt, t)
         self.assertEqual(t.hp, 110)
 
+    def test_normal_magic_attack(self):
+        # BSC ATK_MAGIC (INT) base 32 (Chocobo's kick), L10 INT30, no element / race:
+        # d = 32*64 = 2048 (spread 0); 2048*561 >> 6 = 17952; enemy MDEF 0, factor 32/32;
+        # dmg_rate 100 -> 17952 >> 6 = 280
+        bt = A.Battle(A.Rng([0]))
+        a, t = party(level=10, int=30), enemy(hp=900, max_hp=900)
+        self.assertEqual(MG.calc_normal_magic_attack_dmg(bt, a, t, True, 32), -280)
+        a.race_override, t.race = 0x10, 0x10          # race hit: x24/16
+        bt = A.Battle(A.Rng([0]))
+        self.assertEqual(MG.calc_normal_magic_attack_dmg(bt, a, t, True, 32), -420)
+        bt = A.Battle(A.Rng([0]))
+        MG.set_normal_magic_attack(bt, a, t, True, False, 32)
+        self.assertEqual(t.hp_delta, -420)
+
     def test_magic_hit_formula(self):
         # h = 80 - MEVA 10 = 70; stat = INT 40 -> 70*100 + 70*40/2 = 8400
         m = A.Magic()
@@ -279,6 +296,148 @@ class TestMagic(unittest.TestCase):
             a, t = party(int=40), enemy(mevade=10)
             a.set32(0x46c, 1)
             self.assertEqual(MG.is_magic_hit(bt, a, t), want)
+
+
+class TestScriptAttack(unittest.TestCase):
+    """BSC ATTACK (0x6E) — expected values worked by hand from battle_resolution.md §7.7."""
+
+    CHOCOBO_KICK = bytes.fromhex('6e 01 00 00 00 0064 00 0020 00 00 0000')    # ATK_MAGIC 100% base 32
+    REQUIEM = bytes.fromhex('6e 02 00 00 00 0064 00 0080 00 00 0003')         # ATK_MAGIC_MND base 128, st 3
+    TOUCH = bytes.fromhex('6e 01 00 00 00 0000 00 0000 00 00 0000')           # power 0
+
+    def test_attack_status_bits(self):
+        a = party()
+        SA.bsc_set_attack_status(a, 0x1fff)          # bit12 clears act bit11 set by bit6
+        self.assertEqual(a.state, 0xe000)
+        self.assertEqual(a.act, 0x20 | 0x40 | 0x80 | 0x1000 | 0x2000 | 0x4000 | 0x8000 | 0x40000)
+        a.state |= 0x10001
+        a.act |= 0x700 | 0x800 | 0x1
+        SA.bsc_clear_attack_status(a)
+        self.assertEqual((a.state, a.act), (0x10001, 0x701))
+
+    def test_resolved_list_and_last_attacker(self):
+        a, t1, t2, t3 = party(0), enemy(5), enemy(6), party(1)
+        a.set32(0x418, 7)
+        a.set32(0x46c, 33)
+        t1.result = 4                                  # reflected: its alternate stands in
+        bt = A.Battle()
+        bt.targets, bt.alt_targets = [t1, t2], [t3, None]
+        SA.copy_targets(bt, a)
+        self.assertEqual(bt.cur_targets, [t3, t2])
+        self.assertEqual([(x.hit_by, x.i32(0x4f8), x.i32(0x4fc)) for x in (t1, t2, t3)],
+                         [(None, 0, 0), (a, 7, 33), (a, 7, 33)])
+        b = A.Battle()
+        b.flags_7df0 = 0x200                           # bit9: resolve but do not mark
+        u = enemy(7)
+        b.targets, b.alt_targets = [u], [None]
+        SA.copy_targets(b, a)
+        self.assertEqual((b.cur_targets, u.hit_by), ([u], None))
+
+    def test_chocobo_kick(self):
+        # L10 INT30: mult = (10 + 2*30)*64/9 + 64 = 561; d = 32*64 = 2048, spread Rand(128) = 0
+        # 2048*561 >> 6 = 17952 >> 6 = 280
+        bt = A.Battle(A.Rng([0]))
+        a, t = party(level=10, int=30), enemy(hp=900, max_hp=900)
+        bt.targets = [t]
+        self.assertEqual(SA.bsc_attack(bt, a, self.CHOCOBO_KICK), 14)
+        self.assertEqual(t.hp_delta, -280)
+        self.assertEqual(t.result & 0x19, 0x19)
+        self.assertEqual((a.dmg_rate, a.elem_override, a.race_override), (100, 0, 0))
+
+    def test_requiem_mnd_ignores_mdef(self):
+        # MND 30 (INT 0): mult 561; d = 128*64 = 8192, spread Rand(409) = 0;
+        # 8192*561 >> 6 = 71808; status bit1 = ignore defence: MDEF 200 skipped -> 71808 >> 6 = 1122
+        bt = A.Battle(A.Rng([0]))
+        a, t = party(level=10, mnd=30), enemy(hp=5000, max_hp=5000, mdef=200, race=0x80)
+        bt.targets = [t]
+        SA.bsc_attack(bt, a, self.REQUIEM)
+        self.assertEqual(t.hp_delta, -1122)
+        # without the status bits MDEF applies: 55*71808/255 = 15488 >> 6 = 242
+        code = bytearray(self.REQUIEM)
+        code[12:14] = b'\0\0'
+        bt = A.Battle(A.Rng([0]))
+        t2 = enemy(hp=5000, max_hp=5000, mdef=200, race=0x80)
+        bt.targets = [t2]
+        SA.bsc_attack(bt, party(level=10, mnd=30), bytes(code))
+        self.assertEqual(t2.hp_delta, -242)
+        self.assertEqual(a.state & 0xe000, 0)          # attack status cleared again
+
+    def test_zero_power_touch(self):
+        bt = A.Battle(A.Rng([0]))
+        a, t = party(level=10, int=30), enemy(hp=900, max_hp=900)
+        bt.targets = [t]
+        SA.bsc_attack(bt, a, self.TOUCH)
+        self.assertEqual(t.hp_delta, 0)
+        self.assertEqual(t.result, 0x11 | 0x20000000)  # "hit", no damage number
+        self.assertEqual(t.u32(0x1a4) & 0x82, 0x82)    # hits taken: magic, by a player
+        self.assertEqual(bt.cur_targets, [t])          # what ATK_FORMULA / STEAL iterate
+
+    def test_reset_clobbers_attack_mods(self):
+        # ATTACK_MODS (0x71) / POWER (0x6F) write the same registers; sub-ops 0-2 reset them
+        a, t = party(level=10, int=30), enemy(hp=900, max_hp=900)
+        a.state |= 0x2000
+        a.dmg_rate, a.elem_override = 150, 4
+        bt = A.Battle(A.Rng([0]))
+        bt.targets = [t]
+        SA.bsc_attack(bt, a, self.TOUCH)
+        self.assertEqual((a.state & 0x2000, a.dmg_rate, a.elem_override), (0, 100, 0))
+        a.state |= 0x2000
+        a.elem_override = 4
+        bt = A.Battle(A.Rng([0] * 8))
+        bt.targets = [t]
+        SA.bsc_attack(bt, a, bytes.fromhex('6e 03 00 00 00 0064 0000'))   # ATK_CAST magic 0: no-op
+        self.assertEqual((a.state & 0x2000, a.elem_override), (0x2000, 4))
+
+    def test_cast_hits_original_target(self):
+        m = A.Magic()
+        m.put(0x22, 1, 'u16')          # HP effect
+        m.put(0x24, 1, 'u16')          # damage
+        m.put(0x28, 6, 'u16')          # fixed: power x factor
+        m.put(0x2a, 3, 'u16')
+        m.put(0x2c, 10, 'u16')
+        m.put(0x42, 0x4, 'u16')        # flags bit2: sure hit
+        m.target_flags = 0xff
+        a, t1, t3 = party(0), enemy(5, hp=500, max_hp=500), enemy(6, hp=500, max_hp=500)
+        t1.result = 4
+        bt = A.Battle(A.Rng([0] * 8), magic={40: m})
+        bt.targets, bt.alt_targets = [t1], [t3]
+        SA.bsc_attack(bt, a, bytes.fromhex('6e 03 00 00 00 0064 0028'))
+        self.assertLess(t1.hp_delta, 0)                # the ORIGINAL target is damaged ...
+        self.assertEqual(t3.hp_delta, 0)
+        self.assertEqual((bt.cur_targets, t3.hit_by, t1.hit_by), ([t3], a, None))   # ... not the alternate
+        self.assertEqual(a.i32(0x46c), 40)
+        self.assertEqual(a.dmg_rate, 100)
+
+    def test_formula(self):
+        def run(code, rng, t, flags=0):
+            bt = A.Battle(A.Rng(rng))
+            bt.flags_7df0 = flags
+            bt.cur_targets = [t]
+            SA.bsc_attack(bt, party(), bytes.fromhex(code), value=SA.bsc_value_subset(bt, {}, lambda k: 0), sel=0)
+            return t
+        # value 1000 (bank 0) x 150% = 1500; spread lo -5 hi 5: Rand(1000) = 0 -> (0-500)*1500/10000 = -75
+        t = run('6e 04 00 00 00 0096 00 fb 05 00 000003e8', [0], enemy(hp=9000, max_hp=9000))
+        self.assertEqual((t.hp_delta, t.result), (-1425, 0x19))
+        big = '6e 04 00 00 00 0064 00 00 00 00 00007530'           # 30000, no spread (no draw)
+        self.assertEqual(run(big, [], enemy()).hp_delta, -9999)
+        self.assertEqual(run(big, [], enemy(), 0x10000).hp_delta, -19999)   # 9999 + 20001/2
+        t = run('6e 04 01 00 00 0064 01 00 00 00 00001388', [], enemy(mp=0))    # heal MP 5000
+        self.assertEqual((t.mp_delta, t.result), (999, 0x29))
+        ko = enemy(status=0x80)
+        self.assertEqual((run(big, [], ko).hp_delta, ko.result), (0, 2))       # KO: skipped
+
+    def test_steal(self):
+        bt = A.Battle()
+        t = enemy(5, member_id=77)
+        mon = A.Monster()
+        mon.set32(0x14, 1003)
+        mon.put(0x44, 212, 'i16')
+        bt.monsters = {77: mon}
+        bt.cur_targets = [t]
+        SA.bsc_attack(bt, party(), bytes.fromhex('6e 05 00 00 00 0064 0001'))
+        SA.bsc_attack(bt, party(), bytes.fromhex('6e 05 00 00 00 0064 0002'))
+        self.assertEqual((bt.stolen_gil, bt.stolen_item), (250, 212))
+        self.assertEqual([h[0] for h in bt.hooks], ['GameClass::AddMoney', 'GameClass::AddItem'])
 
 
 class TestStatus(unittest.TestCase):
@@ -313,6 +472,172 @@ class TestStatus(unittest.TestCase):
         bt = A.Battle()
         self.assertFalse(MG.calc_magic_status(bt, enemy(), 0, 10, 1))
         self.assertTrue(MG.calc_magic_status(bt, party(), 0, 10, 1))
+
+
+class TestStatusLifecycle(unittest.TestCase):
+    """Periodic statuses and the scheduler pass — hand-worked from battle_resolution.md §8.5."""
+
+    def _bt(self, rng=(), tu=100):
+        bt = A.Battle(A.Rng(list(rng)))
+        bt.time_unit, bt.atb_base = tu, 50
+        return bt
+
+    def test_poison_and_venom_tick(self):
+        # tick when the poison timer (-speed per pass) runs out: maxHP/16 - VIT*maxHP/3200 (>= 1)
+        for status, vit, want in ((1, 0, 100), (2, 0, 200), (1, 64, 68), (1, 250, 1)):
+            bt = self._bt()
+            a = party(max_hp=1600, hp=1600, status=status, vit=vit, spd=50)
+            a.set32(0x1d8, 16)
+            self.assertEqual(ST.check_chr_status_interval(bt, {0: a}), 1)
+            self.assertEqual((a.hp_delta, a.result & 0x11), (-want, 0x11))
+            self.assertEqual((bt.dmg_phase, bt.apply_pending), (1, 1))
+            # next tick in 5/4 of a turn: CalcMyTimer = (100*50/50)<<4 = 1600 -> 2000
+            self.assertEqual(a.i32(0x1d8), 2000)
+
+    def test_poison_waits_for_its_timer_and_stop(self):
+        bt = self._bt()
+        a = party(max_hp=1600, hp=1600, status=1, spd=50)
+        a.set32(0x1d8, 17)
+        self.assertEqual(ST.check_chr_status_interval(bt, {0: a}), 0)   # 17 - 16 = 1: not yet
+        self.assertEqual(a.hp_delta, 0)
+        a.set32(0x1d8, 1)
+        a.state |= 2                                                    # Stopped: frozen
+        a.set32(0x1b0, 5)
+        self.assertEqual(ST.check_chr_status_interval(bt, {0: a}), 0)
+        self.assertEqual(a.i32(0x1d8), 1)
+
+    def test_regen_tick(self):
+        # SetMagicStatus(regen, 32): timer = time_unit, -2 per pass, a tick when it was < 2:
+        # 32 ticks of maxHP/64, one every time_unit/2 + 1 passes
+        bt = self._bt(tu=4)
+        a = party(max_hp=640, hp=100)
+        ST.set_magic_status(bt, a, 4, 32)
+        ticks = [ST.check_magic_status_interval(bt, a, 4) for _ in range(4)]
+        self.assertEqual(ticks, [0, 0, 3, 0])         # 4 -> 2 -> 0 -> tick (reload 4) -> 2
+        self.assertEqual((a.hp_delta, a.i32(0x1cc)), (10, 31))
+
+    def test_regen_and_poison_same_pass(self):
+        # both set (not add) the pending HP; poison runs after the timed statuses
+        bt = self._bt(tu=4)
+        a = party(max_hp=640, hp=100, status=1, spd=50)
+        ST.set_magic_status(bt, a, 4, 32)
+        a.set32(0x1c8, 1)
+        a.set32(0x1d8, 1)
+        ST.check_chr_status_interval(bt, {0: a})
+        self.assertEqual(a.hp_delta, -40)             # 640/16, the regen +10 is lost
+        self.assertEqual(bt.regen_display, 1)
+
+    def test_sap_hits_hp_directly(self):
+        bt = self._bt(tu=6)
+        a = party(max_hp=1280, hp=500)
+        ST.set_magic_status(bt, a, 5, 16)            # timer (6*16)/6 = 16 -> one tick per pass here
+        self.assertEqual(ST.check_magic_status_interval(bt, a, 5), 0)
+        self.assertEqual((a.hp, a.hp_delta, a.i32(0x1d4)), (490, 0, 15))
+        a.hp = 5
+        self.assertEqual(ST.check_magic_status_interval(bt, a, 5), 2)   # dies
+        self.assertEqual(a.hp, 0)
+        self.assertEqual([h[0] for h in bt.hooks][-2:], ['DeadBtlCharacter', 'SetChrWaitAnim'])
+
+    def test_doom_countdown(self):
+        # count shown = 1; the timer runs down by the speed factor, reload (time_unit*32)/5
+        bt = self._bt(tu=5)
+        a = party(max_hp=100, hp=100)
+        a.state |= 1
+        a.set32(0x1ec, 16)
+        a.set32(0x1f0, 1)
+        self.assertEqual(ST.check_magic_status_interval(bt, a, 17), 0)   # 16-16 = 0: count 1 -> 0
+        self.assertEqual((a.i32(0x1f0), a.i32(0x1ec)), (0, 32))
+        self.assertEqual(ST.check_magic_status_interval(bt, a, 17), 0)   # 32 -> 16
+        self.assertEqual(ST.check_magic_status_interval(bt, a, 17), 2)   # 0: count 0 -> death
+        self.assertEqual((a.state & 1, bt.hooks[-1][0]), (0, 'DeadBtlCharacter'))
+
+    def test_sleep_wake_roll(self):
+        # acc >= 80000 wakes for sure; below, wake iff acc/32 > Rand(10000)
+        bt = self._bt(rng=[0])
+        a = party(status=0x800, mnd=40, spd=50)
+        a.set32(0x230, 1)
+        a.set32(0x234, 80000)
+        ST.check_chr_status_interval(bt, {0: a})
+        self.assertEqual((a.status & 0x800, a.i32(0x230), a.i32(0x234)), (0, 0, 0))
+        bt = self._bt(rng=[raw_for(300, 10000)])
+        a = party(status=0x800, mnd=40, spd=50)
+        a.set32(0x230, 1)
+        a.set32(0x234, 9600)                          # 9600/32 = 300 <= 300: still asleep
+        ST.check_chr_status_interval(bt, {0: a})
+        self.assertEqual(a.status & 0x800, 0x800)
+        self.assertEqual(a.i32(0x234), 9600 + (4000 + 51200) // 16)     # grows with MND
+        self.assertEqual(a.i32(0x230), 400)           # CalcMyTimer/4
+
+    def test_confuse_berserk_count_turns(self):
+        bt = self._bt()
+        a = party(status=0x600, spd=50)
+        a.set32(0x13c, 100)
+        a.set32(0x238, 2)
+        a.set32(0x23c, 1)
+        ST.init_atb_wait(bt, a)                       # one turn: berserk ends, confuse 2 -> 1
+        self.assertEqual((a.status & 0x600, a.i32(0x238)), (0x400, 1))
+        ST.init_atb_wait(bt, a)
+        self.assertEqual(a.status & 0x600, 0)
+        self.assertEqual(a.i32(0x40c), 1600)          # threshold = CalcMyTimer * 100%
+
+    def test_atb_pass(self):
+        # gauge += speed factor; a player at the threshold joins the menu queue, an enemy
+        # charges time_unit/8 more, then joins the command queue; the next pass starts its turn
+        bt = self._bt()
+        bt.hooks_off = 1
+        p, e = party(0, spd=50), enemy(5, spd=50)
+        for x in (p, e):
+            x.set32(0x40c, 32)
+            x.set32(0x408, 16)
+        actors = {0: p, 5: e}
+        SC.battle_scadule_main(bt, actors)
+        self.assertEqual((p.result >> 19 & 7, e.result >> 19 & 7), (1, 2))
+        self.assertEqual(bt.menu_queue[0], p)
+        self.assertEqual((e.i32(0x410), e.i32(0x414)), (0, 12))
+        e.set32(0x410, 0)
+        SC.battle_scadule_main(bt, actors)            # 16 of 12: ready
+        self.assertEqual((e.result >> 19 & 7, bt.cmd_queue[0], bt.cmd_tail), (4, e, 1))
+        SC.battle_scadule_main(bt, actors)            # pop: the enemy's AI turn starts
+        self.assertEqual(bt.cmd_head, 1)
+        self.assertTrue(e.result & 0x2000000)
+        self.assertEqual(bt.tick_count, 3)
+
+    def test_status_tick_blocks_the_atb(self):
+        bt = self._bt()
+        bt.hooks_off = 1
+        p = party(0, spd=50, status=1, max_hp=1600, hp=1600)
+        p.set32(0x1d8, 1)
+        p.set32(0x40c, 32)
+        p.set32(0x408, 16)
+        SC.battle_scadule_main(bt, {0: p})
+        self.assertEqual((p.i32(0x408), bt.tick_count, p.hp_delta), (16, 0, -100))
+
+    def test_battle_start_gauges(self):
+        # normal start: gauge = threshold * Rand(8) / 24; preemptive: party full, enemies x2 threshold
+        bt = self._bt(rng=[7, 7])
+        bt.party_count = 1
+        p, e = party(0, spd=50), enemy(5, spd=50)
+        for x in (p, e):
+            x.set32(0x13c, 100)                       # next-turn delay % (BTLACT::Init default)
+        SC.set_start_atb(bt, {0: p, 5: e})
+        self.assertEqual(bt.atb_base, 50)
+        self.assertEqual((p.i32(0x40c), p.i32(0x408), e.i32(0x408)), (1600, 466, 466))
+        bt = self._bt()
+        bt.party_count, bt.start_flags = 1, 1
+        p, e = party(0, spd=50), enemy(5, spd=50)
+        for x in (p, e):
+            x.set32(0x13c, 100)
+        SC.set_start_atb(bt, {0: p, 5: e})
+        self.assertEqual((p.i32(0x408), e.i32(0x408), e.i32(0x40c)), (1600, 0, 3200))
+
+    def test_ko_keeps_party_mini_toad(self):
+        bt = self._bt()
+        p, e = party(status=0x3f3f), enemy(status=0x3f3f)
+        for x in (p, e):
+            x.state = 0xffffffff
+            ST.cls_dead_chr_status(bt, x)
+        self.assertEqual((p.status, e.status), (0x0030, 0x0000))   # stone/KO bits are set by the caller
+        self.assertEqual(p.state, 0x430000)
 
 
 class TestTargeting(unittest.TestCase):
@@ -489,6 +814,19 @@ class TestArmOracle(unittest.TestCase):
                 if not ok:
                     bad.append((name, probs[:2]))
         self.assertEqual(bad, [])
+
+    @unittest.skipUnless(BSC, 'retail bsc.dat not found (set FFD_BSC)')
+    def test_retail_attack_corpus(self):
+        # every distinct retail ATTACK instruction, original BattleScriptExec vs the model
+        with open(BSC, 'rb') as fh:
+            data = fh.read()
+        boot = None
+        if BOOT:
+            with open(BOOT, 'rb') as fh:
+                boot = fh.read()
+        res = self.bo.corpus_attack(self.o, data, k=2, seed=7, boot_data=boot)
+        self.assertEqual({k: v[2] for k, v in res.items()}, {k: 0 for k in res})
+        self.assertEqual(set(res), {0, 1, 2, 3, 4, 5})
 
     def test_loader_maps(self):
         r = random.Random(99)
