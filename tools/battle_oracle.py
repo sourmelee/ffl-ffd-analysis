@@ -38,11 +38,12 @@ from ffd.battle import magic as MG  # noqa: E402
 from ffd.battle import status as ST  # noqa: E402
 from ffd.battle import derive as DV  # noqa: E402
 from ffd.battle import vectors as V  # noqa: E402
-from ffd.battle.cint import s32  # noqa: E402
+from ffd.battle.cint import cdiv, s32  # noqa: E402
 
 #: Callees executed natively.  Everything else is a logged stub.
 NATIVE = ('MATH_', '_ZN9GameClass4RandEi', '_ZN9GameClass11GetItemDataEi',
           '_ZN9GameClass10GetMgcDataEi', '_ZN9GameClass12GetEnemyDataEi',
+          '_ZN9GameClass21GetCommandAbilityDataEi',
           '_ZN9GameClass20CalcParamLimitAdjustEi',
           '_ZN11BattleClass16CalcElementPointER6BTLACTib',
           '_ZN11BattleClass13CalcRacePointER6BTLACTS1_i',
@@ -110,6 +111,12 @@ class BattleOracle(ArmHarness):
         super().__init__(so_path, native=native)
         self._pool = self.POOL
         self.retval['_Z7_MALLOCi'] = self._malloc
+        self.retval['memcpy'] = self._memcpy
+
+    def _memcpy(self, args):
+        if args[2]:
+            self.write(args[0], bytes(self.read(args[1], args[2])))
+        return args[0]
 
     def _malloc(self, args):
         a = self._pool
@@ -248,6 +255,11 @@ def install(o, bt, actors):
         else:
             struct.pack_into('<Q', data, 8, 0)
         addr[slot] = o.actor(slot)
+        for off in A.PTR_SLOT:                       # model slot handles -> BTLACT pointers
+            v = struct.unpack_from('<Q', data, off)[0]
+            if v and not 1 <= v <= 13:
+                raise ValueError(f'actor {slot} +{off:#x}: bad slot handle {v}')
+            struct.pack_into('<Q', data, off, o.actor(v - 1) if v else 0)
         o.write(addr[slot], data)
     for slot, a in actors.items():
         hb = getattr(a, 'hit_by', None)
@@ -260,6 +272,7 @@ def install(o, bt, actors):
     o.w32(bc + 0x7e9c, len(bt.cur_targets))
     for i, x in enumerate(bt.cur_targets):
         o.w64(bc + 0x7ea0 + 8 * i, o.actor(x.party_slot) if x is not None else 0)
+    install_extra(o, bt, actors, addr)
     used = o.rand_sequence(bt.rng.raw)
     o.retval[ISBOTHHAND] = lambda args: int(bt.both_hand.get((args[1] & 0xFFFFFFFF, s32(args[2])), False))
     return addr, used
@@ -275,6 +288,9 @@ def readback(o, actors):
         data = bytearray(o.read(o.actor(slot), BTLACT_SIZE))
         for p_ in PTR_FIELDS:
             data[p_:p_ + 8] = bytes(8)
+        for p_ in A.PTR_SLOT:
+            k = slot_of(o, struct.unpack_from('<Q', data, p_)[0])
+            struct.pack_into('<Q', data, p_, 0 if k is None else k + 1)
         mem = o.read(o.member(a.member_id), MEMBER_SIZE) if a.member is not None else None
         out[slot] = (bytes(data), mem)
     return out
@@ -300,6 +316,79 @@ def readback_lists(o, actors):
         cur.append('stale')
     hit_by = {str(s): slot_of(o, o.r64(o.actor(s) + 0x4f0)) for s in actors}
     return cur, hit_by
+
+
+OBJ = HEAP + 0xC0000            # per-actor MtxObjCtrl stand-ins (only +0x8e is modelled)
+BSCBUF = HEAP + 0xD0000         # synthetic bsc.dat image (bank-0 record headers)
+CMDT = HEAP + 0xE0000           # COMMANDABILITY_DATA table (GameClass+0x343e8), 64 entries
+
+
+def install_extra(o, bt, actors, addr):
+    """Death / result state: obj pointers, pending-action table, drop list, party
+    bonus sums, and a synthetic bsc.dat whose bank-0 records carry ``bt.bsc_hooks``
+    (BufferControl::Get returns it)."""
+    bc = o.BC
+    for slot, a in actors.items():
+        if a.obj_visible is not None:
+            ob = OBJ + slot * 0x100
+            o.write(ob, bytes(0x100))
+            o.write(ob + 0x8e, bytes([a.obj_visible & 0xff]))
+            o.w64(addr[slot] + 0x648, ob)
+    for i, v in enumerate(bt.pending):
+        o.w32(bc + 0x8138 + 4 * i, v)
+    for i in range(10):
+        o.w32(bc + 0x7e30 + 4 * i, bt.drop_items[i])
+        o.w32(bc + 0x7e58 + 4 * i, bt.drop_nums[i])
+    for k in range(5):
+        o.w32(bc + 0x7e18 + 4 * k, bt.party_bonus[k])
+    for i, v in enumerate(bt.frame_seq):
+        o.w32(bc + 0x81d4 + 0x2c * i, v)
+    o.w64(bc + 0x6e20, o.actor(bt.menu_actor.party_slot) if bt.menu_actor is not None else 0)
+    o.w64(o.GC + 0x343e8, CMDT)
+    o.write(CMDT, bytes(0x30 * 64))
+    for cid, c in bt.commands.items():
+        o.write(CMDT + 0x30 * cid, bytes(c.b))
+    for slot, a in actors.items():
+        if a.obj_visible is not None and a.obj_size is not None:
+            o.write(OBJ + slot * 0x100 + 0x64, struct.pack('<ff', *a.obj_size))
+    if bt.bsc_hooks:
+        sec = 0x10
+        top = max(bt.bsc_hooks) + 1
+        assert not bt.bsc_offsets or bt.bsc_offsets == synthetic_bsc_offsets(bt.bsc_hooks)
+        img = bytearray(sec + 4 * top + 8 * top + 16)
+        struct.pack_into('<i', img, 4, sec)
+        for sid in range(top):
+            rel = 4 * top + 8 * sid
+            struct.pack_into('>I', img, sec + 4 * sid, rel)
+            hooks = bt.bsc_hooks.get(sid, (-1, -1, -1, -1))
+            struct.pack_into('>4h', img, sec + rel, *hooks)
+        o.write(BSCBUF, bytes(img))
+        o.retval['_ZN13BufferControl3GetEv'] = BSCBUF
+    else:
+        o.retval.pop('_ZN13BufferControl3GetEv', None)
+
+
+def synthetic_bsc_offsets(hooks):
+    """Record offsets of the synthetic bsc.dat image install_extra builds."""
+    top = max(hooks) + 1
+    return {sid: 0x10 + 4 * top + 8 * sid for sid in range(top)}
+
+
+def read_extra(o, actors):
+    bc = o.BC
+    obj = {}
+    for slot, a in actors.items():
+        if a.obj_visible is not None:
+            obj[str(slot)] = o.read(OBJ + slot * 0x100 + 0x8e, 1)[0]
+    return {'pending': [o.r32(bc + 0x8138 + 4 * i, signed=True) for i in range(13)],
+            'drops': [o.r32(bc + 0x7e2c, signed=True), [o.r32(bc + 0x7e30 + 4 * i, signed=True) for i in range(10)],
+                      [o.r32(bc + 0x7e58 + 4 * i, signed=True) for i in range(10)]],
+            'party_bonus': [o.r32(bc + 0x7e18 + 4 * k, signed=True) for k in range(5)],
+            'obj': obj,
+            'frame_seq': [o.r32(bc + 0x81d4 + 0x2c * i, signed=True) for i in range(32)],
+            'menu_actor': slot_of(o, o.r64(bc + 0x6e20)),
+            'obj_size': {str(s_): list(struct.unpack('<ff', o.read(OBJ + s_ * 0x100 + 0x64, 8)))
+                         for s_, a in actors.items() if a.obj_visible is not None and a.obj_size is not None}}
 
 
 def read_bcx(o):
@@ -583,6 +672,20 @@ SYM = {
     'atbwait': '_ZN11BattleClass11InitATBWaitER6BTLACT',
     'clsdead': '_ZN11BattleClass16ClsDeadChrStatusER6BTLACT',
     'sched': '_ZN11BattleClass17BattleScaduleMainEv',
+    'guard': '_ZN11BattleClass11ClsChrGuardER6BTLACT',
+    'clrcmd': '_ZN11BattleClass12ClearCommandER6BTLACT',
+    'resetact': '_ZN11BattleClass11ResetActionER6BTLACT',
+    'dropitem': '_ZN11BattleClass11AddDropItemEi',
+    'dropdata': '_ZN11BattleClass16AddEnemyDropDataER6BTLACT',
+    'dead': '_ZN11BattleClass16DeadBtlCharacterER6BTLACTb',
+    'revive': '_ZN11BattleClass18ReturnBtlCharacterER6BTLACT',
+    'btlend': '_ZN11BattleClass14CheckBattleEndEv',
+    'endtype': '_ZN11BattleClass13GetBtlEndTypeEv',
+    'deadscript': '_ZN11BattleClass15CheckDeadScriptEv',
+    'reflect': '_ZN11BattleClass16ReflectionDamageEv',
+    'dmgexec': '_ZN11BattleClass16DamageActionExecEv',
+    'actwait': '_ZN11BattleClass15CheckActionWaitEv',
+    'scadule': '_ZN11BattleClass13BattleScaduleEv',
     'basetimer': '_ZN11BattleClass13InitBaseTimerEv',
     'startatb': '_ZN11BattleClass11SetStartATBEv',
     'cmdq': '_ZN11BattleClass15AddCommandQueueER6BTLACT',
@@ -657,11 +760,17 @@ def run_case(o, name, r, built=None):
     cur, hit_by = readback_lists(o, actors)
     bt0, _ac0 = V.decode_state(state)
     bcx_after, q_after = read_bcx(o), read_queues(o)
+    extra_after = read_extra(o, actors)
+    extra_after['bsc_hooks'] = V._extra(bt0, _ac0)['bsc_hooks']
+    extra_after['bsc_offsets'] = V._extra(bt0, _ac0)['bsc_offsets']
+    ntg = o.r32(o.BC + 0x7f08, signed=True)
+    tgts = [slot_of(o, o.r64(o.BC + 0x7f10 + 8 * i)) for i in range(max(0, min(ntg, 13)))]
     expect = {'ret': s32(arm_ret), 'rand_used': len(used), 'bc': arm_bc, 'hooks': arm_hooks,
-              'actors': exp_actors, 'cur_targets': cur, 'hit_by': hit_by,
+              'actors': exp_actors, 'cur_targets': cur, 'targets': tgts, 'hit_by': hit_by,
               'loot': [o.r32(o.BC + 0x7e10, signed=True), o.r32(o.BC + 0x7e14, signed=True)],
               'bcx': V._changed_dict(V._bcx(bt0), bcx_after),
-              'queues': q_after if q_after != V._queues(bt0) else None}
+              'queues': q_after if q_after != V._queues(bt0) else None,
+              'extra': V._changed_dict(V._extra(bt0, _ac0), extra_after)}
     vec = {'case': name, 'routine': V.MODEL_CALLS[name][0], 'args': meta, 'state': state, 'expect': expect}
     ok, problems = V.replay(vec)
     return ok, problems, vec
@@ -906,7 +1015,7 @@ def run_bse(o, code, sel, vars_):
     o.w32(bc + 0x8130, 0)
     o.w64(bc + 0x81b8, o.BUF)
     fr = bc + 0x81cc
-    for off, v in ((0, 0), (4, 4), (8, 1), (0xc, sel), (0x10, sel), (0x14, SCRIPT_START), (0x18, 0xff),
+    for off, v in ((0, 0), (4, 4), (0xc, sel), (0x10, sel), (0x14, SCRIPT_START), (0x18, 0xff),
                    (0x1c, sel), (0x20, sel), (0x24, -1), (0x28, -1)):
         o.w32(fr + off, v)
     for k, v in vars_.items():
@@ -1133,6 +1242,15 @@ def rand_scheduler(r, bt, actors):
     bt.formation_script = pick(r, 0, 0, 1003)
     bt.tick_count = r.randint(0, 1000)
     bt.enemy_turns = r.randint(-2, 5)
+    rand_ptrs(r, actors)
+
+
+def rand_ptrs(r, actors):
+    """Actor-pointer fields (A.PTR_SLOT) hold slot handles: null or a live actor."""
+    pool = list(actors.values())
+    for x in pool:
+        for off in A.PTR_SLOT:
+            x.set_ptr(off, pick(r, None, None, r.choice(pool)))
 
 
 def quiet(r, bt, actors):
@@ -1160,8 +1278,12 @@ def _c_sched(r):
     rand_scheduler(r, bt, actors)
     if r.random() < 0.6:
         quiet(r, bt, actors)
-    return bt, actors, a, t, {}, lambda o, ad: call_with_native(
-        o, ('CheckChrStatusInterval', 'AddCommandQueue', 'AddMenuQueue'), SYM['sched'], o.BC) * 0
+    nat = ('CheckChrStatusInterval', 'AddCommandQueue', 'AddMenuQueue')
+    m = {}
+    if r.random() < 0.5:                  # CheckBattleEnd native: the pass can stop on a decided battle
+        nat += (SYM['btlend'],)
+        m['native'] = native_names((SYM['btlend'],))
+    return bt, actors, a, t, m, lambda o, ad: call_with_native(o, nat, SYM['sched'], o.BC) * 0
 
 
 @case('basetimer')
@@ -1186,6 +1308,414 @@ def _c_queue(r):
     menu = r.random() < 0.5
     return bt, actors, a, t, {'menu': menu}, \
         lambda o, ad: o.call(SYM['menuq' if menu else 'cmdq'], o.BC, ad[t.party_slot]) * 0
+
+
+# ------------------------------------------------------------ KO lifecycle ---
+#: native routine sets per lifecycle case (model: ``bt.native``; oracle: call_with_native)
+N_QUEUE = ('_ZN11BattleClass15AddCommandQueueER6BTLACT', '_ZN11BattleClass12AddMenuQueueER6BTLACT')
+N_CLEAR = N_QUEUE + ('_ZN11BattleClass12ClearCommandER6BTLACT', '_ZN11BattleClass11ClsChrGuardER6BTLACT')
+N_DEAD = N_CLEAR + ('_ZN11BattleClass16ClsDeadChrStatusER6BTLACT', '_ZN11BattleClass11InitATBWaitER6BTLACT',
+                    '_ZN11BattleClass14SetStartActionER6BTLACTib',
+                    '_ZN11BattleClass11ResetActionER6BTLACT', '_ZN11BattleClass16AddEnemyDropDataER6BTLACT',
+                    '_ZN11BattleClass11AddDropItemEi')
+N_REFLECT = N_DEAD + ('_ZN11BattleClass16DeadBtlCharacterER6BTLACTb',
+                      '_ZN11BattleClass18ReturnBtlCharacterER6BTLACT',
+                      '_ZN11BattleClass19ReflectionDamageOneER6BTLACT')
+
+
+def native_names(mangled):
+    """Model-side names (``bt.native``) for a tuple of mangled symbols."""
+    return sorted({demangle(n) for n in mangled})
+
+
+def rand_lifecycle(r, bt, actors):
+    """Random KO / revival / result state around the given actors."""
+    rand_scheduler(r, bt, actors)
+    pool = list(actors.values())
+    bt.menu_head = r.randint(0, 12)
+    if r.random() < 0.3:
+        bt.menu_head = bt.menu_tail
+    ids = list(range(8))
+    bt.bsc_hooks = {i: tuple(pick(r, -1, -1, 0, r.randint(0, 40)) for _ in range(4)) for i in ids}
+    for x in pool:
+        x.set32(0x18, pick(r, -1, r.choice(ids), r.choice(ids)))
+        object.__setattr__(x, 'obj_visible', pick(r, 0, 1, 1))
+        x.set32(0x608, r.randint(-1, 2))
+        x.b[0x504] = pick(r, 0, 1)
+        x.b[0x506] = pick(r, 0, 1)
+        x.b[0x628] = pick(r, 0, 0, 1)
+        x.b[0x62f] = pick(r, 0, 0, 0, 1)
+        x.b[0xa4] = pick(r, 0, 0, 4, rbits(r, 8, 0.3))
+        x.set32(0xbc, x.u32(0xbc) | rbits(r, 32, 0.08) | pick(r, 0, 0, 0x10000, 0x20000, 0x40000, 0x400))
+        x.set32(0xc0, x.u32(0xc0) | pick(r, 0, 0, 0x200, 0x80000))
+        x.set32(0xb8, x.u32(0xb8) | rbits(r, 32, 0.06))
+        x.set32(0x4d8, r.getrandbits(32))
+        x.set32(0x1fc, r.randint(0, 5))
+        x.set32(0x638, pick(r, 0, r.randint(1, 20)))
+        x.set32(0x500, pick(r, 0, r.randint(1, 600)))
+        for off in range(0x418, 0x470, 4):
+            x.set32(off, pick(r, 0, r.randint(-1, 60)))
+        for off in range(0x508, 0x5a8, 4):
+            x.set32(off, pick(r, 0, r.getrandbits(32)))
+        for off in A.PTR_SLOT:
+            x.set_ptr(off, pick(r, None, None, r.choice(pool)))
+        if x.side == 0 and x.member is not None:
+            for off in (0x160, 0x164, 0x168, 0x16c, 0x170):
+                x.member.set32(off, pick(r, 0, 0, r.randint(-20, 200)))
+        if r.random() < 0.4:
+            x.hp = pick(r, 0, r.randint(-50, 0), r.randint(1, 30))
+        if r.random() < 0.3:
+            x.status |= 0x80
+        mon = bt.monsters.get(x.i32(0x10)) or A.Monster()
+        mon.set32(0x10, pick(r, 0, 0, r.randint(0, 5000), r.randint(9000000, 10000000)))
+        mon.set32(0x14, pick(r, 0, 0, r.randint(0, 5000), r.randint(9000000, 10000000)))
+        mon.b[0x18] = pick(r, 0, r.randint(0, 255))
+        mon.b[0x3c] = pick(r, 0, 10, 255, r.randint(0, 255))
+        mon.b[0x3d], mon.b[0x3e] = pick(r, (75, 25), (100, 0), (r.randint(0, 255), r.randint(0, 255)))
+        mon.put(0x40, pick(r, 0, r.randint(1, 600)), 'i16')
+        mon.put(0x42, pick(r, 0, r.randint(1, 600)), 'i16')
+        bt.monsters[x.i32(0x10)] = mon
+    bt.pending = [pick(r, -1, -1, r.choice(pool).party_slot, r.randint(0, 12)) for _ in range(13)]
+    bt.pending_count = r.randint(0, 13)
+    bt.drop_count = r.randint(0, 11)
+    bt.drop_items = [pick(r, 0, r.randint(1, 600)) for _ in range(10)]
+    bt.drop_nums = [r.randint(0, 5) for _ in range(10)]
+    bt.party_bonus = [pick(r, 0, 1, r.randint(-5, 50), r.randint(-400, 400)) for _ in range(5)]
+    bt.exp_rate, bt.gil_rate, bt.ap_rate = (pick(r, 100, 100, r.randint(0, 300)) for _ in range(3))
+    bt.exp_total = pick(r, 0, r.randint(0, 10000000), 9999998, 9999999)       # the caps' boundaries
+    bt.gil_total = pick(r, 0, r.randint(0, 10000000), 9999998, 9999999)
+    bt.ap_total = pick(r, 0, r.randint(0, 1000), 998, 999)
+    bt.enemy_count = r.randint(0, 8)
+    bt.phase = pick(r, 2, 2, 3)
+    bt.apply_flag = pick(r, 0, 1)
+    bt.wait_count = r.randint(0, 3)
+
+
+def lifecycle_case(r, extra=None):
+    bt, actors, a, t = rand_pair(r, 24, extra=r.randint(0, 3) if extra is None else extra)
+    rand_lifecycle(r, bt, actors)
+    return bt, actors, a, t
+
+
+def _native_case(name, natives, call_fn, meta=None, extra=None):
+    def f(r):
+        bt, actors, a, t = lifecycle_case(r, extra)
+        m = dict(meta(r, bt, actors, a, t) if meta else {})
+        m['native'] = native_names(natives)
+        return bt, actors, a, t, m, lambda o, ad: call_fn(o, ad, bt, actors, a, t, m)
+    CASES[name] = f
+
+
+_native_case('guard', (), lambda o, ad, bt, ac, a, t, m: o.call(SYM['guard'], o.BC, ad[t.party_slot]) * 0)
+_native_case('clrcmd', N_QUEUE, lambda o, ad, bt, ac, a, t, m: call_with_native(
+    o, N_QUEUE, SYM['clrcmd'], o.BC, ad[t.party_slot]) * 0)
+_native_case('resetact', (), lambda o, ad, bt, ac, a, t, m: o.call(SYM['resetact'], o.BC, ad[t.party_slot]) * 0)
+_native_case('dropitem', (), lambda o, ad, bt, ac, a, t, m: o.call(SYM['dropitem'], o.BC, m['item']) * 0,
+             meta=lambda r, bt, ac, a, t: {'item': pick(r, r.choice(bt.drop_items), r.randint(-2, 600), 0, 1)})
+
+
+def _drop_meta(r, bt, ac, a, t):
+    """Put the drop roll exactly on its threshold (and one above) now and then."""
+    mon = bt.monsters.get(t.i32(0x10))
+    if mon is not None and bt.rng.raw and r.random() < 0.4:
+        base = mon.b[0x3c] * 0x100
+        thr = s32(cdiv(s32(bt.party_bonus[3] * base), 100) + base)
+        bt.rng.raw[0] = max(0, pick(r, thr, thr + 1))
+    return {}
+
+
+_native_case('dropdata', ('_ZN11BattleClass11AddDropItemEi',), lambda o, ad, bt, ac, a, t, m: call_with_native(
+    o, ('_ZN11BattleClass11AddDropItemEi',), SYM['dropdata'], o.BC, ad[t.party_slot]) * 0, meta=_drop_meta)
+_native_case('dead', N_DEAD, lambda o, ad, bt, ac, a, t, m: call_with_native(
+    o, N_DEAD, SYM['dead'], o.BC, ad[t.party_slot], int(m['check'])) * 0,
+    meta=lambda r, bt, ac, a, t: {'check': r.random() < 0.7})
+_native_case('revive', N_DEAD, lambda o, ad, bt, ac, a, t, m: call_with_native(
+    o, N_DEAD, SYM['revive'], o.BC, ad[t.party_slot]) * 0)
+_native_case('btlend', (), lambda o, ad, bt, ac, a, t, m: o.call(SYM['btlend'], o.BC) & 1)
+_native_case('endtype', (), lambda o, ad, bt, ac, a, t, m: o.call(SYM['endtype'], o.BC) & 0xFFFFFFFF)
+_native_case('deadscript', (), lambda o, ad, bt, ac, a, t, m: o.call(SYM['deadscript'], o.BC) & 1)
+_native_case('reflect', N_REFLECT, lambda o, ad, bt, ac, a, t, m: call_with_native(
+    o, N_REFLECT, SYM['reflect'], o.BC) & 0xFFFFFFFF)
+
+
+def _dmgexec_meta(r, bt, actors, a, t):
+    """Random damage-phase state: display bits, pending signs, charge / Runic bits."""
+    bt.dmg_phase = pick(r, 1, 1, 1, 0)
+    bt.dmg_phase_hold = pick(r, 0, 1)
+    bt.dmg_wait_force = pick(r, 0, 0, 1)
+    bt.script_display, bt.regen_display = pick(r, 0, 1), pick(r, 0, 1)
+    bt.hit_effect = 0
+    bt.flags_7df0 = pick(r, 0, 0, 1, 2, 3, rbits(r, 20, 0.2))
+    bt.wait_flags = pick(r, 0, rbits(r, 8, 0.3))
+    for x in actors.values():
+        x.set32(0xbc, (x.u32(0xbc) & ~0x60000fff) | rbits(r, 12, 0.3) | pick(r, 0, 0, 0x20000000, 0x40000000))
+        x.hp_delta = pick(r, 0, r.randint(-999, -1), r.randint(1, 999))
+        x.mp_delta = pick(r, 0, 0, r.randint(-99, 99))
+        x.set32(0xd8, pick(r, 0, rbits(r, 16, 0.2)))
+        x.set32(0xe0, pick(r, 0, rbits(r, 16, 0.2), 0x80))
+        x.set32(0xe4, pick(r, 0, 0, 0x80, rbits(r, 16, 0.2)))
+        x.set32(0xc0, x.u32(0xc0) | pick(r, 0, 0, 0x80000000, 0x100000, 0x80100000))
+        x.set32(0xb8, x.u32(0xb8) | pick(r, 0, 0, 0x2, 0x80000, 0x10000000))
+        x.set32(0x1fc, r.randint(0, 5))
+        x.b[0x504] = pick(r, 0, 1)
+        x.b[0x629] = pick(r, 0, 1)
+        x.b[0x448:0x450] = bytes(8)              # EffectPlay source pointer (UI only)
+    return {}
+
+
+_native_case('dmgexec', (), lambda o, ad, bt, ac, a, t, m: o.call(SYM['dmgexec'], o.BC) & 1,
+             meta=_dmgexec_meta)
+
+
+def _frames_meta(r, bt, actors, a, t):
+    """In-flight actions / script frames and their sequence numbers."""
+    bt.script_top = pick(r, -1, -1, 0, 1, 3, r.randint(4, 30))
+    bt.frame_seq = [pick(r, -1, 0, r.randint(-2, 9)) for _ in range(32)]
+    bt.seq = pick(r, 0, r.randint(-2, 10))
+    allneg = r.random() < 0.2                     # every live entry at -1: "nothing in flight"
+    for x in actors.values():
+        d = x.i32(0x608)
+        x.set32(0x50c + 0x20 * d, -1 if allneg else pick(r, -1, 0, r.randint(-3, 9)))
+    if allneg:
+        bt.frame_seq = [-1] * 32
+    if r.random() < 0.3:
+        bt.pending = [-1] * 13
+    return {}
+
+
+N_SCADULE = N_REFLECT + ('_ZN11BattleClass16DamageActionExecEv', '_ZN11BattleClass16ReflectionDamageEv',
+                         SYM['btlend'])
+N_MAIN = ('_ZN11BattleClass17BattleScaduleMainEv', '_ZN11BattleClass22CheckChrStatusIntervalEv')
+
+
+def _scadule_meta(r, bt, actors, a, t):
+    m = _frames_meta(r, bt, actors, a, t)
+    if r.random() < 0.5:                         # nothing in flight: the phase runs
+        bt.pending, bt.script_top = [-1] * 13, -1
+    if r.random() < 0.5:
+        _dmgexec_meta(r, bt, actors, a, t)
+    else:
+        bt.dmg_phase = 0
+    if r.random() < 0.4:
+        quiet(r, bt, actors)
+    bt.apply_pending = pick(r, 0, 0, 1)
+    bt.phase = pick(r, 2, 2, 2, 0, 0, 0, 1, 3, 4, 5, 6, 7, 8)
+    bt.flags_7df0 |= pick(r, 0, 0, 0x10000, 0x20000, 0x30000)
+    bt.control_flags |= pick(r, 0, 0x4000)
+    bt.msg_timer = pick(r, -1, 0, 7)
+    bt.msg_unit = pick(r, 0, r.randint(1, 60), r.randint(-40, -1))
+    bt.start_flags = pick(r, 0, 1, 2, 4, 6, bt.start_flags)
+    for x in actors.values():
+        x.b[0x448:0x450] = bytes(8)
+    return m
+
+
+_native_case('actwait', (), lambda o, ad, bt, ac, a, t, m: o.call(SYM['actwait'], o.BC) & 1,
+             meta=_frames_meta)
+_native_case('scadule', N_SCADULE + N_MAIN, lambda o, ad, bt, ac, a, t, m: call_with_native(
+    o, N_SCADULE + N_MAIN, SYM['scadule'], o.BC) * 0, meta=_scadule_meta)
+
+
+def run_bse_frame(o, code, owner, mode, bank=0, extra_native=()):
+    """Run BattleScriptExec on one frame (bank, mode, owner = selected) whose script
+    is ``code``; used for END_ACTION."""
+    script = b'\0' * SCRIPT_START + bytes(code) + b'\0' * 32
+    o.write(o.BUF, script)
+    web = o.BUF + 0x20000
+    o.write(web, struct.pack('<Q', web) * 0x200)
+    bc = o.BC
+    o.w64(bc + 0x6e40, web)
+    o.w32(bc + 0x81c0, 0)
+    o.w32(bc + 0x8130, 0)
+    o.w64(bc + 0x81b8, o.BUF)
+    fr = bc + 0x81cc
+    for off, v in ((0, bank), (4, mode), (0xc, owner), (0x10, owner), (0x14, SCRIPT_START),
+                   (0x18, 0xff), (0x1c, owner), (0x20, owner), (0x24, -1), (0x28, -1)):
+        o.w32(fr + off, v)
+    call_with_native(o, extra_native, SYM['bse'], bc)
+    return o.r32(bc + 0x81c0, signed=True)
+
+
+def _c_endaction(r):
+    bt, actors, a, t = lifecycle_case(r)
+    mode = pick(r, 3, 3, 3, 2, 4, 1, 0, 100)
+    bank = pick(r, 0, 0, 0, 1)
+    op = pick(r, 0xff, 0xff, 0xfe)
+    m = {'mode': mode, 'bank': bank, 'op': op, 'native': native_names(N_REFLECT)}
+    return bt, actors, a, t, m, lambda o, ad: run_bse_frame(o, [op], t.party_slot, mode, bank, N_REFLECT)
+
+
+CASES['endaction'] = _c_endaction
+
+
+# ------------------------------------------------------ automatic actions ---
+from ffd.battle import auto as AU  # noqa: E402
+from ffd.battle.commands import Command  # noqa: E402
+
+SYM.update({
+    'autoplayer': '_ZN11BattleClass22CheckPlayerAutoCommandER6BTLACT',
+    'autoenemy': '_ZN11BattleClass20CheckEnemyAutoActionER6BTLACT',
+    'setcmd': '_ZN11BattleClass10SetCommandER6BTLACTi',
+    'tgtbuf': '_ZN11BattleClass15SetAtkTargetBufEiP6BTLACTS1_i',
+    'tgtlist': '_ZN11BattleClass18CreateTargetIDListEPiiiP6BTLACT',
+})
+N_TARGET = ('_ZN11BattleClass15SetRandomTargetEii', '_ZN11BattleClass18CreateTargetIDListEPiiiP6BTLACT',
+            '_ZN9GameClass9QuickSortEPiii')
+N_SETCMD = N_QUEUE + ('_ZN11BattleClass10SetCommandER6BTLACTi',)
+
+
+def rand_command(r):
+    c = Command()
+    c.put(0x10, pick(r, 0, 100, r.randint(-50, 300)), 'i16')
+    c.b[0x12] = pick(r, 0, 1, 2, 4, 4, 4, 5, 6, rbits(r, 8, 0.3))
+    c.put(0x14, pick(r, 100, r.randint(-50, 300)), 'i16')
+    c.b[0x16] = pick(r, 0, 0, 2, 16, r.randint(0, 255))
+    c.b[0x1c] = pick(r, 0x85, 0x88, rbits(r, 8, 0.3))
+    c.b[0x26] = pick(r, 0, 1, 1, 2, r.randint(0, 5))
+    return c
+
+
+def rand_auto(r, bt, actors):
+    """Command table, command lists, cast times, cursor geometry, auto statuses.
+    Boundary values on purpose (mutation-tested): Rand(9999) at 6999/7000, equal
+    cursor positions (the slot tie-break), equal cast times, hook value 0."""
+    for i in range(min(3, len(bt.rng.raw))):
+        bt.rng.raw[i] = pick(r, 6999, 7000, bt.rng.raw[i], bt.rng.raw[i])
+    for k in list(bt.bsc_hooks):
+        bt.bsc_hooks[k] = tuple(pick(r, h, h, 0) for h in bt.bsc_hooks[k])
+    bt.commands = {i: rand_command(r) for i in range(16)}
+    pool = list(actors.values())
+    bt.menu_actor = pick(r, None, None, r.choice(pool))
+    bt.time_unit = pick(r, r.randint(1, 60), 0, r.randint(-20, -1))
+    bt.atb_base = r.randint(1, 60)
+    for x in pool:
+        x.set32(0xb4, (x.u32(0xb4) & ~0x7c0) | pick(r, 0, 0x200, 0x400, 0x600, 0x600) | pick(r, 0, 0, 0, 0x80, 0x40)
+                | pick(r, 0, 0, 0x100))
+        n = r.randint(0, 6)
+        ids = [pick(r, 1, 0, r.randint(0, 15), r.randint(0, 15)) for _ in range(n)] + [-1]
+        for i, v in enumerate(ids[:8]):
+            x.set32(0x2b4 + 4 * i, v)
+        x.set32(0x478, pick(r, 0, 1, 1, 2, 2, 4, r.randint(-1, 4)))
+        same = pick(r, None, 100, 60)
+        for i in range(4):
+            mid = r.randint(1, 30)
+            x.set32(0x47c + 4 * i, mid)
+            if mid not in bt.magic:
+                bt.magic[mid] = rand_magic(r)
+            bt.magic[mid].put(0x1c, same if same is not None else pick(r, 0, 100, 50, r.randint(-50, 400)), 'i16')
+        if x.member is not None:
+            x.member.set32(0x14c, pick(r, 0, 0, r.randint(-50, 150)))
+        x.set32(0x63c, pick(r, 40, 40, 80, r.randint(-40, 300), r.randint(-3000, 3000)))
+        x.set32(0x640, pick(r, 60, 60, 20, r.randint(-40, 300), r.randint(-3000, 3000)))
+        object.__setattr__(x, 'obj_visible', pick(r, 1, 1, 1, 0, None))
+        object.__setattr__(x, 'obj_size', (AU._f32(pick(r, 20.0, 20.0, 0.0, float(r.randint(0, 200)), r.uniform(-50, 300))),
+                                           AU._f32(pick(r, 20.0, 20.0, 0.0, float(r.randint(0, 200)), r.uniform(-50, 300)))))
+        x.b[0x448:0x450] = bytes(8)         # effect pointers stay null (UI only)
+
+
+def auto_case(r):
+    bt, actors, a, t = lifecycle_case(r, extra=r.randint(1, 4))
+    rand_auto(r, bt, actors)
+    return bt, actors, a, t
+
+
+def _auto_native_case(name, natives, call_fn, meta=None):
+    def f(r):
+        bt, actors, a, t = auto_case(r)
+        m = dict(meta(r, bt, actors, a, t) if meta else {})
+        m['native'] = native_names(natives)
+        return bt, actors, a, t, m, lambda o, ad: call_fn(o, ad, bt, actors, a, t, m)
+    CASES[name] = f
+
+
+_auto_native_case('autoplayer', N_SETCMD, lambda o, ad, bt, ac, a, t, m: call_with_native(
+    o, N_SETCMD, SYM['autoplayer'], o.BC, ad[t.party_slot]) & 1)
+_auto_native_case('setcmd', N_QUEUE, lambda o, ad, bt, ac, a, t, m: call_with_native(
+    o, N_QUEUE, SYM['setcmd'], o.BC, ad[t.party_slot], m['cmd']) * 0,
+    meta=lambda r, bt, ac, a, t: {'cmd': r.randint(0, 15)})
+_auto_native_case('autoenemy', (), lambda o, ad, bt, ac, a, t, m: o.call(
+    SYM['autoenemy'], o.BC, ad[t.party_slot]) & 1)
+
+
+def _tgt_meta(r, bt, actors, a, t):
+    ch = pick(r, None, r.choice(list(actors.values())))
+    if r.random() < 0.3:                     # attackers in other slots (mode 11 / 12 exclusion)
+        a = r.choice(list(actors.values()))
+    mode = pick(r, r.randint(0, 12), r.randint(0, 12), r.randint(0, 12), 4, 0, r.randint(-2, 14))
+    if mode in (0, 4, 9) and r.random() < 0.6:     # a chosen target of the mode's own side
+        side = [x for x in actors.values() if x.side == (1 if mode == 4 else 0)]
+        if side:
+            ch = r.choice(side)
+    return {'att': a.party_slot, 'mode': mode,
+            'chosen': None if ch is None else ch.party_slot,
+            'mask': pick(r, 0, 0, rbits(r, 4, 0.3))}
+
+
+_auto_native_case('tgtbuf', N_TARGET, lambda o, ad, bt, ac, a, t, m: call_with_native(
+    o, N_TARGET, SYM['tgtbuf'], o.BC, m['mode'] & 0xFFFFFFFF, ad[m['att']],
+    ad[m['chosen']] if m['chosen'] is not None else 0, m['mask']) * 0, meta=_tgt_meta)
+
+
+def _tgtlist_arm(o, ad, bt, ac, a, t, m):
+    out = o.BUF + 0x40000
+    o.write(out, struct.pack('<16i', *([-99] * 16)))
+    n = s32(call_with_native(o, N_TARGET, SYM['tgtlist'], o.BC, out, m['kind'], m['flags'],
+                             ad[m['who']] if m['who'] is not None else 0))
+    return (n << 8) | (struct.unpack('<i', o.read(out + 4 * m['idx'], 4))[0] & 0xff)
+
+
+def _startscript_meta(r, bt, actors, a, t):
+    bt.bsc_offsets = synthetic_bsc_offsets(bt.bsc_hooks)
+    bt.script_top = pick(r, -1, -1, 0, 1, 2, 30, 31, 40)
+    bt.seq = pick(r, 0, r.randint(-2, 20))
+    sid = pick(r, t.i32(0x18), t.i32(0x18), -1, r.choice(list(bt.bsc_hooks)))
+    return {'mode': pick(r, 4, 4, 4, 0, 1, 2, 3, 100), 'sid': sid}
+
+
+def _startscript_arm(o, ad, bt, ac, a, t, m):
+    ok = o.call(SYM['startscript'], o.BC, 0, ad[t.party_slot], m['mode'], m['sid'] & 0xFFFFFFFF) & 1
+    if not ok:
+        return -1
+    top = o.r32(o.BC + 0x81c0, signed=True)
+    return o.r32(o.BC + 0x81cc + 0x2c * top + 0x14, signed=True)
+
+
+def _c_schedauto(r):
+    """A whole scheduler pass with the automatic actions, command entry, action start,
+    battle end and the status ticks all executed natively."""
+    bt, actors, a, t = auto_case(r)
+    rand_scheduler(r, bt, actors)
+    for x in actors.values():
+        x.set32(0xb4, (x.u32(0xb4) & ~0x6c0) | pick(r, 0, 0x200, 0x400, 0x600))
+        x.b[0x448:0x450] = bytes(8)
+    if r.random() < 0.6:
+        quiet(r, bt, actors)
+    bt.hooks_off, bt.formation_script = 1, 0
+    nat = N_DEAD + N_SETCMD + ('_ZN11BattleClass22CheckChrStatusIntervalEv', SYM['btlend'],
+                               SYM['autoplayer'], SYM['autoenemy'])
+    m = {'native': native_names(nat)}
+    return bt, actors, a, t, m, lambda o, ad: call_with_native(o, nat, SYM['sched'], o.BC) * 0
+
+
+CASES['schedauto'] = _c_schedauto
+
+SYM['startaction'] = '_ZN11BattleClass14SetStartActionER6BTLACTib'
+_native_case('startaction', (), lambda o, ad, bt, ac, a, t, m: o.call(
+    SYM['startaction'], o.BC, ad[t.party_slot], m['action'], int(m['quiet'])) * 0,
+    meta=lambda r, bt, ac, a, t: _startaction_meta(r, bt, t))
+
+
+def _startaction_meta(r, bt, t):
+    if r.random() < 0.2:                          # pending table full of other actors
+        others = [s_ for s_ in range(13) if s_ != t.party_slot]
+        bt.pending = [r.choice(others) for _ in range(13)]
+    return {'action': pick(r, 10, 10, 0x12, 0x18, r.randint(0, 0x21)), 'quiet': r.random() < 0.3}
+SYM['startscript'] = '_ZN11BattleClass17StartBattleScriptEiR6BTLACTii'
+_native_case('startscript', (), _startscript_arm, meta=_startscript_meta)
+
+_auto_native_case('tgtlist', N_TARGET, _tgtlist_arm, meta=lambda r, bt, ac, a, t: {
+    'kind': pick(r, 4, 4, 5, 0, 1, 8, 9, 11, r.randint(0, 12)), 'flags': pick(r, 4, 0xc, rbits(r, 4, 0.5)),
+    'who': pick(r, None, a.party_slot), 'idx': r.randint(0, 9)})
 
 
 @case('mhp')
@@ -1544,7 +2074,11 @@ EXPORT_N = {'swing': 24, 'pdmg': 24, 'mdmg': 24, 'setmdmg': 24, 'apply': 16, 'mh
             'addstatus': 16, 'setstat': 16, 'crit': 12, 'hit': 12, 'mhit': 12,
             'atkstat': 12, 'tnphys': 12, 'tnmagic': 12, 'tacast': 12, 'bscatk': 36,
             'msint': 24, 'csint': 16, 'atbwait': 12, 'clsdead': 8, 'sched': 24, 'basetimer': 6,
-            'startatb': 12, 'queue': 8}
+            'startatb': 12, 'queue': 8,
+            # 0.10.0 lifecycle / automatic actions / frame driver
+            'dead': 16, 'revive': 12, 'reflect': 16, 'dmgexec': 12, 'scadule': 16, 'schedauto': 16,
+            'endaction': 8, 'btlend': 8, 'dropdata': 12, 'tgtbuf': 16, 'tgtlist': 12, 'autoplayer': 12,
+            'autoenemy': 12, 'setcmd': 12, 'startscript': 8, 'startaction': 8, 'actwait': 8}
 
 
 def cmd_export(o, args):

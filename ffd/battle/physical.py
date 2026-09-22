@@ -147,7 +147,7 @@ def is_physic_attack_hit(bt: Battle, a: Btlact, t: Btlact) -> bool:
     """
     act = a.act
     if (bit(act, 13) and t.enemy_flags != 0) or (bit(act, 14) and bit(t.status, 13)):
-        return False                                  # ground attack vs airborne / float
+        return False                                  # boss-proof attack vs boss class / Float
     if bit(a.state, 13) or (t.status & 0x2000030):
         return True                                   # sure-hit (crit) / target mini/toad
     eva = t.evade

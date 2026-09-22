@@ -1,6 +1,6 @@
 # Behaviour: battle action resolution (hit, damage, status, death, counter)
 
-*Decoded 2026-09-21 (toolkit 0.9.4; §10 command menu / Memorandom / Recollect 2026-09-22, 0.9.5; §7.7 battle-script attacks 2026-09-22, 0.9.7; §8.5 status lifecycle and the scheduler 2026-09-22, 0.9.8). Executable model: `ffd/battle/` (`actor.py` structs + field catalog, `physical.py`, `magic.py`, `status.py`, `derive.py`, `commands.py`, `script_attack.py`, `scheduler.py`). ARM oracle: `tools/battle_oracle.py` on the reusable `tools/arm_harness.py` (see `docs/development/arm_oracle.md`). Tests: `tests/test_battle.py` (+ `tests/fixtures/battle_oracle_vectors.json`: 542 routine vectors, 24 SetMemberEquipStatus vectors and 18 loader vectors — synthetic inputs, outputs of the original ARM code, no game data).*
+*Decoded 2026-09-21 (toolkit 0.9.4; §10 command menu / Memorandom / Recollect 2026-09-22, 0.9.5; §7.7 battle-script attacks 2026-09-22, 0.9.7; §8.5 status lifecycle and the scheduler 2026-09-22, 0.9.8; §8.6 KO / death scripts / revival / battle result, §8.7 Confuse / Berserk automatic actions and §8.8 the frame driver 2026-09-22, **0.10.0**). Executable model: `ffd/battle/` (`actor.py` structs + field catalog, `physical.py`, `magic.py`, `status.py`, `derive.py`, `commands.py`, `script_attack.py`, `scheduler.py`, `death.py`, `auto.py`). ARM oracle: `tools/battle_oracle.py` on the reusable `tools/arm_harness.py` (see `docs/development/arm_oracle.md`). Tests: `tests/test_battle.py` (+ `tests/fixtures/battle_oracle_vectors.json`: 794 routine vectors of 65 routine families, 24 SetMemberEquipStatus vectors and 18 loader vectors — synthetic inputs, outputs of the original ARM code, no game data).*
 
 This is the implementation spec for FFSmith / FFSeraph. It covers the chain
 
@@ -61,7 +61,7 @@ The machine-readable catalog with per-field confidence and evidence is `ffd.batt
 | +0x08c / +0x090 | on-hit status mask / chance | weapon body[25..26] / [27]; enemy body[33..35] | HIGH |
 | +0x094 / +0x098 / +0x09c | status immunity / timed immunity / auto timed statuses | party timed immunity always 0 | HIGH |
 | +0x0a0 | row | 1 = back row | HIGH (member +0x134) |
-| +0x0a4 | airborne flags | enemy body[27] & 6 | HIGH (write), MEDIUM (name) |
+| +0x0a4 | **boss class** (was "airborne flags" — contradictions.md) | enemy body[27] & 6: bit1 mini-boss (104 monsters), bit2 boss (92: boss death action 0x19); either bit: act-bit13 attacks and spells without target flag bit3 miss | HIGH (write, DATA + 3 consumers) |
 | +0x0a8 | dmg_rate | % applied to every damage this actor deals (100; counterattacks 50) | HIGH |
 | +0x0ac / +0x0b0 | element / race override | set by BSC ATTACK (0x6E) and cleared after | HIGH |
 | +0x0b4 | **status word** | §2.4 | HIGH |
@@ -102,6 +102,19 @@ The machine-readable catalog with per-field confidence and evidence is `ffd.batt
 | +0x46c / +0x468 / +0x470 | magic id in use / action type (2 item) / item id in use | | HIGH |
 | +0x4f0 / +0x4f8 / +0x4fc | last attacker* / its command / its magic id (BSC IF_HIT_BY) | | HIGH |
 | +0x630 / +0x631 / +0x632 / +0x634 | suppress end-of-hit flag / "leave 1 HP" / set-HP pending / value | | HIGH (use) |
+| +0x174 (BSC) | set to −1 when a battle script starts for the actor (StartBattleScript) | | HIGH (**ARM**) |
+| +0x2b4 | int[] the actor's command list (−1-terminated; CheckPlayerAutoCommand looks for the first command with default action 1) | | HIGH (**ARM**) |
+| +0x418 / +0x41c / +0x420 | current command / pass index / pass count | | HIGH (**ARM**) |
+| +0x434 + 4·pass | **target mode** per pass (SetAtkTargetBuf mode, §5; 2/4/5/6 from Confuse/Berserk) — not an "auto-action kind" | CheckEnemyAutoAction, turn start | HIGH (**ARM**) |
+| +0x448 + 8·pass | chosen target* per pass | | HIGH (**ARM**) |
+| +0x474 / +0x478 / +0x47c + 4·i / +0x490 / +0x4a0 | queued command / pass count / spell ids / target modes / chosen targets* (copied to +0x418.. when the turn starts) | SetCommand, CheckPlayerAutoCommand | HIGH (**ARM**) |
+| +0x504 / +0x506 | acting (an action record is live) / counted in the wait counter BC+0x6ce8 | SetStartAction, ResetAction | HIGH (**ARM**) |
+| +0x508 + 0x20·d | action stack record d: +0 action id, +4 sequence number, +8 step … | SetStartAction / SetPlayAction | HIGH (**ARM**) |
+| +0x608 | action stack depth (−1 none) | | HIGH (**ARM**) |
+| +0x628 | animated model (party always; monsters with model_sub > 0): death = clip 9 / action 0x18 | SetBtlEnemyParam / SetBtlPlayerModel | HIGH |
+| +0x629 | "hurt" pose byte: 1 when a damage number starts, 0 at the apply step | DamageActionExec, ReflectionDamage | HIGH (**ARM**) |
+| +0x62f | **no-death byte** (BSC flag 0x8000): DeadBtlCharacter does nothing, Sap leaves HP 0 alive | | HIGH (**ARM**) |
+| +0x63c / +0x640 | screen position x / y (target-cursor order, §8.7) | | HIGH (**ARM**) |
 
 Defaults after `BTLACT::Init` (ARM-extracted, `derive.INIT_DEFAULTS`): dmg_rate 100, +0x13c 100, attack/physical-taken/magic-taken factors 32, taken % 100/100, ids −1. SetBtlPlayerParam / SetBtlEnemyParam then set speed factor 16.
 
@@ -173,13 +186,13 @@ bit0 Doom · 1 Stop · 2 Image · 3 timed14 (physical auto-miss) · 4 timed15 (m
 
 ### 2.7 Act word `+0xc0` (per action)
 
-bit0/1 enemy has no gil / nothing to steal · 2 boost A · 3 INT boost · 4 MND boost · **5 MP damage** · **6 heal** · **7 drain** · 8 parry stance · **10 critical ×1.5** · **11 may critical** · **12 weapon on-hit status** · **13 ground attack** (misses airborne `+0xa4`) · **14 misses Float** · **15 weapon specials** (heal/drain weapons, HP absorb) · 16/17 weapon drain / heal (from item flags 12/11) · **18 use the override element only** · 20 Runic stance (absorbs spells with magic flags bit9; name MEDIUM — the Runic command 39 exists) · 25 no random spread · 26 (Attack command flag 6, use open) · 27 fusion invoked · 28 damage-% modifiers (+0x258 out / +0x25c in) · 29/30 Memorandom · 31 charge consumed. HIGH for the bold bits (consumers ARM-verified), MEDIUM otherwise.
+bit0/1 enemy has no gil / nothing to steal · 2 boost A · 3 INT boost · 4 MND boost · **5 MP damage** · **6 heal** · **7 drain** · 8 parry stance · **9 running its death script** (§8.6) · **10 critical ×1.5** · **11 may critical** · **12 weapon on-hit status** · **13 fails on boss-class targets** (`+0xa4` ≠ 0; retail: Vacuum Wave, Malediction, Dark Judgment — the old "ground attack / airborne" reading is withdrawn) · **14 misses Float** · **15 weapon specials** (heal/drain weapons, HP absorb) · 16/17 weapon drain / heal (from item flags 12/11) · **18 use the override element only** · **19 self-destructed: no rewards** (ActionMyExprosion; DeadBtlCharacter skips AddEnemyDropData) · 20 Runic stance (absorbs spells with magic flags bit9; name MEDIUM — the Runic command 39 exists) · 25 no random spread · 26 (Attack command flag 6, use open) · 27 fusion invoked · 28 damage-% modifiers (+0x258 out / +0x25c in) · 29/30 Memorandom · 31 charge consumed. HIGH for the bold bits (consumers ARM-verified), MEDIUM otherwise.
 
 **Who sets them.** Command record flags (+0x24, body[17..18]) in `ChrActionStart` (fx:87742): bit12 → act 11, bit13 → act 12, bit14 → act 15, bit15 → act 18, bit6 → act 26. The Attack command (id 1) carries 0x7041 → may crit, weapon on-hit status, weapon specials. BSC ATTACK ops call `BSC_SetAttackStatus(flags)`: bit0 → state 13, bit1 → state 14, bit2 → state 15, bit3 → act 5, bit4 → act 6, bit5 → act 7, bit6 → act 11, bit7 → act 12, bit8 → act 13, bit9 → act 14, bit10 → act 15, bit11 → act 18, bit12 clears act 11 (**ARM**, case `atkstat`). `BSC_ClearAttackStatus`: state &= 0xffff1fff, act &= 0xfffb071f; ATTACK sub-ops 0–2 run it after the attack together with dmg_rate 100 and overrides 0 (§7.7). Magic flags (+0x42): bit4 → state 14, bit5 → act 25, bit10 → state 15 (CalcMagicDmg).
 
 ### 2.8 Result word `+0xbc` (MEDIUM unless noted)
 
-bit0 hit / bit1 miss / bit2 reflected (HIGH) · bit3 HP down, bit4 HP change, bit5 MP change (0x19 / 0x11 / 0x29 / 0x21 patterns, HIGH) · bit6 status removed · bit7 status added · bit8 timed status · bit10 part of this damage phase · bit12 barrier used · bit13 no back-row penalty (enemy flag) · bit14 model change (mini/toad) · bit16 dies this phase · **ATB state (ARM, §8.5): bit19 in the menu queue (player waiting for a command), bit20 enemy charging, bit21 ready (in the command queue)**, cleared by InitATBWait · bit25 turn started · **bit23 counter-eligible** · **bit24 is a counterattack** (no crits) · bit26 spawned dead · bit27 forced/scripted action (no cover, no crit, no HP absorb) · bit28 death script pending (DeadBtlCharacter defers to the monster's hook 3; the next scheduler pass runs it) · bit29 end-of-hit marker · bit30 ATB reset landed · bit31 revival to full HP (ClsStatus; writer open).
+bit0 hit / bit1 miss / bit2 reflected (HIGH) · bit3 HP down, bit4 HP change, bit5 MP change (0x19 / 0x11 / 0x29 / 0x21 patterns, HIGH) · bit6 status removed · bit7 status added · bit8 timed status · bit10 part of this damage phase (apply) · **bit11 no number shown** (DamageActionExec skips the actor's display; death scripts set it for silent kills) · bit12 barrier used · bit13 no back-row penalty (enemy flag) · bit14 model change (mini/toad; also "roster changed" for SetEnemyTransformStatus) · **bit16 cut down** (BSC flag 0x2010 — Odin, Iai, Zantetsusen, Nil: ReflectionDamageOne kills whatever the HP, death action 0x1b) · **bit17 drained** (Sap took the last HP: death action 0x17, message 0x10e) · **bit18 fled** (BSC flag 0x2012, 23 retail scripts: no rewards, plain death action) · **ATB state (ARM, §8.5): bit19 in the menu queue (player waiting for a command), bit20 charging (monsters after their gauge; anyone after SetCommand), bit21 ready (in the command queue)**, cleared by InitATBWait · bit25 turn started · **bit23 counter-eligible** · **bit24 is a counterattack** (no crits) · **bit26 spawned dead** (reserve monster of the formation, SetBtlEnemyParam param 5 bit0: KO + hidden until magic special 12 / EneActionSwap bring it in) · bit27 forced/scripted action (no cover, no crit, no HP absorb) · **bit28 death script pending** (§8.6) · bit29 end-of-hit marker · bit30 ATB reset landed · **bit31 revival to full HP** (ClsStatus; no native writer — only BSC flag 0x201F, which no retail script uses).
 
 ---
 
@@ -216,7 +229,7 @@ bit0 hit / bit1 miss / bit2 reflected (HIGH) · bit3 HP down, bit4 HP change, bi
 |---|---|---|
 | 0 / 1 | +0x10 / +0x11 | category (1 white, 2 black, 3 summon, 0 item, 17 enemy…) / level |
 | 7 / 8 | +0x19 / +0x1a | MP cost / hit % |
-| 13 | +0x20 | target flags (bit3: may target airborne) |
+| 13 | +0x20 | target flags (bit3: works on boss-class targets, +0xa4 ≠ 0; 11 retail spells lack it: Mini, Toad, Teleport, Tornado, …) |
 | 14 | +0x44 | menu target class (as item body[12]) |
 | 15 | +0x22 | effect kind: 1 HP, 2 MP, 3 field parameter, 4 element barrier, 5 battlefield element |
 | 16 | +0x24 | mode: 1 damage, 2 recovery, 3 set to value, 4 caster-side; 5–8 barrier type |
@@ -234,7 +247,7 @@ bit0 hit / bit1 miss / bit2 reflected (HIGH) · bit3 HP down, bit4 HP change, bi
 
 ### 3.3 Monster body (64 B) → struct (0x50 B)
 
-body[0] level · [2..5] HP · [15] W · [16] power · [17] hit % · [18] DEF · **[19] EVA** · **[20] MDEF** · [21] MEVA · [22]/[23] physical/magic taken % · [24]/[25] SPD range · [26] INT = MND · [27] flags (bit0 no back-row penalty, bits1–2 airborne) · [28] race · [29..32] weak/half/null/absorb · [33..34] on-hit status · [35] chance · [36..37] status immunity · [38..41] timed immunity · [42..45] auto timed statuses · [46..59] drops/steal/model (battles.md) · **[60..61]/[62..63] hand item ids** (SetBtlEquipParam; previously "undecoded tail").
+body[0] level · [2..5] HP · [15] W · [16] power · [17] hit % · [18] DEF · **[19] EVA** · **[20] MDEF** · [21] MEVA · [22]/[23] physical/magic taken % · [24]/[25] SPD range · [26] INT = MND · [27] flags (bit0 no back-row penalty, bit1 mini-boss, bit2 boss — §8.6.4) · [28] race · [29..32] weak/half/null/absorb · [33..34] on-hit status · [35] chance · [36..37] status immunity · [38..41] timed immunity · [42..45] auto timed statuses · [46..59] drops/steal/model (battles.md) · **[60..61]/[62..63] hand item ids** (SetBtlEquipParam; previously "undecoded tail").
 
 ---
 
@@ -248,7 +261,7 @@ body[0] level · [2..5] HP · [15] W · [16] power · [17] hit % · [18] DEF · 
 
 ## 5. Target selection
 
-* **Classes** (`SetAtkTargetBuf(class, actor, chosen, mask)`, fx:81740 — MEDIUM, decompile): 0 one party member (else random party), 1 all party, 2 random party, 3 all KO'd party, 4 one enemy (else first enemy by `CreateTargetIDList` for the party, else random enemy), 5 all enemies, 6 random enemy, 7 all KO'd enemies, 8 everyone, 9 as given, 10 random anyone, 11 own side except self, 12 random ally except self. mask: bit0 no fallback, bit1 allow stone, bit2 allow KO, bit3 exclude caster.
+* **Modes** (`SetAtkTargetBuf(mode, actor, chosen, mask)`, fx:81740 — **ARM** `tgtbuf`, `ffd.battle.auto.set_atk_target_buf`): 0 the chosen party member (else, unless mask bit0, a random one), 1 all party (slots 0..party_count−1), 2 random party member, 3 all KO'd party, 4 the chosen monster (else, unless mask bit0: a party attacker takes the **first monster in cursor order** — `CreateTargetIDList`, **ARM** `tgtlist`, §8.7 — and a monster attacker or an empty list a random monster), 5 all monsters, 6 random monster, 7 all KO'd monsters, 8 everyone (party slots 0–4 regardless of the party size, then the monsters), 9 the chosen actor, **10 random monster** (not "random anyone": `SetRandomTarget(2)` draws from the monster side — corrected), 11 the attacker's side except itself, 12 a random ally except itself; other values build nothing. The result replaces the target list BC+0x7f08/+0x7f10 (alternates BC+0x7f80 cleared), the resolved list is emptied, the mask is kept in BC+0x7e98. mask: bit0 no fallback, bit1 allow stone, bit2 allow KO, bit3 exclude caster. The chosen target is BTLACT +0x448 of the current pass; the modes of the current action are +0x434[pass] (set from the command queue, a BSC ACTION, or CheckEnemyAutoAction).
 * **Eligibility** (`SetTarget`, **ARM**): present, not already listed, state bits 10/17 clear, stone only with mask bit1, KO only with mask bit2, party members with state bit11 excluded.
 * **Random pick** (`SetRandomTarget`, **ARM**, 2 000 cases): dead enemies never; a decoy (state bit25, able to act) is taken immediately; then each candidate wearing an item with flag bit14 is taken with `Rand(100) < 50` in list order; else `r = Rand(Σw)` with **front row w = 3, back row w = 2**, walking `r −= w`, first entry with `r < 1` wins (so the first candidate gets one extra slot and the last one fewer — the same shape as the BSC weighted choice).
 * **Cover** (`CheckProtect`, fx:85323 — MEDIUM): only enemy → party, target has state bit29 (HP ≤ 1/8) and can act; every other able party member rolls `Rand(100) < member modifier 2 (+0x140)`; the highest-HP taker becomes the alternate target (+0x7f80) and the swing lands on it.
@@ -267,7 +280,7 @@ Per swing (swing 0, then swing 1 when both hands are armed): targets via class (
 ```
 miss  if target state & 0x808 (timed14 / off-field)        [swing only]
 image if target state bit2: image count −1 (bit cleared at 0) → miss
-miss  if (act bit13 and target airborne) or (act bit14 and target Float)
+miss  if (act bit13 and target boss-class +0xa4) or (act bit14 and target Float)
 hit   if attacker state bit13 (critical / sure hit) or target Mini/Toad/status bit25
 EVA'  = target EVA, halved (toward 0) if the target is Blind
 hit  iff Rand(10000) ≤ ((HIT − EVA')·10000 + 1 480 000) / 255  [>> 1 if the attacker is Blind]
@@ -312,7 +325,7 @@ Worked example (tested by hand): L10, STR 20, W 30 vs enemy DEF 5, spread 0 → 
 
 ### 6.5 Applying a swing (`SetNormalPhysicAttack`, **ARM**)
 
-Heal swing (argument or act 0x20040) negates unless the target is undead (race bit7). Drain (act 0x10080 or weapon element 0x100): the attacker gains what the target loses; **undead reverse the drain**; drain is capped at the victim's HP (MP for act bit5). State bit24 on the receiver zeroes the damage. Pending HP `+0xc8 −= dmg` with the |·| ≤ 9 999 clamp (**99 999, 9 999 + half the excess, while BattleClass+0x7df0 bit16 is set**). Party attacker with act bit15 and member +0x144 > 0: HP absorb `min(target HP, dmg·%)`; party target with member +0x148 > 0: MP `+ max(1, dmg·%)`. Physical damage wakes Sleep and cures Confuse (`+0xd8 |= 0xc00` when result bit4 and status 0x0c00). On-hit status: act bit12, target alive afterwards, not stone/KO, no state 10/11, not airborne, not immune (`+0x94`), not already afflicted (ignoring bit8), chance > 0 → `Rand(99) < chance` (and party targets without result 0x300000) → pending add (Float removed for enemies).
+Heal swing (argument or act 0x20040) negates unless the target is undead (race bit7). Drain (act 0x10080 or weapon element 0x100): the attacker gains what the target loses; **undead reverse the drain**; drain is capped at the victim's HP (MP for act bit5). State bit24 on the receiver zeroes the damage. Pending HP `+0xc8 −= dmg` with the |·| ≤ 9 999 clamp (**99 999, 9 999 + half the excess, while BattleClass+0x7df0 bit16 is set**). Party attacker with act bit15 and member +0x144 > 0: HP absorb `min(target HP, dmg·%)`; party target with member +0x148 > 0: MP `+ max(1, dmg·%)`. Physical damage wakes Sleep and cures Confuse (`+0xd8 |= 0xc00` when result bit4 and status 0x0c00). On-hit status: act bit12, target alive afterwards, not stone/KO, no state 10/11, not boss-class (+0xa4), not immune (`+0x94`), not already afflicted (ignoring bit8), chance > 0 → `Rand(99) < chance` (and party targets without result 0x300000) → pending add (Float removed for enemies).
 
 Quirk: `AddDamageMP` and the MP routines clamp the **HP** pending delta (+0xc8), not the MP one (±9 999 / ±999). Reproduced.
 
@@ -326,7 +339,7 @@ Quirk: `AddDamageMP` and the MP routines clamp the **HP** pending delta (+0xc8),
 
 ### 7.2 Hit (`IsMagicHit`, **ARM**)
 
-Miss: ground/Float act bits as physical; target state 0x0c10 unless flags bit7; KO or stone targets unless the spell removes that status; airborne unless target flags bit3; Float with flags bit3. Sure hit: special 5, flags bit2, attacker state bit13, **same side**, or an un-reflected reflectable spell against Reflect. Otherwise `h = hit% − (MEVA >> Blind)`, `stat` = INT (formula 1), MND (formula 2), else level' ; **hit iff `Rand(9999) ≤ h·100 + h·stat/2`**.
+Miss: ground/Float act bits as physical; target state 0x0c10 unless flags bit7; KO or stone targets unless the spell removes that status; boss-class targets (+0xa4) unless target flags bit3; Float with flags bit3. Sure hit: special 5, flags bit2, attacker state bit13, **same side**, or an un-reflected reflectable spell against Reflect. Otherwise `h = hit% − (MEVA >> Blind)`, `stat` = INT (formula 1), MND (formula 2), else level' ; **hit iff `Rand(9999) ≤ h·100 + h·stat/2`**.
 
 ### 7.3 Damage (`CalcMagicDmg`, **ARM**; returns the target's HP delta, negative = damage)
 
@@ -411,7 +424,7 @@ return −r   (+r when absorbed, e < 0)
 
 Against `CalcMagicDmg` (§7.3): the power is the operand (`base`, not a spell record), the race factor is applied, there is **no damage-halved shift** (state bit20), **no multi-target split**, `CalcRevisionDmg` always applies, and values ≤ 63 before the final `>> 6` give 0. Hand-worked (tests): **Chocobo** (sub 1, base 32, 100 %), L10 INT 30 caster, plain enemy → 2048·561 >> 6 = 17 952 → **280**; **Runic Requiem** (sub 2, base 128, status 3), MND 30 → 71 808 → **1 122** through any MDEF (status bit1 = ignore defence), 242 against MDEF 200 without it.
 
-**Applying it** (`SetNormalMagicAttack` fx:83631, **ARM**): miss (`result |= 2`, nothing else) when act bit13 (ground) and t airborne, act bit14 and t Floating, or t off-field (state 10/11) — no hit roll, no Stone/KO test. Otherwise `hit_flags |= 2` (`|0x80` by a player, `|0x100` by an enemy); `dv = v`, negated when `heal` or act bit6 unless t is undead (race bit7); element bit8 (`+0xac & 0x100`) = **drain**: the drainer (a, or t when t is undead) gets `hp_delta −= dv`, `result |= 0x19` (dv ≥ 1) / `0x11`; the victim `hp_delta += dv`, `result |= 0x19` (dv < 0) / `0x11`; pending HP clamps as §6.5; both get `result |= 0x20000000` unless `a+0x630`.
+**Applying it** (`SetNormalMagicAttack` fx:83631, **ARM**): miss (`result |= 2`, nothing else) when act bit13 and t boss-class (+0xa4), act bit14 and t Floating, or t off-field (state 10/11) — no hit roll, no Stone/KO test. Otherwise `hit_flags |= 2` (`|0x80` by a player, `|0x100` by an enemy); `dv = v`, negated when `heal` or act bit6 unless t is undead (race bit7); element bit8 (`+0xac & 0x100`) = **drain**: the drainer (a, or t when t is undead) gets `hp_delta −= dv`, `result |= 0x19` (dv ≥ 1) / `0x11`; the victim `hp_delta += dv`, `result |= 0x19` (dv < 0) / `0x11`; pending HP clamps as §6.5; both get `result |= 0x20000000` unless `a+0x630`.
 
 **Zero-power touches.** With `power = 0` sub-ops 0–2 deal 0 but still resolve and stamp the targets, mark them hit (the physical one still rolls to hit unless status bit0 = sure hit, which 11 of its 12 retail uses set) and reset the attack registers; retail uses this in 7 of the 9 normal-magic sites and 12 of the 50 physical ones (a Miss display, a row swap, or to prepare the list for `ATK_FORMULA` — `battle_scripts.md` §6.2).
 
@@ -419,13 +432,13 @@ Against `CalcMagicDmg` (§7.3): the power is the operand (`base`, not a spell re
 
 ## 8. Commit, apply, death, counter
 
-1. **DamageActionExec** (fx:70736 tail — MEDIUM; the commit and bit23 on a status tick ARM-probed 2026-09-22): for every actor with result bit0|bit1: committed += pending, pending = 0, result = (result & 0x9ffff000) | 0x400, and **bit23 (counter-eligible) unless the action is itself a counter/script** (BC+0x7df0 & 3). Consumed charge (act bit31) resets +0x1fc and state bit19.
-2. **ReflectionDamageOne** (fx:85934, **ARM**) per actor with result bit10: result bit16 → death; HP += committed delta (set-HP overrides; damage bumps +0x1ac, clamps at 0; healing clamps at max); MP likewise; **ClsStatus** (removal; KO removal = revival HP, full when result bit31 or an enemy); **AddStatus** (per-status side effects, §2.4; enemy stone/KO → HP 0); a previously KO'd actor with HP > 0 → ReturnBtlCharacter; a stone that was cured → ATB restart; then queued timed statuses via SetMagicStatus with their queued time and the actor's auto statuses with t = 10; barrier bookkeeping (a used barrier counts down +0x228; effect-kind-4 magic installs mode `mode − 4`, element, `power` hits); state bit29 = HP ≤ max/8; HP < 1 → DeadBtlCharacter.
+1. **DamageActionExec** (fx:70736, **ARM** `dmgexec` — display calls stubbed; §8.6): for every actor with result bit0|bit1: committed += pending, pending = 0, result = (result & 0x9ffff000) | 0x400, and **bit23 (counter-eligible) unless the action is itself a counter/script** (BC+0x7df0 & 3). Consumed charge (act bit31) resets +0x1fc and state bit19.
+2. **ReflectionDamageOne** (fx:85934, **ARM**) per actor with result bit10: result bit16 (cut down) → death; HP += committed delta (set-HP overrides; damage bumps +0x1ac, clamps at 0; healing clamps at max); MP likewise; **ClsStatus** (removal; KO removal = revival HP, full when result bit31 or an enemy); **AddStatus** (per-status side effects, §2.4; enemy stone/KO → HP 0); a previously KO'd actor with HP > 0 → ReturnBtlCharacter; a stone that was cured → ATB restart; then queued timed statuses via SetMagicStatus with their queued time and the actor's auto statuses with t = 10; barrier bookkeeping (a used barrier counts down +0x228; effect-kind-4 magic installs mode `mode − 4`, element, `power` hits); state bit29 = HP ≤ max/8; HP < 1 → DeadBtlCharacter.
 3. **CheckCounter** (fx:70590 — MEDIUM): counterattack dmg_rate is reset to 100 first; for each counter-eligible actor able to act (not stone/KO/confused/asleep/paralysed, not berserk or stopped unless state bit16) whose last attacker is on the other side: enemies run their on-hit BSC script (`StartBattleScript(0, actor, 1, script id)` — script-driven, see battle_scripts.md); party members **physically hit** (hit flag bit0) roll `Rand(100) < member modifier 1 (+0x13c)` and counter with the Fight command at **dmg_rate 50** against the attacker (result bit24 → no crits, no counter chains).
 
 ### 8.5 Status lifecycle and the battle timeline (**ARM**, 2026-09-22)
 
-Models: `ffd/battle/status.py` (`check_chr_status_interval`, `check_magic_status_interval`, `init_atb_wait`, `cls_dead_chr_status`) and `ffd/battle/scheduler.py` (`battle_scadule_main`, `set_start_atb`, `init_base_timer`, the two queues). Oracle cases `msint`, `csint`, `atbwait`, `clsdead`, `sched` (the whole `BattleScaduleMain` run natively with scripts / counters / battle-end stubbed), `startatb`, `basetimer`, `queue` — 3 000/3 000 each, 100 % model coverage, mutation-tested — plus `battle_oracle.py corpus-status` (every retail monster built by the enemy derivation with its real stats, auto statuses and immunities: 1 935 + 1 935 passes, all match).
+Models: `ffd/battle/status.py` (`check_chr_status_interval`, `check_magic_status_interval`, `init_atb_wait`, `cls_dead_chr_status`) and `ffd/battle/scheduler.py` (`battle_scadule_main`, `set_start_atb`, `init_base_timer`, the two queues). Oracle cases `msint`, `csint`, `atbwait`, `clsdead`, `sched` (the whole `BattleScaduleMain` run natively with scripts and counters stubbed; since 0.10.0 half the cases also run `CheckBattleEnd`, and `schedauto` runs the automatic actions, SetCommand and SetStartAction natively too), `startatb`, `basetimer`, `queue` — 3 000/3 000 each, 100 % model coverage, mutation-tested — plus `battle_oracle.py corpus-status` (every retail monster built by the enemy derivation with its real stats, auto statuses and immunities: 1 935 + 1 935 passes, all match).
 
 **Where time comes from.** `BattleScadule` runs once per battle frame: `DamageActionExec` (when BC+0x7db0) → `ReflectionDamage` (when BC+0x7db4) → if an action or a script frame is pending, `ChrActionExec` / `BattleScriptExec` and nothing else → otherwise the phase handler; in phase 2 that is one **scheduler pass**:
 
@@ -455,7 +468,7 @@ The two queues are 13-slot rings (menu: BC+0x7ff0, tail +0x7fec; command: BC+0x8
 
 **Time base.** `time_unit` (BC+0x7de0) = {60, 76, 90, 100, 112, 124}[battle-speed setting GameClass+0x1a150] (table in the binary at VA 0x318780); `atb_base` (BC+0x7e8c) = the average SPD of the present party (InitBaseTimer / SetStartATB); `CalcMyTimer(a) = max(1, (time_unit·atb_base / SPD')·16)`. A turn therefore takes `CalcMyTimer·delay%/100 / speed'` passes — **`time_unit` passes for an actor of average speed at normal speed** (enemies then charge `time_unit/8` more gauge units — one or two passes). SetMagicStatus's duration unit (`t · time_unit` passes) is one such average turn, and every duration below scales with the battle-speed setting.
 
-**Battle start** (SetStartATB): InitATBWait for every present actor, then for the living: normal start gauge = `threshold·Rand(8)/24` (0 … 7/24 full); preemptive (BC+0x7de8 bit0) party full, enemies' threshold doubled; back attack (bit1) enemies full, party empty.
+**Battle start** (SetStartATB): InitATBWait for every present actor, then for the living: normal start gauge = `threshold·Rand(8)/24` (0 … 7/24 full); preemptive (BC+0x7de8 bit0, message 0x109) party full, enemies' threshold doubled; **sneak attack** (bit1, message 0x10a — this was mislabelled "back attack" in 0.9.8) enemies full, party empty; back attack (bit2, message 0x10b) does not touch the gauges (it flips the formation).
 
 **What each status does over time** (per pass unless noted; `T` = one average turn = `time_unit` passes; "own turn" = the actor's own ATB turn length):
 
@@ -474,7 +487,7 @@ The two queues are 13-slot rings (menu: BC+0x7ff0, tail +0x7fec; command: BC+0x8
 | Sleep | +0x230, acc +0x234 | speed factor, reload CalcMyTimer/4 (¼ own turn) | wake iff acc ≥ 80 000 or acc/32 > Rand(10000), else acc += (max(0,MND)·100 + 51 200)/16; acc starts at −25 600 | wake, physical damage, cure | MND 30: no chance for the first 8 checks (2 own turns), certain at the 33rd (8¼) |
 | Paralysis | +0x1c4, acc +0x22c | as Sleep | as Sleep with **VIT'** (boosted, no side modifier) | recovery or cure (damage does not end it) | |
 | Petrifying | +0x1f4, count +0x1f8 | speed factor, reload CalcMyTimer·5/4 | count + 1 (a petrifying hit adds 5) | Stone at count > 19 | |
-| Confuse / Berserk | +0x238 / +0x23c | 1 per own turn (InitATBWait) | the actor acts by itself (players: CheckPlayerAutoCommand — confused 70 % / 30 % between two auto actions; enemies: CheckEnemyAutoAction unless a confused hook exists) | Confuse 7–9 turns (8–10 self-inflicted), Berserk 8 (9); Confuse also by physical damage | |
+| Confuse / Berserk | +0x238 / +0x23c | 1 per own turn (InitATBWait) | the actor attacks by itself (§8.7: party — Attack with target mode 2 / 6 (70 / 30) when confused, the front monster when berserk; monsters — auto-attack, mode 6 / 2 (70 / 30) or 2, unless a confused hook exists) | Confuse 7–9 turns (8–10 self-inflicted), Berserk 8 (9); Confuse also by physical damage | |
 | Boost A / INT / MND | +0x204 / +0x20c / +0x214 | 1 per own turn | | when the count runs out | |
 | side HP / MP ± (song-type battlefield parameters, side modifier k1 / k2) | BC+0x14c / +0x150 | 16 per pass, reload 4·time_unit (¼ T) | HP / MP ± max·k/255 (≥ 1) directly; HP can kill | while the modifier lasts | |
 | battlefield element | BC+0x15c | 16 per pass | | on expiry: palette fade, wait 8, and that pass ends | |
@@ -485,7 +498,195 @@ Auto statuses (+0x9c) are re-applied with t = 10 on every pass (before the timer
 
 **How a tick is applied.** Poison and regen write the pending HP (+0xc8, result |= 0x11), rebuild the resolved target list, and request the damage phase (BC+0x7db0 = 1; BC+0x7db4 = 1 unless a script owns the apply step, BC+0x6e7c; regen also selects the regen number style BC+0x7db3). On the next frame DamageActionExec shows the number and commits it — **and marks the actor counter-eligible (result bit23) unless BC+0x7df0 bits 0/1** (ARM probe) — then ReflectionDamage applies it (death, revival, auto statuses). CheckCounter only checks bit23 and that the last attacker (+0x4f0) is on the other side (ARM probe: a poisoned enemy last hit by the party gets `StartBattleScript(…, mode 1 = counter hook)`), so **a poison or regen tick runs an enemy's counter script** against its last attacker. 203 of the 285 retail counter hooks start by testing the hits-taken word (+0x1a4 — cleared by every CheckCounter, never set by a tick); the other 82 (the stale last-hit element or IF_HIT_BY record, HP %, random, flags …) can react — MEDIUM, each script's path not traced. Party counters need a physical hit and never trigger on ticks. Sap, Doom and the side ticks change HP directly and show nothing.
 
-**KO and Stone** (`ClsDeadChrStatus`, ARM `clsdead`, called by DeadBtlCharacter and party petrification): ATB gauge 0; boosts off; speed / attack / defence / magic factors neutral; status &= 0xffff80f0 — Poison, Venom, Blind, Silence, Petrifying, Berserk, Confuse, Sleep, Paralysis, Float, Curse cleared, **Mini / Toad kept on party members** (enemies also lose them: & 0xffff80c0); every timer +0x1b0..+0x25c zeroed, dmg_rate 100, overrides 0; state &= 0x430000 (Doom, Stop, Image, Reflect, Regen, Sap, off-field … gone); result &= 0x4008000; auto statuses re-applied. DeadBtlCharacter (decompile, MEDIUM): nothing with the no-death byte (+0x62f); a monster with a death hook (hook 3) only gets result bit28 (the script runs on the next pass); otherwise drops, death animation, living-enemy count − 1, HP 0, ClsDeadChrStatus, KO, ClearCommand, InitATBWait.
+**KO and Stone** (`ClsDeadChrStatus`, ARM `clsdead`, called by DeadBtlCharacter and party petrification): ATB gauge 0; boosts off; speed / attack / defence / magic factors neutral; status &= 0xffff80f0 — Poison, Venom, Blind, Silence, Petrifying, Berserk, Confuse, Sleep, Paralysis, Float, Curse cleared, **Mini / Toad kept on party members** (enemies also lose them: & 0xffff80c0); every timer +0x1b0..+0x25c zeroed, dmg_rate 100, overrides 0; state &= 0x430000 (Doom, Stop, Image, Reflect, Regen, Sap, off-field … gone); result &= 0x4008000; auto statuses re-applied. DeadBtlCharacter and the rest of the KO lifecycle: §8.6 (now **ARM**).
+
+### 8.6 KO, death scripts, revival and the battle result (**ARM**, 2026-09-22, toolkit 0.10.0)
+
+Models: `ffd/battle/death.py` (`damage_action_exec`, `reflection_damage`, `dead_btl_character`, `return_btl_character`, `check_battle_end`, `get_btl_end_type`, `check_dead_script`, `end_action`, `clear_command`, `reset_action`, `cls_chr_guard`, `add_enemy_drop_data`, `add_drop_item`) and `ffd/battle/scheduler.py` (`battle_scadule`, `check_action_wait`, `start_battle_script`, `battle_scadule_main` now running CheckBattleEnd). Oracle cases `dmgexec`, `reflect`, `dead`, `revive`, `btlend`, `endtype`, `deadscript`, `endaction`, `clrcmd`, `resetact`, `guard`, `dropdata`, `dropitem`, `actwait`, `scadule`, `startscript`, `startaction`, `sched`, `schedauto` — 1 500/1 500 each, run with every callee in the chain executed natively (the model runs its own model of each callee, `ffd.battle.actor.call`); model coverage 99 % of `death.py` (the one unexecuted line is unreachable: the rare-drop re-check that can never fail); mutation-tested (`tools/mutation_check.py`, §12).
+
+#### 8.6.1 The state machine
+
+```
+ action / BSC ATTACK / status tick
+   └─ pending deltas: HP +0xc8, MP +0xd0, status remove +0xd8, add +0xe0, timed +0xe8/+0xec..;
+      result bit0 hit | bit1 miss, bit3/4/5 number flags; BC+0x7db0 = 1 (damage phase),
+      BC+0x7db4 = 1 (apply request) unless a script owns the apply step (BC+0x6e7c)
+ frame N   BattleScadule ─► DamageActionExec                                   [COMMIT]
+      for every present actor with result bit0|bit1: committed += pending (HP/MP added,
+      masks OR-ed), pending = 0, result = (result & 0x9ffff000) | bit10 (apply)
+      | bit23 (counter-eligible) unless BC+0x7df0 & 3; act bit31 (charge used) → charge off
+      returns 1 while numbers are on screen (UI) → frame ends
+ frame N+k BattleScadule ─► ReflectionDamage (BC+0x7db4)                        [APPLY]
+      per present actor with bit10 → ReflectionDamageOne:
+        result bit16 ("cut down" — Odin / Iai / Zantetsusen) → DeadBtlCharacter(a, True), done
+        HP += committed (set-HP spells override; damage clamps at 0, heal at max); MP likewise
+        ClsStatus(removal)   — removing KO does not clear the KO bit: it only adds revival HP
+        AddStatus(additions) — KO added = HP 0; Stone on a monster = HP 0; Stone on a party
+                               member = ClsDeadChrStatus + ClearCommand, stays alive-but-out
+        was KO and HP > 0    → ReturnBtlCharacter (revival) → return 1
+        was Stone and cured  → ATB restart (InitATBWait), wait pose, crit flag → return 1
+        queued timed statuses; auto statuses re-applied (t = 10); barrier; HP ≤ max/8 flag
+        HP < 1               → DeadBtlCharacter(a, True) → return 1
+      then EVERY slot: pending + committed words (+0xc4..+0xeb) zeroed, barrier id +0x134 = 0,
+      result &= 0x5ffcf000, and (compiler-index quirk) +0xec + 4·slot of actor `slot` zeroed
+      returns 1 when a death / revival / stone animation was started → frame ends
+ DeadBtlCharacter(a, check_hook)                                              [DEATH]
+      no-death byte +0x62f (BSC flag 0x8000) → nothing (the actor stays at HP ≤ 0, alive)
+      check_hook, script id +0x18 ≠ −1, bank-0 hook 3 ≥ 0 and act bit9 clear
+          → result bit28 only: the monster stays ALIVE (HP ≤ 0, no KO bit) until its death script ran
+      monster: rewards (AddEnemyDropData) unless result bit18 (fled), act bit19 (self-destructed)
+               or already KO;
+               model not drawn (obj+0x8e == 0) → ResetAction, KO bit, stays hidden (animated
+               models: clip 9); drawn → death action: 0x1b cut down (result bit16), 0x17 drained
+               (bit17, message 0x10e "Your life is slowly being drained." then 0x18/0x19),
+               0x19 boss disintegration (+0xa4 bit2, not when fled), else 0x18;
+               animated models (+0x628) always 0x18;
+               living-enemy count BC+0x7e00 − 1, BC+0x7dec bit14 (roster changed)
+      everyone: HP = 0, ClsDeadChrStatus, KO bit, (party: model swap), ClearCommand, InitATBWait
+ next scheduler pass  BattleScaduleMain                                        [DEATH SCRIPT]
+      every present actor with result bit28: bit28 off, StartBattleScript(0, a, 3, id)
+      → act bit9 (in its death script) and BattleScriptExec at once (the pass stops if the
+        script does not finish in this frame)
+      the script's END_ACTION (0xFF / 0xFE) of a mode-3 frame → DeadBtlCharacter(owner, False)
+      (no hook test: it dies now) and act bit9 off; a death script ending with END (0x00) or
+      that set the no-death byte leaves the monster alive
+ every scheduler pass  CheckCounter → CheckBattleEnd                          [RESULT]
+```
+
+**Who decides death.** Only `ReflectionDamageOne` (HP < 1 after the apply, or result bit16), the status ticks that change HP directly (Sap, the side HP tick, Doom: `CheckChrStatusInterval` / `CheckMagicStatusInterval` call DeadBtlCharacter themselves — a monster drained to 0 by Sap first gets result bit17, which selects the "life drained" death action), `AddSlowlyStone` (petrification complete on a monster) and `END_ACTION` of a death script — each through DeadBtlCharacter, which may still defer (death script) or refuse (no-death byte). There is no "HP ≤ 0 ⇒ dead" check anywhere else: a monster with the no-death byte or a pending death script keeps acting and targeting with HP ≤ 0 (`SetTarget` tests only the KO/Stone bits) — the scripts in retail use exactly this to stage death throes.
+
+**What a death script may do before the real death** (all retail examples are bank 0 hook 3, §8.6.4): attack (the "death throes" of Avenger, Behemoth, King Behemoth, Skull Knight …), kill other monsters by `param[hp] = 0` + actor bits 0x2000 / 0x200a / 0x200b (hit, apply, no number) + `DAMAGE_PHASE` (F5) + `APPLY` (F6), change the reward pools (`other[exp_pool]`, `ap_pool`), revive dead monsters (Elder: `ATK_CAST` magic 388 on `all_dead_enemies`), swap models, play dialogue, set the no-death byte and end with `END` to stay alive, or end with `BATTLE_END` (F0) / `SCENE_4` (F1) to leave the battle. Because the actor is still alive while the script runs, `CheckBattleEnd` cannot declare victory before the death script finished.
+
+**Cleanup on death** (party and monsters). `ClsDeadChrStatus` (§8.5): statuses except Mini/Toad (party) / Stone / KO / bit15+ cleared, every status timer zeroed, factors neutral, state &= 0x430000, result &= 0x4008000, auto statuses re-applied. `ClearCommand`: the queued command and the chosen targets forgotten (+0x418.. zeroed, magic / item ids −1, overrides 0, dmg_rate 100), **state bit10 cleared (a Jump in the air ends)**, result bits 19–21 (ATB states) cleared, and the actor is taken out of both the menu queue and the command queue (the rest are re-queued in order). `InitATBWait`: gauge 0, a fresh threshold. `ResetAction` (only for hidden monsters here; drawn ones go through their death action) pops the actor's in-flight action (pending table BC+0x8138, action stack +0x508+0x20·depth, acting byte +0x504 when the stack empties) — **quirk: called with no action at all (depth −1) it zeroes the 32 bytes below the stack, +0x4e8..+0x507, including the last-attacker pointer +0x4f0**. The `present` byte stays set: a dead actor is still "there" — targetable with KO-allowing masks (Raise, `all_dead_*`), counted by `BSC TARGET all_dead_party`, never taken by random targeting (dead monsters are skipped outright; KO party members fail SetTarget without mask bit2).
+
+**Pending actions of the dead.** The queues are cleaned by ClearCommand. The death action (0x17/0x18/0x19/0x1b; revival 0x16/0x10) is started with `SetStartAction` (**ARM** `startaction`), which **resets the actor's whole action stack to depth 0** — whatever it was doing (a nested counter, a multi-hit action) is dropped — registers it in the pending table and gives it the next sequence number (§8.8); a hidden monster instead gets ResetAction. An actor cannot be popped from a queue it is no longer in. **Counters vs death:** CheckCounter needs an actor that can act, so a KO'd one never counters; a monster whose death is deferred has its death script started *before* CheckCounter in the same pass, and the pass stops while the script runs, so in practice it does not counter either.
+
+**Reflected / pending damage.** Reflect only redirects the target list (§5); the damage is pending on the new victim like any other. A death during the apply step does not cancel the other actors' pending results of the same phase — ReflectionDamage applies every flagged actor and then zeroes every pending/committed word, so nothing carries over to the next phase. **Quirk:** ReflectionDamage saves the sequence counter BC+0x8130 and restores it afterwards, so the death / revival actions started during the apply step keep numbers above the restored counter and the next action started anywhere reuses the same number (harmless: CheckActionWait only compares, §8.8).
+
+#### 8.6.2 Revival
+
+| path | what happens | HP |
+|---|---|---|
+| KO-removing spell or item (status mode 2, mask bit7: Raise 9, Araise 24, Phoenix Down 304, and the three "restore all" records 332 Regenerate / 333 / 388, mask 0xffff) | IsMagicHit lets a KO'd target be hit only by such a spell (Stone likewise needs a Stone-removing one); SetMagicDamage queues the removal (+0xd8 \|= mask, result \|= 0x41); at the apply step **ClsStatus does not clear the KO bit** — it adds the revival HP; ReflectionDamageOne then sees "was KO, HP > 0" and calls **ReturnBtlCharacter** | party: `HP += max(Rand(maxHP/16) + maxHP/16, 1)` (1/16 … 2/16 of max; clamp max) · **monsters: full HP** · result bit31: full HP (only a BSC flag 0x201F can set it — no retail script does) · Araise / 332 / 333 / 388 also carry magic special 1 or 3 = pending HP 9999 → full |
+| `ReturnBtlCharacter` (**ARM** `revive`) | KO bit off; monster: living count + 1, roster flag, action 0x16 (return animation); party: wait pose +0x638 = 0, action 0x10 (walk back); **ClsDeadChrStatus again** (so nothing survives except Mini/Toad on party members; auto statuses re-applied), HP ≤ max/8 flag, party model, **ClearCommand**, **InitATBWait** (gauge 0 — the revived actor waits a full turn) | as set above |
+| Magic special 12 (no retail spell) / `RecallHideEnemy` (no caller) | every monster that is KO **and** result bit26 ("spawned dead": the reserve slots of a formation, SetBtlEnemyParam with param 5 bit0) gets HP = max and ReturnBtlCharacter | full |
+| `EneActionSwap` (action 0x1d) | for every monster whose bit26 differs from the swapper's: the living half is removed (count − 1, HP 0, ClsDeadChrStatus, KO + hidden) and the dead half enters (count + 1, HP = max, ClsDeadChrStatus, visible), ResetAction, ClearCommand, InitATBWait | full |
+| BSC `EVENT_START_REVIVE` (FB) | scripted: party members lose KO/Stone with HP 1 (battle_scripts.md) | 1 |
+
+**What revival restores.** Nothing of the pre-KO state: statuses, timers, boosts, the queued command, the ATB gauge are gone (ClsDeadChrStatus ran at death *and* at revival); only Mini/Toad (party), auto statuses (re-applied), max HP/MP, the row, equipment-derived fields and BSC flags survive. The revived actor gets a fresh ATB threshold with gauge 0. A revived monster re-enters the living count and the roster flag makes the scheduler re-scan formations (BC+0x7dec bit14 is cleared by the next BattleScadule).
+
+**Undead.** No special case: Raise / Phoenix Down on a living undead target does nothing (the KO removal needs the KO bit; the heal part is the spell's HP effect, which for these records is none). HP-heal spells on undead are reversed in CalcMagicHpDamage (§7.4).
+
+#### 8.6.3 The battle result
+
+`CheckBattleEnd` (fx:66115, **ARM** `btlend`) — "living" = present byte set and neither KO nor Stone:
+
+1. no living party member → **defeat**: BC+0x7dec bit9, phase 4 (BattleScaduleLose);
+2. else no living monster → **victory**: bit8, phase 3 (BattleScaduleWin), SetChrStatusNoDisp for every party slot;
+3. both: menu flag BC+0x7c4c = 0, EndBattleMenu, battle menu off (+0x6e0c), phase timers 0; returns 1. The party is tested first, so a simultaneous wipe-out is a defeat.
+
+Asleep, paralysed, stopped, confused, berserk, off-field (Jump) and Mini/Toad actors keep their side alive; a hidden (HIDE, obj+0x8e = 0) monster that is not KO keeps the battle going; a monster with the no-death byte or a pending death script (HP ≤ 0, not KO) keeps it going. Stone counts as dead for both sides (a petrified party is a defeat).
+
+**When it is checked.** On every scheduler pass (after the death scripts and CheckCounter, before the status ticks; also while the ATB is held), and — outside the pass — right after an action or script frame that set BC+0x7df0 bit17 (magic special 10, Self-Destruct: the exploding monster is gone the moment its action ends). Deaths inside an action are not checked until the action and every script frame in flight have finished (`CheckActionWait`, §8.8): a multi-hit action finishes all hits, a counter started by the last blow runs, a death script runs, then the pass decides. A decided battle ends the pass before the status ticks and the queue pop, so no further turn starts.
+
+**Scripted results.** A BSC frame can set the result bits directly (flag bank 5: 0x1008 victory, 0x1009 defeat, 0x100A escaped; battle_scripts.md) and change the phase: `BATTLE_END` F0 → phase 6 (fade out, EndBattle), `SCENE_4` F1 → BC+0x6dec = 4 (EndBattle at once), `BATTLE_PHASE_5` F2 → phase 5 (escape). `GetBtlEndType` (**ARM** `endtype`; no caller in the binary) returns 0x200 (no living party), 0x100 (no living monster) or the escaped bit.
+
+**Defeat vs Game Over.** `EndBattle` sets the return mode BC+0x8bb0 from GameClass+0x17608; **BattleScaduleLose** sets it to 1 (Game Over) **unless the encounter was started with BC+0x7dd4 bit1** (ScriptEncount "defeat allowed" — story battles you are meant to lose), and to 3 when +0x7dd4 bit3 (from GetReferenceBattle(0,0,2) == 1) is also set with the defeat bit. `GameClass::ModeChange(+0x8bb0)` then leaves the battle. The event script reads the outcome with GetReferenceBattle type 3: 2 escaped, 1 not defeated, 0 defeated.
+
+#### 8.6.4 Retail census (bsc.dat + boot_data.dat; `ffd.bsc.census`)
+
+* **Death hooks (bank-0 hook 3): 16 of the 645 distinct monster records**, all ending with `END_ACTION` (so all die afterwards): death-throes attacks — Avenger (Quake on all), Skull Warrior / Skull Knight (60 %: Cursed Gaze on a random member), Behemoth (Comet), Lufenian Soul (30 %: Brain Crush on the last attacker), Grand Mummy (50 %: Curse on the last attacker), King Behemoth (Meteor unless no party target); linked kills — the four Tobikage (one dies → the others are killed via `param[hp] = 0` + result bits 0/10 and the closing `APPLY`, reward pools set to 48 000 EXP / 30 AP, then a parting blow), Hell Minion ("B-Butch…": kills itself and makes Butch flee with result bit18); transformations / events — Asmodai (model swap), Elder (Esuna on the party, then **revives every dead monster with magic 388** and turns into another model, then hides), Gehenna and Priest (dialogue). No retail death script ends with `END` (0x00) — "the engine supports surviving a death hook, the shipped game never does".
+* **Other hooks:** counter hook 1 in 285 records, init hook 0 in 92, confused hook 2 in **one** (Big Eye: casts Death on a random party member while confused).
+* **No-death byte** (flag 0x8000): 86 sites (54 set, 32 clear) in boss scripts (Watchbeast, Baugauven, Asmodai, Skull Eater, Styx, Hecatoncheir, …) — invulnerable phases.
+* **Result bit16 "cut down"** (flag 0x2010): Odin (magic 56), Iai (185), Zantetsusen (442) and Nil's script — the Zantetsuken death (action 0x1b).
+* **Result bit18 "fled"** (flag 0x2012): 23 monster scripts — Sprinter, Cactuar / Cactuar King / Super Cactuar, Gilbird, Magic Pot, Cid, Mover, Ostrich, Snake, Vata, Cocytus, Niiyama … Fleeing is a KO without rewards.
+* **Boss class +0xa4** (monster flags byte, body[27] & 6): bit1 on 104 monsters (mini-bosses: Captain, Chimera, Behemoth …), bit2 on 92 (story bosses and summons: Watchbeast, Asmodai, Titan, Shiva, Odin, Bahamut …), both on Antlion / Earth Eater. Bit2 selects the boss disintegration (0x19). Either bit makes act-bit13 attacks (Vacuum Wave, Malediction, Dark Judgment) miss and every spell without target flag bit3 miss (retail: Mini, Toad, Teleport, Tornado, Bite, Wave Cannon, Achilles Strike, Absorb Magic, Siren Song, Great Gale, Shuriken).
+* **Revival data:** Raise (9), Araise (24, special 1), Phoenix Down (304), Regenerate (332) / 333 / 388 (mask 0xffff, special 3 = HP 9999 + MP 999: "restore everything"); 388 is cast by 20 monster-script sites (Hell Minion, Skull Eater, Bikke, Zombie Cap'n, Tobikage, Kobayashi, Tetsuya, Elgo, Nil, Soul Eater, Elder).
+* **Self-destruct:** magic special 10 appears once (323 Self-Destruct): no rewards (act bit19), immediate battle-end check.
+
+
+#### 8.6.5 Status lifecycle in one place (what an implementation must reproduce)
+
+| step | status word (+0xb4: Poison … Curse) | timed statuses (k 0–17) |
+|---|---|---|
+| **land** | queued by `CalcAddStatus` (§7.5, **ARM**): nothing while the target has state bit16 (status lock); monsters never get Float (bit13 masked); minus the immunity mask +0x94; spells land when **IsMagicHit** hits (no second roll; status mode 3 picks one random bit), weapon / monster on-hit status needs `Rand(99) < chance` and a living, non-boss-class target (§6.5); result 0x81 on success, 2 on failure | queued by SetMagicDamage / `CalcMagicStatus` (**ARM**): skipped if timed immunity +0x98 bit k; time **halved with ≥ 2 live targets** except Doom; ATB reset lands iff `Rand(100) ≤ t`; Float never on monsters or status-immune-bit13 actors |
+| **apply** | at the apply step, `AddStatus` (**ARM**): Stone on a monster = HP 0 (death), on a party member = ClsDeadChrStatus + ClearCommand + Stone bit (stays present, targetable only with Stone-allowing masks, counts as dead for CheckBattleEnd); KO = HP 0; Petrifying adds 5 to the count (Stone above 19); Mini / Toad **toggle**; Venom clears Poison; Poison / Venom (re)start the tick timer; Sleep / Paralysis (re)start timer and accumulator and ClearCommand; **Confuse / Berserk (re)set their turn counters** (8 ± 1 / 8, +1 when self-inflicted), ClsChrGuard, ClearCommand and — if the actor was queued — an immediate auto command (§8.7); Silence / Toad stop a song and Runic | `SetMagicStatus` with the queued time (**ARM**, §2.5): factor statuses overwrite the factor and replace the timer (a weaker re-cast does not shorten a stronger one — §2.5 table); Stop keeps `max(old, T)`; Doom keeps a lower running count; Image count = min(2, t) |
+| **run** | §8.5 per pass (poison, sleep / paralysis rolls, petrification) and per own turn (Confuse, Berserk) | §8.5 per pass |
+| **end** | `ClsStatus` (**ARM**) with the removal mask: Stone removal also clears Petrifying; Sleep / Paralysis removal clears their timers and ClearCommand; Confuse / Berserk removal ClearCommand; Mini / Toad removal flags the model change; **KO removal = revival** (§8.6.2); physical HP damage removes Confuse and Sleep | expiry (§8.5) or removal by a dispel-type spell (magic special 4: timers and factors reset, state & 0xffffff43, Berserk cleared) |
+| **KO** | ClsDeadChrStatus: all cleared except Mini / Toad on party members, Stone, KO, bit15+ | all cleared (state & 0x430000) |
+| **revival** | nothing restored (ClsDeadChrStatus runs again) | only the auto statuses (+0x9c, re-applied with t = 10 — also every pass, after every apply step and at KO) |
+
+**Party vs monster** (all **ARM**): Float never lands on monsters; Stone kills a monster but only disables a party member; KO keeps Mini / Toad only on the party; revival HP (monsters full); Sap on a monster marks result bit17 (drained death action); a confused monster with a confused hook runs that script instead of the auto-attack; monsters never reach the command menu, so `CheckPlayerAutoCommand` only re-plans them when a status lands while they are queued. **Untargetable actors** (off-field: state bits 10/17, a Jump in the air) are skipped by SetTarget and by the status ticks' "living, on-field" test, but still count for CheckBattleEnd.
+
+### 8.7 Automatic actions: Confuse, Berserk, AI-controlled guests (**ARM**, 2026-09-22, toolkit 0.10.0)
+
+Models: `ffd/battle/auto.py` (`check_player_auto_command`, `check_enemy_auto_action`, `set_command`, `set_atk_target_buf`, `create_target_id_list`, `enemy_cursor_key`, `set_random_target`) and `scheduler.start_battle_script` / `set_start_action`. Oracle cases `autoplayer`, `autoenemy`, `setcmd`, `tgtbuf`, `tgtlist`, `startscript`, `startaction` and `schedauto` (a whole scheduler pass with CheckPlayerAutoCommand, CheckEnemyAutoAction, SetCommand, SetStartAction, CheckBattleEnd and the status ticks all executed natively) — 1 500/1 500 each; model coverage 99 % of `auto.py` (unexecuted: float saturation in the cursor key); mutation-tested with boundary-value generators (§12).
+
+**The "unknown auto-action codes" are target modes.** The values written to +0x490 (queued command) / +0x434 (current action) — 2, 4, 5, 6 — are not action kinds: +0x434 is an int[4] of *target modes per pass* (indexed by the pass counter +0x41c), consumed by `SetAtkTarget(a) = SetAtkTargetBuf(+0x434[pass], a, +0x448[pass], mask 0)`. The action itself is always the ordinary attack: command 1 (Attack) for party members, play action 1 (attack) for monsters. The old reading "kind" (0.9.8 §8.5 / §13) is withdrawn (contradictions.md).
+
+#### 8.7.1 Party members — `CheckPlayerAutoCommand` (fx:67767)
+
+Called when a member's ATB fills (BattleScaduleMain, instead of opening the menu) and by AddStatus when Confuse/Berserk lands on an actor that was already waiting (result bits 19–21):
+
+```
+neither Berserk (status bit9) nor Confuse (bit10)
+    → return StartBattleScript(0, a, 4, a.script_id)       the member's own AI (guests); −1 → 0 → menu
+menu open for this member (BC+0x6e20 == a) → EndBattleMenu
+queued target +0x4a0 = self
+Confuse:           Rand(9999) ≤ 6999 → mode 2  (70 %: a random PARTY member — itself included)
+                   else           → mode 6  (30 %: a random monster)
+Berserk only:      mode 4, queued target +0x4a0 = null  (no draw)
+Berserk + Confuse: as Confuse; if the roll gave 6, the first command in the member's list
+                   (+0x2b4, −1-terminated) whose default action (+0x26) is 1 is looked up and,
+                   if its target class (+0x1c) has bit3, mode 5 (every monster)
++0x490 = mode, +0x478 = 1 (one pass), SetCommand(a, 1)                        → return 1
+```
+
+`SetCommand` (fx:67827, **ARM** `setcmd`) is the same routine the menu uses: result bit19 off; KO/Stone → stop; +0x474 = command; charge = base·command+0x10/100 where base = the actor's turn (CalcMyTimer) — or `time_unit·16` (command flags +0x12 bit1) or the cast time of the queued spells (bit2: the largest `turn·magic+0x1c/100`, at least 125 % of their mean with several spells); **while Berserk or Confused the charge is at least base/4** — so the auto-attack, which the menu Attack does at once (Attack's +0x10 is 0 %), waits a quarter turn on the charge bar; party members × (100 − MEMBER_STATUS+0x14c) % (clamped); +0x414 = charge, +0x410 = 0, +0x13c = command+0x14 (the next ATB delay %), result bit20 (charging); stances end (state bits 24/25, bit20 unless the new command is Defend (3), song bit21 with +0x638/+0x500 and ClsWaitEffect, bit23, act bit8 parry, state bit28, act bit20); command+0x16 ≠ 0 → wait pose; an able actor with no charge joins the command queue at once (bit20 → bit21). When the member's turn is popped, BattleScaduleMain copies +0x490.. → +0x434.. and starts action 10 (the command) — from there it is a normal Attack (ChrActionStart / ChrActionAttack, §6): **weapon, both hands, row, Mini/Toad, Berserk ×1.5, criticals, on-hit status are all the manual Attack's**; the only differences are the target mode and the extra charge. Retail: Attack (1) has target class 0x85; command 49 "Attack" 0x88 (bit3) and 43 "Debug Attack" 0x8f are the variants that turn a berserk-and-confused member's monster roll into an all-monster attack.
+
+**Targets.** Mode 2 draws from party slots 0..party_count−1 with `SetRandomTarget(0, 0)` — the confused member **can hit itself**; mode 6 draws from the living monsters (front row weight 3, back row 2, decoys first, §5). Mode 4 without a chosen monster: for a party attacker the **first monster in cursor order** — the drawn, living monsters of slots 5–12 sorted by `CreateTargetIDList`'s key descending (left edge `x − w/2` in bits 20+, bottom `y + h/2` in bits 8+, `8 − (slot−5)` in the low byte; x, y = BTLACT +0x63c/+0x640, w, h = the model's size floats) — i.e. the right-most monster on screen, ties to the lower one, then to the lower slot; **a Berserk member always attacks the same monster** (the one the target cursor starts on) and only falls back to a random monster when no monster is drawn. The cursor pick bypasses SetTarget's checks (off-field / Stone rules) — only KO/Stone monsters are excluded by the list itself.
+
+**What ends it.** Confuse: its own-turn counter +0x238 (8 ± 1, or 9 ± 1 when self-inflicted, set by AddStatus; −1 per InitATBWait, i.e. per own turn), which on expiry starts action 0x10 (walk back) if the actor is idle and alive; a physical hit that shows HP damage (SetNormalPhysicAttack: result bit4 and Confuse or Sleep → remove 0xc00); KO/Stone (ClsDeadChrStatus); a status-removal spell or item with mask bit10 (retail: Basuna, Esuna, Esunaga, Unicorn, Chakra, Heal Waltz, Full Cure, Remedy, Regenerate, 333, 388). Berserk: +0x23c (8, 9 self-inflicted) per own turn — no walk-back; KO/Stone; removal with mask bit9 (the same list **plus Dispel**, which also clears bit9 through magic special 4); physical hits do **not** end Berserk. Both: AddStatus applying Confuse/Berserk calls ClsChrGuard and ClearCommand (the queued command is lost) and re-plans at once (CheckPlayerAutoCommand) when the actor was waiting in a queue.
+
+**Haste/Slow/ATB.** Nothing special: the gauge runs at the actor's speed factor; the counters run per own turn, so a hasted confused member recovers sooner in real time. **Command sealing** does not apply: the auto path never consults the menu's enabled table — it always issues command 1; the only gate left is ChrActionStart's block mask (command +0x18: for Attack 0x18c0 = Stone, KO, Sleep, Paralysis), so Silence, Toad or a sealed Attack slot never stop an automatic attack (MEDIUM: ChrActionStart is decompile-read). Mini/Toad members still attack (their physical damage rules apply).
+
+#### 8.7.2 Monsters — `CheckEnemyAutoAction` (fx:68705)
+
+Called when a monster's turn is popped from the command queue:
+
+```
+Berserk (bit9):  play action BC+0x81c4 = 1; mode 2 (random party member), except
+                 Berserk + Confuse with Rand(9999) ≤ 6999 → mode 6 (a random fellow monster)
+Confuse only:    a bank-0 hook 2 ("confused" hook) exists → return 0
+                 else play action 1; Rand(9999) ≤ 6999 → mode 6 (70 %: a fellow monster), else 2
+neither:         return 0
++0x434 = mode, chosen +0x448 = null, pass +0x41c = 0, passes +0x420 = 1        → return 1
+```
+
+1 → BattleScaduleMain starts action 0x12 (EneActionStart → SetPlayAction(a, BC+0x81c4 = 1) → the physical attack with the monster's own stats); 0 → `StartBattleScript(0, a, 4, id)`, which for a **Confused** actor enters **hook 2 instead of the turn body** (and then does not count a turn in +0x19c). Retail: exactly one monster has a confused hook (Big Eye: `TARGET random_party; ACTION magic 44 Death`); every other confused monster uses the 70/30 auto-attack. Both sides are "mostly self-destructive": a confused party member attacks its own side 70 % of the time, and so does a confused monster (mode 6 = monsters); Berserk + Confuse keeps the 70/30 split on both sides; a berserk monster attacks a *random* party member, while a berserk party member always attacks the *front* monster.
+
+AddStatus also runs CheckPlayerAutoCommand on a monster that was waiting in a queue when Confuse/Berserk landed: it gets a player-style `SetCommand(a, 1)` (a quarter-turn charge, target mode in +0x490 that monsters never read) and is re-queued; its turn then goes through CheckEnemyAutoAction as above.
+
+#### 8.7.3 Retail census
+
+* Confuse sources (magic status mode 1, mask bit10): Confuse (11), Headbutt, Whack, Entice, Bite, Temptation, Slap, Brain Crush; monster on-hit Confuse: Evil Bat, Skull Eater ×2, Gilbird, Soul Eater ×2. Berserk sources: Berserk (16), Brain Crush (479). No monster inflicts Berserk on hit.
+* Immunities (monster +0x30): 330 of 645 monsters immune to Confuse, 284 to Berserk.
+* Cures listed above; Dispel is the only Berserk-only cure.
+
+### 8.8 The frame driver: actions and scripts in flight (**ARM**)
+
+`BattleScadule` (fx:64106, **ARM** `scadule`) once per frame:
+
+1. `DamageActionExec` returns 1 (numbers on screen) → stop.
+2. apply request BC+0x7db4 → `ReflectionDamage`; 1 (a death / revival / stone action started) → stop.
+3. anything in flight (inlined `CheckActionWait`, **ARM** `actwait`) → `ChrActionExec`, else `BattleScriptExec`; then BC+0x7df0 bit16 off and, if bit17 (Self-Destruct, magic special 10), bits 16/17 off and `CheckBattleEnd`. Stop.
+4. otherwise BC+0x7dec bit14 (roster changed) off and the phase runs: 0 the start message (Preemptive strike! 0x109 / Sneak attack! 0x10a / Back attack! 0x10b), BC+0x7df4 |= 0x100, the message timer BC+0x7d70 = max(1, msg_unit·40/16) if unset → phase 1; 1 SetChrWaitAnim for every present actor → phase 2; 2 `BattleScaduleMain` (§8.5); 3 Win; 4 Lose; 5 Escape; 6 End; 7 Teleport.
+
+**Sequence numbers** (BC+0x8130). `SetStartAction` (**ARM**) and `SetPlayAction` (nested action) give every action record (+0x508+0x20·depth: id, **+0x50c sequence**, step +0x510 …) and `StartBattleScript` (**ARM**) every frame (BC+0x81cc+0x2c·i: bank, requested mode, **+8 sequence**, owner / selected / attacker slots, pc, 0xff, −1, −1) the value `++BC+0x8130`. "In flight" = any pending actor's top record or any frame (0..BC+0x81c0) with a sequence ≥ 0; CheckActionWait then lowers BC+0x8130 to the highest live number. `BattleScriptExec` steps its top frame only while `BC+0x8130 ≤` that frame's number — so the newest thing started always runs first and an interrupted action or script resumes when the newer one ends (a counter started during an action, a script started by a hit, a death script). This is the whole arbitration; there is no separate "action queue" besides the ready queue of §8.5.
+
+**StartBattleScript(bank, a, mode, id)**: refused (0) when 31 frames are open or id = −1; modes 4 (the turn) and 100 (formation monitor) enter at the record body (+8) — **a Confused actor's mode 4 enters hook 2 instead** — and bank 0 mode 4 counts a turn (+0x19c); other modes enter at record + 2·mode + hook[mode] and fail when that hook is negative; the frame stores the *requested* mode, BC+0x81c8 = 0, actor +0x174 = −1.
+
+**SetStartAction(a, id, quiet)**: BC+0x7df4 bit3; the actor enters the pending table (its old entry, else the first free one; nothing when all 13 are taken); action 10 with equipment flag 0x8000 → break-damage-limit bit; **the action stack is reset to depth 0**; acting byte 1; SetChrStatusNoDisp unless `quiet`. Action ids (ChrActionExec): 1 attack, 2 magic, 10 command, 0xb magic use, 0xc magic effect, 0xd protect, 0xe Libra, 0x10 walk back, 0x11 end, 0x12 monster action, 0x15 transform, 0x16 monster return, 0x17 drained, 0x18 death, 0x19 boss death, 0x1a rewards + hide, 0x1b cut down, 0x1d swap, 0x20 self-destruct, 0x21 chain explosion.
 
 ---
 
@@ -501,6 +702,15 @@ Auto statuses (+0x9c) are re-applied with t = 10 on every pass (before the timer
 * Timed status time is halved (toward 0) with ≥ 2 targets.
 * Regen and poison ticks *set* the pending HP (poison wins in a shared pass); a status tick consumes the scheduler pass; the command-queue pop does not test `present` (§8.5).
 * `CalcNormalMagicAttackDmg` returns `+(HP − 1)` (a heal) for a leave-1-HP attacker; `SetActionMagicAttack` damages the original target of a reflected pair (§7.7).
+* KO removal does not clear the KO bit — ClsStatus adds the revival HP and ReturnBtlCharacter clears the bit; **monsters always revive at full HP**, party members at 1/16…2/16 (§8.6.2).
+* A monster with a death hook or the no-death byte lives on at HP ≤ 0 (no KO bit) and keeps the battle going (§8.6).
+* ReflectionDamage restores the sequence counter BC+0x8130 it saved, so death/revival actions started during the apply step share numbers with the next action (§8.6.1).
+* ResetAction with no action (depth −1) wipes +0x4e8..+0x507, including the last-attacker pointer (§8.6.1).
+* ReflectionDamage zeroes `+0xec + 4·slot` of actor `slot` (the queued time of timed status *slot*): an index mix-up in the original (§8.6.1).
+* Target mode 10 "random" draws monsters only; mode 8 takes party slots 0–4 regardless of the party size (§5).
+* A confused party member can pick itself; a Berserk party member always attacks the front monster in cursor order; Confuse/Berserk force at least a quarter-turn charge on the Attack command (§8.7).
+* The rare-drop re-check in AddEnemyDropData can never fail (its subtraction mirrors the weight it added) — dead code in the original.
+* `CheckBattleEnd` tests the party first: a simultaneous wipe-out is a defeat (§8.6.3).
 
 ---
 
@@ -565,17 +775,22 @@ SetBtlPlayerAbility(actor) ─► BTLACT +0x2b0 count · +0x2b4 int[64] command 
 6. The scheduler pass and every periodic status per §8.5 (`ffd/battle/scheduler.py`, `status.py`; vectors `sched`, `startatb`, `basetimer`, `queue`, `csint`, `msint`, `atbwait`, `clsdead`). Count time in passes, not frames or seconds; derive `time_unit` from the battle-speed table.
 7. Battle-script `ATTACK` per §7.7 (`ffd/battle/script_attack.py`; vectors `atkstat`, `tnphys`, `tnmagic`, `tacast`, `nmdmg`, `nmswing`, `bscatk`) — the VM side is `battle_scripts.md` §12.
 8. Command menu / Memorandom / Recollect per §10 (`ffd/battle/commands.py`; vectors in `tests/fixtures/command_oracle_vectors.json`, replayed by `ffd.battle.vectors.replay_game`).
-9. Port the functions of `ffd/battle/physical.py`, `magic.py`, `status.py`, `script_attack.py`, `scheduler.py` literally; replay `tests/fixtures/battle_oracle_vectors.json` (`ffd.battle.vectors.replay` shows how each record is interpreted: `state` = inputs, `args` = call, `expect` = return value, RNG draws used, BattleClass fields, out-of-scope call sequence ("hooks") and the **changed** bytes of every actor).
+9. KO, death scripts, revival and the battle result per §8.6 (`ffd/battle/death.py`; vectors `dmgexec`, `reflect`, `dead`, `revive`, `btlend`, `endtype`, `deadscript`, `endaction`, `clrcmd`, `resetact`, `guard`, `dropdata`, `dropitem`): keep the monster alive at HP ≤ 0 while its death script runs; never treat HP ≤ 0 as dead outside DeadBtlCharacter; revival goes through ClsStatus + ReturnBtlCharacter; the result is decided only by CheckBattleEnd on a scheduler pass (or right after Self-Destruct).
+10. Automatic actions per §8.7 (`ffd/battle/auto.py`; vectors `autoplayer`, `autoenemy`, `setcmd`, `tgtbuf`, `tgtlist`, `schedauto`): implement +0x434/+0x490 as target modes feeding SetAtkTargetBuf; the auto action is the ordinary Attack / monster attack.
+11. The frame driver per §8.8 (`scheduler.battle_scadule`, `check_action_wait`, `start_battle_script`, `set_start_action`; vectors `scadule`, `actwait`, `startscript`, `startaction`): one sequence counter arbitrates actions and script frames — the newest runs.
+12. Port the functions of `ffd/battle/physical.py`, `magic.py`, `status.py`, `script_attack.py`, `scheduler.py`, `death.py`, `auto.py` literally; replay `tests/fixtures/battle_oracle_vectors.json` (`ffd.battle.vectors.replay` shows how each record is interpreted: `state` = inputs, `args` = call, `expect` = return value, RNG draws used, BattleClass fields, out-of-scope call sequence ("hooks") and the **changed** bytes of every actor).
 
 ## 12. Verification
 
-`python tools/command_oracle.py diff --n 1500` (§10: 10 routine families, byte-exact; mutation-tested; model coverage 90 % — the unexecuted lines are the retail `from_def` constructors and the decompile-only `memory_edit_step`) · `python tools/battle_oracle.py diff --n 3000` (47 routine families incl. the end-to-end `bscatk` and the whole scheduler pass `sched`, all byte-exact at 3 000 cases each; mutation-tested for the §7.7 glue; coverage of the models ≥ 99 % of statements — the only unexecuted lines are unreachable) · `corpus-attack --bsc bsc.dat --boot boot_data.dat` (every retail ATTACK instruction) · `corpus-status --boot boot_data.dat` (status ticks and the scheduler on every retail monster) · `probe-loaders` · `export-vectors`. The Python models were then used on retail data only for corroboration (§1, §2.3–2.5, §7.6; `tests/test_battle.py` retail tier).
+`python tools/command_oracle.py diff --n 1500` (§10: 10 routine families, byte-exact; mutation-tested; model coverage 90 % — the unexecuted lines are the retail `from_def` constructors and the decompile-only `memory_edit_step`) · `python tools/battle_oracle.py diff --n 3000` (65 routine families incl. the end-to-end `bscatk`, the whole scheduler pass `sched` / `schedauto`, the frame driver `scadule` and the KO / revival / automatic-action chains, all byte-exact — 3 000 cases each for the 0.9.x families, 1 500 for the 0.10.0 ones; coverage of the models ≥ 99 % of statements — the only unexecuted lines are unreachable: float saturation in the cursor key, the rare-drop re-check) · `python tools/mutation_check.py` (0.10.0): `death.py` 632 single-point mutants, `auto.py` 454, the new `scheduler.py` functions 164 — after the generators were given boundary values (RNG draws at 6999/7000 and at the drop threshold, equal cursor keys, hook value 0, the reward caps, a full pending table, 32 script frames) every surviving mutant was inspected and is equivalent (clear-a-bit-if-set written with `|`, loops over slot 13 that does not exist, mask bit0 that SetTarget ignores, side 1 ≡ 2, the unreachable rare-drop branch) except three RNG / arithmetic boundaries that the random corpus rarely hits (SetCommand charge = 1, the rare/common split at r = 1, the drop threshold's /100) · `corpus-attack --bsc bsc.dat --boot boot_data.dat` (every retail ATTACK instruction) · `corpus-status --boot boot_data.dat` (status ticks and the scheduler on every retail monster) · `probe-loaders` · `export-vectors`. The Python models were then used on retail data only for corroboration (§1, §2.3–2.5, §7.6; `tests/test_battle.py` retail tier).
 
 ## 13. Open
 
-* ~~Exact ATB/scheduler, poison/regen/sap ticks, doom countdown, sleep/paralysis wear-off~~ — resolved in §8.5 (ARM). Residue: the battle-speed setting's default / menu mapping (GameClass+0x1a150); the frame rate (passes are counted, not seconds); the auto-action kinds chosen for confused / berserk actors (+0x434 / +0x490 values 2, 4, 5, 6 — decompile only); DamageActionExec's display branch and DeadBtlCharacter (decompile, MEDIUM).
-* Status bit15, timed bits 14/15, state bits 10/11/20/23/24/28 names; act bit26; result bit31 writer.
-* ~~`CalcNormalMagicAttackDmg` (BSC ATTACK sub-ops 1/2)~~ — resolved in §7.7. `CalcBattleFieldParam` (song-type side tables), Fusion (`CheckInvokeFusion`), steal (`CalcSteal`), `DeadBtlCharacter` / `ReturnBtlCharacter` internals.
+* ~~Exact ATB/scheduler, poison/regen/sap ticks, doom countdown, sleep/paralysis wear-off~~ — resolved in §8.5 (ARM). Residue: the battle-speed setting's default / menu mapping (GameClass+0x1a150); the frame rate (passes are counted, not seconds). ~~The auto-action kinds (+0x434 / +0x490 = 2, 4, 5, 6)~~ — target modes, §8.7 (ARM). ~~DamageActionExec, DeadBtlCharacter~~ — §8.6 (ARM; DamageActionExec's number/effect display is UI and was run with the effect players stubbed).
+* The action bodies after the start (ChrActionStart / ChrActionAttack / EneActionStart / EneActionDead / EneActionBossDead / EneActionSwap / the explosions) are decompile-read (sequence MEDIUM); every damage / status / target routine they call is ARM-verified.
+* The encounter-start roll for preemptive / sneak / back attack (InitBtlStatus: `Rand(256)` against `max(225, 239 + (party level − enemy level)/4)`, member +0x158 / +0x15c cancel chances) is read from the decompile only.
+* Status bit15, timed bits 14/15, state bits 10/11/20/23/24/28 names; act bit26. ~~result bit31 writer~~ — none natively; BSC flag 0x201F only (unused in retail).
+* ~~`CalcNormalMagicAttackDmg` (BSC ATTACK sub-ops 1/2)~~ — resolved in §7.7. `CalcBattleFieldParam` (song-type side tables), Fusion (`CheckInvokeFusion`), steal (`CalcSteal`). ~~`DeadBtlCharacter` / `ReturnBtlCharacter` internals~~ — §8.6 (ARM).
 * The target class numbers used by the command record (+0x1c) vs `SetAtkTargetBuf` classes (the menu maps them).
 * ~~Memorandom trigger~~ — resolved in §10.3 (command flags bit10, retail command 34).
-* §10 residue: a writer of member +0xac (command-slot disable mask; only zeroed); the exact Memory-screen press rules (inline in `MenuClass::ItemFunc`, decompile only); ClearCommand's act mask (decompile only); where item 440 (Secret Memory) is obtained; what the bytes at BTLACT +0x48c.. are.
+* §10 residue: a writer of member +0xac (command-slot disable mask; only zeroed); the exact Memory-screen press rules (inline in `MenuClass::ItemFunc`, decompile only); ~~ClearCommand's act mask~~ (ARM `clrcmd`: act &= 0x81f8071f, §8.6.1); where item 440 (Secret Memory) is obtained; what the bytes at BTLACT +0x48c.. are.

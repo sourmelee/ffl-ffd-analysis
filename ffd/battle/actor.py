@@ -133,7 +133,7 @@ BTLACT_CATALOG = [
     ('timed_immune',     0x098, 'i32', 'HIGH', 'blocks timed-status bits (SetMagicStatus); party 0; enemy body[38..41]'),
     ('auto_timed',       0x09c, 'i32', 'HIGH', 'timed statuses applied at battle start; enemy body[42..45]'),
     ('row',              0x0a0, 'i32', 'MED',  '1 = back row (halves physical, IsAtkRangeBack)'),
-    ('enemy_flags',      0x0a4, 'i32', 'MED',  'enemy body[27] & 6: airborne-type flags (ground attacks miss)'),
+    ('enemy_flags',      0x0a4, 'i32', 'HIGH', 'boss class, enemy body[27] & 6: bit1 mini-boss, bit2 boss (boss death action); act-bit13 attacks and spells without target flag bit3 miss'),
     ('dmg_rate',         0x0a8, 'i32', 'HIGH', 'final % on every damage this actor deals (CalcRevisionDmg)'),
     ('elem_override',    0x0ac, 'i32', 'MED',  'action element override'),
     ('race_override',    0x0b0, 'i32', 'MED',  'action race-killer override'),
@@ -259,6 +259,16 @@ class Btlact(ByteStruct):
         super().__init__(data)
         object.__setattr__(self, 'member', member)
         object.__setattr__(self, 'hit_by', None)     # +0x4f0: actor that last hit this one
+        object.__setattr__(self, 'obj_visible', None)  # (*(+0x648))+0x8e: model drawn; None = no object
+        object.__setattr__(self, 'obj_size', None)     # (*(+0x648))+0x64/+0x68 floats (w, h): cursor order
+
+    def ptr(self, bt, off):
+        """Actor pointer field (see PTR_SLOT): the model keeps slot + 1 (0 = null)."""
+        v = int.from_bytes(self.b[off:off + 8], 'little')
+        return bt.actors.get(v - 1) if 0 < v <= 13 else None
+
+    def set_ptr(self, off, x):
+        self.b[off:off + 8] = (0 if x is None else x.party_slot + 1).to_bytes(8, 'little')
 
     def timer(self, k):
         return self.i32(0x1b0 + 4 * k)
@@ -493,10 +503,30 @@ BCX = {
     'control_flags': (0x7dec, 4), 'wait_mode': (0x6e0d, 1), 'menu_busy': (0x7c4c, 1),
     'menu_depth': (0x6e18, 4), 'hooks_off': (0x8b8c, 1), 'formation_script': (0x8bc0, 4),
     'tick_count': (0x7dc0, 4), 'enemy_turns': (0x7e80, 4), 'cmd_head': (0x8058, 4),
-    'cmd_tail': (0x805c, 4), 'menu_tail': (0x7fec, 4),
+    'cmd_tail': (0x805c, 4), 'menu_tail': (0x7fec, 4), 'menu_head': (0x7fe8, 4),
+    'phase': (0x6dfc, 4), 'phase_step': (0x6e00, 4), 'phase_timer': (0x6e04, 4), 'phase_timer2': (0x6e08, 4), 'battle_menu_on': (0x6e0c, 1),
+    'enemy_count': (0x7e00, 4), 'exp_total': (0x7e04, 4), 'gil_total': (0x7e08, 4), 'ap_total': (0x7e0c, 4),
+    'pending_count': (0x8134, 4), 'drop_count': (0x7e2c, 4),
+    'script_display': (0x7db2, 1), 'dmg_wait_force': (0x6e7d, 1), 'hit_effect': (0x7db6, 1),
+    'script_top': (0x81c0, 4), 'seq': (0x8130, 4), 'msg_unit': (0x7de4, 4), 'msg_timer': (0x7d70, 4),
+    'play_action': (0x81c4, 4), 'target_mask': (0x7e98, 4), 'bsc_x81c8': (0x81c8, 4),
 }
+#: BTLACT fields holding BTLACT pointers; the model image stores slot + 1 there
+#: (0 = null) and the oracle translates: +0x448..+0x467 the current action's chosen
+#: target per pass, +0x4a0..+0x4bf the queued command's, +0x618 the BSC action target.
+PTR_SLOT = (0x448, 0x450, 0x458, 0x460, 0x4a0, 0x4a8, 0x4b0, 0x4b8, 0x618)
 #: GameClass scalars carried the same way (name -> (offset, size)).
-GCX = {'cfg_active': (0x1a14c, 4)}
+GCX = {'cfg_active': (0x1a14c, 4), 'exp_rate': (0x169d4, 4), 'gil_rate': (0x169d8, 4), 'ap_rate': (0x169dc, 4)}
+
+
+def call(bt, name, fn, *args):
+    """Run the model of ``name`` when the case executes it natively (``bt.native``),
+    otherwise record it as an out-of-scope hook (and return 0, like the oracle stub)."""
+    if name in bt.native:
+        r = fn(*args)
+        return 0 if r is None else r
+    bt.hook(name)
+    return 0
 
 
 class Battle:
@@ -536,7 +566,10 @@ class Battle:
         self.apply_flag = 0                                  # BC+0x7db5 (u8)
         self.script_hold = 0                                 # BC+0x6e7c (u8): script owns the apply step
         self.bg_dirty = 0                                    # BC+0x20 (u8)
-        self.start_flags = 0                                 # BC+0x7de8: bit0 preemptive, bit1 back attack
+        self.script_display = 0                              # BC+0x7db2 (u8): BSC F7; cleared by DamageActionExec
+        self.dmg_wait_force = 0                              # BC+0x6e7d (u8): one-shot "wait for the numbers"
+        self.hit_effect = 0                                  # BC+0x7db6 (u8): a hit effect was started
+        self.start_flags = 0                                 # BC+0x7de8: bit0 preemptive, bit1 sneak attack, bit2 back attack
         # scheduler (BattleScaduleMain)
         self.control_flags = 0                               # BC+0x7dec (bank-5 battle control bits)
         self.wait_mode = 0                                   # BC+0x6e0d (u8): wait-mode ATB
@@ -553,6 +586,39 @@ class Battle:
         self.cmd_tail = 0                                    # BC+0x805c
         self.menu_queue = [None] * 13                        # BC+0x7ff0[13]: players waiting for a command
         self.menu_tail = 0                                   # BC+0x7fec
+        self.menu_head = 0                                   # BC+0x7fe8
+        # death / result bookkeeping
+        self.phase = 0                                       # BC+0x6dfc: 2 main, 3 win, 4 lose, 5 escape, 6 end
+        self.phase_step = 0                                  # BC+0x6e00
+        self.phase_timer = 0                                 # BC+0x6e04
+        self.phase_timer2 = 0                                # BC+0x6e08
+        self.battle_menu_on = 0                              # BC+0x6e0c (u8)
+        self.enemy_count = 0                                 # BC+0x7e00: living enemies
+        self.exp_total = 0                                   # BC+0x7e04
+        self.gil_total = 0                                   # BC+0x7e08
+        self.ap_total = 0                                    # BC+0x7e0c
+        self.party_bonus = [0] * 5                           # BC+0x7e18.. (member +0x164,+0x160,+0x168,+0x16c,+0x170)
+        self.drop_count = 0                                  # BC+0x7e2c: distinct items dropped
+        self.drop_items = [0] * 10                           # BC+0x7e30[10]
+        self.drop_nums = [0] * 10                            # BC+0x7e58[10]
+        self.pending = [-1] * 13                             # BC+0x8138[13]: slots with an action in flight
+        self.pending_count = 0                               # BC+0x8134
+        self.script_top = 0                                  # BC+0x81c0: index of the running BSC frame (-1 = none)
+        self.frame_seq = [0] * 32                            # BC+0x81d4+0x2c*i: frame i's sequence number (32 frames)
+        self.seq = 0                                         # BC+0x8130: newest action/script sequence number
+        self.msg_unit = 0                                    # BC+0x7de4: message-speed unit (config GameClass+0x1a154)
+        self.msg_timer = 0                                   # BC+0x7d70: top-message timer (−1 = unset)
+        self.play_action = 0                                 # BC+0x81c4: play action of the next monster action
+        self.target_mask = 0                                 # BC+0x7e98: mask of the last SetAtkTargetBuf
+        self.menu_actor = None                               # BC+0x6e20: actor whose command menu is open
+        self.commands = {}                                   # id -> Command (GameClass::GetCommandAbilityData)
+        self.bsc_offsets = {}                                # script id -> bank-0 record offset in bsc.dat
+        self.bsc_x81c8 = 0                                   # BC+0x81c8 (zeroed when a frame is pushed)
+        self.exp_rate = 0                                    # GameClass+0x169d4 (%)
+        self.gil_rate = 0                                    # GameClass+0x169d8 (%)
+        self.ap_rate = 0                                     # GameClass+0x169dc (%)
+        self.bsc_hooks = {}                                  # script id -> (hook0..3) s16 (bank 0 record header)
+        self.native = frozenset()                            # routines executed by their model instead of a hook
         self.monsters = {}                                   # id -> Monster (GameClass::GetEnemyData)
         self.stolen_gil = 0                                  # BC+0x7e10 (ATTACK sub 5)
         self.stolen_item = 0                                 # BC+0x7e14
@@ -568,6 +634,10 @@ class Battle:
     @break_limit.setter
     def break_limit(self, v):
         self.flags_7df0 = (self.flags_7df0 | 0x10000) if v else (self.flags_7df0 & ~0x10000)
+
+    def command(self, cid):
+        from .commands import Command
+        return self.commands.get(cid) or Command()
 
     def item(self, iid):
         if not 0 <= iid < 0x280:

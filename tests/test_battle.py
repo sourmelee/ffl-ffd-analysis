@@ -34,6 +34,9 @@ from ffd.battle import script_attack as SA  # noqa: E402
 from ffd.battle import scheduler as SC  # noqa: E402
 from ffd.battle import status as ST  # noqa: E402
 from ffd.battle import vectors as V  # noqa: E402
+from ffd.battle import death as DE  # noqa: E402
+from ffd.battle import auto as AU  # noqa: E402
+from ffd.battle.commands import Command  # noqa: E402
 from ffd.battle.cint import cdiv, param_limit_adjust  # noqa: E402
 
 
@@ -170,7 +173,7 @@ class TestPhysicalHit(unittest.TestCase):
         t.status = 0x10                                       # mini: always hit
         self.assertTrue(P.is_physic_attack_hit(bt, a, t))
         t.status = 0x2000                                     # float
-        a.act = 1 << 14                                       # ground attack
+        a.act = 1 << 14                                       # misses Float
         self.assertFalse(P.is_physic_attack_hit(bt, a, t))
 
 
@@ -639,6 +642,241 @@ class TestStatusLifecycle(unittest.TestCase):
         self.assertEqual((p.status, e.status), (0x0030, 0x0000))   # stone/KO bits are set by the caller
         self.assertEqual(p.state, 0x430000)
 
+
+
+class TestDeathLifecycle(unittest.TestCase):
+    """KO, death scripts, revival and the battle-end decision — hand-worked from
+    battle_resolution.md §8.6 (every routine below runs as its model)."""
+
+    NATIVE = frozenset({'ClearCommand', 'ClsChrGuard', 'ClsDeadChrStatus', 'InitATBWait', 'ResetAction',
+                        'AddEnemyDropData', 'AddDropItem', 'DeadBtlCharacter', 'ReturnBtlCharacter',
+                        'ReflectionDamageOne', 'AddMenuQueue', 'AddCommandQueue', 'CheckBattleEnd',
+                        'DamageActionExec', 'ReflectionDamage'})
+
+    def _bt(self, *actors, rng=()):
+        bt = A.Battle(A.Rng(list(rng)))
+        bt.native = self.NATIVE
+        bt.time_unit, bt.atb_base = 100, 50
+        bt.exp_rate = bt.gil_rate = bt.ap_rate = 100
+        bt.party_count = sum(1 for x in actors if x.side == 0)
+        bt.actors = {x.party_slot: x for x in actors}
+        bt.enemy_count = sum(1 for x in actors if x.side == 1)
+        bt.phase = 2
+        return bt
+
+    def _monster(self, bt, x, exp=100, gil=40, ap=3):
+        m = A.Monster()
+        m.set32(0x10, exp)
+        m.set32(0x14, gil)
+        m.b[0x18] = ap
+        bt.monsters[7] = m
+        x.set32(0x10, 7)
+        x.set32(0x18, -1)                        # no battle script
+
+    def test_enemy_dies_and_pays(self):
+        p0, e = party(0, max_hp=100, hp=100, spd=50), enemy(5, max_hp=300, hp=0, spd=50)
+        bt = self._bt(p0, e)
+        self._monster(bt, e)
+        object.__setattr__(e, 'obj_visible', 1)
+        e.set32(0xbc, e.result | 0x200000)       # was waiting in the command queue
+        bt.cmd_queue[0], bt.cmd_tail = e, 1
+        DE.dead_btl_character(bt, e, True)
+        self.assertTrue(e.status & 0x80)
+        self.assertEqual((e.hp, bt.enemy_count, bt.control_flags & 0x4000), (0, 0, 0x4000))
+        self.assertEqual((bt.exp_total, bt.gil_total, bt.ap_total), (100, 40, 3))
+        self.assertEqual(bt.cmd_queue[0], None)  # ClearCommand took it out of the queue
+        self.assertEqual(e.result & 0x380000, 0)
+        self.assertIn('SetStartAction', [h[0] for h in bt.hooks])   # death animation (drawn)
+
+    def test_death_script_defers(self):
+        e = enemy(5, max_hp=300, hp=0)
+        bt = self._bt(party(0, hp=1), e)
+        self._monster(bt, e)
+        e.set32(0x18, 3)
+        bt.bsc_hooks = {3: (-1, -1, -1, 40)}     # bank-0 hook 3
+        DE.dead_btl_character(bt, e, True)
+        self.assertEqual((e.status & 0x80, e.result >> 28 & 1, bt.enemy_count), (0, 1, 1))
+        # the death script's END_ACTION: mode 3 -> DeadBtlCharacter(owner, False)
+        e.set32(0xc0, e.act | 0x200)
+        bt.script_top = 0
+        DE.end_action(bt, 0, 3, e)
+        self.assertEqual((e.status & 0x80, e.act >> 9 & 1, bt.enemy_count, bt.script_top), (0x80, 0, 0, -1))
+
+    def test_no_death_byte(self):
+        e = enemy(5, max_hp=300, hp=0)
+        e.b[0x62f] = 1
+        bt = self._bt(party(0, hp=1), e)
+        DE.dead_btl_character(bt, e, True)
+        self.assertEqual((e.status & 0x80, bt.enemy_count), (0, 1))
+
+    def test_ko_keeps_party_mini_but_not_enemy_mini(self):
+        p0, e = party(0, max_hp=100, hp=0, status=0x10 | 0x400 | 0x1), enemy(5, max_hp=100, hp=0, status=0x10)
+        bt = self._bt(p0, e)
+        self._monster(bt, e)
+        for x in (p0, e):
+            DE.dead_btl_character(bt, x, False)
+        self.assertEqual(p0.status & 0xffff, 0x90)   # Mini kept, Confuse / Poison gone, KO on
+        self.assertEqual(e.status & 0xffff, 0x80)
+
+    def test_battle_end(self):
+        def decide(pst, est):
+            p0, e = party(0, hp=1, status=pst), enemy(5, hp=1, status=est)
+            bt = self._bt(p0, e)
+            return DE.check_battle_end(bt), bt.phase, bt.control_flags & 0x300
+        self.assertEqual(decide(0, 0), (0, 2, 0))
+        self.assertEqual(decide(0x80, 0), (1, 4, 0x200))      # defeat
+        self.assertEqual(decide(0x40, 0), (1, 4, 0x200))      # all party Stone = defeat
+        self.assertEqual(decide(0x800, 0x80), (1, 3, 0x100))  # asleep party still wins
+        self.assertEqual(decide(0x80, 0x80), (1, 4, 0x200))   # both gone: the party is checked first
+        # an actor that is not present does not count; a hidden (off-field) one does
+        p0, p1, e = party(0, hp=1, status=0x80), party(1, hp=1), enemy(5, hp=1)
+        p1.present = 0
+        bt = self._bt(p0, p1, e)
+        self.assertEqual(DE.check_battle_end(bt), 1)
+
+    def _revive(self, t, rng, special=0):
+        t.status_remove = 0x80                   # a KO-removing spell (status mode 2, mask 0x80)
+        t.set32(0xbc, t.result | 0x41)
+        if special == 1:
+            t.hp_delta = 9999                    # Araise: magic special 1
+        bt = self._bt(t, *( [enemy(5, hp=1)] if t.side == 0 else [party(0, hp=1)] ), rng=rng)
+        bt.dmg_phase = 1
+        DE.damage_action_exec(bt)
+        self.assertTrue(t.result >> 10 & 1)
+        DE.reflection_damage(bt)
+        return t
+
+    def test_raise_party(self):
+        # ClsStatus revival: HP += max(Rand(maxHP/16) + maxHP/16, 1); ReturnBtlCharacter clears KO
+        t = self._revive(party(1, max_hp=1600, hp=0, status=0x80), [raw_for(37, 100)])
+        self.assertEqual((t.hp, t.status & 0x80), (137, 0))
+        self.assertEqual(t.state >> 29 & 1, 1)               # HP <= max/8
+
+    def test_araise_and_enemy_revival_are_full(self):
+        t = self._revive(party(1, max_hp=1600, hp=0, status=0x80), [raw_for(37, 100)], special=1)
+        self.assertEqual(t.hp, 1600)
+        e = enemy(5, max_hp=900, hp=0, status=0x80)
+        e.set32(0x18, -1)
+        t = self._revive(e, [])
+        self.assertEqual((t.hp, t.status & 0x80), (900, 0))  # monsters always come back at full HP
+
+    def test_commit_marks_counter_eligible(self):
+        t = party(1, max_hp=100, hp=100)
+        t.hp_delta = -30
+        t.set32(0xbc, 0x19)
+        bt = self._bt(t, enemy(5, hp=1))
+        bt.dmg_phase = 1
+        self.assertEqual(DE.damage_action_exec(bt), 0)
+        self.assertEqual((t.hp_delta, t.hp_delta_commit, t.result & 0x800fff), (0, -30, 0x800400))
+        bt.flags_7df0 = 1                         # a counterattack's damage: no new counter chance
+        t.hp_delta = -5
+        t.set32(0xbc, 0x19)
+        bt.dmg_phase = 1
+        DE.damage_action_exec(bt)
+        self.assertEqual(t.result & 0x800000, 0)
+
+    def test_lethal_hit_kills_through_the_pipeline(self):
+        e = enemy(5, max_hp=50, hp=20)
+        bt = self._bt(party(0, hp=1), e)
+        self._monster(bt, e)
+        e.hp_delta = -25
+        e.set32(0xbc, 0x19)
+        bt.dmg_phase = 1
+        DE.damage_action_exec(bt)
+        self.assertEqual(DE.reflection_damage(bt) & 1, 1)
+        self.assertEqual((e.hp, e.status & 0x80, bt.enemy_count), (0, 0x80, 0))
+        self.assertEqual(DE.check_battle_end(bt), 1)
+        self.assertEqual(bt.phase, 3)
+
+
+class TestAutoActions(unittest.TestCase):
+    """Confuse / Berserk automatic actions and targeting — battle_resolution.md §8.7."""
+
+    NATIVE = frozenset({'SetCommand', 'AddCommandQueue', 'AddMenuQueue'})
+
+    def _bt(self, *actors, rng=()):
+        bt = A.Battle(A.Rng(list(rng)))
+        bt.native = self.NATIVE
+        bt.time_unit, bt.atb_base = 100, 50
+        bt.party_count = sum(1 for x in actors if x.side == 0)
+        bt.actors = {x.party_slot: x for x in actors}
+        att = Command()
+        att.b[0x26], att.b[0x1c] = 1, 0x85       # "Attack": default action 1, charge 0 %
+        att.put(0x14, 100, 'i16')
+        bt.commands = {1: att}
+        return bt
+
+    def test_confused_player_roll(self):
+        for raw, mode in ((6999, 2), (7000, 6)):
+            a = party(0, status=0x400, spd=50)
+            bt = self._bt(a, enemy(5, hp=1), rng=[raw])
+            self.assertEqual(AU.check_player_auto_command(bt, a), 1)
+            self.assertEqual((a.i32(0x490), a.i32(0x474), a.i32(0x478)), (mode, 1, 1))
+            self.assertIs(a.ptr(bt, 0x4a0), a)
+            # Attack charges 0 % of a turn, but Confuse forces a quarter turn: (100*50/50 << 4) / 4
+            self.assertEqual((a.i32(0x414), a.result >> 20 & 1), (400, 1))
+
+    def test_berserk_player_targets_the_front_monster(self):
+        a = party(0, status=0x200, spd=50)
+        e5, e6 = enemy(5, hp=1), enemy(6, hp=1)
+        bt = self._bt(a, e5, e6)
+        self.assertEqual(AU.check_player_auto_command(bt, a), 1)
+        self.assertEqual((a.i32(0x490), a.ptr(bt, 0x4a0)), (4, None))
+        self.assertEqual(bt.rng.pos, 0)                       # no roll
+        for x, pos in ((e5, 40), (e6, 90)):                  # e6's left edge is further right
+            object.__setattr__(x, 'obj_visible', 1)
+            object.__setattr__(x, 'obj_size', (20.0, 20.0))
+            x.set32(0x63c, pos)
+        AU.set_atk_target_buf(bt, 4, a, None, 0)
+        self.assertEqual([x.party_slot for x in bt.targets], [6])
+
+    def test_berserk_confused_all_attack(self):
+        a = party(0, status=0x600, spd=50)
+        a.set32(0x2b4, 49)
+        a.set32(0x2b8, -1)
+        bt = self._bt(a, enemy(5, hp=1), rng=[7000])
+        allc = Command()
+        allc.b[0x26], allc.b[0x1c] = 1, 0x88     # an Attack whose target class has bit3
+        bt.commands[49] = allc
+        AU.check_player_auto_command(bt, a)
+        self.assertEqual(a.i32(0x490), 5)
+
+    def test_not_confused_uses_own_script(self):
+        a = party(0, spd=50)
+        bt = self._bt(a, enemy(5, hp=1))
+        self.assertEqual(AU.check_player_auto_command(bt, a), 0)
+        self.assertEqual([h[0] for h in bt.hooks], ['StartBattleScript'])
+
+    def test_enemy_auto_action(self):
+        e = enemy(5, status=0x200)
+        bt = self._bt(party(0, hp=1), e)
+        self.assertEqual(AU.check_enemy_auto_action(bt, e), 1)
+        self.assertEqual((e.i32(0x434), e.i32(0x420), bt.play_action, bt.rng.pos), (2, 1, 1, 0))
+        e = enemy(5, status=0x400)
+        e.set32(0x18, 9)
+        bt = self._bt(party(0, hp=1), e, rng=[100])
+        bt.bsc_hooks = {9: (-1, -1, 12, -1)}     # a "confused" hook: the script decides
+        self.assertEqual(AU.check_enemy_auto_action(bt, e), 0)
+        bt.bsc_hooks = {9: (-1, -1, -1, -1)}
+        self.assertEqual(AU.check_enemy_auto_action(bt, e), 1)
+        self.assertEqual(e.i32(0x434), 6)        # Rand <= 6999: a fellow monster
+
+    def test_confused_random_party_includes_self(self):
+        a, b = party(0, hp=1), party(1, hp=1)
+        bt = self._bt(a, b, rng=[0])
+        AU.set_atk_target_buf(bt, 2, a, None, 0)
+        self.assertEqual([x.party_slot for x in bt.targets], [0])
+
+    def test_start_script_entry(self):
+        a = enemy(5, status=0x400)
+        bt = self._bt(party(0, hp=1), a)
+        bt.bsc_hooks, bt.bsc_offsets, bt.script_top = {3: (-1, -1, 12, -1)}, {3: 0x100}, -1
+        self.assertEqual(SC.start_battle_script(bt, 0, a, 4, 3), (1, 0x100 + 4 + 12))   # hook 2
+        self.assertEqual((a.i32(0x19c), bt.script_top, bt.seq), (0, 0, 1))
+        a.status = 0
+        self.assertEqual(SC.start_battle_script(bt, 0, a, 4, 3), (1, 0x108))            # the body
+        self.assertEqual(a.i32(0x19c), 1)
+        self.assertEqual(SC.start_battle_script(bt, 0, a, 3, 3), (0, None))             # no hook 3
 
 class TestTargeting(unittest.TestCase):
     def _field(self, rows, r):

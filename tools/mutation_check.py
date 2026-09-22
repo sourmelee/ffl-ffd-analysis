@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Mutation test of the battle reference models against ARM vectors.
+
+The oracle proves "model == machine code" on the inputs it drew; this tool asks
+the converse question — *would the vectors notice if the model were wrong?*  It
+parses one model module, applies one small mutation at a time (comparison
+operator swapped, integer constant +1, ``and``↔``or``, ``+``↔``-``, ``&``↔``|``,
+``<<``↔``>>``, an ``if`` condition negated), executes the mutant in place of the module and
+replays a vector corpus through ``ffd.battle.vectors.replay``.  A mutant that
+every vector still accepts has *survived*: either the mutation is equivalent
+(dead code, a clamp that never binds) or the generator misses a behaviour.
+
+    # corpus: N vectors per case straight from the ARM (needs FFD_LIBJNIPROXY)
+    python tools/mutation_check.py corpus --cases dead,revive,... --n 300 --out /tmp/vec.json
+    # mutate: every function of a module, replaying the corpus
+    python tools/mutation_check.py run --module ffd.battle.death --corpus /tmp/vec.json
+
+Survivors are listed with their line so they can be judged by hand.  Nothing
+from the binary is stored; the corpus is regenerated locally.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import copy
+import importlib
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+
+CMP_SWAP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt,
+            ast.Eq: ast.NotEq, ast.NotEq: ast.Eq}
+BIN_SWAP = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.BitAnd: ast.BitOr, ast.BitOr: ast.BitAnd,
+            ast.RShift: ast.LShift, ast.LShift: ast.RShift}
+
+
+def mutation_sites(tree):
+    """Yield (node_path, description) for every mutable node."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Compare) and type(node.ops[0]) in CMP_SWAP:
+            yield node, 'cmp', f'{type(node.ops[0]).__name__}->{CMP_SWAP[type(node.ops[0])].__name__}'
+        elif isinstance(node, ast.BinOp) and type(node.op) in BIN_SWAP:
+            yield node, 'bin', f'{type(node.op).__name__}->{BIN_SWAP[type(node.op)].__name__}'
+        elif isinstance(node, ast.BoolOp):
+            yield node, 'bool', 'and<->or'
+        elif isinstance(node, ast.Constant) and type(node.value) is int and not isinstance(node.value, bool):
+            yield node, 'const', f'{node.value}->{node.value + 1}'
+        elif isinstance(node, ast.If):
+            yield node, 'if', 'negate condition'
+
+
+def apply(tree, idx):
+    t = copy.deepcopy(tree)
+    for i, (node, kind, _d) in enumerate(mutation_sites(t)):
+        if i != idx:
+            continue
+        if kind == 'cmp':
+            node.ops[0] = CMP_SWAP[type(node.ops[0])]()
+        elif kind == 'bin':
+            node.op = BIN_SWAP[type(node.op)]()
+        elif kind == 'bool':
+            node.op = ast.Or() if isinstance(node.op, ast.And) else ast.And()
+        elif kind == 'const':
+            node.value = node.value + 1
+        elif kind == 'if':
+            node.test = ast.UnaryOp(op=ast.Not(), operand=node.test)
+        return t, node.lineno
+    raise IndexError(idx)
+
+
+def in_functions(tree, names):
+    spans = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.FunctionDef) and (not names or n.name in names):
+            spans.append((n.lineno, n.end_lineno))
+    return spans
+
+
+def cmd_corpus(args):
+    import random
+    import battle_oracle as B
+    o = B.BattleOracle(os.environ.get('FFD_LIBJNIPROXY', B.DEFAULT_SO))
+    r = random.Random(args.seed)
+    out = []
+    for name in args.cases.split(','):
+        for _ in range(args.n):
+            ok, probs, vec = B.run_case(o, name, r)
+            if not ok:
+                raise SystemExit(f'model disagrees with ARM on {name}: {probs}')
+            out.append(vec)
+    with open(args.out, 'w') as fh:
+        json.dump(out, fh, separators=(',', ':'))
+    print(f'wrote {len(out)} vectors to {args.out}')
+
+
+def cmd_run(args):
+    from ffd.battle import vectors as V
+    with open(args.corpus) as fh:
+        corpus = json.load(fh)
+    if args.cases:
+        keep = set(args.cases.split(','))
+        corpus = [v for v in corpus if v['case'] in keep]
+    by_case = {}
+    for v in corpus:                        # interleave cases: a mutant dies on its first bad vector
+        by_case.setdefault(v['case'], []).append(v)
+    corpus = [v for group in zip(*by_case.values()) for v in group] + \
+        [v for g in by_case.values() for v in g[min(map(len, by_case.values())):]]
+    mod = importlib.import_module(args.module)
+    src_path = mod.__file__
+    src = open(src_path).read()
+    tree = ast.parse(src)
+    spans = in_functions(tree, set(args.functions.split(',')) if args.functions else set())
+    sites = list(mutation_sites(tree))
+    killed = survived = 0
+    survivors = []
+    for idx, (node, kind, desc) in enumerate(sites):
+        line = getattr(node, 'lineno', 0)
+        if not any(a <= line <= b for a, b in spans):
+            continue
+        mt, line = apply(tree, idx)
+        code = compile(ast.fix_missing_locations(mt), src_path, 'exec')
+        saved = dict(mod.__dict__)
+        try:
+            exec(code, mod.__dict__)
+            dead = False
+            for vec in corpus:
+                try:
+                    ok, _p = V.replay(vec)
+                except Exception:
+                    ok = False
+                if not ok:
+                    dead = True
+                    break
+        finally:
+            mod.__dict__.clear()
+            mod.__dict__.update(saved)
+        if dead:
+            killed += 1
+        else:
+            survived += 1
+            survivors.append((line, kind, desc, src.splitlines()[line - 1].strip()))
+    total = killed + survived
+    print(f'{args.module}: {total} mutants, {killed} killed, {survived} survived '
+          f'({100.0 * killed / max(1, total):.1f} % score)')
+    for line, kind, desc, text in survivors:
+        print(f'  survived L{line} {kind} {desc}: {text[:90]}')
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    p = sub.add_parser('corpus')
+    p.add_argument('--cases', required=True)
+    p.add_argument('--n', type=int, default=300)
+    p.add_argument('--seed', type=int, default=7)
+    p.add_argument('--out', required=True)
+    p = sub.add_parser('run')
+    p.add_argument('--module', required=True)
+    p.add_argument('--functions', default='')
+    p.add_argument('--cases', default='', help='replay only these cases')
+    p.add_argument('--corpus', required=True)
+    args = ap.parse_args(argv)
+    {'corpus': cmd_corpus, 'run': cmd_run}[args.cmd](args)
+
+
+if __name__ == '__main__':
+    main()

@@ -17,6 +17,62 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-09-22
+
+The core FFD battle lifecycle is specified end to end: scheduler, status timing, battle
+scripts, commands, action resolution, **KO / death scripts / revival, automatic actions
+(Confuse, Berserk) and the transition to the battle result** — every routine ARM-verified.
+Spec: `docs/formats/battle_resolution.md` §5, §8.6–§8.8.
+
+### Added
+- **KO lifecycle** — new `ffd/battle/death.py`: `damage_action_exec` (the commit step),
+  `reflection_damage` (the apply step), `dead_btl_character` (death-hook deferral, no-death
+  byte, rewards gating for fled / self-destructed monsters, death actions), `return_btl_character`
+  (revival), `check_battle_end` / `get_btl_end_type`, `check_dead_script`, `end_action`
+  (END_ACTION / END_TURN incl. the death-script path and the frame pop), `clear_command`,
+  `reset_action`, `cls_chr_guard`, `add_enemy_drop_data`, `add_drop_item`.
+- **Automatic actions and targeting** — new `ffd/battle/auto.py`: `check_player_auto_command`,
+  `check_enemy_auto_action`, `set_command` (charge incl. the Berserk/Confuse ¼-turn minimum),
+  `set_atk_target_buf` (all 13 target modes), `create_target_id_list` + `enemy_cursor_key`
+  (the target cursor's order, used by Berserk), list-level `set_random_target`.
+- **Frame driver** in `ffd/battle/scheduler.py`: `battle_scadule` (one battle frame),
+  `check_action_wait` (sequence-number arbitration), `start_battle_script` (entry selection:
+  a Confused actor's turn enters hook 2), `set_start_action`; `battle_scadule_main` now runs
+  CheckBattleEnd, CheckPlayerAutoCommand, CheckEnemyAutoAction and SetStartAction through
+  `ffd.battle.actor.call` (model when the vector runs it natively, hook otherwise).
+- `tools/battle_oracle.py`: 24 new cases (`guard`, `clrcmd`, `resetact`, `dropitem`, `dropdata`,
+  `dead`, `revive`, `btlend`, `endtype`, `deadscript`, `reflect`, `dmgexec`, `endaction`,
+  `actwait`, `scadule`, `startscript`, `startaction`, `autoplayer`, `autoenemy`, `setcmd`,
+  `tgtbuf`, `tgtlist`, `schedauto`, and `sched` with CheckBattleEnd native) — 65 routine
+  families, callee chains executed natively; synthetic bsc.dat images for hook lookups;
+  actor-pointer fields carried as slot handles; command table, menu actor, cursor geometry,
+  script-frame sequence numbers in the vector state; `memcpy` implemented.
+- `tools/mutation_check.py`: mutation testing of a model module against an ARM-generated
+  corpus (survivors = equivalent mutants or generator gaps); boundary-value generators added
+  where it found gaps.
+- Tests: `TestDeathLifecycle`, `TestAutoActions` (hand-worked); fixture regenerated with the
+  new routine vectors (`tests/fixtures/battle_oracle_vectors.json`, synthetic data only).
+- BattleClass scalars (`BCX`): phase/timers, living-enemy count, reward totals, pending-action
+  count, script stack top, sequence counter, play action, target mask, message timer;
+  `Battle.commands`, `menu_actor`, `bsc_offsets`, `frame_seq`; `Btlact.ptr/set_ptr`, `obj_size`;
+  `PTR_SLOT` (actor-pointer offsets).
+
+### Changed
+- BSC ops renamed: F5 `RESTORE_TARGETS` → **`DAMAGE_PHASE`**, F6 → **`APPLY`** (HIGH).
+- `ReflectionDamage` model restores the sequence counter it saves (original quirk).
+
+### Fixed (documentation / names corrected by the machine code — contradictions #36–#43)
+- BattleClass +0x7de8 bit1 is **sneak attack** (was "back attack"); bit2 is back attack.
+- BTLACT +0x434 / +0x490 "auto-action kinds" are **target modes**.
+- Target mode 10 is "random monster", not "random anyone".
+- BTLACT +0xa4 is the **boss class** (bit1 mini-boss, bit2 boss), not "airborne flags"; act
+  bit13 = fails on boss-class targets; magic target flag bit3 = works on boss-class targets.
+- Result bits named: 11 no number, 16 cut down (Zantetsuken), 17 drained, 18 fled, 20 charging
+  (both sides), 26 spawned dead, 31 full revival (BSC-only writer).
+- `battle_scripts.md`: +0x8130 is lowered to the *highest* live sequence number.
+- `battles.md`: Game Over comes only from BattleScaduleLose unless ScriptEncount's
+  defeat-allowed bit; scripted exits never reach it.
+
 ## [0.9.8] - 2026-09-22
 
 ### Added

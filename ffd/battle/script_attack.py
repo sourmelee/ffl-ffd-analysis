@@ -49,7 +49,7 @@ ATTACK_STATUS_BITS = {
     5: (0xc0, 7, 'drain'),
     6: (0xc0, 11, 'may critical'),
     7: (0xc0, 12, 'weapon on-hit status'),
-    8: (0xc0, 13, 'ground attack (misses airborne)'),
+    8: (0xc0, 13, 'fails on boss-class targets (+0xa4)'),
     9: (0xc0, 14, 'misses Float'),
     10: (0xc0, 15, 'weapon specials'),
     11: (0xc0, 18, 'override element only'),
@@ -154,7 +154,7 @@ def atk_formula(bt: Battle, a: Optional[Btlact], code: Sequence[int], power: int
     the list the previous ATTACK / target op built; this sub-op does not copy):
 
     * with a battle actor selected, x is skipped with result bit1 when it is
-      airborne against a ground attack (``a.act`` bit13 and ``x+0xa4``),
+      boss-class against a boss-proof attack (``a.act`` bit13 and ``x+0xa4``),
       off-field (``x`` state bits 10/11) or Stone/KO (status bits 6/7);
     * else ``v = value(bank, key)`` read with the frame's selected actor
       temporarily set to x when ``p3`` (``[3]``) is non-zero;

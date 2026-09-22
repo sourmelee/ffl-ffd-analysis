@@ -649,7 +649,7 @@ def calc_normal_magic_attack_dmg(bt: Battle, a: Btlact, t: Btlact, use_int: bool
 
 def set_normal_magic_attack(bt: Battle, a: Btlact, t: Btlact, use_int: bool, heal: bool, base: int):
     """BattleClass::SetNormalMagicAttack fx:83631 — apply one BSC normal magic
-    attack to ``t``: miss (result bit1) on an airborne / Float / off-field
+    attack to ``t``: miss (result bit1) on a boss-class (+0xa4) / Float / off-field
     target when the act word says so; heal flag or act bit6 negates (undead
     reverse it); element bit8 (0x100 on +0xac) drains into the attacker (roles
     swapped against undead).  Only pending HP (+0xc8) and result bits change."""

@@ -143,3 +143,35 @@
 ## 35. "ATB gauge … (enemies 0x10) … MEDIUM, formula tail unverified" (`unresolved_questions.md` #3) (found 2026-09-22)
 **Evidence:** the gauge step is the actor's own speed factor for both sides (with side modifier k5); enemies additionally charge `time_unit/8` after the gauge fills. ARM: `sched`.
 **Resolution:** #3 marked resolved for the scheduler; formula in `battle_resolution.md` §8.5.
+
+## 36. BattleClass +0x7de8 bit1 "back attack" (`battle_resolution.md` §8.5, `ffd/battle/scheduler.py` docstrings, 0.9.8) (found 2026-09-22)
+**Evidence:** BattleScadule phase 0 shows system message 0x109 "Preemptive strike!" for bit0, **0x10a "Sneak attack!" for bit1** and 0x10b "Back attack!" for bit2; InitBtlStatus rolls bit1 in 75 % of the "surprise" outcomes (member +0x158 can cancel it) and bit2 in the rest (member +0x15c cancels). SetStartATB only reads bits 0 and 1 (bit1: monsters full, party empty).
+**Resolution:** bit1 = sneak attack, bit2 = back attack (formation flip only); §8.5, §8.8 and the scheduler docstring corrected. The gauge behaviour documented in 0.9.8 was right — only the name was wrong.
+
+## 37. "Auto-action kinds 2 / 4 / 5 / 6" at BTLACT +0x490 / +0x434 (`battle_resolution.md` §8.5 / §13, 0.9.8) (found 2026-09-22)
+**Evidence:** +0x434 is indexed by the pass counter +0x41c and passed as the first argument of `SetAtkTargetBuf(mode, actor, +0x448[pass], mask)` by `SetAtkTarget`; the same mode switch builds every command's targets. The auto paths always issue command 1 (party) / play action 1 (monsters). ARM: `autoplayer`, `autoenemy`, `tgtbuf`, `schedauto`.
+**Resolution:** they are target modes (2 random party member, 4 chosen or first-in-cursor-order monster, 5 all monsters, 6 random monster); §5 and §8.7.
+
+## 38. Target class 10 "random anyone" (`battle_resolution.md` §5, MEDIUM decompile) (found 2026-09-22)
+**Evidence:** mode 10 calls `SetRandomTarget(2, mask)`; SetRandomTarget draws from the party only when its side argument is 0, so 2 = the monster side. Mode 8 ("everyone") adds party slots 0–4 regardless of the party size. ARM: `tgtbuf` (1 500/1 500).
+**Resolution:** §5 rewritten with every mode ARM-verified.
+
+## 39. BTLACT +0xa4 "airborne flags", act bit13 "ground attack", magic target flag bit3 "may target airborne" (`battle_resolution.md` §2.1/§2.7/§3.2/§3.3/§6.2/§7.2/§7.7, `battles.md`, `ffd/battle/actor.py`) (found 2026-09-22)
+**Evidence:** +0xa4 = monster body[27] & 6. Bit2 selects `EneActionBossDead` (action 0x19) in DeadBtlCharacter and in action 0x17; the 92 monsters with bit2 are the story bosses and summons (Watchbeast, Asmodai, Titan, Shiva, Ifrit, Odin, Bahamut, Gehenna …) and the 104 with bit1 the mini-bosses (Captain, Chimera, Behemoth …). The spells that lack target flag bit3 are Mini, Toad, Teleport, Tornado, Bite, Wave Cannon, Achilles Strike, Absorb Magic, Siren Song, Great Gale, Shuriken — the classic "doesn't work on bosses" set, not anti-air; the act-bit13 users are Vacuum Wave, Malediction and Dark Judgment. No flying/ground distinction is visible anywhere.
+**Resolution:** renamed **boss class** (bit1 mini-boss, bit2 boss), act bit13 "fails on boss-class targets", target flag bit3 "works on boss-class targets"; the rules themselves (who misses whom) were already modelled correctly — only the meaning changes.
+
+## 40. Result bit16 "dies this phase" / result bit20 "enemy charging" / result bit31 "writer open" (`battle_resolution.md` §2.8) (found 2026-09-22)
+**Evidence:** bit16 is set only by BSC flag 0x2010 in Odin, Iai, Zantetsusen and Nil's script and selects the Zantetsuken death (action 0x1b) — ReflectionDamageOne kills such a target regardless of HP. Bit20 is also set by `SetCommand` for party members (charging an Attack / a spell). Bit31 has no native writer (disassembly scan for 0x80000000 stores to +0xbc: none); only BSC flag 0x201F could set it and no retail script does. Bits 17 (Sap drained) and 18 (fled) were unnamed. ARM: `dead`, `reflect`, `setcmd`.
+**Resolution:** §2.8 rewritten (bit11 no number, 16 cut down, 17 drained, 18 fled, 20 charging, 26 spawned dead, 28 death script pending, 31 full revival — engine-only).
+
+## 41. `BattleScadule` "lowers +0x8130 to the minimum live frame priority" (`battle_scripts.md` §3) (found 2026-09-22)
+**Evidence:** the loop keeps the **maximum** of the in-flight actions' record +0x50c and the frames' +8 and stores it into +0x8130 when lower; those numbers are handed out by SetStartAction / SetPlayAction / StartBattleScript as `++BC+0x8130`. ARM: `actwait`, `scadule`, `startaction`, `startscript`.
+**Resolution:** "sequence number" — the newest action / frame runs; `battle_resolution.md` §8.8.
+
+## 42. BSC ops F5 "RESTORE_TARGETS (LOW)" / F6 "LOW housekeeping" (`ffd/bsc/opcodes.py`, `battle_scripts.md` §6) (found 2026-09-22)
+**Evidence:** F5 rebuilds the resolved list from the target list (reflect alternates) and sets BC+0x7db0 = 1 (the DamageActionExec request) with BC+0x7db1 = BC+0x6e7d; F6 sets BC+0x7db4 = 1 (the ReflectionDamage request) unless BC+0x6e7c. The retail death scripts kill monsters with `param[hp] = 0`, actor bits 0x2000/0x200a/0x200b, F5, F6.
+**Resolution:** renamed DAMAGE_PHASE and APPLY (HIGH).
+
+## 43. "Scripted battles end without Game Over because a battle script sets bit 8 or 9 itself" (`battles.md`) (found 2026-09-22)
+**Evidence:** Game Over is chosen only in `BattleScaduleLose` (return mode 1 unless `BC+0x7dd4` bit1, ScriptEncount's defeat-allowed flag); a script that leaves through F0/F1 never reaches it and keeps the return mode read at battle start. The result bits alone do not decide it.
+**Resolution:** battles.md paragraph rewritten; `battle_resolution.md` §8.6.3.

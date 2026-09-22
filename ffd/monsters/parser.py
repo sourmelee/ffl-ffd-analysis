@@ -193,7 +193,7 @@ def decode_monster_body(body: bytes) -> dict:
         "spd_min":         body[24],
         "spd_max":         body[25],
         "magic_stat":      body[26],    # INT and MND
-        "flags":           body[27],    # bit0 -> result 0x2000; bits1-2 -> airborne (+0xa4)
+        "flags":           body[27],    # bit0 -> result 0x2000; bits1-2 -> boss class (+0xa4)
         "race":            body[28],
         "elem_weak":       body[29],
         "elem_half":       body[30],

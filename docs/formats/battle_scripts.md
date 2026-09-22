@@ -2,7 +2,7 @@
 
 *Decoded 2026-09-21. Toolkit: `ffd/bsc/` (container, opcode table, disassembler,
 reference VM), `tools/bsc_disasm.py` (CLI), `tools/bsc_oracle.py` (runs the
-original ARM64 routine under Unicorn), `tests/test_bsc.py`.*
+original ARM64 routine under Unicorn), `tests/test_bsc.py`. Updated 2026-09-22 (0.10.0): death / confused hooks, END_ACTION, DAMAGE_PHASE / APPLY, target modes — the lifecycle itself is `battle_resolution.md` §8.6–§8.8.*
 
 **Citation key.** `c:N` = line in `Decomp/FFV_FFD_compare/libjniproxy.so_new.c`
 (the export the rest of `docs/formats/` cites); `fx:N` = line in
@@ -81,22 +81,27 @@ actor.+0x174 = -1
 |---|---|---|---|
 | 0 | hook 0 | **init** | `InitBtl` (c:64067): formation script hook 0 once *per actor* at battle start (only if that hook exists); `BattleScaduleMain` (c:78042): each actor's own script hook 0, once per actor (`BattleClass+0x8b8d[i]`) |
 | 100 | main | **monitor** | `BattleScaduleMain`: the formation script's main body, on the first present actor, **every scheduler pass** in which nothing else is running |
-| 3 | hook 3 | **death** | `DeadBtlCharacter(actor, true)` (c:69451, fx:66705) **defers the death** when the actor's script has hook 3 (and `+0xc1` bit 1 is clear): it only sets `+0xbc` bit 28; `CheckDeadScript` (c:71683) / `BattleScaduleMain` then run hook 3 (last words, final attacks, transformations), and the closing `FF` of a mode-3 frame calls `DeadBtlCharacter(owner, false)` for the real death. Actors with the no-death byte (`+0x62f`) never die |
+| 3 | hook 3 | **death** | `DeadBtlCharacter(actor, true)` (c:69451, fx:66705) **defers the death** when the actor's script has hook 3 (and `+0xc1` bit 1 is clear): it only sets `+0xbc` bit 28; `CheckDeadScript` (c:71683) / `BattleScaduleMain` then run hook 3 (last words, final attacks, transformations), and the closing `FF` of a mode-3 frame calls `DeadBtlCharacter(owner, false)` for the real death. Actors with the no-death byte (`+0x62f`) never die. **ARM** (0.10.0, `battle_resolution.md` §8.6): while the script runs the monster is alive at HP ≤ 0 (no KO bit) and keeps the battle going; a script that ends with `END` (00) instead of `END_ACTION` leaves it alive. Retail: 16 records, all ending with `END_ACTION` (§8.6.4 lists them) |
 | 1 | hook 1 | **counter** | `CheckCounter` (c:77103): actor hit (`+0xbc` bit 23) by an **opposing-side** attacker (`+0x4f0`) |
 | 4 | main | **turn** | `BattleScaduleMain` ready-queue pop: enemy whose ATB is full (`CheckEnemyAutoAction` first — see below). Players: at every full ATB `CheckPlayerAutoCommand` (c:70594) tries `StartBattleScript(0, player, 4, BTLACT+0x18)` and only opens the command menu if that fails. A player's `+0x18` is −1 (`BTLACT::Init`) unless a **form.bin party-entry record** `(u8 index, u8 chara, s16 script)` forces that character into the party with an AI script (`InitBtlPlayerParam` c:87007, fx:78421) — the mechanism for AI-controlled guests. Retail: all 1,887 formations have zero entries, so no player is script-driven. |
-| 2 | hook 2 | **confused turn** | a mode-4 start while `+0xb4 & 0x400` (Confuse) |
+| 2 | hook 2 | **confused turn** | `StartBattleScript(…, 4, …)` of a Confused actor (`+0xb4 & 0x400`) enters hook 2 instead of the body and does not count a turn (**ARM** `startscript`); no hook 2 → the monster auto-attacks (`CheckEnemyAutoAction`). Retail: one record (Big Eye: Death on a random party member) |
 
-`CheckEnemyAutoAction` (c:71631): **Berserk** (`+0xb4 & 0x200`) → auto-attack a
-random party member (confused *and* berserk: 70 % own side); **Confuse** alone →
-if the monster has hook 2 its script decides, otherwise auto-attack 70 % own
-side / 30 % party. (Bit names MEDIUM: behaviour matches FF Berserk/Confuse.)
+`CheckEnemyAutoAction` (c:71631, **ARM** `autoenemy`, 0.10.0): **Berserk** (`+0xb4 & 0x200`) →
+auto-attack (play action 1) with target mode 2, a random party member (confused *and*
+berserk: `Rand(9999) ≤ 6999` → mode 6, a random fellow monster); **Confuse** alone → if the
+monster has hook 2 its script decides, otherwise `Rand(9999) ≤ 6999` → mode 6 (own side,
+70 %), else mode 2. The values are **target modes** of `SetAtkTargetBuf`, not action kinds
+(`battle_resolution.md` §5, §8.7); the party side (`CheckPlayerAutoCommand`) issues the
+Attack command with mode 2/6 (confused) or 4 (berserk: the front monster).
 
 Scheduler order in one `BattleScaduleMain` pass: per-actor init scripts →
 formation monitor (mode 100) → `CalcBattleFieldParam` → death scripts →
 `CheckCounter` → `CheckBattleEnd` → `CheckChrStatusInterval` → pop one ready
 actor (ring buffer `+0x8060`, 13 slots) → enemy turn script / player command.
-`BattleScadule` (c:66033, fx:64107) lowers `+0x8130` to the minimum live frame priority,
-then runs `ChrActionExec`, then `BattleScriptExec`. The whole pass — hold rule, queues,
+`BattleScadule` (c:66033, fx:64107) lowers `+0x8130` to the **highest** live sequence
+number of the in-flight actions and frames (corrected 0.10.0; `battle_resolution.md` §8.8 —
+"priority" was a misnomer: it is the start order, the newest runs), then runs
+`ChrActionExec`, then `BattleScriptExec`. The whole pass — hold rule, queues,
 ATB arithmetic, status ticks — is ARM-verified and modelled in `battle_resolution.md` §8.5
 (`ffd/battle/scheduler.py`, 2026-09-22); a status tick (poison, regen …) makes the actor
 counter-eligible, so mode-1 counter hooks also run after ticks (§8.5).
@@ -261,11 +266,13 @@ Semantics confidence in the last column.
 | F0 | BATTLE_END | — | phase 6 (`BattleScaduleEnd`: fade, EndBattle); return | HIGH |
 | F1 | SCENE_4 | — | EndBattle immediately; return | MEDIUM |
 | F2 | BATTLE_PHASE_5 | — | phase 5; return | MEDIUM |
-| F3, F5, F6, F7 | — | — | menu / target-list / flag housekeeping (F5, F6 yield) | LOW |
+| F3 / F7 | — | — | menu byte / BC+0x7db2 = 1 (cleared by DamageActionExec) | LOW |
+| F5 | DAMAGE_PHASE | — | request the commit step: resolved list rebuilt from the target list, BC+0x7db1 = BC+0x6e7d, BC+0x7db0 = 1 → DamageActionExec next frame; yield (was RESTORE_TARGETS) | HIGH |
+| F6 | APPLY | — | request the apply step: BC+0x7db4 = 1 unless BC+0x6e7c → ReflectionDamage next frame (deaths happen here); yield | HIGH |
 | FA / FB / FC | EVENT_START_ON / _REVIVE / _OFF | u8 selector | `+0xc0` bit 24 on/off; FB also revives KO'd players to 1 HP | MEDIUM |
 | FD | OPEN_MENU | — | `AddMenuQueue(owner)`; return | MEDIUM |
 | FE | END_TURN | — | owner turn count = 0, then as FF | HIGH |
-| FF | END_ACTION | — | end frame (ATB / death handling, §4) | HIGH |
+| FF | END_ACTION | — | end frame: bank-0 modes ≥ 2 restart the owner's ATB (not while off-field or BC+0x7df0 bit9); mode 3 → `DeadBtlCharacter(owner, false)`, act bit9 off; pop (**ARM** `endaction`) | HIGH |
 
 ### 6.1 IF (0x09) — condition TRUE → fall through past the rel word; FALSE → jump
 
@@ -446,7 +453,7 @@ not engine C — the battle-fidelity work must read them:
 ## 10. Open questions
 
 * Exact meanings of `EVENT_PARAM` (0x66), `ACTOR_EVENT` (0x1d), `ACTOR_ORDER`
-  (0xe6), F3/F5/F6/F7. ~~`ATTACK_MODS` bytes `+0xac`/`+0xb0`~~ resolved
+  (0xe6), F3/F7. ~~F5/F6~~ resolved 0.10.0 (DAMAGE_PHASE / APPLY). ~~`ATTACK_MODS` bytes `+0xac`/`+0xb0`~~ resolved
   2026-09-21: element / race-killer overrides.
 * ~~Status-word bit names~~ **resolved 2026-09-21** (HIGH): 0x1 Poison, 0x2 Venom,
   0x4 Blind, 0x8 Silence, 0x10 Mini, 0x20 Toad, **0x40 Stone, 0x80 KO**, 0x100
@@ -458,7 +465,7 @@ not engine C — the battle-fidelity work must read them:
   (`CheckPlayerAutoCommand`).
 * ~~`BSC_SetAttackStatus` bit meanings~~ **resolved 2026-09-21**: bit0 sure hit,
   1 ignore defence, 2 no row penalty, 3 MP damage, 4 heal, 5 drain, 6 may crit,
-  7 weapon on-hit status, 8 ground attack, 9 misses Float, 10 weapon specials,
+  7 weapon on-hit status, 8 fails on boss-class targets (`+0xa4`; was "ground attack"), 9 misses Float, 10 weapon specials,
   11 override element only, 12 no crit — so Jump's `status=5` = sure hit + no
   row penalty (`battle_resolution.md` §2.7). Item `+0x38` = body[32] (Throw
   power = the weapon's ATK). Still open: `param[275]` (steal modifier) provenance.

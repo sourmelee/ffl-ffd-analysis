@@ -188,10 +188,19 @@ OPCODES: Dict[int, OpSpec] = {o.op: o for o in [
     _op(0xF2, "BATTLE_PHASE_5", flow="return",
         doc="Request phase 5 (BattleScadule case 5).", confidence="MEDIUM"),
     _op(0xF3, "F3", doc="Clears a menu-state byte (menu+0x12 = 0).", confidence="LOW"),
-    _op(0xF5, "RESTORE_TARGETS", flow="yield",
-        doc="Rebuild the target list from the saved action list; flag +0x7db0.",
-        confidence="LOW"),
-    _op(0xF6, "F6", flow="yield", doc="If +0x6e7c == 0: +0x7db4 = 1; yield.", confidence="LOW"),
+    _op(0xF5, "DAMAGE_PHASE", flow="yield",
+        doc="Request the commit step: the resolved list BC+0x7e9c is rebuilt from the "
+            "target list (a reflected target's alternate replaces it), BC+0x7db1 = "
+            "BC+0x6e7d (wait for the numbers), BC+0x7db0 = 1 -> DamageActionExec on the "
+            "next frame shows the pending numbers and commits them (battle_resolution.md "
+            "§8.6); yield.  (Was RESTORE_TARGETS before 0.10.0.)",
+        confidence="HIGH"),
+    _op(0xF6, "APPLY", flow="yield",
+        doc="Request the apply step: unless a script holds it (BC+0x6e7c), BC+0x7db4 = 1 "
+            "-> ReflectionDamage on the next frame (HP / status applied, deaths).  Death "
+            "scripts kill other monsters with param[hp] = 0, actor bits 0x2000 (hit) / "
+            "0x200a (apply) / 0x200b (no number), DAMAGE_PHASE, APPLY; yield.  (Was F6.)",
+        confidence="HIGH"),
     _op(0xF7, "F7", doc="BattleClass+0x7db2 = 1.", confidence="LOW"),
     _op(0xFA, "EVENT_START_ON", [("who", U8)],
         doc="BSC_SetEventStartParam(who, true, false): BTLACT+0xc0 |= 0x1000000."),
@@ -262,8 +271,8 @@ ATTACK_SUBOPS: Dict[int, OpSpec] = {o.op: o for o in [
     _op(4, "ATK_FORMULA", [("stat", U8), ("spread_lo", U8), ("spread_hi", U8),
                            ("src_bank", U8), ("src_key", S32)], "next",
         "For every RESOLVED target (BC+0x7e9c list built by a previous ATTACK 0-3 / 0xF5): "
-        "skipped (result bit1) when a battle actor is selected and the target is airborne vs "
-        "a ground attack, off-field, Stone or KO; else v = value[src]*power/100 (selected = "
+        "skipped (result bit1) when a battle actor is selected and the target is boss-class "
+        "(+0xa4) vs a boss-proof attack (act bit13), off-field, Stone or KO; else v = value[src]*power/100 (selected = "
         "target while reading when p3!=0); v += v*(Rand((hi-lo)*100)+lo*100)/10000 with lo/hi "
         "SIGNED bytes; stat 0 -> pending HP (+0xc8, magnitude cap 9999, or 9999+half the "
         "excess up to 99999 with break-limit), 1 -> pending MP (+0xd0, +-999); flag!=0 heals."),

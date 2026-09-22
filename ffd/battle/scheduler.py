@@ -23,13 +23,14 @@ after ``DamageActionExec`` and ``ReflectionDamage`` had their turn:
    ``time_unit/8`` more (the "charge" bar) before joining the command queue.
 
 Calls into scripts, animation and menus are hooks; ``StartBattleScript``,
-``CheckCounter``, ``CheckBattleEnd``, ``CheckEnemyAutoAction`` and
-``CheckPlayerAutoCommand`` are taken to return 0 (as in the oracle).
+``CheckCounter``, ``CheckEnemyAutoAction`` and ``CheckPlayerAutoCommand`` are
+taken to return 0 (as in the oracle) unless the case runs them natively
+(``bt.native``); ``CheckBattleEnd`` is ``ffd.battle.death.check_battle_end``.
 """
 
 from __future__ import annotations
 
-from .actor import Battle, Btlact
+from .actor import Battle, Btlact, call
 from .cint import bit, cdiv, s32
 from . import status as ST
 
@@ -128,9 +129,12 @@ def battle_scadule_main(bt: Battle, actors: dict) -> None:
         if x is not None and x.present and bit(x.result, 28):
             x.set32(0xbc, x.result & 0xefffffff)
             bt.hook('StartBattleScript')                  # death hook (mode 3)
+    from . import death as DE
+    from . import auto as AU
     bt.hook('CheckCounter')
-    bt.hook('CheckBattleEnd')
-    if hold:
+    # CheckBattleEnd runs even when the ATB is held; a decided battle ends the pass
+    # before the status ticks and the queue (fx:71465).
+    if call(bt, 'CheckBattleEnd', DE.check_battle_end, bt) & 1 or hold:
         return
     if ST.check_chr_status_interval(bt, actors) & 1:
         return
@@ -143,12 +147,15 @@ def battle_scadule_main(bt: Battle, actors: dict) -> None:
         if _able(x, need_present=False) and bit(x.result, 21):
             bt.flags_7df0 &= 0xfffffffe
             if x.side == 1:
-                bt.hook('CheckEnemyAutoAction')
-                bt.hook('StartBattleScript')              # AI turn, mode 4
+                if call(bt, 'CheckEnemyAutoAction', AU.check_enemy_auto_action, bt, x) & 1:
+                    call(bt, 'SetStartAction', set_start_action, bt, x, 0x12)   # auto attack
+                else:
+                    call(bt, 'StartBattleScript',
+                         lambda: start_battle_script(bt, 0, x, 4, x.i32(0x18))[0])   # AI turn
                 bt.enemy_turns = s32(bt.enemy_turns - 1)
             elif x.side == 0:
                 _start_player_turn(x)
-                bt.hook('SetStartAction')
+                call(bt, 'SetStartAction', set_start_action, bt, x, 10)
                 x.set32(0x19c, s32(x.i32(0x19c) + 1))     # turn counter (BSC param 0)
             x.or32(0xbc, 0x2000000)
             bt.hook('CheckEnemyPosition')
@@ -173,7 +180,8 @@ def battle_scadule_main(bt: Battle, actors: dict) -> None:
                     x.set32(0xb8, x.state & 0xffdfffff)
                     bt.hook('ClsWaitEffect')
                     bt.hook('SetChrWaitAnim')
-                bt.hook('CheckPlayerAutoCommand')         # confused / berserk: acts by itself
+                if call(bt, 'CheckPlayerAutoCommand', AU.check_player_auto_command, bt, x) & 1:
+                    continue                              # acts by itself: no menu
                 add_menu_queue(bt, x)
                 x.or32(0xbc, 0x80000)
             else:
@@ -227,3 +235,176 @@ def set_start_atb(bt: Battle, actors: dict) -> None:
             x.set32(0x408, thr)
         else:
             x.set32(0x408, cdiv(s32(thr * bt.rand(8)), 0x18))
+
+
+# ------------------------------------------------------------- frame driver ---
+
+def check_action_wait(bt: Battle) -> int:
+    """BattleClass::CheckActionWait fx:71017 — 1 while an action or a script frame
+    is in flight.
+
+    Every started action (pending table BC+0x8138, record +0x508+0x20·depth, field
+    +4) and every BSC frame (BC+0x81cc+0x2c·i, field +8, i = 0..BC+0x81c0) carries a
+    *sequence number* taken from BC+0x8130 + 1 when it starts.  Busy = any of them
+    ≥ 0.  BC+0x8130 then drops to the highest live number (−1 if none), so the most
+    recently started action/frame is always the one that runs (BattleScriptExec
+    only steps its top frame while BC+0x8130 ≤ the frame's number) and an
+    interrupted one resumes when the newer one ends."""
+    top, busy = -1, False
+    for k in range(13):
+        s = bt.pending[k]
+        if s >= 0:
+            x = bt.actors.get(s)
+            v = x.i32(0x50c + 0x20 * x.i32(0x608)) if x is not None else 0
+            busy |= v > top
+            top = max(top, v)
+    for i in range(bt.script_top + 1):
+        v = bt.frame_seq[i] if i < len(bt.frame_seq) else 0
+        busy |= v > top
+        top = max(top, v)
+    if top < bt.seq:
+        bt.seq = top
+    return int(busy)
+
+
+def battle_scadule(bt: Battle) -> None:
+    """BattleClass::BattleScadule fx:64106 — one battle frame.
+
+    1. DamageActionExec (commit; returns 1 while numbers are shown) → stop;
+    2. apply request BC+0x7db4 → ReflectionDamage (1 = a death/revival/animation
+       to play) → stop;
+    3. anything in flight (CheckActionWait, inlined) → ChrActionExec, else
+       BattleScriptExec; then BC+0x7df0 bit16 off, and if bit17 (set by the
+       Self-Destruct type, magic special 10) → bits 16/17 off and CheckBattleEnd
+       right away.  Stop;
+    4. else: roster-changed bit (BC+0x7dec bit14) off, and the battle phase runs:
+       0 start message (preemptive 0x109 / sneak attack 0x10a / back attack
+       0x10b, BC+0x7df4 |= 0x100, BC+0x7d70 = max(1, time_unit·40/16) when −1)
+       → phase 1; 1 SetChrWaitAnim on every present actor → phase 2;
+       2 BattleScaduleMain; 3 Win; 4 Lose; 5 Escape; 6 End; 7 Teleport.
+       Phases 0/1 also zero BC+0x6e04/+0x6e08 (u64 store with the phase word)."""
+    from . import death as DE
+    if call(bt, 'DamageActionExec', DE.damage_action_exec, bt) & 1:
+        return
+    if bt.apply_pending and call(bt, 'ReflectionDamage', DE.reflection_damage, bt) & 1:
+        return
+    if check_action_wait(bt):
+        bt.hook('ChrActionExec')                  # 1 = still running → stop (taken as 0 here)
+        bt.hook('BattleScriptExec')               # likewise
+        f = bt.flags_7df0
+        bt.flags_7df0 = f & 0xfffeffff
+        if f >> 17 & 1:
+            bt.flags_7df0 = f & 0xfffcffff
+            call(bt, 'CheckBattleEnd', DE.check_battle_end, bt)
+        return
+    if bt.control_flags >> 14 & 1:
+        bt.control_flags &= 0xffffbfff
+    ph = bt.phase & 0xFFFFFFFF
+    if ph > 7:
+        return
+    if ph == 0:
+        sf = bt.start_flags
+        if sf & 1 or sf & 6:
+            bt.hook('GameClass::GetSystemMessage')
+            bt.hook('StartTopMessage')
+        bt.wait_flags |= 0x100
+        if bt.msg_timer == -1:
+            bt.msg_timer = max(1, cdiv(s32(bt.msg_unit * 40), 16))
+        nxt = 1
+    elif ph == 1:
+        for s in range(13):
+            x = bt.actors.get(s)
+            if x is not None and x.present:
+                bt.hook('SetChrWaitAnim')
+        nxt = 2
+    elif ph == 2:
+        call(bt, 'BattleScaduleMain', battle_scadule_main, bt, bt.actors)
+        return
+    else:
+        bt.hook({3: 'BattleScaduleWin', 4: 'BattleScaduleLose', 5: 'BattleScaduleEscape',
+                 6: 'BattleScaduleEnd', 7: 'BattleScaduelTelepo'}[ph])
+        return
+    bt.phase_timer = bt.phase_timer2 = 0
+    bt.phase, bt.phase_step = nxt, 0
+
+
+def start_battle_script(bt: Battle, bank: int, a: Btlact, mode: int, sid: int) -> int:
+    """BattleClass::StartBattleScript fx:67978 — push a BSC frame; 1 if pushed.
+
+    No push when the stack is full (BC+0x81c0 ≥ 31) or ``sid`` is −1.  The entry:
+    mode 4 (the turn) of a **Confused** actor (status bit10) becomes mode 2 (the
+    "confused" hook); modes 4 and 100 enter at the record body (+8) — bank 0
+    mode 4 also counts a turn (+0x19c += 1; not when redirected to hook 2) —
+    other modes at record + 2·mode + hook[mode] and fail (0) when that hook is
+    negative.  The frame keeps the *requested* mode (so END_ACTION of a confused
+    turn still restarts the ATB), owner / selected / attacker = the actor's slot,
+    +0x18 = 0xff, +0x24/+0x28 = −1, and the next sequence number (BC+0x8130 + 1,
+    which becomes the newest); BC+0x81c8 = 0 and the actor's +0x174 = −1.
+    Returns ``(1, pc)`` / ``(0, None)``; ``pc`` is the file offset of the entry
+    in ``bsc.dat`` (``bt.bsc_offsets[sid]`` = the record's offset)."""
+    if bt.script_top >= 0x1f:
+        return 0, None
+    bt.hook('BufferControl::Get')
+    if sid == -1:
+        return 0, None
+    rec = bt.bsc_offsets.get(sid, 0)
+    eff = 2 if a.b[0xb5] & 4 else 4
+    if mode != 4:
+        eff = mode
+    if eff in (100, 4):
+        pc = rec + 8
+        if bank == 0 and eff == 4:
+            a.set32(0x19c, s32(a.i32(0x19c) + 1))
+    else:
+        h = (bt.bsc_hooks.get(sid) or (-1, -1, -1, -1))[eff] if 0 <= eff < 4 else -1
+        if h < 0:
+            return 0, None
+        pc = rec + 2 * eff + h
+    bt.script_top = s32(bt.script_top + 1)
+    bt.seq = s32(bt.seq + 1)
+    if 0 <= bt.script_top < len(bt.frame_seq):
+        bt.frame_seq[bt.script_top] = bt.seq
+    bt.bsc_x81c8 = 0
+    a.set32(0x174, -1)
+    return 1, pc
+
+
+def set_start_action(bt: Battle, a: Btlact, action: int, quiet: bool = False) -> None:
+    """BattleClass::SetStartAction fx:81224 — start an action for ``a`` from scratch.
+
+    BC+0x7df4 bit3; the actor's slot goes into the pending table BC+0x8138[13]
+    (its existing entry, else the first free one — count +0x8134 + 1 — and nothing
+    at all when the table is full); a player command (action 10) with equipment flag
+    0x8000 sets the break-damage-limit bit BC+0x7df0 bit16; the action stack is
+    **reset to depth 0** (+0x608 = 0; any nested action is dropped) with record
+    {+0x508 action id, +0x50c = ++BC+0x8130 (the newest sequence number)}, the
+    acting byte +0x504 = 1; SetChrStatusNoDisp unless ``quiet``.
+
+    Action ids (ChrActionExec): 1 attack, 2 magic, 10 player command start, 0xb magic
+    use, 0xc magic effect, 0xd protect, 0xe Libra, 0x10 walk back (party revival),
+    0x11 end, 0x12 monster action, 0x15 transform, 0x16 monster return (revival),
+    0x17 drained (message 0x10e, then 0x18/0x19), 0x18 death, 0x19 boss death,
+    0x1a rewards + hide, 0x1b cut down (Zantetsuken), 0x1d swap, 0x20 self-destruct,
+    0x21 chain explosion."""
+    bt.wait_flags |= 8
+    slot = a.party_slot
+    if slot in bt.pending:
+        idx = bt.pending.index(slot)
+    elif -1 in bt.pending:
+        idx = bt.pending.index(-1)
+        bt.pending_count = s32(bt.pending_count + 1)
+    else:
+        return
+    bt.pending[idx] = slot
+    if action == 10:
+        from . import physical as P
+        if P.check_equip_flag(bt, a, 0x8000):
+            bt.flags_7df0 |= 0x10000
+    a.set32(0x608, 0)
+    a.b[0x508:0x528] = bytes(0x20)
+    a.set32(0x508, action)
+    bt.seq = s32(bt.seq + 1)
+    a.b[0x504] = 1
+    a.set32(0x50c, bt.seq)
+    if not quiet:
+        bt.hook('SetChrStatusNoDisp')

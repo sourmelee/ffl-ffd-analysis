@@ -19,6 +19,8 @@ from . import physical as P
 from . import status as ST
 from . import script_attack as SA
 from . import scheduler as SC
+from . import death as DE
+from . import auto as AU
 from .cint import s32
 
 
@@ -79,12 +81,33 @@ def encode_state(bt: A.Battle, actors: dict) -> dict:
                             'hit_by': a.hit_by.party_slot if a.hit_by is not None else None}
                    for s, a in actors.items()},
         **({'monsters': {str(i): runs(m.b) for i, m in bt.monsters.items()}} if bt.monsters else {}),
+        **({'commands': {str(i): runs(c.b) for i, c in bt.commands.items()}} if bt.commands else {}),
         **({'bcx': _bcx(bt, nonzero=True)} if _bcx(bt, nonzero=True) else {}),
         **({'party_count': bt.party_count} if bt.party_count else {}),
         **({'queues': _queues(bt)} if not _queues_default(bt) else {}),
         **({'alt_targets': [_slot(x) for x in bt.alt_targets]} if bt.alt_targets else {}),
         **({'cur_targets': [_slot(x) for x in bt.cur_targets]} if bt.cur_targets else {}),
+        **({'extra': _extra(bt, actors)} if _extra(bt, actors) != _EXTRA_DEFAULT else {}),
     }
+
+
+_EXTRA_DEFAULT = {'bsc_hooks': {}, 'pending': [-1] * 13, 'drops': [0, [0] * 10, [0] * 10],
+                  'party_bonus': [0] * 5, 'obj': {}, 'frame_seq': [0] * 32, 'menu_actor': None,
+                  'obj_size': {}, 'bsc_offsets': {}}
+
+
+def _extra(bt, actors):
+    """Death / result state that only the lifecycle cases use."""
+    return {'bsc_hooks': {str(k): list(v) for k, v in sorted(bt.bsc_hooks.items())},
+            'pending': list(bt.pending),
+            'drops': [bt.drop_count, list(bt.drop_items), list(bt.drop_nums)],
+            'party_bonus': list(bt.party_bonus),
+            'obj': {str(s): a.obj_visible for s, a in actors.items() if a.obj_visible is not None},
+            'frame_seq': list(bt.frame_seq),
+            'menu_actor': _slot(bt.menu_actor),
+            'obj_size': {str(s): list(a.obj_size) for s, a in actors.items()
+                         if a.obj_size is not None and a.obj_visible is not None},
+            'bsc_offsets': {str(k): v for k, v in sorted(bt.bsc_offsets.items())}}
 
 
 _BCX_ALL = {**A.BCX, **A.GCX}
@@ -138,11 +161,30 @@ def decode_state(d: dict):
             object.__setattr__(actors[int(k)], 'hit_by', actors[v['hit_by']])
     bt.targets = [actors[s] for s in d['targets']]
     bt.monsters = {int(k): A.Monster(unruns(v, A.MONSTER_SIZE)) for k, v in d.get('monsters', {}).items()}
+    if 'commands' in d:
+        from .commands import Command, COMMAND_SIZE
+        bt.commands = {int(k): Command(unruns(v, COMMAND_SIZE)) for k, v in d['commands'].items()}
     for k, v in d.get('bcx', {}).items():
         setattr(bt, k, s32(v) if _BCX_ALL[k][1] == 4 else v)
     bt.party_count = d.get('party_count', 0)
     bt.alt_targets = [actors[s] if s is not None else None for s in d.get('alt_targets', [])]
     bt.cur_targets = [actors[s] if s is not None else None for s in d.get('cur_targets', [])]
+    ex = d.get('extra')
+    if ex is not None:
+        bt.bsc_hooks = {int(k): tuple(v) for k, v in ex['bsc_hooks'].items()}
+        bt.pending = list(ex['pending'])
+        bt.drop_count, bt.drop_items, bt.drop_nums = ex['drops'][0], list(ex['drops'][1]), list(ex['drops'][2])
+        bt.party_bonus = list(ex['party_bonus'])
+        for k, v in ex['obj'].items():
+            object.__setattr__(actors[int(k)], 'obj_visible', v)
+        fs = list(ex.get('frame_seq', []))
+        bt.frame_seq = fs + [0] * (32 - len(fs))
+        bt.bsc_offsets = {int(k): v for k, v in ex.get('bsc_offsets', {}).items()}
+        ma = ex.get('menu_actor')
+        bt.menu_actor = actors[ma] if ma is not None else None
+        for k, v in ex.get('obj_size', {}).items():
+            object.__setattr__(actors[int(k)], 'obj_size', tuple(v))
+    bt.actors = actors
     if 'queues' in d:
         q = d['queues']
         bt.cmd_queue = [actors[s] if s is not None else None for s in q['cmd']]
@@ -165,9 +207,11 @@ def result_state(bt, actors, ret, before):
             'bc': [bt.flags_7df0 & 0xFFFFFFFF, bt.field_magic & 0xFFFFFFFF, bt.wait_count & 0xFFFFFFFF],
             'hooks': [h[0] for h in bt.hooks], 'actors': out,
             'cur_targets': [_slot(x) for x in bt.cur_targets],
+            'targets': [_slot(x) for x in bt.targets],
             'hit_by': {str(s): _slot(a.hit_by) for s, a in actors.items()},
             'loot': [s32(bt.stolen_gil), s32(bt.stolen_item)],
             'bcx': _changed_dict(_bcx_of_state(before), _bcx(bt)),
+            'extra': _changed_dict(_extra(*decode_state(before)), _extra(bt, actors)),
             'queues': _queues(bt) if _queues(bt) != _queues_of_state(before) else None}
 
 
@@ -251,7 +295,35 @@ MODEL_CALLS = {
               lambda b, ac, m: ST.check_chr_status_interval(b, ac)),
     'atbwait': ('BattleClass::InitATBWait', lambda b, ac, m: ST.init_atb_wait(b, _t(ac, m)) or 0),
     'clsdead': ('BattleClass::ClsDeadChrStatus', lambda b, ac, m: ST.cls_dead_chr_status(b, _t(ac, m)) or 0),
+    'guard': ('BattleClass::ClsChrGuard', lambda b, ac, m: DE.cls_chr_guard(b, _t(ac, m)) or 0),
+    'clrcmd': ('BattleClass::ClearCommand', lambda b, ac, m: DE.clear_command(b, _t(ac, m)) or 0),
+    'resetact': ('BattleClass::ResetAction', lambda b, ac, m: DE.reset_action(b, _t(ac, m)) or 0),
+    'dropitem': ('BattleClass::AddDropItem', lambda b, ac, m: DE.add_drop_item(b, m['item']) or 0),
+    'dropdata': ('BattleClass::AddEnemyDropData', lambda b, ac, m: DE.add_enemy_drop_data(b, _t(ac, m)) or 0),
+    'dead': ('BattleClass::DeadBtlCharacter', lambda b, ac, m: DE.dead_btl_character(b, _t(ac, m), m['check']) or 0),
+    'revive': ('BattleClass::ReturnBtlCharacter', lambda b, ac, m: DE.return_btl_character(b, _t(ac, m)) or 0),
+    'btlend': ('BattleClass::CheckBattleEnd', lambda b, ac, m: DE.check_battle_end(b)),
+    'endtype': ('BattleClass::GetBtlEndType', lambda b, ac, m: DE.get_btl_end_type(b)),
+    'deadscript': ('BattleClass::CheckDeadScript', lambda b, ac, m: DE.check_dead_script(b)),
+    'reflect': ('BattleClass::ReflectionDamage', lambda b, ac, m: DE.reflection_damage(b)),
+    'dmgexec': ('BattleClass::DamageActionExec', lambda b, ac, m: DE.damage_action_exec(b)),
+    'actwait': ('BattleClass::CheckActionWait', lambda b, ac, m: SC.check_action_wait(b)),
+    'autoplayer': ('BattleClass::CheckPlayerAutoCommand', lambda b, ac, m: AU.check_player_auto_command(b, _t(ac, m))),
+    'autoenemy': ('BattleClass::CheckEnemyAutoAction', lambda b, ac, m: AU.check_enemy_auto_action(b, _t(ac, m))),
+    'setcmd': ('BattleClass::SetCommand', lambda b, ac, m: AU.set_command(b, _t(ac, m), m['cmd']) or 0),
+    'tgtbuf': ('BattleClass::SetAtkTargetBuf', lambda b, ac, m: AU.set_atk_target_buf(
+        b, m['mode'], ac[m.get('att', m['a'])], ac.get(m['chosen']) if m['chosen'] is not None else None,
+        m['mask']) or 0),
+    'tgtlist': ('BattleClass::CreateTargetIDList', lambda b, ac, m: _tgtlist(b, ac, m)),
+    'startscript': ('BattleClass::StartBattleScript', lambda b, ac, m: _startscript(b, ac, m)),
+    'startaction': ('BattleClass::SetStartAction', lambda b, ac, m: SC.set_start_action(
+        b, _t(ac, m), m['action'], m['quiet']) or 0),
+    'scadule': ('BattleClass::BattleScadule', lambda b, ac, m: SC.battle_scadule(b) or 0),
+    'endaction': ('BattleClass::BattleScriptExec (END_ACTION 0xFF/0xFE)',
+                  lambda b, ac, m: DE.end_action(b, m['bank'], m['mode'], _t(ac, m), m['op'] == 0xfe)),
     'sched': ('BattleClass::BattleScaduleMain', lambda b, ac, m: SC.battle_scadule_main(b, ac) or 0),
+    'schedauto': ('BattleClass::BattleScaduleMain (auto actions native)',
+                  lambda b, ac, m: SC.battle_scadule_main(b, ac) or 0),
     'basetimer': ('BattleClass::InitBaseTimer', lambda b, ac, m: SC.init_base_timer(b, ac) or 0),
     'startatb': ('BattleClass::SetStartATB', lambda b, ac, m: SC.set_start_atb(b, ac) or 0),
     'queue': ('BattleClass::AddCommandQueue / AddMenuQueue',
@@ -279,9 +351,21 @@ def _bscatk(b, ac, m):
                          SA.bsc_value_subset(b, ac, var), m['sel'])
 
 
+def _startscript(b, ac, m):
+    ok, pc = SC.start_battle_script(b, 0, _t(ac, m), m['mode'], m['sid'])
+    return pc if ok else -1
+
+
+def _tgtlist(b, ac, m):
+    lst = AU.create_target_id_list(b, m['kind'], m['flags'], ac.get(m['who']) if m['who'] is not None else None)
+    v = lst[m['idx']] if m['idx'] < len(lst) else -99
+    return s32((len(lst) << 8) | (v & 0xff))
+
+
 def replay(vec: dict):
     """Run the model on one exported vector; return (ok, problems)."""
     bt, actors = decode_state(vec['state'])
+    bt.native = frozenset(vec['args'].get('native', ()))
     _name, fn = MODEL_CALLS[vec['case']]
     ret = fn(bt, actors, vec['args'])
     got = result_state(bt, actors, ret, vec['state'])
@@ -295,7 +379,7 @@ def replay(vec: dict):
         probs.append(f"battleclass {got['bc']} != {exp['bc']}")
     if got['hooks'] != exp['hooks']:
         probs.append(f"hooks {got['hooks']} != {exp['hooks']}")
-    for k in ('cur_targets', 'hit_by', 'loot', 'bcx', 'queues'):  # newer vectors only
+    for k in ('cur_targets', 'targets', 'hit_by', 'loot', 'bcx', 'queues', 'extra'):  # newer vectors only
         if k in exp and got[k] != exp[k]:
             probs.append(f'{k} {got[k]} != {exp[k]}')
     for s, v in exp['actors'].items():

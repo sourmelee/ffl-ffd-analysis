@@ -9,8 +9,24 @@ contract (command queue, animation, ATB, death/revival) are recorded in
 
 from __future__ import annotations
 
-from .actor import Battle, Btlact, Magic
+from .actor import Battle, Btlact, Magic, call
 from .cint import bit, cdiv, s32
+
+
+def _sched():
+    from . import scheduler
+    return scheduler
+
+
+def _death():
+    from . import death
+    return death
+
+
+def _set_hp_critical_quiet(a: Btlact) -> None:
+    """state bit29 = HP <= max/8 (no animation hook)."""
+    st = a.state
+    a.set32(0xb8, (st & 0xc0000000) | (st & 0x1fffffff) | (int(a.hp <= _cdiv8(a.max_hp)) << 29))
 
 
 def calc_my_timer(bt: Battle, a: Btlact) -> int:
@@ -72,8 +88,8 @@ def set_magic_status(bt: Battle, a: Btlact, k: int, t: int) -> int:
         a.or32(0xb8, 2)
         if a.i32(0x1b0) < s32(tu * t):
             a.set32(0x1b0, s32(tu * t))
-        bt.hook('ClearCommand')
-        bt.hook('ClsChrGuard')
+        call(bt, 'ClearCommand', _death().clear_command, bt, a)
+        call(bt, 'ClsChrGuard', _death().cls_chr_guard, bt, a)
         if bit(a.state, 23):
             a.set32(0xb8, a.state & 0xff7fffff)
         if bit(a.act, 8):
@@ -110,8 +126,8 @@ def set_magic_status(bt: Battle, a: Btlact, k: int, t: int) -> int:
             return had
         return 0
     if k == 16:                                    # ATB reset
-        bt.hook('ClearCommand')
-        bt.hook('ClsChrGuard')
+        call(bt, 'ClearCommand', _death().clear_command, bt, a)
+        call(bt, 'ClsChrGuard', _death().cls_chr_guard, bt, a)
         act = a.act
         if bit(act, 2):
             a.set32(0x204, 0)
@@ -129,7 +145,7 @@ def set_magic_status(bt: Battle, a: Btlact, k: int, t: int) -> int:
             a.set32(0x214, 0)
             a.set32(0x218, 0)
             a.set32(0xc0, a1 & 0xffffffef)
-        bt.hook('InitATBWait')
+        call(bt, 'InitATBWait', init_atb_wait, bt, a)
         return 1
     if k == 17:                                    # doom
         if not bit(a.state, 0):
@@ -165,10 +181,10 @@ def add_slowly_stone(bt: Battle, a: Btlact, step: int) -> int:
         if c > 0x13:
             a.set32(0xb4, st & 0xfffffeff)
             if a.side == 1:
-                bt.hook('DeadBtlCharacter')
+                call(bt, 'DeadBtlCharacter', _death().dead_btl_character, bt, a, True)
                 return 1
-            bt.hook('ClsDeadChrStatus')
-            bt.hook('ClearCommand')
+            call(bt, 'ClsDeadChrStatus', cls_dead_chr_status, bt, a)
+            call(bt, 'ClearCommand', _death().clear_command, bt, a)
             a.or32(0xb4, 0x40)
             return 1
     a.set32(0x1f4, _quarter(s32(calc_my_timer(bt, a) * 5)))
@@ -206,14 +222,14 @@ def add_status(bt: Battle, a: Btlact) -> int:
             m = a.u32(0xe4)
             if m & 0x600:                          # berserk / confuse
                 a.or32(0xb4, m & 0x600)
-                bt.hook('ClsChrGuard')
+                call(bt, 'ClsChrGuard', _death().cls_chr_guard, bt, a)
                 v = 9 if getattr(a, 'hit_by', None) is a else 8   # +0x4f0 == self
                 if bit(m, 10):
                     a.set32(0x238, v + bt.rand(3) - 1)
                 elif bit(m, 9):
                     a.set32(0x23c, v)
                 r = a.result
-                bt.hook('ClearCommand')
+                call(bt, 'ClearCommand', _death().clear_command, bt, a)
                 if r & 0x380000:
                     bt.hook('CheckPlayerAutoCommand')
             m = a.u32(0xe4)
@@ -225,7 +241,7 @@ def add_status(bt: Battle, a: Btlact) -> int:
                 a.set32(0x1d8, _quarter(s32(calc_my_timer(bt, a) * 5)))
                 m = a.u32(0xe4)
             if m & 0x1800:                         # sleep / paralyse
-                bt.hook('ClsChrGuard')
+                call(bt, 'ClsChrGuard', _death().cls_chr_guard, bt, a)
                 if bit(m, 12):
                     a.set32(0x22c, 0xffff9c00)
                     a.set32(0x1c4, _quarter(calc_my_timer(bt, a)))
@@ -233,7 +249,7 @@ def add_status(bt: Battle, a: Btlact) -> int:
                     a.set32(0x234, 0xffff9c00)
                     a.set32(0x230, _quarter(calc_my_timer(bt, a)))
                 a.or32(0xb4, m & 0x1800)
-                bt.hook('ClearCommand')
+                call(bt, 'ClearCommand', _death().clear_command, bt, a)
                 m = a.u32(0xe4)
             if not m & 0x30:
                 return 0
@@ -255,8 +271,8 @@ def add_status(bt: Battle, a: Btlact) -> int:
                 a.set32(0xc0, a.act & 0xffefffff)
             return 0
         if a.side != 1:                            # stone (party)
-            bt.hook('ClsDeadChrStatus')
-            bt.hook('ClearCommand')
+            call(bt, 'ClsDeadChrStatus', cls_dead_chr_status, bt, a)
+            call(bt, 'ClearCommand', _death().clear_command, bt, a)
             a.or32(0xb4, 0x40)
             return 0
     a.hp = 0                                       # KO, or stone on an enemy
@@ -273,19 +289,19 @@ def cls_status(bt: Battle, a: Btlact):
             a.set32(0xb4, w)
         if u & 0x600:
             a.set32(0xb4, w & ((u & 0x600) ^ 0xffffffff))
-            bt.hook('ClearCommand')
+            call(bt, 'ClearCommand', _death().clear_command, bt, a)
         if u & 3:
             a.set32(0xb4, a.status & 0xfffffffc)
         if bit(u, 12):
             a.set32(0x1c4, 0)
             a.set32(0x22c, 0)
             a.set32(0xb4, a.status & ((u & 0x1000) ^ 0xffffffff))
-            bt.hook('ClearCommand')
+            call(bt, 'ClearCommand', _death().clear_command, bt, a)
         if bit(u, 11):
             a.set32(0x230, 0)
             a.set32(0x234, 0)
             a.set32(0xb4, a.status & ((u & 0x800) ^ 0xffffffff))
-            bt.hook('ClearCommand')
+            call(bt, 'ClearCommand', _death().clear_command, bt, a)
         if u & 0x30:
             a.set32(0xb4, a.status & ((u & 0x30) ^ 0xffffffff))
             a.or32(0xbc, 0x4000)
@@ -323,7 +339,7 @@ def reflection_damage_one(bt: Battle, a: Btlact) -> int:
     a.status_add = 0
     a.status_add_commit = add_c
     if a.b[0xbe] & 1:
-        bt.hook('DeadBtlCharacter')
+        call(bt, 'DeadBtlCharacter', _death().dead_btl_character, bt, a, True)
         bt.hook('SetChrWaitAnim')
         return 1
     if hp_c != 0:
@@ -355,18 +371,18 @@ def reflection_damage_one(bt: Battle, a: Btlact) -> int:
         return 1
     if bit(old_status, 7):
         if a.hp > 0:
-            bt.hook('ReturnBtlCharacter')
+            call(bt, 'ReturnBtlCharacter', _death().return_btl_character, bt, a)
             return 1
         return 0
     if bit(old_status, 6):
         if bit(a.status, 6):
             return 0
         a.set32(0x638, 0)
-        bt.hook('InitATBWait')
+        call(bt, 'InitATBWait', init_atb_wait, bt, a)
         st = a.state
         crit = int(a.hp <= cdiv(a.max_hp, 8))
         a.set32(0xb8, (st & 0xc0000000) | (st & 0x1fffffff) | (crit << 29))
-        bt.hook('SetStartAction')
+        call(bt, 'SetStartAction', _sched().set_start_action, bt, a, 0x10)
         if not bit(a.result, 14) or a.side != 0:
             return 1
         if a.present:
@@ -400,7 +416,7 @@ def reflection_damage_one(bt: Battle, a: Btlact) -> int:
     a.set32(0xb8, (st & 0xc0000000) | (st & 0x1fffffff) | (crit << 29))
     if a.hp < 1:
         ret = 1
-        bt.hook('DeadBtlCharacter')
+        call(bt, 'DeadBtlCharacter', _death().dead_btl_character, bt, a, True)
     elif bit(a.result, 14) and a.side == 1:
         ret = 1
         bt.hook('SetEnemyTransformStatus')
@@ -410,7 +426,7 @@ def reflection_damage_one(bt: Battle, a: Btlact) -> int:
     elif bit(a.result, 14) and a.side == 0:
         bt.hook('SetPlayerTransform')
         if a.status & 0x30:
-            bt.hook('ClsChrGuard')
+            call(bt, 'ClsChrGuard', _death().cls_chr_guard, bt, a)
         ret = 1
     else:
         ret = 0
@@ -419,7 +435,7 @@ def reflection_damage_one(bt: Battle, a: Btlact) -> int:
     if a.status & 0xc0:
         bt.hook('SetChrWaitAnim')
         return 1
-    bt.hook('SetStartAction')
+    call(bt, 'SetStartAction', _sched().set_start_action, bt, a, 0x10, True)
     return 1
 
 
@@ -540,10 +556,10 @@ def check_magic_status_interval(bt: Battle, a: Btlact, k: int) -> int:
             if not a.b[0x62f]:
                 if a.side == 1:
                     a.or32(0xbc, 0x20000)
-                    bt.hook('DeadBtlCharacter')
+                    call(bt, 'DeadBtlCharacter', _death().dead_btl_character, bt, a, True)
                     return 2
                 if a.side == 0:
-                    bt.hook('DeadBtlCharacter')
+                    call(bt, 'DeadBtlCharacter', _death().dead_btl_character, bt, a, True)
                     bt.hook('SetChrWaitAnim')
                 return 2
         _set_hp_critical(bt, a, hp)
@@ -576,7 +592,7 @@ def check_magic_status_interval(bt: Battle, a: Btlact, k: int) -> int:
             a.set32(0x1ec, cdiv(s32(bt.time_unit << 5), 5))
             return 0
         a.set32(0xb8, a.state & 0xfffffffe)
-        bt.hook('DeadBtlCharacter')
+        call(bt, 'DeadBtlCharacter', _death().dead_btl_character, bt, a, True)
         return 2
     return 0
 
@@ -640,7 +656,7 @@ def check_chr_status_interval(bt: Battle, actors: dict) -> int:
                     a.hp = hp = 0
                     if not a.b[0x62f]:
                         ret = 1
-                        bt.hook('DeadBtlCharacter')
+                        call(bt, 'DeadBtlCharacter', _death().dead_btl_character, bt, a, True)
                         if a.side == 0:
                             bt.hook('SetChrWaitAnim')
                         continue
@@ -782,7 +798,7 @@ def init_atb_wait(bt: Battle, a: Btlact) -> None:
             st = st0 & 0xfffffbff
             a.set32(0xb4, st)
             if not a.b[0x504] and (st0 & 0xc0) == 0:
-                bt.hook('SetStartAction')
+                call(bt, 'SetStartAction', _sched().set_start_action, bt, a, 0x10, True)   # walk back
                 st = a.status
     if bit(st, 9):
         c = a.i32(0x23c)
@@ -797,7 +813,7 @@ def cls_dead_chr_status(bt: Battle, a: Btlact) -> None:
     the boosts, the factor fields, most state/result bits; re-applies the auto
     statuses (t = 10)."""
     a.set32(0x408, 0)
-    bt.hook('ClsChrGuard')
+    call(bt, 'ClsChrGuard', _death().cls_chr_guard, bt, a)
     act = a.act
     if bit(act, 2):
         a.set32(0x204, 0)
