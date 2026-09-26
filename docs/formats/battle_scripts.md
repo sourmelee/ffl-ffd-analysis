@@ -1,6 +1,6 @@
 # Format: Battle scripts (`bsc.dat`) and the battle-script VM
 
-*Decoded 2026-09-21. Toolkit: `ffd/bsc/` (container, opcode table, disassembler,
+*Decoded 2026-09-21. FFOracle: `ffd/bsc/` (container, opcode table, disassembler,
 reference VM), `tools/bsc_disasm.py` (CLI), `tools/bsc_oracle.py` (runs the
 original ARM64 routine under Unicorn), `tests/test_bsc.py`. Updated 2026-09-22 (0.10.0): death / confused hooks, END_ACTION, DAMAGE_PHASE / APPLY, target modes — the lifecycle itself is `battle_resolution.md` §8.6–§8.8.*
 

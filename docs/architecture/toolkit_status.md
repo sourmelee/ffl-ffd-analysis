@@ -1,4 +1,6 @@
-# Toolkit Capability Report
+# FFOracle Capability Report
+
+*(Filename kept as `toolkit_status.md` for link compatibility; the project was called the "Toolkit" until 2026-09-22 — historical version stamps below keep that name.)*
 
 *Audit snapshot 2026-06-10, toolkit **0.7.25** — **update 2026-09-21 (0.9.3):** `ffd/bsc` (battle-script VM) and `ffd/jobs/progression.py` (job/AP/ability chain) added, both verified against the original ARM64 code under Unicorn. **Update 2026-09-22 (0.9.4–0.9.8):** `ffd/battle` (battle action resolution, command menu, Memorandom, Recollect, the battle-script ATTACK op, the status lifecycle and the ATB scheduler) and `ffd/shops` (shops, money, bag), all ARM-verified; item / magic / monster bodies fully mapped. **Update 2026-09-22 (0.10.0):** `ffd/battle/death.py` (commit / apply / KO / death scripts / revival / battle result) and `ffd/battle/auto.py` (Confuse / Berserk automatic actions, SetCommand, every target mode) plus the frame driver in `scheduler.py` — the core battle lifecycle is specified end to end and ARM-verified (65 routine families); `tools/mutation_check.py`; `tests/` holds 167 unittest cases (tiers skip when local game files are absent). (`ffd/__init__.py`), 65 commits, ~24K LOC in `ffd/` + `tools/`. Confidence labels: HIGH/MEDIUM/LOW; claim statuses per the audit method (Confirmed / Partial / Inferred / Unverified / Incorrect).*
 

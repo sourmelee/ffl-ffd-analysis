@@ -1,6 +1,6 @@
 """Faithful reproduction of FFD's battle stat derivation (``GameClass::SetJobStatus``).
 
-This is the Toolkit-side reference for the engine's N2 derivation, decoded from
+This is the FFOracle-side reference for the engine's N2 derivation, decoded from
 ``libjniproxy.so_new.c`` lines 152644-152705 (primary) and disambiguated against
 FF5-PC ``SetMemberStatus`` ``FUN_00468490`` (decomp 72718-72783) — see
 ``Python/docs/formats/jobs.md`` and the discoveries log.
@@ -15,7 +15,7 @@ The model (FFD, %-growth — *not* FF5's flat bonuses):
   SPD/VIT/INT/MND (``job.{spd,vit,int,mnd}_pct``). There is no separate
   per-character base attribute in the derivation.
 * Equipment and learned-ability bonuses are then added (out of scope here — the
-  Toolkit bakes no equip-stat table yet; callers pass ``equip=`` if known).
+  FFOracle bakes no equip-stat table yet; callers pass ``equip=`` if known).
 
 All results are floored at 1 to mirror the engine's ``MATH_MAX(1, …)``.
 """

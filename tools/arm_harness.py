@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """arm_harness.py — reusable Unicorn harness for isolated FFD ARM64 routines.
 
-The *oracle* technique used across the Toolkit (``bsc_oracle.py``,
+The *oracle* technique used across FFOracle (``bsc_oracle.py``,
 ``job_oracle.py``, ``battle_oracle.py``): execute ONE original routine from the
 user's own Android ``libjniproxy.so`` on a synthetic object image, with every
 callee either executed natively (pure helpers you whitelist) or replaced by a
-recorded stub, then compare the result with the Toolkit's reference model.
+recorded stub, then compare the result with FFOracle's reference model.
 It has caught real decompiler errors (``CALC`` op > 8 in bsc.dat), so it is the
 standard verification step for any isolatable routine.
 

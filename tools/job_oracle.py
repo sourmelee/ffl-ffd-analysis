@@ -5,7 +5,7 @@ Research/verification tool (optional deps ``unicorn`` >= 2, ``pyelftools``),
 built on :class:`arm_harness.ArmHarness` (via ``bsc_oracle.Oracle``).
 It executes one GameClass routine at a time from **your own** Android
 ``libjniproxy.so`` against a synthetic ``GameClass`` image and compares the
-result with the Toolkit's reference model :mod:`ffd.jobs.progression`.
+result with FFOracle's reference model :mod:`ffd.jobs.progression`.
 
 Routines (callees not listed as native are stubbed and recorded)::
 

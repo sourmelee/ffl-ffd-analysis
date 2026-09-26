@@ -2,7 +2,7 @@
 
 *Audit 2026-06-10; battle-script, job-progression and battle-resolution rows 2026-09-21; command-menu / Memorandom / Recollect and shops rows 2026-09-22; KO lifecycle / automatic actions / frame driver rows 2026-09-22 (0.10.0). One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
 
-| Area | Decode | Toolkit impl | Engine impl | Verified how |
+| Area | Decode | FFOracle impl | Engine impl | Verified how |
 |---|---|---|---|---|
 | .sp container | HIGH | HIGH | n/a | full directory extraction (GuyPerfect lineage) |
 | OBB container | HIGH | HIGH | n/a | **byte-identical repack** |

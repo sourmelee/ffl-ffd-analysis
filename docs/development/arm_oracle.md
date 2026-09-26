@@ -2,7 +2,7 @@
 
 *Added 2026-09-21 (toolkit 0.9.4). Code: `tools/arm_harness.py` (generic), `tools/bsc_oracle.py` (battle-script VM), `tools/job_oracle.py` (job/AP/ability progression), `tools/battle_oracle.py` (battle resolution, loaders, actor setup), `tools/command_oracle.py` (command menu, Memorandom, Memory pool; 2026-09-22), `tools/shop_oracle.py` (money, bag, shop screens; 2026-09-22).*
 
-The oracle executes **one routine of the user's own Android `libjniproxy.so`** (arm64-v8a) on a synthetic object image and compares the result with the Toolkit's Python reference model. It is the project's standard verification step for any isolatable routine: it has caught four decompiler errors so far (`BattleScriptExec` CALC ops > 8, `CheckClitical`'s guard grouping, the `CalcMagicDmg` formula-3–7 path, and confirmed a suspected-but-real double store in `LoadItemData`). Nothing from the binary is stored or redistributed: the `.so` is mapped at run time and exported vectors hold synthetic inputs and outputs only.
+The oracle executes **one routine of the user's own Android `libjniproxy.so`** (arm64-v8a) on a synthetic object image and compares the result with FFOracle's Python reference model. It is the project's standard verification step for any isolatable routine: it has caught four decompiler errors so far (`BattleScriptExec` CALC ops > 8, `CheckClitical`'s guard grouping, the `CalcMagicDmg` formula-3–7 path, and confirmed a suspected-but-real double store in `LoadItemData`). Nothing from the binary is stored or redistributed: the `.so` is mapped at run time and exported vectors hold synthetic inputs and outputs only.
 
 ## Requirements
 

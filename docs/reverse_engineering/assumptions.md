@@ -22,7 +22,7 @@
 ## Process assumptions
 
 12. **Manual annotation beats heuristics** — sidecar JSONs with `user_confirmed` outrank any parser output; seeding tools must never overwrite confirmed entries (`seed_mc_overrides_from_engine.py` priority rules).
-13. **Toolkit output = ground truth for the engine** — engine loaders are validated against Python bytes/pixels, not against the original game (original-game validation is a separate, mostly undone axis — see testing strategy).
+13. **FFOracle output = ground truth for the engine** — engine loaders are validated against Python bytes/pixels, not against the original game (original-game validation is a separate, mostly undone axis — see testing strategy).
 14. **Ghidra structure is trustworthy, Ghidra types are not** — trust control flow, verify arithmetic behaviorally (roadmap Part 6).
 15. **Pixel art: integer nearest-neighbor only** — hard rule.
 16. **Oracle stubs are neutral** (2026-09-21) — `tools/job_oracle.py` runs one routine at a time and replaces its callees (`IsMagicLearn` = "member bit set", `SetJobStatus`/`InitMemberAbilitySlot`/`SetMemberEquipStatus` = recorded no-ops). The routine's own arithmetic and control flow are therefore proven; the composition with the real callees is reasoned from the decompile (and `IsMagicLearn`'s linked-spell rule comes from FFSeraph). Dependents: `job_progression.md` "ARM" labels.

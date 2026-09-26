@@ -65,7 +65,7 @@ duration `field_constant[0x42+freq]` ({180,90,45,21,0} ticks); walk duration =
 `field_constant[0x37+speed]` ({44,30,14,6,4,22,8,6}; `CalcCharaAnimeSpeed`
 c:118074). While the NPC's own event runs (`CheckEventActive` c:138435) it
 finishes its step, then stands (cmd 0x90); other NPCs keep wandering. Retail
-census: **370 wander NPCs, all move_type 2**. Toolkit: parsed fields + FFM6
+census: **370 wander NPCs, all move_type 2**. FFOracle: parsed fields + FFM6
 bake block (0.9.0); FFSmith: `Field::tickWander` (0.3.0). Bonus locate: the
 per-LAYER **wrap flags** live at bytes +3/+4 of the 0x28-byte layer records
 (FieldClass+0xdc40), applied modulo map w/h in CheckMovePass/GetPassFlags —

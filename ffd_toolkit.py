@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-FF Dimensions / Legends Unified Toolkit -- launcher
-====================================================
+FFOracle -- launcher (historical name ``ffd_toolkit.py`` kept for compatibility)
+==============================================================================
 
 Loader and re-export shim for the historical single-file
 ``ffd_toolkit.py``. The implementation now lives in the ``ffd/`` package
@@ -163,7 +163,7 @@ def main():
     """Entry point: dispatch to a headless CLI if requested, else launch GUI."""
     argv = sys.argv[1:]
     if "--version" in argv or "-V" in argv:
-        print(f"FFD/FFL Toolkit v{__version__}")
+        print(f"FFOracle v{__version__}")
         sys.exit(0)
     from ffd.android_export.cli import is_android_cli, run as _run_android_cli
     if is_android_cli(argv):
@@ -193,7 +193,7 @@ def main():
               "cannot start. Parser modules in `ffd.*` still import fine for "
               "headless analysis.", file=sys.stderr)
         sys.exit(1)
-    print(f"FFD/FFL Toolkit v{__version__} -- starting GUI...")
+    print(f"FFOracle v{__version__} -- starting GUI...")
     FFDApp().mainloop()
 
 

@@ -1,6 +1,7 @@
 # Changelog
 
-All notable changes to the FFD/FFL Toolkit are recorded here.
+All notable changes to **FFOracle** are recorded here. Until 2026-09-22 the project was
+called the "FFD/FFL Toolkit"; entries up to [0.10.0] keep that historical name.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html):
@@ -16,6 +17,19 @@ The canonical version string lives in [`ffd/__init__.py`](ffd/__init__.py)
 commit as the changelog entry.
 
 ## [Unreleased]
+
+### Changed
+
+- **Project renamed FFOracle** (identity only). FFOracle is the authoritative
+  reverse-engineering, executable-specification, ARM-oracle validation, conversion and
+  future modding layer; README, docs titles, the CHANGELOG intro and the `ffd_toolkit.py`
+  version / start banners now say FFOracle. Unchanged for compatibility: the `ffd`
+  package and every import, `ffd_toolkit.py` and all CLI flags, `.ffdproj` (still
+  records `toolkit_version`), baked-bundle formats and every path FFSmith / FFSeraph
+  rely on. `docs/architecture/toolkit_status.md` keeps its filename (retitled).
+- `docs/architecture/repository_relationships.md` rewritten for the three-project
+  structure (FFOracle / FFSmith / FFSeraph): authority per question type, the
+  evidence hierarchy and the discovery → model → oracle → vectors → engines flow.
 
 ## [0.10.0] - 2026-09-22
 

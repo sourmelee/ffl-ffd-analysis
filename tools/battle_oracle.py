@@ -5,7 +5,7 @@ Research/verification tool (optional deps: ``unicorn`` >= 2, ``pyelftools``).
 Built on :mod:`arm_harness` (see ``docs/development/arm_oracle.md``).  It maps
 **your own** Android ``libjniproxy.so`` at run time, builds a synthetic
 ``GameClass`` / ``BattleClass`` / ``BTLACT`` image, calls one routine and reads
-the result back, so the Toolkit reference model in :mod:`ffd.battle` can be
+the result back, so the FFOracle reference model in :mod:`ffd.battle` can be
 checked against the machine code itself.  Nothing from the binary is stored;
 exported vectors contain only synthetic inputs/outputs.
 

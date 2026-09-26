@@ -1,10 +1,14 @@
-# FFL / FFD Toolkit
+# FFOracle
 
 [![version](https://img.shields.io/badge/version-0.10.0-blue.svg)](CHANGELOG.md)
 
-Reverse-engineering toolkit for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. The two builds share roughly 80% of their asset format DNA — the Android port re-encoded the mobile data files almost field-for-field, mostly flipping big-endian to little-endian and stuffing the obfuscated payloads inside an XOR-wrapped OBB. This codebase parses both.
+**FFOracle** is the authoritative reverse-engineering, executable-specification, validation, import/conversion and (eventually) modding layer for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. It decodes the original asset and data formats, documents recovered engine behaviour, executes reference models of that behaviour (`ffd/battle`, `ffd/bsc`, `ffd/jobs`, `ffd/shops`, …), runs the original Android ARM64 routines under Unicorn as an oracle and differentially verifies the models against them, exports redistribution-safe conformance vectors, validates the retail corpus, imports / converts / bakes game data, and supplies the specifications that the **FFSmith** and **FFSeraph** engines implement. Which project is authoritative for what: [`docs/architecture/repository_relationships.md`](docs/architecture/repository_relationships.md).
 
-The toolkit is a single Tk GUI plus a parser library, structured so that every viewer tab uses the same parsers a headless script would. Run the GUI, click around, and inspect map chunks, sprite atlases, event scripts, tile palettes, monster stats, etc. — or import `ffd.*` from your own scripts to do batch analysis without launching Tk.
+*Formerly the "FFL / FFD Toolkit" (renamed 2026-09-22, after 0.10.0; older CHANGELOG entries keep the old name). The rename is project identity only: the Python package is still `ffd`, the launcher is still `ffd_toolkit.py`, and every import, CLI flag, file format (`.ffdproj`, baked bundles) and path is unchanged.*
+
+The two builds share roughly 80% of their asset format DNA — the Android port re-encoded the mobile data files almost field-for-field, mostly flipping big-endian to little-endian and stuffing the obfuscated payloads inside an XOR-wrapped OBB. This codebase parses both.
+
+FFOracle's asset-toolkit layer is a single Tk GUI plus a parser library, structured so that every viewer tab uses the same parsers a headless script would. Run the GUI, click around, and inspect map chunks, sprite atlases, event scripts, tile palettes, monster stats, etc. — or import `ffd.*` from your own scripts to do batch analysis without launching Tk.
 
 ---
 

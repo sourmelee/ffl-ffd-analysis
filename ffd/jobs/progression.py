@@ -1,6 +1,6 @@
 """Job / AP / ability progression — executable reference of the Android engine.
 
-This module is the Toolkit's *normative* model of FFD's progression chain, so
+This module is FFOracle's *normative* model of FFD's progression chain, so
 that FFSmith / FFSeraph can be implemented (and tested) against it::
 
     battle AP pool ─► AddAp ─► per-job AP / job level ─► 20-entry learn table

@@ -1,4 +1,4 @@
-# Toolkit Refactoring Candidates
+# FFOracle Refactoring Candidates
 
 *Audit 2026-06-10. Ranked by leverage; none are urgent — parsers are healthy.*
 

@@ -1,6 +1,6 @@
-# Toolkit Roadmap (post-audit, 2026-06-10)
+# FFOracle Roadmap (post-audit, 2026-06-10)
 
-*Toolkit work is demand-driven by FFSmith milestones (Engine/docs/development/roadmap.md) plus its own format-completeness goals. Versioning: PATCH freely, ask before 0.8.0+.*
+*FFOracle work is driven by what the engines (FFSmith, FFSeraph) need specified plus its own format-completeness goals (Engine/docs/development/roadmap.md). Versioning: PATCH freely, ask before 0.8.0+.*
 
 ## Engine-driven (near-term)
 
@@ -32,7 +32,7 @@ The core lifecycle (scheduler, statuses, scripts, resolution, KO / revival, auto
 
 **Next target (recommended): the action execution layer together with the reactions** — ChrActionStart … EneActionStart, CheckCounter, CheckProtect, CheckRefrec, with an oracle that runs whole action step machines (animation calls stubbed as in `schedauto`). It is the last piece every battle turn passes through that is not machine-verified, and counters/cover change boss fights. Escape comes right after (small, self-contained). Nothing in the list blocks story playability once an engine implements §8.5–§8.8.
 
-## Toolkit-own
+## FFOracle-own (asset-toolkit layer)
 
 5. **Wire the 5 comparison stubs** (Magic, Sprite, Animation, Map, Text) — the framework + per-side source pickers already exist.
 6. **Generalize non-48 character grids** (Sol 32×48, 16×16 NPCs) through the sprite_grid override path; Animation-tab eyeball pass on Windows (open per HANDOFF).

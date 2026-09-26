@@ -1,4 +1,4 @@
-# Toolkit Contradiction & Drift Report
+# FFOracle Contradiction & Drift Report
 
 *Audit 2026-06-10. Problem → evidence → resolution. Engine-side report: `Engine/docs/development/contradiction_report.md`.*
 

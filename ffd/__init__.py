@@ -1,6 +1,12 @@
 """
-FF Dimensions / Legends Unified Toolkit (package)
-=================================================
+FFOracle -- the ``ffd`` package
+===============================
+
+FFOracle (formerly the FF Dimensions / Legends Unified Toolkit) is the
+reverse-engineering, executable-specification, ARM-oracle validation and
+conversion layer for Final Fantasy Dimensions / Legends. The package keeps
+its historical name ``ffd`` for compatibility.
+
 
 Modular re-organisation of the original ``ffd_toolkit.py`` mega-module.
 The public surface is preserved: every name that used to be importable
@@ -20,7 +26,7 @@ systems without Tk installed.
 
 from __future__ import annotations
 
-# Canonical toolkit version. Bump on each release per semver:
+# Canonical FFOracle version. Bump on each release per semver:
 # - MAJOR: breaking changes to parsers / .ffdproj format / public API
 # - MINOR: backward-compatible new features (new tab, new parser, new menu)
 # - PATCH: bug fixes only
