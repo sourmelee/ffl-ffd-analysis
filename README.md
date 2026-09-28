@@ -60,6 +60,7 @@ Python/
 │   ├── bsc/                  # bsc.dat battle-script VM: container, opcodes, disassembler, reference VM
 │   ├── battle/               # battle models: resolution, targeting, actor setup, command menu, scheduler, KO lifecycle, action layer + reactions, escape
 │   ├── shops/                # op 0x4f shops, money, bag, buy/sell rules (ARM-verified models)
+│   ├── effects/              # image effects: field lifecycle (0x25 / wait 15 / 0x26) + per-tick layer evaluation and draw (ARM-verified)
 │   ├── events/               # Event-script opcodes + per-platform extractors
 │   ├── cross_ref/            # Cross-reference tab (enemy ↔ sprite ↔ formation)
 │   ├── files_io/             # Files + Extract tabs
@@ -72,6 +73,7 @@ Python/
 │   ├── battle_oracle.py      # runs the original ARM64 battle-resolution routines + loader probes (optional deps)
 │   ├── action_oracle.py      # runs WHOLE actions / escapes through the original BattleScadule, frame by frame (optional deps)
 │   ├── battle_census.py      # what retail actually uses of the reaction / escape engine (needs your boot_data + bsc.dat)
+│   ├── effect_oracle.py      # runs the original field-effect lifecycle and layer evaluation / draw, frame by frame (optional deps)
 │   ├── bsc_disasm.py         # battle-script disassembler / corpus validator
 │   ├── command_oracle.py     # runs the original command-menu / Memorandom / Memory routines (optional deps)
 │   ├── mutation_check.py     # mutation-tests the battle models against an ARM-generated vector corpus
@@ -291,6 +293,9 @@ Runs the original battle routines against `ffd.battle`: `probe-loaders` (every i
 
 ### `tools/action_oracle.py`
 The level-2 oracle: builds a synthetic battle with an action, a script action, a reaction or an escape pending and runs the **original `BattleScadule` frame after frame** (every gameplay routine native — the `ChrAction`/`EneAction` step machines, targeting, Cover, Reflect, hit/damage/status, commit, apply, death, the scheduler pass, `CheckCounter`, the BSC frame VM — only presentation stubbed), then compares the whole outcome with `ffd.battle.action` / `ffd.battle.escape`: every BTLACT byte, MEMBER_STATUS, the target / resolved / alternate lists, BSC frames, the pending table, RNG draws and the **order of every stubbed call across all frames**. Scenario kinds: `cmd`, `magic`, `auto`, `script`, `react`, `solo`, `backup`, `stance`, `escape`, `phase5`, `init`; the escape kinds drive `CheckEscape → IsBtlWait → BattleScadule` per frame with a scripted Escape-button pattern. `diff [--n N] [--kind K]`, `export-vectors` (regenerates `tests/fixtures/action_oracle_vectors.json`). Every case runs with the harness **null guard** (0.11.0): because the `.so` is mapped at address 0, a NULL dereference would otherwise "succeed" under Unicorn — a case where the original goes through NULL only passes if the model raises `OriginalNullDeref` at the same point, and it is never exported. Needs `pip install unicorn pyelftools`.
+
+### `tools/effect_oracle.py`
+The field image-effect oracle. `diff` / `export-vectors`: synthetic event scripts (0x25 / 0x26 / 0x32 / 0x57) on a synthetic FieldClass + GameClass, run through the **original** `MoveEvent` → trigger-queue clear → `MoveEffect` frame after frame and compared with `ffd.effects.lifecycle` (records, borrowed actors, pools, controller clocks, triggers, event PC / wait, object positions, texture references). `keyframe` / `draw` / `export-keyframe-vectors`: random effect records through the original `MtxEfcData::SetViewParam` (every KeyFrameParam byte) and `MtxEfcData::Draw` (every graphics call with its float arguments) vs `ffd.effects.keyframe`. `retail` / `retail-trace`: the real opening packet on your `btlefc_sp.dat` / `btlanm_sp.dat`. `trigger-clear`: `MoveMainProcess`'s inlined queue clear. Needs `pip install unicorn pyelftools`.
 
 ### `tools/battle_census.py`
 Reads your own `boot_data.dat` / `bsc.dat` (+ optional `form.bin`, `system_message.msd`) and prints what the shipped game uses of the systems in `battle_resolution.md` §8.9/§8.10: monster counter hooks (and whether each validates a real hit), abilities and equipment that grant Counter / Cover / ambush prevention / after-battle recovery, the scripts that set the Backup / Runic / counter-stance / decoy bits, reflectable and Runic-absorbable magic, magic specials, battle item flags, and the escape scripts. Prints counts, ids and names only — nothing is written.

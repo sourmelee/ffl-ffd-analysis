@@ -69,7 +69,12 @@ evidence rather than from the old task list:
 
 ### Recommended next Opus target
 
-**Superseded 2026-09-28 (0.11.0 release, after FFSeraph's pre-reset handoff):** the only precisely
+**Done 2026-09-28 (after 0.11.0):** opcode 0x25 is specified and ARM-verified
+(`formats/effects.md`, `development/contract_opcode_0x25.md`, `ffd/effects/`, two vector files) —
+FFSeraph can move the real opening past frame 659. **Next Opus target: Fusion**, then songs /
+battlefield parameters, the Steal/Mug residue, Throw, Jump (the list below).
+
+*Previous note (kept for history):* **Superseded 2026-09-28 (0.11.0 release, after FFSeraph's pre-reset handoff):** the only precisely
 identified RE unknown that blocks FFSeraph's *real* opening is event opcode **0x25** (image effect
 7/72, frame 659, event 3 block 3 payload +922): its per-tick evaluation (type-3 properties, anchor
 transforms, layer state) and its lifetime (allocation / ownership / `MoveEffect` order /

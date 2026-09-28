@@ -29,6 +29,8 @@
 | §8 EXP thresholds + growth | HIGH | HIGH | HIGH | Sol/Aigis curves |
 | §1 scenario/start | HIGH | HIGH | HIGH | New Game boots real m0 |
 | Event packs + opcode table | HIGH | HIGH | n/a | disassembly vs MoveScript switch |
+| Field image effects: 0x25 lifecycle, wait 15, 0x26, record scan, pools (2026-09-28) | HIGH | HIGH (`ffd/effects/lifecycle.py`) | FFSeraph: resources prepared, playback pending | **ARM oracle** frame by frame (MoveEvent → trigger clear → MoveEffect native), 1 400+ cases + retail opening trace; draw sort key MEDIUM (decompile) |
+| Effect layer evaluation + draw (SetViewParam / Draw, 2026-09-28) | HIGH | HIGH (`ffd/effects/keyframe.py`) | — | **ARM oracle**: every KeyFrameParam byte and every graphics call (float args) over 900+ random records + the retail 7/72 trace; event layers / nested draw / variant colours not modelled |
 | Script exec model (registry, 0x3d/3f/40/3c/41/57/66/6b) | HIGH | HIGH (disasm) | HIGH | `--vmtest` + retail intro chain plays |
 | Flag/var banks + appear blocks | HIGH | HIGH (baked) | HIGH | m501 doors, Barbara gate |
 | Boot/trigger conditions | HIGH (0/1/4–8), LOW (2/3) | HIGH | HIGH | CheckRangeEvent + walk traces |

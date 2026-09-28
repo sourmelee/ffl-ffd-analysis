@@ -18,6 +18,36 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+### Added
+
+- **Field image effects — event opcode 0x25 end to end** (FFSeraph's opening blocker, frame 659).
+  New package `ffd/effects/`: `lifecycle.py` (the 13 effect records, the two borrowed battle
+  actors per effect, the MtxObjCtrl / MtxEfcCtrl / MtxAnmCtrl pools, `AddEffect` / `SetEffect` /
+  `EffectPlay` ownership, `MoveEffects` placement, `MtxEfcManager::Exec` clocks, the record scan,
+  the effect-end trigger, wait 15, 0x26 / `RemoveEffect`, `ToScreenX/Y`) and `keyframe.py`
+  (`MtxEfcData::SetViewParam`: loops, key search, the eight channels, fused interpolation, polar
+  offsets with the engine's sine table, `CalcAnchorPosition`; and `MtxEfcData::Draw` as an ordered
+  graphics-call list). Spec: `docs/formats/effects.md` (rewritten); compact FFSeraph contract:
+  `docs/development/contract_opcode_0x25.md`.
+- **Finding:** wait 15 is released on the frame **after** the effect starts (the first record scan
+  sees state 2 and emits trigger 0x10), not when it ends; the script resumes on N+1 and the effect
+  lives on until `RemoveEffect`. Effects with duration ≤ 1 (not auto-released) never release the
+  wait. For the opening, event 3 resumes at frame 660; the logo (3 animation layers of anm 7/3,
+  ids 3/0/1) is drawn at screen (320, 150) with animation frame 0/1 alternating.
+- `tools/effect_oracle.py` — the original `MoveEvent` → trigger clear → `MoveEffect` frame loop on
+  a synthetic FieldClass / GameClass (`diff`, `export-vectors`), `SetViewParam` + `Draw` with every
+  graphics call recorded incl. float arguments (`keyframe`, `draw`, `export-keyframe-vectors`), the
+  retail opening trace (`retail`, `retail-trace`) and the inlined trigger-queue clear
+  (`trigger-clear`). 1 400+ lifecycle and 900+ keyframe/draw cases in the final sweeps, all match;
+  NULL guard on (effects the original crashes on are refused by the model and never exported).
+- Vectors `tests/fixtures/effect_lifecycle_vectors.json` (`fforacle.field.effect_lifecycle/1`, 200)
+  and `tests/fixtures/effect_keyframe_vectors.json` (`fforacle.effect.keyframe/1`, 150); new
+  `tests/test_effects.py` (synthetic, vector, live-oracle and retail tiers — the opening's 6-frame
+  trace of lifecycle, every KeyFrameParam byte, object positions and draw calls equals the model).
+- `tools/mutation_check.py` learns `--effect-n` / `--keyframe-n` corpora; `ffd.effects.lifecycle`
+  86–93 % and `ffd.effects.keyframe` 94–98 % per function group, survivors classified as equivalent
+  or out-of-contract (docs/formats/effects.md §4).
+
 ## [0.11.0] - 2026-09-28
 
 The **general action layer** is closed: the path from a started action back to the scheduler

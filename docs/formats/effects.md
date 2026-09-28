@@ -1,14 +1,228 @@
-# Format: Battle Effects / VFX
+# Format & behaviour: image effects (MtxEfcCtrl) — archive, field lifecycle, per-tick evaluation
 
-*Audit 2026-06-10.*
+*Rewritten 2026-09-28 (FFOracle 0.11.x). Replaces the 2026-06-10 "viewer-only, largely undecoded"
+page. Everything below is **HIGH, ARM** unless labelled otherwise: executed natively under Unicorn
+by `tools/effect_oracle.py` and reproduced by the models `ffd/effects/lifecycle.py` and
+`ffd/effects/keyframe.py`. Citations: `libjniproxy_c.c` line (c:) and ELF address (Ghidra labels
+are ELF + 0x100000). The compact implementation contract for FFSeraph is
+`docs/development/contract_opcode_0x25.md`.*
 
-## Status: VIEWER-ONLY, format largely undecoded
+The same effect engine (MtxEfcCtrl / MtxEfcData / MtxAnmCtrl / MtxObjCtrl, shared with battle
+presentation) draws field image effects started by event opcode **0x25**. This page covers what
+the field needs: §1 the data, §2 the lifecycle (ownership, clocks, triggers, the wait-15 contract),
+§3 what every layer evaluates to per tick and how it is drawn, §4 what is still open.
 
-- The toolkit's **Battle Effects tab** (`ffd/battle_effects/tab.py`, 116 lines) renders Mobile effect sprites as sprite-container/ic images — i.e. the *image* side parses fine (sprites.md); the *animation/timing/composition* side does not exist.
-- Original engine: `MtxEfcCtrl` (effects middleware) + the BTLACT `+0x648` effect-actor pointer. Neither has been read (Inferred placement only).
-- `btlanm_sp.dat` covers battle *actor* animation (animations.md), not spell/hit VFX.
-- FFSmith renders no battle effects at all.
+## 1. Data
 
-## When this matters
+### 1.1 `btlefc_sp.dat` (GameClass+0x4dea8) — HIGH
 
-Battle-presentation fidelity (post battle-logic milestones). Suggested start: `MtxEfcCtrl::*` method surface + FFV twin diff, and a scan for effect-data containers in the OBB (candidate `.dat`s with no current owner are listed in the OBB inventory dialog — none have been attributed to VFX yet, Unverified).
+Two-level offset table: `i32 bank_count`, `i32 bank_offset[bank_count]` (from the archive start);
+each bank: `i32 entry_count`, `i32 entry_offset[entry_count]` (from the bank start). `EffectPlay`
+bounds-checks only `bank < bank_count` and `entry < entry_count` (c:77002, ELF 0x39808c). 8 banks in
+the shipped file. An entry is a self-relative record of 24 section offsets:
+
+| § | content | stride | read by |
+|---|---|---|---|
+| 0 | duration (i32) → MtxEfcCtrl +0x50, layer count (i32) → +0x54 | — | `SetEffectData` c:40262 |
+| 1 | layers: type (0 drawable, 1 event), kind, a, b, track count, first track, child flag, pad (8 × i16) | 16 | |
+| 2 | tracks: channel id (not read by the engine), key count, first key, loop count, first loop (5 × i16) — a layer's *i*-th track drives channel *i* | 10 | `SetViewParam` c:39148 |
+| 3 | keys: frame, interpolation (0 step, 1 linear), value index (3 × i16) | 6 | |
+| 4 | loops: start, end, limit (3 × i16) | 6 | |
+| 6 / 8 / 9 / 10 / 12 | channel-0 *content* for layer kind 1 image (24 B) / 3 animation (16 B) / 4 nested effect (16 B) / 5 rectangle (20 B) / 7 circle (24 B) | as listed | `SetKeyViewParam` c:38860 |
+| 13 | anchors: x source, x alignment, y source, y alignment (4 × u8) | 4 | |
+| 14 | positions (vec3 f32) | 12 | |
+| 15 | polar offsets: angle (deg), radius x, radius y (f32) | 12 | |
+| 16 | rotation (deg, f32) | 4 | |
+| 17 | scale (vec3 f32) | 12 | |
+| 18 | colour (r, g, b, a f32) | 16 | |
+| 19 | blend mode (i32) | 4 | |
+| 20 / 22 | event-layer colours / values (only with an MtxEfcEventCtrl — battle) | 8 / 2 | |
+| 23 | variant count (i32) + variant environment colours (36 B each) | — | `EffectPlay`, `Draw` |
+
+Layer kinds (section 1 `kind`, census of the shipped file: 5 887 kind 3, 1 252 kind 4, 692 event
+layers, 647 kind 0, 143 kind 1, 84 kind 5, 41 kind 7). Kind 2/3 layers take their source from `a`:
+0 / 1 = the effect's base / target object (the first such layer *binds* the object, later ones get
+a child MtxAnmCtrl), 2 = weapon animation, 5 = monster / character images, anything else =
+animation `a/b` of `btlanm_sp.dat` (GameClass+0x4dea0; image bindings: section 0 = u32, i16, i16
+count, count × (i16 group, i16 entry), c:36706). Retail keys use interpolation flags 0 and 1 only
+(79 713 keys censused); any other flag makes `SetKeyViewInterpolateParam` write uninitialised stack.
+
+### 1.2 Tables inside `libjniproxy.so` (extract, do not recompute)
+
+* **Localisation** (ELF 0x319024, 13 rows × 6 i32): for bank 7, `SetEffect` looks the entry up in
+  any column and replaces it by the column of the current language (GameClass+0xc).
+  Entry 72 is in no row.
+* **Sine** (ELF 0x317480, 721 f32 = sin over 0..90° in 1/8° steps) used by `SinToDeg` /
+  `CosToDeg` (polar offsets). 421 of the 721 shipped values differ from `f32(sin)` in the last
+  digits, so an exact port must extract the table (`keyframe.SineTable.from_so`).
+
+## 2. Field lifecycle — opcode 0x25 to removal (HIGH, ARM)
+
+### 2.1 Structures
+
+* **13 effect records** at FieldClass+0x64, 0x30 bytes: `[0]` state (0 free, 1 new, 2, 3),
+  `[1]` own index *k*, `[2]` flags, `[3]/[4]` source / target field-character ids (−1 in screen
+  mode), `[5]/[6]` **borrowed battle-actor slots** *s*/*t*, `[7]` observe id, `[8..11]` source and
+  target coordinates. The controller pointer is FieldClass+0x2d8 + 8k.
+* **Borrowed actors**: BTLACT *i* = GameClass+0x44f28 + 0x840·i (`+0` present byte, `+0x648`
+  MtxObjCtrl*). An effect takes **two**: *s* = first free of 0..11, *t* = first free after *s*.
+* **Pools** (`MtxObjectAllocater<T>::Create(n)` pushes elements 0..n−1, so the first allocation
+  takes n−1; frees push back on the head): MtxObjCtrl 0x20 × 0x1b8 (GameClass+0x17460), MtxEfcCtrl
+  0x100 × 0x168 (+0x17438), MtxAnmCtrl 0x400 × 0xf0 (+0x17410). Each manager = head, tail, free.
+* **MtxEfcCtrl**: +0x18 auto-release, +0x19 active, +0x1a playing, +0x1b nested, +0x20 position,
+  +0x2c flip, +0x30 colour (RGBA, −1), **+0x34 elapsed (f32), +0x38 speed (f32 1.0)**, +0x50
+  duration, +0x54 layers, +0x100 per-layer bindings (0x20: image, MtxAnmCtrl, nested ctrl, object),
+  +0x108 per-layer KeyFrameParam (0xb4), +0x110 view (640, 384 — constant), +0x118 variant,
+  +0x11c draw order, +0x130/+0x138 base / target object, +0x140/+0x14c their positions at start.
+
+### 2.2 Opcode 0x25 (MoveScript c:126265, ELF 0x3d3660)
+
+Packet `25 bank entry observe draw variant m1 x1:BE16 y1:BE16 m2 x2:BE16 y2:BE16 low`.
+`flags = 0x10 << ((m1&7)·4) | 0x20 << ((m2&7)·4) | low`. Mode 0 attaches that side to the field
+character whose event id is the coordinate word (not modelled); both modes ≠ 0 place both sides at
+`(int)(((W−640)·0.5) + coord)` (W, H = FieldClass+0xc/+0x10, floats; truncation toward zero).
+The opening packet `2507480103000201400096020000000005` → bank 7, entry 72, observe 1, draw order
+3, variant 0, flags **0x3005**, source (320, 150), target (0, 0).
+
+`AddEffect` (12 parameters, ELF 0x3c7fe4): no free record, or fewer than two free actors
+(0..11 then after) → **returns NULL: no wait, the script continues in the same frame**. Otherwise:
+`flags & 0xc == 0` → flags = 1 (all other bits dropped); `flags & 2` (auto-release) → observe = 0;
+record state 1; flags 0x100 / 0x200 turn tile coordinates into pixels (`c << 5 | 0x10`); without
+flags bit 12 / 13 a side goes through `ToScreenX/Y` (layer-0 origin, wrap, camera; `lifecycle.
+FieldEffects._to_screen_1`). `SetEffect` (ELF 0x3c867c): two MtxObjCtrls at the coordinates
+(size 32 × 48), actors marked present, localisation (bank 7), `EffectPlay`: one MtxEfcCtrl from
+the pool appended to the manager list (clock 0, speed 1), base / target objects, variant, draw
+order, per-layer bindings and **texture references** (`ReadPackBufferImage(group, entry, 0)` per
+image binding of each animation layer, except animation 6/0; kind-1 layers one each). SetEffect
+then stores `auto-release = flags bit1`. MoveScript sets **wait 15 with the record index** only
+when AddEffect returned a record and `flags & 1`; the event returns "waiting".
+
+### 2.3 Frame order (`FieldClass::MoveMainProcess`, ELF 0x3b43b0)
+
+1. `MoveEvent` — every event; a waiting event runs `MoveWait` (`UpdateWait` first; wait 15 is
+   released by a queued trigger **(0x10, k)** — `s_WaitTypeToTriggerTypes[15] = 16`) and, if
+   released, **continues executing its next commands in the same call**.
+2. **The trigger queue (FieldClass+0xf2cc, 32 entries) is emptied** (inlined loop, ELF
+   0x3b4400–0x3b4500; ARM-verified for 0–32 queued triggers).
+3. … characters, messages, scroll, fades …
+4. `MoveEffect()` (ELF 0x3c7740): `MoveEffects` (each live record's objects placed at
+   `(float)(int)(((float)coord − camera) · zoom)`; camera = FieldClass+0xfc14 = (W/2, H/2) in 2D
+   mode, zoom = +0xdbb8) → `MtxEfcManager::Exec` (per active controller: `SetViewParam(frame =
+   (int)elapsed)`, then `elapsed += speed` while playing; an auto-release controller whose
+   `duration ≤ elapsed` is unlinked, finalized and freed) → `MtxObjManager::Exec` → the **record
+   scan** below → the draw list FieldClass+0xdc60 is rebuilt from the manager list.
+
+**Record scan** (13 records in index order): `s = GetEffectState(record)` — for each of the two
+actors, the first controller whose base or target is that actor's object gives **2 if elapsed <
+duration, else 1**; none → 3; combined 1 if either is 1, else 2 if either is 2, else 3. Then *if
+the record is in state 1*: `s ≠ 1` → `SetTriggerEffectEnd(k)` (queue (0x10, k); dropped when 32
+are queued) and the record takes `s`. Finally `s == 3` → `RemoveEffect`.
+
+### 2.4 What that means (the contract)
+
+* **Wait 15 is released one frame after the effect starts, not when it finishes.** Frame N runs
+  0x25 (record 1) and `MoveEffect` ticks the controller to elapsed 1; with duration ≥ 2 the scan
+  sees state 2, emits (0x10, k) and stores 2. Frame N+1's `MoveEvent` consumes it and the script
+  continues **on frame N+1**.
+* The record never leaves state 2 afterwards (only state-1 records are re-evaluated); the
+  controller keeps ticking past its duration (layers loop). The effect stays until `RemoveEffect`.
+* **Duration ≤ 1 without auto-release: the scan sees state 1 at once, no trigger ever — the waiting
+  script hangs.** With auto-release the controller is freed on the tick where `duration ≤ elapsed`,
+  the record goes to 3 and is removed (the trigger was already emitted at N if duration ≥ 2).
+* **0x26 observe** (`GetEffectInfoOfObserveID`: first live record without auto-release whose
+  observe id matches) → `RemoveEffect` immediately (no wait).
+* **`RemoveEffect`** (ELF 0x3c7d74): record state 0; for each actor: the object is freed unless a
+  layer of the controller is bound to it (then it leaks — nothing frees it later), `BTLACT::Init`
+  (present 0, +0x648 NULL); the controller gets auto-release 1 and `elapsed = duration + 1` — the
+  manager frees it on its next tick (for a 0x26 in `MoveEvent`, later in the same frame). Anim
+  controllers and nested controllers go back to their pools in layer order (`MtxEfcCtrl::Finalize`).
+* **Textures are not released** by effect teardown (the effect MtxAnmCtrls have +0x1b = 0): the
+  references taken in `EffectPlay` stay with the texture manager.
+* **Crashes of the original** (the model raises `OriginalNullDeref`): `EffectPlay` fails (unknown
+  bank / entry, empty controller pool) → the first scan sees state 3 and `RemoveEffect` reads the
+  NULL controller's +0x54; the object pool cannot supply both objects → `SetEffect` calls
+  `RemoveEffect` at once (same). Record exhaustion is unreachable (13 actors = 6 effects).
+* A record whose auto-release controller was freed still points at it; `RemoveEffect` then reads
+  its reset layer count 0 (so both objects are freed).
+* A non-serial event that waits also requests field mode 0x20100 (`SetNextMode`); already in
+  0x2xxxx this is no scene change (MEDIUM: decompile + ARM in that state only).
+
+### 2.5 The opening (ARM retail trace, `effect_oracle.py retail-trace`)
+
+| frame | MoveEvent | after MoveEffect |
+|---|---|---|
+| N (659) | event 3 runs 0x25: record 0, actors 0 / 1, objects 31 / 30, controller 255 (duration 2, 4 layers), 3 × texture (3, 38, 0); wait (15, 0) | elapsed 1.0, state 2, **trigger (0x10, 0)** |
+| N+1 | wait released, **event 3 resumes** (and here ends) | elapsed 2.0, record stays 2 |
+| N+2 … | — | elapsed 3.0, 4.0 …; the logo stays until event 1's `RemoveEffect(1)` |
+
+## 3. Per-tick evaluation and drawing (HIGH, ARM byte-exact)
+
+### 3.1 `MtxEfcData::SetViewParam` (c:39148, ELF 0x36bc64) → KeyFrameParam
+
+Per drawable layer (event layers are skipped in the field — the event controller is NULL), the
+0xb4-byte KeyFrameParam is reset every tick: +0x00..+0x3f 0 (content), +0x40 anchor bytes
+0x01000100, +0x44 position (0,0,0), +0x50 angle 0, +0x54 radii (0,0), +0x5c rotation 0, +0x60 scale
+(1,1,1), +0x6c colour (1,1,1,1), +0x7c blend 1, +0x90 0, +0x98..+0xaf 0, +0xb0 0 (+0x80..+0x8f and
++0x94 keep their previous values). Then for track *i* (= channel *i*):
+
+1. **Loops**: `f = frame`; for each loop in order: stop if `f < start`; if `end ≠ start`,
+   `start ≤ end` and (`limit < 1` or `f ≤ limit`): `f = start + (f − start) mod (end − start)`.
+2. **Key**: binary search of the track's keys for an exact frame match, else the last key before
+   `f`; none (all keys after `f`) → channel keeps its default.
+3. **Copy** (`SetKeyViewParam`) the key's value: ch0 content (kinds 1/3/4/5/7), ch1 anchor bytes
+   → `CalcAnchorPosition` → +0x98 (x, y, 0) and +0xb0 = 1 (skipped for nested controllers), ch2
+   position, ch3 polar (angle, rx, ry), ch4 colour, ch5 scale, ch6 rotation, ch7 blend.
+4. **Interpolate** when the key's flag ≠ 0, `key.frame < f` and a next key exists: flag 1 →
+   `w = (f − key.frame) / (next.frame − key.frame)`, each component `a + w·(b − a)` as one fused
+   multiply-add. The destination `b` is **the next key's value for ch0 (kinds 5 and 7 only) and ch1
+   (its anchor)**, but **the next *table entry* (value index + 1) for ch2–ch6** (not the next key's
+   value). Kind-7 content's second word is an int (`(int)` of the result).
+5. ch0 with a key sets +0x94 = key frame, +0x90 = f (both f32).
+
+Afterwards the final position +0xa4 = position; `rx ≠ 0` → `x += rx · CosToDeg(angle)`, `ry ≠ 0` →
+`y −= ry · SinToDeg(angle)` (fused; table sine). **CalcAnchorPosition** per axis: source 0 screen
+(`0 + size·(align−1)/2` with size = view), 1/5 base object now (+0x1c/+0x20), 2/6 target object
+now, 3/4 base / target *at start* (+0x140/+0x14c, captured **before** MoveEffects converted the
+coordinates); object references add `−view/2` and use the object's size (+0x64/+0x68 = 32 × 48);
+alignment is a signed byte; a NULL object gives `−view/2`.
+
+### 3.2 `MtxEfcData::Draw` (c:39570, ELF 0x36c590)
+
+Field effects are drawn inside `DrawMapAll` (c:109567), sorted with map layers and characters;
+the effect's sort key is `draw_order << 16 | 0xffff` in 2D mode (MEDIUM, decompile). The matrix
+stack is the field's centred 2D ortho (x right, **y down**, origin = screen centre;
+`Ortho(−W/2, W/2, H/2, −H/2)`), so a world point (x, y) is screen pixel (x + W/2, y + H/2).
+Sequence (`keyframe.draw_ops`): push; translate(controller position + (320, 192)) unless nested;
+per drawable layer: push; blend; [child layers (flag set, index ≥ 2): the last parent's anchor,
+flip, final position, rotation, scale, and its colour multiplied in]; translate(anchor) if set;
+flip (unless a child after layer 0); position through `SetTransposeMatrix` (the field passes
+FieldClass+0xdbd0, identity in 2D mode); rotate(z, deg · 0.017453292); scale(x, y, z, 1); colour =
+controller colour × layer colour; if content visible (+0 == 1) and alpha > 0: kind 1
+`DrawImageEx(−w/2, −h/2, w, h, u, v, w, h, flags, rgba, 9)`, kind 3 MtxAnmCtrl with animation id
+(+6), **frame = start (+8) + speed (+0xc) · (+0x90 − +0x94)** when +4 == 0, flip (+0xa), rgba, kind
+5 rectangle, kind 7 circle; pop. `color4f::ToRGBA` = `(int)(r·255) << 24 | (int)(g·255) << 16 |
+(int)(b·255) << 8 | (int)(a·255)` with no clamping.
+
+### 3.3 The opening effect 7/72 (ARM retail trace, identical every tick except the frame)
+
+Layer 0 is an event layer (ignored in the field). Layers 1–3 are kind-3 animation layers of
+`btlanm` 7/3 (texture 3/38/0) with one key each at frame 0 and a loop (0, 2): content visible,
+animation ids **3, 0, 1**, start frame 0, speed 1.0, flip 0; anchor bytes 01 01 01 01 (base object,
+centred) → (−320, −234); position 0; defaults elsewhere. The base object sits at (0, −42) after
+MoveEffects (record (320, 150) − camera (320, 192)). Draw: translate(320, 192) · translate(−320,
+−234) · translate(0, 0) → world (0, −42) → **screen (320, 150)**; each layer's MtxAnmCtrl gets
+frame **0.0 on even ticks, 1.0 on odd ticks** (f loops 0, 1), colour 0xffffffff, blend 1. The
+sprite frame shown for animation time 0/1 is `MtxAnmData::CalcFrameIndex` (FFSeraph already has
+MtxAnmData, NATIVE_PREVIEW.md).
+
+## 4. Seams and open points
+
+* **Presentation-only, not modelled**: event layers (battle's MtxEfcEventCtrl), nested-effect
+  (kind 4) drawing, variant environment colours, the MtxObjCtrl updates `SetViewParam` makes for
+  layers bound to the base / target object, `MtxAnmData` sprite selection (FFSeraph has it), the
+  full `SortIndexOfChara` order (MEDIUM formula above), 3D field mode.
+* **Not part of the contract**: non-finite arithmetic (NaN payload / sign), interpolation flags
+  other than 0/1 (uninitialised stack), mode-0 (character-attached) effect sides.
+* Vectors: `tests/fixtures/effect_lifecycle_vectors.json` (`fforacle.field.effect_lifecycle/1`,
+  200) and `tests/fixtures/effect_keyframe_vectors.json` (`fforacle.effect.keyframe/1`, 150; 85
+  use polar offsets and need your SinToDeg table) — `docs/development/conformance_vectors.md`.

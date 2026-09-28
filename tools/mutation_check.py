@@ -17,6 +17,12 @@ every vector still accepts has *survived*: either the mutation is equivalent
     # whole-action corpus (tools/action_oracle.py scenario kinds) for the action layer
     python tools/mutation_check.py corpus --action-kinds cmd,magic,escape --n 60 --out /tmp/act.json
     python tools/mutation_check.py run --module ffd.battle.escape --corpus /tmp/act.json
+    # field-effect lifecycle (tools/effect_oracle.py scenarios, incl. original-NULL cases)
+    python tools/mutation_check.py corpus --effect-n 400 --out /tmp/fx.json
+    python tools/mutation_check.py run --module ffd.effects.lifecycle --corpus /tmp/fx.json
+    # effect layer evaluation + draw (tools/effect_oracle.py keyframe scenarios)
+    python tools/mutation_check.py corpus --keyframe-n 200 --out /tmp/kf.json
+    python tools/mutation_check.py run --module ffd.effects.keyframe --corpus /tmp/kf.json
 
 Survivors are listed with their line so they can be judged by hand.  Nothing
 from the binary is stored; the corpus is regenerated locally.
@@ -88,9 +94,31 @@ def in_functions(tree, names):
 def cmd_corpus(args):
     import random
     import battle_oracle as B
-    o = B.BattleOracle(os.environ.get('FFD_LIBJNIPROXY', B.DEFAULT_SO))
     r = random.Random(args.seed)
     out = []
+    if args.effect_n:
+        import effect_oracle as EO
+        oe = EO.EffectOracle(os.environ.get('FFD_LIBJNIPROXY', B.DEFAULT_SO))
+        for _ in range(args.effect_n):
+            ok, probs, vec = EO.run_case(oe, r)
+            if not ok:
+                raise SystemExit(f'model disagrees with ARM on an effect case: {probs[:3]}')
+            out.append(vec)
+    if args.keyframe_n:
+        import effect_oracle as EO
+        from ffd.effects import keyframe as K
+        so = os.environ.get('FFD_LIBJNIPROXY', B.DEFAULT_SO)
+        oe = EO.EffectOracle(so)
+        with open(so, 'rb') as fh:
+            sine = K.SineTable.from_so(fh.read())
+        while sum(v['case'] == 'effect_keyframe' for v in out) < args.keyframe_n:
+            ok, probs, vec = EO.run_kf_case(oe, r, sine)
+            if ok is None:
+                continue
+            if not ok:
+                raise SystemExit(f'model disagrees with ARM on a keyframe case: {probs[:3]}')
+            out.append(vec)
+    o = B.BattleOracle(os.environ.get('FFD_LIBJNIPROXY', B.DEFAULT_SO)) if (args.action_kinds or args.cases) else None
     if args.action_kinds:
         import action_oracle as AO
         for kind in args.action_kinds.split(','):
@@ -116,6 +144,18 @@ class _Timeout(Exception):
 
 def _on_alarm(_sig, _frame):
     raise _Timeout()
+
+
+_SINE = []
+
+
+def _sine():
+    if not _SINE:
+        from ffd.effects import keyframe as K
+        with open(os.environ.get('FFD_LIBJNIPROXY', os.path.join(os.path.dirname(os.path.dirname(HERE)), 'Android',
+                                 'FF DIMENSIONS', 'lib', 'arm64-v8a', 'libjniproxy.so')), 'rb') as fh:
+            _SINE.append(K.SineTable.from_so(fh.read()))
+    return _SINE[0]
 
 
 def cmd_run(args):
@@ -152,7 +192,14 @@ def cmd_run(args):
             for vec in corpus:
                 signal.alarm(3)                     # a mutant can loop forever
                 try:
-                    ok, _p = (V.replay_action if vec['case'] == 'action' else V.replay)(vec)
+                    if vec['case'] == 'effect_lifecycle':
+                        import effect_oracle as EO
+                        ok, _p = EO.replay(vec)
+                    elif vec['case'] == 'effect_keyframe':
+                        import effect_oracle as EO
+                        ok, _p = EO.replay_kf(vec, _sine())
+                    else:
+                        ok, _p = (V.replay_action if vec['case'] == 'action' else V.replay)(vec)
                 except Exception:
                     ok = False
                 finally:
@@ -181,6 +228,8 @@ def main(argv=None):
     p = sub.add_parser('corpus')
     p.add_argument('--cases', default='')
     p.add_argument('--action-kinds', default='', help='tools/action_oracle.py scenario kinds')
+    p.add_argument('--effect-n', type=int, default=0, help='tools/effect_oracle.py lifecycle scenarios')
+    p.add_argument('--keyframe-n', type=int, default=0, help='tools/effect_oracle.py keyframe/draw scenarios')
     p.add_argument('--n', type=int, default=300)
     p.add_argument('--seed', type=int, default=7)
     p.add_argument('--out', required=True)

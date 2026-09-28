@@ -30,6 +30,8 @@ is used only for *corroboration* inside FFOracle (`corpus-attack`, `corpus-statu
 | `command_oracle_vectors.json` | `fforacle.battle.command_menu/1` | one command-menu / Memorandom / Memory-pool call | `ffd.battle.vectors.replay_game` |
 | `shop_oracle_vectors.json` | `fforacle.shops/1` | one money / bag / shop-screen call | `ffd.shops.vectors.replay` |
 | `action_oracle_vectors.json` | `fforacle.battle.action/1` | **a whole action or escape sequence**: a synthetic battle state, the number of frames the original ran, and everything it changed | `ffd.battle.vectors.replay_action` |
+| `effect_lifecycle_vectors.json` | `fforacle.field.effect_lifecycle/1` | **a field event script using image effects** (0x25 / 0x26 / 0x32 / 0x57) with a synthetic effect / animation archive, pool sizes, busy actors and view state; per frame: event PC / wait, live records, the manager's controllers (clock, flags, objects), triggers, borrowed actors, pool free lists, object positions, texture references | `tools/effect_oracle.py` `replay` (`tests/test_effects.py`) |
+| `effect_keyframe_vectors.json` | `fforacle.effect.keyframe/1` | **one effect record evaluated over a list of frames**: view, base / target objects, captured positions, nested flag, draw bindings; per frame every layer's 0xb4-byte KeyFrameParam and the ordered `MtxEfcData::Draw` graphics calls. `needs_sine_table` vectors use polar offsets and need the SinToDeg table of your own `.so` (ELF 0x317480) | `tools/effect_oracle.py` `replay_kf` |
 
 Common envelope: `{schema, about, so_sha256, seed, <records>}`.
 
@@ -112,6 +114,8 @@ match exactly.
 | Shops / money / bag | 120 | buy, sell, quantities, caps |
 | Scheduler / status | in the battle file (`sched`, `csint`, `msint`, `atbwait`, `startatb`, `basetimer`, `queue`) | one full pass per vector |
 | **Action / reaction / escape** | 150 | whole actions frame by frame, 11 scenario kinds, all three drivers |
+| **Field effect lifecycle** | 200 | wait-15 release, hangs, auto-release, 0x26, 0x32, actor / pool exhaustion, screen / tile / wrapped coordinates, animation and image layers (effects the original crashes on are excluded) |
+| **Effect layer evaluation + draw** | 150 | all 8 channels, layer kinds 1/3/4/5/7, loops, key search, interpolation, anchors, polar offsets (85 need the sine table), child layers, flips, colours |
 
 Gaps an engine should know about: Fusion and chain explosion are not modelled (the model raises,
 so no vector covers them); states in which the original dereferences NULL (§8.9.6 "stale bit2")

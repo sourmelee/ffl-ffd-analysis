@@ -67,6 +67,7 @@ Classification vocabulary (GPT-5.6 Sol's):
 | Job / AP / ability progression | **REIMPLEMENT FROM FFORACLE SPEC** (vectors exist); FFSeraph's partial PASSIVES/ABILITY_SLOTS work is **MERGE / REFACTOR** |
 | Save format (FSAV/SST) | **KEEP FROM FFSERAPH** / **PORT FROM FFSMITH** — the original `save.bin` is **STILL NEEDS RE** and is a preservation goal, not an engine one |
 | Audio banks, BGM loops | **PORT FROM FFSMITH** |
+| **Field image effects (0x25 / 0x26 / wait 15)** | **REIMPLEMENT FROM FFORACLE SPEC** — `formats/effects.md`, `development/contract_opcode_0x25.md`, two vector files; FFSeraph's resource preparation is **KEEP FROM FFSERAPH**; any engine rule "the effect completes when its duration elapses" is **DISCARD APPROXIMATION** (the wait is released one frame after the start; the effect lives until RemoveEffect) |
 
 ## Obsolete FFSmith behaviours (explicit list)
 
