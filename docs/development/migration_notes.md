@@ -3,7 +3,25 @@
 *Added 2026-09-28 (FFOracle). Input for the coming migration audit (FFSmith → FFSeraph), written
 from FFOracle's side only: what the original does, which existing implementation matches it, and
 which existing behaviour is now **known** to be an approximation. It classifies; it does not
-implement (FFOracle's role — `architecture/repository_relationships.md`).*
+implement (FFOracle's role — `architecture/repository_relationships.md`). Updated 2026-09-28
+for release 0.11.0.*
+
+## Decoded is not the same as implemented
+
+Read every row below with two separate questions: *does FFOracle know what the original does?*
+and *does an engine do it yet?* As of 0.11.0 the answers for the battle action layer differ:
+
+| system | FFOracle (knowledge) | FFSeraph (implementation) |
+|---|---|---|
+| ChrAction / EneAction orchestration (action stack, 22 actions, pass loop, swings, magic chain) | **decoded, ARM-verified, vector-covered** (§8.9, 150 × `fforacle.battle.action/1`) | not implemented; vectors to be imported as *pending* |
+| Counter, Cover, Reflect, Runic, Backup, counter stance | **decoded, ARM-verified, vector-covered** (§8.9.3–§8.9.6) | not implemented |
+| Escape / Run, encounter initiative | **decoded, ARM-verified, vector-covered** (§8.10) | not implemented |
+| Fusion, chain explosion | **not decoded** — the model raises | — |
+
+A document that says "action orchestration remains partly undecoded" describes the state before
+0.11.0; the correct statement now is "decoded upstream, not yet implemented in the engine". Do not
+reopen `libjniproxy.so` to implement the rows marked decoded — implement from spec + vectors.
+
 
 Classification vocabulary (GPT-5.6 Sol's):
 
@@ -77,6 +95,14 @@ original answer and it is *structurally* different:
    (contradictions #44) — a battle forbids escaping through `start_flags` bit4 only.
 10. **Item-use amounts scraped from description text.** They come from the item's use-magic
     record (formula 6 = power × factor).
+
+## Behaviour an engine must *not* invent
+
+`ffd.battle.actor.OriginalNullDeref` marks states in which the original dereferences NULL (a
+crash on a device). The first known one: a physical swing at a target whose result bit2
+(reflected) survived because the apply step never ran — `battle_resolution.md` §8.9.6 "stale
+bit2", contradictions #50. Retail does not reach it (the apply step clears bit2 before the next
+action); an engine may assert there. There are no vectors for such states, by design.
 
 ## How to verify a port
 

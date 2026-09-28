@@ -28,7 +28,7 @@ The oracle executes **one routine of the user's own Android `libjniproxy.so`** (
 ## Gotchas
 
 * `TPIDR_EL0` must point at readable memory or stack-protector prologues fault.
-* Address 0 is mapped (it is the ELF image), so a NULL dereference reads header bytes instead of faulting — when a result looks implausible, check `h.calls` and the globals you forgot to set.
+* Address 0 is mapped (it is the ELF image), so a NULL dereference reads header bytes instead of faulting — when a result looks implausible, check `h.calls` and the globals you forgot to set. **Since 0.11.0** `ArmHarness(null_guard=True)` / `enable_null_guard()` records every data access below `NULL_LIMIT` (0x10000) in `h.null_hits` as `(pc, addr, size, is_write)`; the whole-action oracle treats a write or an unlisted read as "the original crashed" and requires the model to raise `OriginalNullDeref` there (`action_oracle.BENIGN_NULL_READS` lists the known harness seams — the uninstalled message table at BattleClass+8). Turn it on for any new oracle (contradictions #50).
 * The decompiler's register-reuse artefacts (a callee appearing to receive the wrong `this`) are harmless; trust the machine code.
 * `is_native` matches by substring of the mangled name; use the full mangled symbol for single functions.
 * Compiler strength reductions can look wrong in Ghidra (`x | 0x1f` instead of `x + 0x1f` before `>> 5` when the low bits are known zero) — the oracle settles it.

@@ -55,6 +55,19 @@ N_FRAMES_MAX = 600
 MOVEPOS = '_ZN11BattleClass7MovePosER6BTLACTiiii'
 ADDITEM = '_ZN9GameClass7AddItemEii'
 SYSMSG = '_ZN9GameClass16GetSystemMessageEi'
+#: Data reads below ``arm_harness.NULL_LIMIT`` that are a harness seam, not a fault: the
+#: battle message table BattleClass+8 is not installed, so ChrActionAttack's counter-stance
+#: message (the passive-counter branch and step 501) loads its string pointer through NULL
+#: and hands it to the stubbed ``__strcpy_chk`` — presentation only.  (symbol, offset)
+BENIGN_NULL_READS = (('_ZN11BattleClass15ChrActionAttackER6BTLACT', 0x130),
+                     ('_ZN11BattleClass15ChrActionAttackER6BTLACT', 0x84c))
+
+
+def null_faults(o):
+    """The NULL-page accesses of the last run that are not a known harness seam: any
+    write, or a read from an unlisted pc.  Non-empty = the original would SIGSEGV."""
+    ok = {o.syms[n] + off for n, off in BENIGN_NULL_READS}
+    return [h for h in o.null_hits if h[3] or h[0] not in ok]
 
 
 def action_natives(o):
@@ -756,6 +769,8 @@ def run_case(o, r, kind=None):
     state['aux'] = V.encode_aux(bt, actors)
     driver = getattr(bt, 'driver', 'scadule')
     addr, used, mpos = install_action(o, bt, actors)
+    o.enable_null_guard()
+    o.null_hits.clear()
     saved = o.native
     o.native = saved + action_natives(o)
     try:
@@ -819,7 +834,21 @@ def run_case(o, r, kind=None):
     vec = {'case': 'action', 'kind': kind, 'state': state, 'expect': expect}
     if driver != 'scadule':
         vec['driver'], vec['inputs'] = driver, list(bt.inputs)
-    ok, probs = V.replay_action(vec)
+    faults = null_faults(o)
+    if faults:
+        # the original goes through a NULL pointer (a SIGSEGV on a device; Unicorn maps the
+        # .so at 0, so the run "completes"): the model must refuse at the same point
+        pc, ad, _sz, wr = faults[0]
+        vec['fault'] = {'kind': 'null_deref', 'pc': pc, 'addr': ad, 'write': bool(wr), 'n': len(faults)}
+        try:
+            V.replay_action(vec)
+        except A.OriginalNullDeref:
+            return True, [], vec
+        return False, [f'ARM went through NULL (pc {pc:#x}, addr {ad:#x}) but the model did not'], vec
+    try:
+        ok, probs = V.replay_action(vec)
+    except A.OriginalNullDeref as e:
+        return False, [f'model raised OriginalNullDeref ({e}) but the ARM run was clean'], vec
     return ok, probs, vec
 
 
@@ -855,11 +884,12 @@ def main(argv=None):
     o = BO.BattleOracle(args.so)
     r = random.Random(args.seed)
     if args.cmd == 'diff':
-        bad = shown = 0
+        bad = shown = faults = 0
         kinds = {}
         for i in range(args.n):
             ok, probs, vec = run_case(o, r, args.kind)
             kinds.setdefault(vec['kind'], [0, 0])[0] += 1
+            faults += bool(ok and vec.get('fault'))
             if not ok:
                 bad += 1
                 kinds[vec['kind']][1] += 1
@@ -869,13 +899,22 @@ def main(argv=None):
                     for p in probs[:8]:
                         print('   ', p[:600])
         print(f'{args.n - bad}/{args.n} match', kinds)
+        if faults:
+            print(f'  {faults} of the matches are NULL dereferences in the original (model refused too)')
         return 1 if bad else 0
     vecs = []
-    for i in range(args.n):
+    i = skipped = 0
+    while len(vecs) < args.n:
         ok, probs, vec = run_case(o, r, args.kind)
         if not ok:
             raise SystemExit(f'model mismatch at case {i}: {probs[:3]}')
+        i += 1
+        if vec.get('fault'):                  # a crash is not a portable expectation
+            skipped += 1
+            continue
         vecs.append(vec)
+    if skipped:
+        print(f'skipped {skipped} NULL-dereference case(s)')
     with open(args.out, 'w') as fh:
         json.dump({'schema': 'fforacle.battle.action/1',
                    'about': 'Synthetic battle states run through the ORIGINAL FFD Android BattleScadule '

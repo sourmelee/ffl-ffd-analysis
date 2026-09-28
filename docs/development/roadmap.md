@@ -1,4 +1,4 @@
-# FFOracle Roadmap (post-audit, 2026-06-10)
+# FFOracle Roadmap (post-audit, 2026-06-10; updated 2026-09-28 for 0.11.0)
 
 *FFOracle work is driven by what the engines (FFSmith, FFSeraph) need specified plus its own format-completeness goals (Engine/docs/development/roadmap.md). Versioning: PATCH freely, ask before 0.8.0+.*
 
@@ -69,7 +69,15 @@ evidence rather than from the old task list:
 
 ### Recommended next Opus target
 
-**Fusion + the remaining in-action job mechanics** (Fusion, songs/battlefield tables, Steal's
+**Superseded 2026-09-28 (0.11.0 release, after FFSeraph's pre-reset handoff):** the only precisely
+identified RE unknown that blocks FFSeraph's *real* opening is event opcode **0x25** (image effect
+7/72, frame 659, event 3 block 3 payload +922): its per-tick evaluation (type-3 properties, anchor
+transforms, layer state) and its lifetime (allocation / ownership / `MoveEffect` order /
+`GetEffectState` / wait15 completion / `RemoveEffect`, and the tick on which the script resumes).
+That is the next target; the effect *assets* are already identified (effect 7/72, animation 7/3,
+atlas 3/38/0) and are not to be re-derived. After it, the list below applies unchanged.
+
+*Previous recommendation (kept for history):* **Fusion + the remaining in-action job mechanics** (Fusion, songs/battlefield tables, Steal's
 modifier source, Throw, Jump's off-field phase). Leverage: they are the only gameplay paths left
 *inside* the machinery that is now fully instrumented — the whole-action oracle can drive them
 with a scenario kind each, so the marginal cost per mechanic is small, and Fusion is currently a
@@ -91,4 +99,4 @@ New Game → ending run.
 ## Hygiene
 
 12. Move `ffd_toolkit_BACKUP.py` to `attic/`; clean root-level sidecar litter with Jack (contradictions #8, #11).
-13. Promote `[Unreleased]` CHANGELOG entries with the next release per the maintenance rules in `../CLAUDE.md`.
+13. ~~Promote `[Unreleased]` CHANGELOG entries with the next release~~ done with 0.11.0 (2026-09-28); keep doing it per the maintenance rules in `../CLAUDE.md`.

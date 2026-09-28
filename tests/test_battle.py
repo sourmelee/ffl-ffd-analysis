@@ -998,6 +998,34 @@ class TestActionVectors(unittest.TestCase):
         self.assertTrue(refused, 'no vector shows "Can\'t escape"')
 
 
+class TestOriginalNullDeref(unittest.TestCase):
+    """contradictions #50: where the original goes through a NULL BTLACT pointer the model
+    raises ``OriginalNullDeref`` instead of inventing a result (the whole-action oracle's
+    null guard requires both sides to agree)."""
+
+    def test_reflected_target_without_alternate(self):
+        from ffd.battle import action as AC
+        bt = A.Battle()
+        a, t = party(0), enemy(5)
+        t.set32(0xbc, t.result | 4)                  # result bit2: reflected by an earlier spell
+        bt.targets, bt.alt_targets = [t], []         # SetAtkTargetBuf cleared the alternates
+        AC.resolve_targets(bt)
+        self.assertEqual(bt.cur_targets, [None])
+        with self.assertRaises(A.OriginalNullDeref):
+            AC.stamp_hit_by(bt, a)
+        bt.flags_7df0 |= 0x200                       # counterattack running: no stamp, no deref here
+        AC.stamp_hit_by(bt, a)
+
+    def test_clean_target_is_untouched(self):
+        from ffd.battle import action as AC
+        bt = A.Battle()
+        a, t = party(0), enemy(5)
+        bt.targets, bt.alt_targets = [t], []
+        AC.resolve_targets(bt)
+        AC.stamp_hit_by(bt, a)
+        self.assertIs(t.hit_by, a)
+
+
 # ================================================================== retail ===
 
 @unittest.skipUnless(BOOT, 'retail boot_data.dat not found (set FFD_BOOT)')

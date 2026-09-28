@@ -18,6 +18,16 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-09-28
+
+The **general action layer** is closed: the path from a started action back to the scheduler
+(the per-actor action stack, all 22 `ChrActionExec` actions, the command pass loop, attack
+swings, the magic chain, monster actions, death / transform / swap / self-destruct), the
+**reactions** (Counter, Cover, Reflect, Runic, Backup, the counter stance) and **Escape** are
+specified, verified frame by frame against the original `BattleScadule`, and exported as
+portable whole-action vectors. Spec: `docs/formats/battle_resolution.md` §8.9 / §8.10.
+Still open inside the layer (the model raises instead of guessing): Fusion, chain explosion.
+
 ### Added
 
 - **The action layer, the reactions and Escape are specified and ARM-verified.**
@@ -52,6 +62,24 @@ commit as the changelog entry.
 - The whole-action vectors also compare the **system-message ids** the original asks for
   (`GameClass::GetSystemMessage`), so "Counter" / "Backup" / "Can't escape!" and the status
   texts are part of the contract.
+
+- **NULL-dereference guard for the ARM oracle** (found while stabilising this release):
+  the `.so` is mapped at virtual address 0 under Unicorn, so the original going through a NULL
+  pointer silently read / wrote the ELF image instead of faulting — "the ARM ran" did not mean
+  "the ARM ran on a valid state". `tools/arm_harness.py` gains `null_guard` /
+  `enable_null_guard()` (`null_hits`: every data access below `NULL_LIMIT` = 0x10000);
+  `tools/action_oracle.py` enables it for every case and classifies the hits (a write or an
+  unlisted read = the original would SIGSEGV; `BENIGN_NULL_READS` lists the harness seam of the
+  uninstalled battle message table at BattleClass+8). contradictions #50.
+- `ffd.battle.actor.OriginalNullDeref` / `deref()`: the model refuses where the original
+  dereferences NULL. First instance: a physical swing at a target whose result bit2 (reflected)
+  was never cleared by the apply step, after `SetAtkTargetBuf` cleared the alternates —
+  reachable only with a latched damage-phase script hold (§8.9.6 "stale bit2"). A NULL case
+  now passes the differential only when the model raises at the same point, and
+  `export-vectors` never exports one. New `TestOriginalNullDeref` (174 tests).
+- Stabilisation sweep for this release: 16 800 fresh whole-action cases (seeds 11, 12, 13 per
+  kind, 9001) against the original — all match, one of them a NULL dereference on both sides;
+  the 150 shipped vectors re-export **byte-identically** (same seed, same `.so` hash).
 
 ### Changed
 

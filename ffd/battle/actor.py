@@ -521,6 +521,28 @@ PTR_SLOT = (0x448, 0x450, 0x458, 0x460, 0x4a0, 0x4a8, 0x4b0, 0x4b8, 0x618)
 GCX = {'cfg_active': (0x1a14c, 4), 'exp_rate': (0x169d4, 4), 'gil_rate': (0x169d8, 4), 'ap_rate': (0x169dc, 4)}
 
 
+class OriginalNullDeref(RuntimeError):
+    """The original dereferences a NULL BTLACT pointer at this point — a SIGSEGV on a
+    device.  Raised instead of guessing a result.  The ARM oracle cannot see such a
+    crash by itself (the .so is mapped at address 0, so NULL + offset is readable and
+    writable); ``tools/arm_harness.py`` ``null_guard`` detects it and the whole-action
+    oracle requires the model to raise this exactly when the original went through NULL.
+
+    Known instance (``battle_resolution.md`` §8.9.6): a physical swing whose chosen
+    target still carries result bit2 (reflected) from an earlier spell, after
+    ``SetAtkTargetBuf`` cleared the alternates BC+0x7f80 — only reachable when the
+    apply step (``ReflectionDamage``, which clears bit2) was skipped because a battle
+    script holds the damage phase (BC+0x7db0 script hold) and never applied it."""
+
+
+def deref(x, where: str):
+    """``x`` when it is an actor, :class:`OriginalNullDeref` when the original would
+    dereference NULL (``where`` names the routine and the pointer)."""
+    if x is None:
+        raise OriginalNullDeref(where)
+    return x
+
+
 def call(bt, name, fn, *args):
     """Run the model of ``name`` when the case executes it natively (``bt.native``),
     otherwise record it as an out-of-scope hook (and return 0, like the oracle stub)."""

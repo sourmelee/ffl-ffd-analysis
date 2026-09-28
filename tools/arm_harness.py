@@ -44,7 +44,8 @@ import os
 import struct
 
 try:
-    from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE
+    from unicorn import (Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_READ,
+                         UC_HOOK_MEM_WRITE, UC_MEM_WRITE)
     from unicorn.arm64_const import (UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2,
                                      UC_ARM64_REG_X3, UC_ARM64_REG_X4, UC_ARM64_REG_X5,
                                      UC_ARM64_REG_X6, UC_ARM64_REG_X7, UC_ARM64_REG_X30,
@@ -70,6 +71,12 @@ STACK = 0x3000_0000
 STACK_SZ = 0x10_0000
 RET_SENTINEL = 0x4000_0000
 GET_RAND = '_Z7GetRandv'
+# The .so is mapped at virtual address 0, so a NULL (or NULL + field offset) access does NOT
+# fault under Unicorn — it silently reads / writes the ELF image.  On a device it is a SIGSEGV.
+# ``null_guard`` records every data access below this limit (only ELF headers / .dynsym /
+# .dynstr live there; no game routine reads them), so an oracle can tell a real result from
+# a run that went through a NULL pointer.
+NULL_LIMIT = 0x10000
 
 
 def _align(x):
@@ -81,7 +88,7 @@ class ArmHarness:
 
     heap = HEAP
 
-    def __init__(self, so_path=DEFAULT_SO, native=(), heap_size=HEAP_SIZE):
+    def __init__(self, so_path=DEFAULT_SO, native=(), heap_size=HEAP_SIZE, null_guard=False):
         if not HAVE_DEPS:
             raise RuntimeError("the ARM oracle needs `pip install unicorn pyelftools`")
         with open(so_path, 'rb') as fh:
@@ -129,6 +136,21 @@ class ArmHarness:
         self.target = None
         self._brk = HEAP
         uc.hook_add(UC_HOOK_CODE, self._hook)
+        self.null_hits = []
+        self._null_hook = None
+        if null_guard:
+            self.enable_null_guard()
+
+    # ------------------------------------------------------- null guard ----
+    def enable_null_guard(self):
+        """Record ``(pc, addr, size, is_write)`` for every data access below
+        ``NULL_LIMIT`` into ``self.null_hits`` (cleared by the caller)."""
+        if self._null_hook is None:
+            self._null_hook = self.uc.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, self._on_null,
+                                               begin=0, end=NULL_LIMIT - 1)
+
+    def _on_null(self, uc, access, addr, size, value, _ud):
+        self.null_hits.append((uc.reg_read(UC_ARM64_REG_PC), addr, size, access == UC_MEM_WRITE))
 
     # ------------------------------------------------------------ hooks ----
     def is_native(self, name):

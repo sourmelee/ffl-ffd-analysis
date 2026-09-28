@@ -97,7 +97,9 @@ match exactly.
   appears, regenerate rather than reinterpret.
 * Regeneration is deterministic: same seed + same `.so` ⇒ same file. Always regenerate through
   the tool (`python tools/<x>_oracle.py export-vectors`), never by hand-editing a fixture; the
-  exporter refuses to write if the model and the original disagree on any case.
+  exporter refuses to write if the model and the original disagree on any case, and it
+  never exports a case in which the original went through a NULL pointer (the action oracle's
+  null guard, contradictions #50) — a crash is not a portable expectation.
 
 ## Coverage today (2026-09-28)
 
@@ -112,5 +114,6 @@ match exactly.
 | **Action / reaction / escape** | 150 | whole actions frame by frame, 11 scenario kinds, all three drivers |
 
 Gaps an engine should know about: Fusion and chain explosion are not modelled (the model raises,
-so no vector covers them), `BattleScaduleWin/Lose/End` internals are out of scope, and the frame
+so no vector covers them); states in which the original dereferences NULL (§8.9.6 "stale bit2")
+are excluded; `BattleScaduleWin/Lose/End` internals are out of scope, and the frame
 *rate* is not part of the contract — only frame counts.

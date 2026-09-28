@@ -910,6 +910,13 @@ Consequences, all confirmed by the whole-action oracle:
   visible to scripts — this is the inconsistency GPT-5.6 Sol asked to preserve: a BSC cast
   reads the original target from the frame (+0x28) while the damage went to the reflected
   actor.
+* **Stale bit2 (a NULL dereference in the original).** Result bit2 survives until the apply
+  step (`ReflectionDamage`: result &= 0x5ffcf000). `SetAtkTargetBuf` clears the alternates, so
+  if a *physical* swing targets an actor whose bit2 was never cleared, the substitution puts
+  **NULL** in the resolved list and `ChrActionAttack` writes through it (+0x5ec, the hit-by
+  stamp) — a crash on a device. Retail clears bit2 before the next action; the state needs a
+  damage-phase script hold with no script to `APPLY` it (MEDIUM, contradictions #50). The model
+  raises `OriginalNullDeref` there; an engine may assert. No vector covers it.
 * Ordering: **Runic** (`SetMagicTarget`, magic flags bit9 + state bit28) steals the spell
   *before* targeting; then Cover (physical only), then Reflect (magic only), then damage /
   status, then the commit, then Counter. `ChrActionMagicUse` step 2 replays the visual effect

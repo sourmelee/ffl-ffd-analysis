@@ -33,7 +33,7 @@ is compared byte for byte.
 
 from __future__ import annotations
 
-from .actor import Battle, Btlact, Magic, call
+from .actor import Battle, Btlact, Magic, call, deref
 from .cint import cdiv, s32
 from . import physical as P
 from . import magic as MG
@@ -101,6 +101,7 @@ def stamp_hit_by(bt: Battle, a: Btlact) -> None:
     for x in bt.cur_targets:
         if bt.flags_7df0 >> 9 & 1:
             continue
+        x = deref(x, 'stamp_hit_by: resolved target is NULL (result bit2 with no alternate)')
         object.__setattr__(x, 'hit_by', a)
         x.set32(0x4f8, a.i32(0x418))
         x.set32(0x4fc, a.i32(0x46c))
@@ -747,7 +748,8 @@ def _swing(bt: Battle, a: Btlact, rec: int, step: int) -> None:
     stamp_hit_by(bt, a)
     i = 0
     while True:
-        call(bt, 'SetNormalPhysicAttack', P.set_normal_physic_attack, bt, a, bt.cur_targets[i], False)
+        call(bt, 'SetNormalPhysicAttack', P.set_normal_physic_attack, bt, a,
+             deref(bt.cur_targets[i], 'ChrActionAttack: resolved target is NULL'), False)
         i += 1
         if not i < len(bt.cur_targets):
             break
