@@ -688,6 +688,460 @@ AddStatus also runs CheckPlayerAutoCommand on a monster that was waiting in a qu
 
 **SetStartAction(a, id, quiet)**: BC+0x7df4 bit3; the actor enters the pending table (its old entry, else the first free one; nothing when all 13 are taken); action 10 with equipment flag 0x8000 → break-damage-limit bit; **the action stack is reset to depth 0**; acting byte 1; SetChrStatusNoDisp unless `quiet`. Action ids (ChrActionExec): 1 attack, 2 magic, 10 command, 0xb magic use, 0xc magic effect, 0xd protect, 0xe Libra, 0x10 walk back, 0x11 end, 0x12 monster action, 0x15 transform, 0x16 monster return, 0x17 drained, 0x18 death, 0x19 boss death, 0x1a rewards + hide, 0x1b cut down, 0x1d swap, 0x20 self-destruct, 0x21 chain explosion.
 
+### 8.9 The action layer: ChrAction / EneAction (**ARM**, whole-action oracle, 2026-09-28)
+
+Everything between "an action was started" (§8.8) and the resolution primitives of
+§§5–7. Model: `ffd/battle/action.py`; verification: `tools/action_oracle.py` runs the
+original `BattleScadule` **frame after frame** with every gameplay routine native and
+only presentation stubbed, and compares the whole outcome (§12).
+
+#### 8.9.1 The action stack, the dispatcher and the wait rules
+
+Each actor carries a **stack of action records** at `BTLACT+0x508 + 0x20·depth`
+(depth `+0x608`, −1 = empty): `{+0 id, +4 sequence number, +8 step, +0xc..+0x1c scratch}`.
+
+* `SetStartAction(a, id, quiet)` (§8.8) **resets the stack to depth 0** and puts the actor
+  in the pending table (BC+0x8138[13], count +0x8134).
+* `SetPlayAction(a, id)` (fx:80193) **nests**: an actor already in the pending table gets
+  depth + 1, a zeroed record, the id and the next sequence number — so the nested action
+  runs first (higher sequence, §8.8) and `ResetAction` pops back to the caller's step.
+* `ResetAction` pops one level (depth − 1); at depth 0 it clears the acting byte +0x504
+  and removes the actor from the pending table.
+
+`ChrActionExec` (fx:71071, called once per frame from `BattleScadule`) walks the pending
+table **in table order** and runs, for each entry, the *top* record whose sequence number
+is ≥ BC+0x8130:
+
+| gate | rule |
+|---|---|
+| actor absent | `ResetAction` (drop it) |
+| BC+0x6ce8 ≥ 1 (`SetWaitAct` counter) | only actors with the wait byte `+0x506` run |
+| `+0x610` = another actor | wait while that actor's acting byte is set |
+
+It returns 1 if any action ran; `BattleScadule` then skips the script VM this frame.
+
+**Action ids** (`ChrActionExec`'s dispatch table; the id is what `SetStartAction` /
+`SetPlayAction` stored):
+
+| id | routine | what it is |
+|---|---|---|
+| 0 | — | idle: `ResetAction`, `InitATBWait`, wait pose |
+| 1 | `ChrActionAttack` | one physical command (one or two swings per pass) |
+| 2 | `ChrActionMagic` | a cast / an item use (play action 2) |
+| 3 | — | Defend: guard pose, state bit20 (damage halved) |
+| 4 | — | Change (row): row ^= 1 unless status 0x4c0 or state 0x20c00 |
+| 10 | `ChrActionStart` | **a party member's command** (the orchestrator) |
+| 0xb | `ChrActionMagicUse` | the spell / item *effect* |
+| 0xc | `ChrActionPlayMagicEffect` | the spell's visual effect (presentation) |
+| 0xd | `ChrActionProtection` | **Cover** (the covering ally's walk) |
+| 0xe | `ChrActionRibra` | Libra readout |
+| 0xf | — | "No effect." message |
+| 0x10 | `ChrActionMoveBasePos` | walk home |
+| 0x11 | `ChrActionEnd` | the tail of a monster action |
+| 0x12 | `EneActionStart` | **a monster's action** |
+| 0x15 / 0x16 | `EneActionTransform` / `EneActionReturn` | model swap / revival fade |
+| 0x17 | — | "drained" message, then 0x18 / 0x19 |
+| 0x18 / 0x19 / 0x1b | `EneActionDead` / `BossDead` / `ZanntetuDead` | the three death animations (§8.6) |
+| 0x1a | — | rewards + hide |
+| 0x1d | `EneActionSwap` | monster-set swap |
+| 0x20 / 0x21 | `ActionMyExprosion` / `ActionChainExprosion` | Self-Destruct / chain explosion |
+
+**Unknown ids stall for ever** (the dispatcher returns "ran" without touching the record);
+no retail path creates one.
+
+#### 8.9.2 A party command, end to end (`ChrActionStart`, fx:87744)
+
+Steps (record `+8`), with the pass loop that makes multi-hit commands work:
+
+| step | what happens |
+|---|---|
+| 0 | hands in use cleared; equipment flag 0x8000 → break-damage-limit; `CheckEnemyPosition` (monster rows). Only in phase 2 and while BC+0x7dec bit10 is clear: a status in the command's block mask (command +0x18) **ends the command here**; a party member without status 0x1ef0 may trigger a **Fusion** (§8.9.6) |
+| 1 | walk forward (commands with flags bit0, actors with +0x62c) |
+| 2 | the command name as a top message (flags bit1, unless flags bit2 with a spell id); a blocked command → 0xca |
+| 3 | act bits from the command flags (12→0x800, 13→0x1000, 14→0x8000, 15→0x40000, 6→0x4000000); then either the command's **bank-1 script** (`StartBattleScript(1, a, 4, script − 1)` — command body[20..21] is the script id **+ 1**) or its **default play action** (`SetPlayAction(a, command +0x26)`) → 100 |
+| 100 | next pass: `pass + 1 < passes` (+0x420) → the queued command (+0x474..) becomes the current one (+0x468 = +0x4d0) → 300 → 0x12d: if the actor can still act and both sides still have a living member → back to **step 0**; else → 200 |
+| 200 | **Backup** (§8.9.3) → 0xc9 → 0xca |
+| 0xca | Focus charges reset unless flags bit7; backup allies walk home; a Confused actor with ≤ 1 turn left recovers; walk home → 0xcb |
+| 0xcb | `end_command`: transient state bits off (state &= 0x3fff0bff), +0x630 = 1, act &= 0x81f8071f, damage rate 100, overrides 0, the action record +0x418..+0x467 cleared (magic / item −1), `ResetAction`, and the **ATB restarts** when +0x62e is set |
+
+The physical branch (`ChrActionAttack`, fx:88275) does **one swing per pass** over steps
+0/1 → 2..4 → 5, with the record counting swings (+0xc), the status-message index (+0x10)
+and the ally to wait for (+0x14):
+
+1. first swing only: `SetAtkTargetBuf` with the pass's mode/target;
+2. `SetUseWeaponParam(hand = swing number)`;
+3. **Cover** — `CheckProtect` on the first target (never for a backup swing, §8.9.5);
+4. **counter stance** — a *single* target with act bit8 blocks when `Rand(100) ≤ its +0x21c`
+   → step 500 (the blocker counterattacks, the swing is cancelled);
+5. `CheckClitical` (sure hit + ×1.5 and a screen flash), resolved list built from the target
+   list with reflect alternates, `stamp_hit_by`, then `SetNormalPhysicAttack` per target;
+6. steps 2–4 show the status messages of +0xc4 (Petrify / KO end the attack) and wait for a
+   covering ally; step 5 requests the damage phase, lets a two-handed fighter (+0x15c) swing
+   again, and ends the attack. **No target at all → the attack ends without a damage phase.**
+
+The magic / item branch (`ChrActionMagic`, fx:88638 → `ChrActionMagicUse`, fx:88949 →
+`ChrActionPlayMagicEffect`, fx:89271) is in §7 for the numbers; the orchestration is:
+
+* **step 0** flash; a spell with special 5 cast from a script resolves immediately;
+* **step 1** spell: name message, Silence/Toad test outside a script frame, MP payment for a
+  party member ("Insufficient MP." → 400), charge-time factor, multi-cast counter;
+  item: the item id in +0x470, the effect id from the item (+0x1c / +0x22 / +0x24 by action
+  type), the bag check (or the item equipped in a hand), consumption for use-flag bit4 items
+  (`GameClass::AddItem(id, −1)`), and **item flag +0x26 bit6 disables counters for this
+  action** (BC+0x7df0 bit1);
+* **step 2** the spell's own bank-1 script (`StartBattleScript(1, a, 4, magic +0x36)`) or
+  `SetPlayAction(0xb)`;
+* `ChrActionMagicUse` then runs the effect: specials first (10 Self-Destruct → action 0x20,
+  11 → 0x21, 12 revives every KO'd reserve monster, 13 marks every target hit without
+  damage), `SetMagicTarget` (**Runic**), `SetMagicHit` (hit rolls + **Reflect**),
+  `SetTargetMagicDamage`, `CalcActivateParam` (battlefield element), the visual effect
+  (action 0xc), then the **reflected** targets get their own effect pass, the resolved list
+  and hit-by stamps are rebuilt, Libra (special 6) opens action 0xe, and step 200 requests
+  the damage phase and the apply step.
+
+#### 8.9.3 Backup (`ChrActionStart` step 200) — HIGH
+
+After an attack command whose flags have **bit6** (retail: Attack, Debug Attack, Attack␣ —
+commands 1/43/49) and that is not itself a counter/backup (act bit26 set, bit28 clear),
+every other able ally with **state bit23** (slots 12 → 0) joins in: it copies the attacker's
+target mode and target, its first menu command whose default play action is 1 decides the
+mode (4, or 5 = all monsters when that command's target class has bit3), it gets command 1
+at **50 % damage**, result bit27 (a backup swing: no Cover check, no status messages) and
+`SetPlayAction(ally, Attack's play action)`. The sequence counter is rolled back to the
+first ally's number so **all backup swings run in the same frames**, and the message
+"Backup" (0x13b) is shown. State bit23 is set by the **Backup command (36)**, bank-1 script
+836 — the only site in retail.
+
+#### 8.9.4 Counter (`CheckCounter`, fx:70592) — HIGH
+
+`CheckCounter` runs **once per scheduler pass, before `CheckBattleEnd`** (§8.5), i.e. after
+the damage of an action has been committed and applied, never inside the attack itself.
+
+1. Finished counters are reset first: result bit24 → damage rate back to 100.
+2. Then, slot 0 → 12, every present actor with **result bit23** (set by `DamageActionExec`
+   for every actor with result bit0/bit1 in the commit step, **unless BC+0x7df0 & 3**) loses
+   bit23 and, if no counter has started this pass and it can act (no Stone/KO/Sleep/Paralysis
+   0x1cc0, not Berserk without status lock, not Stopped without lock) and its **last attacker
+   +0x4f0 is on the other side**:
+   * its **bank-0 counter hook (hook 1)** starts and runs at once (result bit24,
+     BC+0x7df0 |= 0x201); if the script yields (an `ACTION`), the pass ends there;
+   * otherwise a **party member** that was hit physically this phase (+0x1a4 bit0) rolls
+     `Rand(100) < member+0x13c` (the Counter ability, 50 %); the attacker must still be alive
+     → command 1 (Attack), one pass, **50 % damage**, result bit24, BC+0x7df0 |= 0x201,
+     message "Counter" (0x13a). The pass ends.
+3. Every visited actor's +0x1a4 hit flags are cleared; slots after the one that countered are
+   visited on the next pass. At the end BC+0x7df0 bits 0/9 are cleared.
+
+Consequences, all confirmed by the whole-action oracle:
+
+* **Counters cannot counter counters**: while a counter runs, BC+0x7df0 bit0 (and bit9) are
+  set, and `DamageActionExec` then does *not* set bit23 on its victims. The same bit9 also
+  suppresses the last-attacker stamps, so a counter never becomes anybody's "last attacker".
+* **Item flag bit6** (9 retail items: Phoenix Down, Golden Needle, Maiden's Kiss, Mallet,
+  Echo Grass, Eye Drops, Antidote, Sacred Candle, Remedy) sets BC+0x7df0 bit1 for the action,
+  which has the same effect: using them never provokes a counter.
+* **A miss counts.** bit23 is set for result bit1 (missed) as well as bit0, so a whiffed
+  swing still makes the target counter-eligible — but the party's `member+0x13c` roll
+  additionally needs +0x1a4 bit0 (a physical *hit*), so only script hooks react to a miss.
+* **Periodic status ticks provoke counters.** A poison/venom tick and a **Regen** tick set
+  result bits 0/4 and request the damage phase (§8.5), so the ticking actor gets bit23 and
+  counters **whoever last hit it** — a stale +0x4f0. Sap does not (it writes HP directly).
+  35 of the 285 retail counter hooks do not validate the incoming hit (§8.9.10), so this is
+  reachable in the shipped game; the other 250 test `hits_taken` (+0x1a4) first and fall
+  through on a tick.
+* **Death suppresses a counter** (KO/Stone in the status test), and the party's roll also
+  requires a living attacker; a monster whose *script* counters does not check the attacker.
+* **Where it sits in the stack**: the counter is an ordinary action started with the next
+  sequence number, so it runs **before** the interrupted action's remaining steps and the
+  interrupted action resumes untouched when the counter's record pops (§8.8). Counter
+  actions are started from the scheduler pass, so an action that is still in flight
+  (`ChrActionExec` returned 1) delays the pass — and with it every counter — until it ends.
+* The **counter stance** (act bit8, `+0x21c` %) is a different mechanism (§8.9.2 step 4): it
+  is tested *inside* `ChrActionAttack`, cancels the incoming swing, and is set by the
+  **Riposte command (33)**, bank-1 script 833 (`+0x21c = 50`, +0x254 = 52, +0x258/+0x25c =
+  100) and by the monster skill *Bonecrusher* (magic 169, script 170).
+
+#### 8.9.5 Cover (`CheckProtect` fx:85325 + `ChrActionProtection` fx:89434) — HIGH
+
+* **Only** a monster's physical swing in `ChrActionAttack` (never a backup swing, never a
+  spell, never a counter's swing — a counter is an Attack command, so it *is* covered) at a
+  **party member in critical HP** (state bit29, HP ≤ maxHP/8) that is not KO/Stone/off-field.
+* Candidates are the other **party** slots 0..party−1 **in slot order**: present, not the
+  attacker or the target, no status 0x1ef0, no state 0xc02, each rolling
+  `Rand(100) < member+0x140` (the Cover ability = 100 %). An ally already in the target list
+  is skipped **after** its roll (the RNG draw still happens). The first success is kept;
+  later successes replace it **only if they have more HP**.
+* The coverer is stored as the **alternate** BC+0x7f80[0] (the alternates list is cleared
+  first) and counted in BC+0x7f78. Because the resolved list is built from the target list
+  with `result bit2` → alternate substitution, Cover replaces **the damage recipient only**:
+  the target list, `+0x4f0` last-attacker stamps and every later reaction see the *coverer*
+  as the hit actor, while the covered member keeps its command and its ATB.
+* `ChrActionProtection` (action 0xd, nested on the coverer) walks the coverer in front and
+  gives it the covered member's row (its own row is saved in the record); the attacker waits
+  (+0x506 / step 2, else 15 frames); step 1 walks back, restores the row and clears
+  +0x4e0/+0x4e8.
+* **A new target build cancels a pending Cover**: `SetAtkTargetBuf` (and `BSC_SetTarget`) clear
+  the alternates *and* the Cover count through the u64 store at BC+0x7f74 — so the coverer only
+  survives to the damage step of the swing it was rolled for.
+* **One coverer per swing** — `CheckProtect` clears the list and keeps a single alternate, so
+  Cover cannot nest or chain; a multi-target swing only ever covers **the first target**
+  (`CheckProtect` is called with target 0). Cover and Reflect use the same alternates array,
+  so they never apply to the same target (a physical swing is not reflectable).
+
+#### 8.9.6 Reflect (`CheckRefrec` fx:83826, inside `SetMagicHit` fx:84604) — HIGH
+
+* Reflectable = **magic flags bit0** and a caster without state bit12 and a target with
+  Reflect (state bit5) that is not KO/Stone. Retail: 226 of 679 magic records are
+  reflectable; every item effect (category 0), every summon, every job skill and 215 of the
+  monster skills are not (§8.9.10).
+* The bounce destination is drawn by `SetRandomTarget` from the side **opposite the
+  reflecting target** with the last `SetAtkTargetBuf` mask (status-removal spells add their
+  Stone/KO bits): a party Cure reflected off an ally lands on a **random monster**. No
+  candidate → no bounce.
+* It happens **per target inside `SetMagicHit`**, after `IsMagicHit`: the destination rolls
+  its own `IsMagicHit(reflected = True)` (the sure-hit rules minus the Reflect exemption) and
+  gets result bit0/bit1; the reflecting target gets **result bit2** and keeps the destination
+  in BC+0x7f80[i] of *its own* index. The destination is **never** tested for Reflect again,
+  so a spell bounces **at most once**.
+* Multi-target spells bounce **per target**: each reflecting target draws its own destination,
+  and the spread/halving of §7 was already decided by the original target count.
+* Bookkeeping: the **target list keeps the original targets**; the **resolved list**
+  (= what takes damage and receives the hit-by stamps) substitutes the alternates. Both are
+  visible to scripts — this is the inconsistency GPT-5.6 Sol asked to preserve: a BSC cast
+  reads the original target from the frame (+0x28) while the damage went to the reflected
+  actor.
+* Ordering: **Runic** (`SetMagicTarget`, magic flags bit9 + state bit28) steals the spell
+  *before* targeting; then Cover (physical only), then Reflect (magic only), then damage /
+  status, then the commit, then Counter. `ChrActionMagicUse` step 2 replays the visual effect
+  for the bounce destinations, deduplicated by slot — with the quirk that the check compares
+  a *target* slot against kept *destinations*, so two targets bouncing to the same actor both
+  play their effect (§8.9.11).
+
+#### 8.9.7 Monster actions (`EneActionStart` fx:89854, `ChrActionEnd` fx:89717)
+
+A monster never runs `ChrActionStart`. Its turn comes from the ready queue (§8.5) as a
+bank-0 script (mode 4) or, with `CheckEnemyAutoAction`, as action 0x12 directly (§8.7):
+
+1. `BSC_SetAction` (the script's `ACTION` op) or the auto-action path sets the target
+   (`BSC_SetTarget` / the actor's own +0x434 mode), stores the chosen target in +0x618,
+   clears state bits 13–15 and act bits, re-applies the pending ATTACK_MODS status, and
+   starts **action 0x12** with the play action in BC+0x81c4 (1 attack, 2 magic/item…);
+2. `EneActionStart` step 0 nests that play action (`SetPlayAction`) — so the same
+   `ChrActionAttack` / `ChrActionMagic` machinery as a party member runs;
+3. when it pops, step 1 turns the record into **action 0x11** (`ChrActionEnd`) at step 0:
+   resolved list + damage phase → apply request → poses and walk home → `end_command`.
+   A monster's ATB restarts at its script's `END_ACTION`, not here (+0x62e is normally 0).
+
+So the *difference* between player and monster actions is the entry (command record +
+`ChrActionStart` vs script/auto + `EneActionStart`) and the exit (`end_command` at step
+0xcb vs `ChrActionEnd`); the middle — targeting, Cover, Reflect, damage, status, commit,
+apply, counters — is shared code.
+
+#### 8.9.8 Special action paths
+
+| path | notes |
+|---|---|
+| **Fusion** (`CheckInvokeFusion` fx:85515, `ChrActionStart` steps 500–502) | rolled at step 0 for a party member; needs the Fusion table (GameClass+0x4ddf0) — the model covers only the "no table" answer (−1, no RNG draw) and raises otherwise; **STILL NEEDS RE** |
+| **Self-Destruct** (magic 323, special 10) | action 0x20 targets the caster itself, stamps hit-by, queues its own KO (+0xe0 bit7) and act bit19 → **no rewards** (§8.6) |
+| **chain explosion** (action 0x21, special 11) | **no retail spell uses special 11**; the model raises rather than guess |
+| **Transform** (0x15) / **Return** (0x16) | Mini/Toad model swap (`SetEnemyTransformStatus`) and the revival fade; presentation + the record counters |
+| **Swap** (0x1d) | exchanges the monster sets (result bit26), killing the living ones quietly and bringing the dead ones in at full HP; sets the roster-changed bit BC+0x7dec bit14 |
+| **Libra** (0xe) | HP/max readout (`???/???` for boss-class targets) + one weakness message per frame |
+| **Steal / Mug / Pickpocket** | commands 30 / 31 / 28 → bank-1 scripts 830 / 831 / 828, ordinary `ChrActionStart` commands whose script does `ATK_STEAL` (§8 of battle_scripts.md); Mug first runs `ACTION ability 1` (a real Attack) and only steals when +0x1a4 shows a hit |
+| **Draw Attacks** (44) | script 99 sets state bit25 (decoy: always picked by random targeting) |
+| **Attune Blade / Runic** (39) | script 839 sets state bit28 (the Runic stance `SetMagicTarget` looks for) |
+| **Jump / Throw / songs** | ordinary commands whose bank-1 scripts drive them; not opened in this phase (§13) |
+
+#### 8.9.9 Logic vs presentation
+
+**Gameplay** (must be reproduced): the action stack and its sequence numbers, every step
+transition, target/resolved/alternate lists, the hit-by stamps, act/state/result bits, the
+damage-phase and apply requests, RNG draw order, Cover / Reflect / Runic / counter decisions,
+`end_command`, the ATB restart rule.
+
+**Presentation** (free to reimplement): `MovePos` walks (its *return* is an input to the
+model: "a movement started"), `SetChrWaitAnim` / `SetChrStatusNoDisp` / `PlayAttackMotion` /
+`PlayAttackEffect` / `PlayTargetMagicEffect` / `SetStatusPal` / `PlayMissEfc` / sound,
+screen-effect layers (BC+0x50 / +0xa8 — but their *mode words* gate `IsBtlWait`, §8.10.2),
+the message strings and their timers, the frame counts inside the transform / death /
+boss-death animations, the sprite flash of a critical hit, and `+0x83d`.
+
+The oracle stubs every presentation call and compares the **call order**, so the model
+records them as hooks; an engine may drop them entirely as long as the gameplay state and
+the number of *frames* an action occupies do not have to match the original.
+
+#### 8.9.10 Retail census (`tools/battle_census.py`)
+
+* **counter hooks**: 285 distinct bank-0 records have hook 1 — **250 validate the incoming
+  hit** (`IF_STATUS field 7 = +0x1a4`, or `IF_HIT_BY`) before acting, **35 do not** (Watchbeast,
+  ???, Sacred Dragon, Asmodai, Green Keeper, Blood Sucker, Ice Beast, Shiva, Sahagin, Styx,
+  Bikke, Electrofish, Baugauven ×2, Grenade, Ifrit, Djinn, Purobolos, Tobikage ×6, Elder,
+  Emperor, Satellite, Dark Flow…) — these react to *any* bit23, including poison / Regen
+  ticks (§8.9.4).
+* **abilities**: Counter % (member modifier 1) = the **Counter** ability (+50 %; a debug
+  ability gives +100 %); Cover % (modifier 2) = **Cover** (+100 %); modifiers 8/9
+  (ambush prevention) = **Vigilance** (+100 % both); modifiers 17/18 (after-battle party
+  HP/MP %) = **Recover** (+1 %); modifier 15 from equipment = **Faerie Bangle** (+3 %).
+* **commands**: flags bit6 (Backup trigger) on 1 Attack / 43 Debug Attack / 49 Attack␣ only;
+  bits 12/13/14 on the same three; bit15 unused; bit11 (blocked at 3 Focus charges) on Focus.
+* **stance bits**: state bit23 ← command 36 Backup (script 836); state bit28 ← command 39
+  Attune Blade (839) and magic 466 Absorb Magic (466); act bit8 ← command 33 Riposte (833)
+  and magic 169 Bonecrusher (170); state bit25 (decoy) ← command 44 Draw Attacks (99) and
+  magic 171 Taunt (172), cleared by 1000/10000 Needles (293/294).
+* **reflect**: 226 of 679 magic records are reflectable; the unreflectable ones include every
+  item effect, every summon, every song/dance/skill category, Teleport, Dispel, Holy, Osmose,
+  Comet, Meteor, Ultima. 61 spells are Runic-absorbable (flags bit9).
+* **magic specials**: 1 (Araise, Full Cure), 3 (Elixir, Megalixir, Regenerate, Reraise,
+  388), 4 (Dispel, Dispelga), 6 (Libra), 7 (**Teleport** — the escape spell, §8.10.4),
+  10 (Self-Destruct). **Specials 5, 11, 12 and 13 are unused by retail data.**
+* **items**: 25 items are consumed on use in battle (use_flags bit4); 9 carry flag +0x26
+  bit6 (no counters, §8.9.4); 103 weapons are throwable (bit6 of use_flags).
+
+#### 8.9.11 Quirks worth preserving
+
+* **Reflect effect dedup** compares a *target*'s slot against the kept *destinations*, so two
+  targets that bounce to the same actor both play the bounce effect (`_dedup_reflect`).
+* **Cover rolls before the "already a target" test**, so an ally who is in the target list
+  still consumes an RNG draw.
+* An action id the dispatcher does not know **never ends** — the actor stays in flight for
+  ever. (Nothing in retail produces one; a modded script could.)
+* `ChrActionAttack` calls `CheckProtect` **once per pass with the first target**, so a
+  multi-target physical swing can only ever cover target 0.
+* A **counterattack does not stamp last-attacker fields** (BC+0x7df0 bit9), so the counter's
+  victim keeps its previous +0x4f0 — the next tick-triggered counter aims at that older
+  attacker.
+* `ChrActionStart` step 0 re-runs `CheckEnemyPosition` on every pass, so monster rows can
+  change **between the swings of one command**.
+
+### 8.10 Escape / Run (**ARM**, 2026-09-28)
+
+Model: `ffd/battle/escape.py`; oracle: the `escape` / `phase5` / `init` scenario kinds of
+`tools/action_oracle.py` (driver: `CheckEscape` → `IsBtlWait` → `BattleScadule` per frame,
+exactly as `BattleMain` fx:63020 does).
+
+#### 8.10.1 Holding the button (`CheckEscape`, fx:63903) — HIGH
+
+Escape in FFD is **not a roll**: it is a party-wide, hold-to-run **timer**, evaluated once
+per frame *before* the scheduler, only in battle phase 2.
+
+| state | behaviour |
+|---|---|
+| button released (UI byte `*(*(*(BC+0x6e40)+0xb0)+0x18)+0x12` = 0) **or a bottom message is up** (BC+0x7d78) | if BC+0x7dec bit0 is set: clear bits 0/1 (and the "Can't escape!" message if bit1), clear the button byte, put every present, non-acting, non-KO/Stone party member back in its wait pose, **return 1** — that frame's `IsBtlWait`/`BattleScadule` are skipped |
+| button pressed, bit0 clear (the first frame) | counter BC+0x7e84 = 0, bit0 on, run poses, return 0 |
+| button held | see below |
+
+While held, nothing happens at all if `IsChrAction` says something is in flight (the commit
+step BC+0x7db0, the script display byte +0x7db2, a live sequence number BC+0x8130, or a
+pending actor with its acting byte set). Otherwise, with at least one **runnable** party
+member (present, none of Stone/KO/Berserk/Confuse/Sleep/Paralyze — status & 0x1ec0 — not
+Stopped, and at least one of them on the field, i.e. not state 0x20400):
+
+1. **blocked, counter frozen** (return 0, counter unchanged) while
+   * BC+0x7e80 > 0 — the ambush debt (§8.10.3),
+   * BC+0x7df0 bit2 — the formation monitor script is running,
+   * in wait mode (config GameClass+0x1a14c = 0): BC+0x7c4c (target-select mode) or the
+     battle menu open with depth > 1;
+2. otherwise `IsEscapeOK` (start_flags bit4 clear and a runnable member) → **BC+0x7e84 + 1**;
+   when it reaches **BC+0x7e88** the battle goes to **phase 5** (`0x6e04`/`0x6e08` zeroed);
+3. no runnable member, or escaping is forbidden → **"Can't escape!"** (system message 0xff,
+   BC+0x7dec bit1, no timer: BC+0x7d70/+0x7d74 = −1), shown once per hold.
+
+Notes: the counter is **never reset by a failure** — only by releasing and pressing again;
+a blocked frame (enemy turns, menus, an action in flight) **pauses** it instead of resetting
+it; the `start_flags bit4` test in `CheckEscape` is redundant (`IsEscapeOK` tests it too).
+
+#### 8.10.2 The hold time and the encounter roll (`InitBtlStatus`, fx:78545) — HIGH
+
+At battle start, with `avg_e` = mean level of the present monsters and `avg_p` = mean level
+of the present party slots (both floored at 1, C integer division, KO'd members counted):
+
+```
+BC+0x7e88 = time_unit · clamp((avg_e << 8) / avg_p, 64, 512) / 256      (toward zero)
+```
+
+`time_unit` = BC+0x7de0 = {60, 76, 90, 100, 112, 124}[battle-speed config] (default 90), so a
+party fighting monsters of its own level must hold the button for **90 frames**; at a quarter
+of the monsters' level it is 4× longer (360), at four times their level 22 frames (the
+64/512 clamps).
+
+The same routine rolls the **encounter initiative**, but only when no present monster has a
+non-zero `+0xa4` (mini-boss / boss classes) and no initiative bit is set yet:
+
+```
+thr = max(0xe1, (avg_p − avg_e)/4 + 0xef)          # toward zero
+r = Rand(256)
+r <  thr : preemptive (start_flags bit0) iff r ≥ 0xe0, else a normal encounter
+r >= thr : Rand(256) < 0xbf → sneak attack (bit1) else back attack (bit2);
+           then each present party member with modifier +0x158 (sneak) / +0x15c (back) > 0
+           rolls Rand(100) < that value — the first success cancels the ambush
+```
+
+At equal levels that is 15/256 preemptive, 17/256 ambush (≈ 6.6 %, of which 3/4 sneak and
+1/4 back attack); every 4 levels of party advantage move one 256th from ambush to preemptive
+(floor 0xe1 → at most 31/256 ambush, at most 32/256 preemptive). **Vigilance** (modifier 8/9
+= 100 %) cancels both ambush types outright.
+
+#### 8.10.3 What blocks escaping
+
+| source | mechanism |
+|---|---|
+| **no-escape encounters** | `start_flags` bit4, set by the field's `StartBattle` (event op 0x50) when its flags word has **bit0 clear**; `IsEscapeOK` then always fails and the Flee command / escape spells print "Can't escape!" |
+| **ambush debt** | a sneak / back attack sets BC+0x7e80 = the monster count; each monster turn popped from the ready queue decrements it, and `StartBattleMenu` (the first player command menu) zeroes it. Until then the counter cannot advance — you cannot run before the ambushers have had their turns |
+| **actions in flight** | `IsChrAction` (see above) — the counter pauses, it does not reset |
+| **the formation monitor** | BC+0x7df0 bit2 while the formation script (mode 100) runs |
+| **menus, in wait mode** | BC+0x7c4c or menu depth > 1 |
+| **no runnable party member** | everyone KO/Stone/asleep/paralysed/berserk/confused/stopped, or every runnable member off-field (Jump) |
+| **a bottom (story) message** | treated as "button released" |
+| scripts | `FLAG bank 5 0x0004` sets/clears bit4 at run time (retail: only monster 435 Tobikage *clears* it) |
+
+#### 8.10.4 Escaping without the button
+
+* **Flee** (command 29, ability 12, bank-1 script **829**): `IF btl_ctrl[0x0004]` → message 46
+  ("Can't escape!") and the command ends; otherwise it disables the battle menu
+  (`btl_ctrl[0x8000] = off`), shows message 47, plays the run-off effect, **sets the escaped
+  result bit (0x100A)**, sets bit11 ("the fade already happened") and start bit6 ("no escape
+  sound"), and executes `F2` → phase 5. **It always works** — there is no chance roll.
+* **Teleport** (magic 12, special 7, bank-1 script 12) and **Smoke Bomb** (magic 228 =
+  the item's effect, script 75) do exactly the same from a spell / item.
+* Any battle script can do it: `F2` = `BATTLE_PHASE_5`.
+* **Monsters "fleeing"** is a different thing: 23 retail scripts set their own
+  `result bit18` (flag 0x2012) and kill themselves — `DeadBtlCharacter` then skips
+  `AddEnemyDropData`, so a fled monster gives **no EXP / gil / AP / drops** (§8.6), and
+  `EneActionDead` plays sound 0xb instead of 0xd. The battle itself continues.
+
+#### 8.10.5 Phase 5 (`BattleScaduleEscape`, fx:72139) and the result
+
+| step | what |
+|---|---|
+| 0 | target-select mode off, **BC+0x7dec bit10 = escaped**, `EndBattleMenu`; every present party member that is not KO/Stone: `SetChrStatusNoDisp` and the run-off (sprite x → 680: a snap when the distance is under 12, else a move of distance/12 frames with run animation 0xd; skipped for off-field members, state bit10); wait for the sprites (BC+0x7df4 |= 4); the escape sound unless start_flags bit6 |
+| 1 | fade to black (screen effect B, 15 frames) unless BC+0x7dec bit11 (a script already faded); wait bit5 |
+| 2 | top message off, **BC+0x6dec = 4** → `EndBattle` on the next `BattleMain` frame |
+
+**No rewards.** Phase 5 never runs `BattleScaduleWin`, so the EXP/gil/AP pools accumulated by
+monsters killed before the escape are dropped, `BattleResult` (the item-drop `AddItem` loop)
+never runs, and `EndBattle`'s after-battle recovery — HP/MP + `maxHP · (own modifier 15/16 +
+Σ party modifiers 17/18) / 100` — is skipped because it requires the **victory** bit
+(BC+0x7dec bit8). HP/MP and the persistent status mask are still written back to the member
+records, exactly as after a win.
+
+**To the field**: `FieldClass::GetBattleResult` reads BC+0x7dec — bit10 → **2 (escaped)**,
+else bit9 → 0 (defeated), else 1 (won); `GetReferenceBattle` type 3 exposes the same value to
+event scripts. `GetBtlEndType` returns 0x200 / 0x100 / the escaped bit (no caller in the
+binary).
+
+#### 8.10.6 The frame gate (`IsBtlWait`)
+
+`BattleMain` runs `CheckEscape`, then — unless it returned 1 — `IsBtlWait`, then — unless it
+returned 1 — `BattleScadule`. `IsBtlWait` clears each BC+0x7df4 bit as soon as its condition
+is over and returns 1 while any of them holds: bit0 result window (BC+0x38, touch/key with
+the BC+0x40 counter), bit1 the wait timer (BC+0x7df8, counted down here), bit2 sprites moving,
+bit3 effects playing, bit4/bit5 the screen-effect layers BC+0x50 / BC+0xa8 (mode & 0x11),
+bit8 a top message with a timer (BC+0x7c6c and BC+0x7d70 ≠ −1), bit9 a bottom message,
+bit10 BC+0x20. **This is the only thing that makes waits and message timings affect
+gameplay**: while a wait flag holds, the whole scheduler — ATB, status ticks, actions — is
+frozen.
+
+
 ---
 
 ## 9. Decompiler errors and quirks found (all ARM-confirmed)
@@ -778,17 +1232,21 @@ SetBtlPlayerAbility(actor) ─► BTLACT +0x2b0 count · +0x2b4 int[64] command 
 9. KO, death scripts, revival and the battle result per §8.6 (`ffd/battle/death.py`; vectors `dmgexec`, `reflect`, `dead`, `revive`, `btlend`, `endtype`, `deadscript`, `endaction`, `clrcmd`, `resetact`, `guard`, `dropdata`, `dropitem`): keep the monster alive at HP ≤ 0 while its death script runs; never treat HP ≤ 0 as dead outside DeadBtlCharacter; revival goes through ClsStatus + ReturnBtlCharacter; the result is decided only by CheckBattleEnd on a scheduler pass (or right after Self-Destruct).
 10. Automatic actions per §8.7 (`ffd/battle/auto.py`; vectors `autoplayer`, `autoenemy`, `setcmd`, `tgtbuf`, `tgtlist`, `schedauto`): implement +0x434/+0x490 as target modes feeding SetAtkTargetBuf; the auto action is the ordinary Attack / monster attack.
 11. The frame driver per §8.8 (`scheduler.battle_scadule`, `check_action_wait`, `start_battle_script`, `set_start_action`; vectors `scadule`, `actwait`, `startscript`, `startaction`): one sequence counter arbitrates actions and script frames — the newest runs.
-12. Port the functions of `ffd/battle/physical.py`, `magic.py`, `status.py`, `script_attack.py`, `scheduler.py`, `death.py`, `auto.py` literally; replay `tests/fixtures/battle_oracle_vectors.json` (`ffd.battle.vectors.replay` shows how each record is interpreted: `state` = inputs, `args` = call, `expect` = return value, RNG draws used, BattleClass fields, out-of-scope call sequence ("hooks") and the **changed** bytes of every actor).
+12. The action layer per §8.9 (`ffd/battle/action.py`; whole-action vectors `tests/fixtures/action_oracle_vectors.json`, replayed by `ffd.battle.vectors.replay_action`): the action stack with its sequence numbers, `ChrActionStart`'s pass loop, `ChrActionAttack`'s swing loop with Cover / counter stance, the magic chain (`ChrActionMagic` → `MagicUse` → `PlayMagicEffect`), `EneActionStart` → `ChrActionEnd`, `CheckCounter` on the scheduler pass, `CheckProtect` / `CheckRefrec` inside the action, and `end_command`.
+13. Escape per §8.10 (`ffd/battle/escape.py`; the `escape` / `phase5` / `init` vectors): `CheckEscape` before `IsBtlWait` before `BattleScadule` every frame, the hold counter BC+0x7e84 against BC+0x7e88 = `time_unit · clamp(256·avg_e/avg_p, 64, 512) / 256`, the ambush debt BC+0x7e80, phase 5 and the escaped result bit — **no rewards, no after-battle recovery**. `InitBtlStatus` also rolls preemptive / sneak / back attack at battle start.
+14. Port the functions of `ffd/battle/physical.py`, `magic.py`, `status.py`, `script_attack.py`, `scheduler.py`, `death.py`, `auto.py`, `action.py`, `escape.py` literally; replay `tests/fixtures/battle_oracle_vectors.json` (`ffd.battle.vectors.replay` shows how each record is interpreted: `state` = inputs, `args` = call, `expect` = return value, RNG draws used, BattleClass fields, out-of-scope call sequence ("hooks") and the **changed** bytes of every actor).
 
 ## 12. Verification
 
-`python tools/command_oracle.py diff --n 1500` (§10: 10 routine families, byte-exact; mutation-tested; model coverage 90 % — the unexecuted lines are the retail `from_def` constructors and the decompile-only `memory_edit_step`) · `python tools/battle_oracle.py diff --n 3000` (65 routine families incl. the end-to-end `bscatk`, the whole scheduler pass `sched` / `schedauto`, the frame driver `scadule` and the KO / revival / automatic-action chains, all byte-exact — 3 000 cases each for the 0.9.x families, 1 500 for the 0.10.0 ones; coverage of the models ≥ 99 % of statements — the only unexecuted lines are unreachable: float saturation in the cursor key, the rare-drop re-check) · `python tools/mutation_check.py` (0.10.0): `death.py` 632 single-point mutants, `auto.py` 454, the new `scheduler.py` functions 164 — after the generators were given boundary values (RNG draws at 6999/7000 and at the drop threshold, equal cursor keys, hook value 0, the reward caps, a full pending table, 32 script frames) every surviving mutant was inspected and is equivalent (clear-a-bit-if-set written with `|`, loops over slot 13 that does not exist, mask bit0 that SetTarget ignores, side 1 ≡ 2, the unreachable rare-drop branch) except three RNG / arithmetic boundaries that the random corpus rarely hits (SetCommand charge = 1, the rare/common split at r = 1, the drop threshold's /100) · `corpus-attack --bsc bsc.dat --boot boot_data.dat` (every retail ATTACK instruction) · `corpus-status --boot boot_data.dat` (status ticks and the scheduler on every retail monster) · `probe-loaders` · `export-vectors`. The Python models were then used on retail data only for corroboration (§1, §2.3–2.5, §7.6; `tests/test_battle.py` retail tier).
+`python tools/command_oracle.py diff --n 1500` (§10: 10 routine families, byte-exact; mutation-tested; model coverage 90 % — the unexecuted lines are the retail `from_def` constructors and the decompile-only `memory_edit_step`) · `python tools/battle_oracle.py diff --n 3000` (65 routine families incl. the end-to-end `bscatk`, the whole scheduler pass `sched` / `schedauto`, the frame driver `scadule` and the KO / revival / automatic-action chains, all byte-exact — 3 000 cases each for the 0.9.x families, 1 500 for the 0.10.0 ones; coverage of the models ≥ 99 % of statements — the only unexecuted lines are unreachable: float saturation in the cursor key, the rare-drop re-check) · `python tools/mutation_check.py` (0.10.0): `death.py` 632 single-point mutants, `auto.py` 454, the new `scheduler.py` functions 164 — after the generators were given boundary values (RNG draws at 6999/7000 and at the drop threshold, equal cursor keys, hook value 0, the reward caps, a full pending table, 32 script frames) every surviving mutant was inspected and is equivalent (clear-a-bit-if-set written with `|`, loops over slot 13 that does not exist, mask bit0 that SetTarget ignores, side 1 ≡ 2, the unreachable rare-drop branch) except three RNG / arithmetic boundaries that the random corpus rarely hits (SetCommand charge = 1, the rare/common split at r = 1, the drop threshold's /100) · `python tools/action_oracle.py diff --n 500` (§8.9/§8.10: whole actions and whole escape sequences run frame by frame through the original `BattleScadule` — every BTLACT byte, MEMBER_STATUS, target / resolved / alternate lists, BSC frames, the pending table, RNG draw count and the order of every stubbed presentation call across all frames; 11 scenario kinds: `cmd`, `magic`, `auto`, `script`, `react`, `solo`, `backup`, `stance`, `escape`, `phase5`, `init`; model coverage ≈ 90 % of `action.py` and 89 % of `escape.py`, the rest unreachable or defensive) · `python tools/mutation_check.py corpus --action-kinds … && … run --module ffd.battle.<x>`: **escape.py** 364 mutants, 87.4 % killed (survivors equivalent or unreachable: `start_initiative` has no oracle of its own, `IsEscapeOK`'s bit4 / party-count guards are redundant inside `CheckEscape`, `IsChrAction`'s pending-table loop is dominated by the sequence-number test, `live`/`off` counters only ever compared with each other, and a few RNG boundaries); **action.py** 2 781 mutants, 79.8 % killed over the whole module and **83.0 %** over the reaction functions (`CheckCounter`, `CheckProtect`, `CheckRefrec`, `SetMagicHit`, `SetMagicTarget`, Backup, the target-copy glue) after the generators were widened with status-removal spells, KO / Stone actors and non-zero pass indices — that widening also **found a real model bug**: `SetAtkTargetBuf`'s u64 store at BC+0x7f74 clears the Cover count, which the first model kept (contradictions #49). The remaining survivors are loop bounds over a slot 13 that does not exist, guard conditions that a later test repeats, and the presentation-heavy step machines (`ChrActionPlayMagicEffect`, `ChrActionRibra`, the transform / swap / boss-death animations), whose frame counters and sprite writes the vectors only partly observe · `corpus-attack --bsc bsc.dat --boot boot_data.dat` (every retail ATTACK instruction) · `corpus-status --boot boot_data.dat` (status ticks and the scheduler on every retail monster) · `probe-loaders` · `export-vectors`. The Python models were then used on retail data only for corroboration (§1, §2.3–2.5, §7.6; `tests/test_battle.py` retail tier).
 
 ## 13. Open
 
 * ~~Exact ATB/scheduler, poison/regen/sap ticks, doom countdown, sleep/paralysis wear-off~~ — resolved in §8.5 (ARM). Residue: the battle-speed setting's default / menu mapping (GameClass+0x1a150); the frame rate (passes are counted, not seconds). ~~The auto-action kinds (+0x434 / +0x490 = 2, 4, 5, 6)~~ — target modes, §8.7 (ARM). ~~DamageActionExec, DeadBtlCharacter~~ — §8.6 (ARM; DamageActionExec's number/effect display is UI and was run with the effect players stubbed).
-* The action bodies after the start (ChrActionStart / ChrActionAttack / EneActionStart / EneActionDead / EneActionBossDead / EneActionSwap / the explosions) are decompile-read (sequence MEDIUM); every damage / status / target routine they call is ARM-verified.
-* The encounter-start roll for preemptive / sneak / back attack (InitBtlStatus: `Rand(256)` against `max(225, 239 + (party level − enemy level)/4)`, member +0x158 / +0x15c cancel chances) is read from the decompile only.
+* ~~The action bodies after the start~~ — §8.9 (**ARM**, whole-action oracle: the step machines, Cover / Reflect / Counter, the monster path and the death / transform / swap / explosion actions all run natively frame by frame). Residue: **Fusion** (`CheckInvokeFusion` with a non-empty table, `ChrActionStart` steps 500–502) and **chain explosion** (action 0x21 / magic special 11, unused by retail data) are not modelled — the model raises rather than guess.
+* ~~The encounter-start roll for preemptive / sneak / back attack~~ — §8.10.2 (**ARM**, `init` vectors).
+* Screen-effect progression (`BtlBgExec` and the two inline layer updates in `BattleMain`) is presentation, but its *mode words* gate `IsBtlWait`; the model tracks the mode word written by gameplay code and leaves the per-frame countdown to the engine.
+* **Auto-battle** (BC+0x6e35, `SetAutoModeCommand`, the formation byte that resets the toggle, BSC op `F3`) is only sketched — see `unresolved_questions.md`.
 * Status bit15, timed bits 14/15, state bits 10/11/20/23/24/28 names; act bit26. ~~result bit31 writer~~ — none natively; BSC flag 0x201F only (unused in retail).
 * ~~`CalcNormalMagicAttackDmg` (BSC ATTACK sub-ops 1/2)~~ — resolved in §7.7. `CalcBattleFieldParam` (song-type side tables), Fusion (`CheckInvokeFusion`), steal (`CalcSteal`). ~~`DeadBtlCharacter` / `ReturnBtlCharacter` internals~~ — §8.6 (ARM).
 * The target class numbers used by the command record (+0x1c) vs `SetAtkTargetBuf` classes (the menu maps them).

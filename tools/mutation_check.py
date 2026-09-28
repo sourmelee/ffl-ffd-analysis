@@ -14,6 +14,9 @@ every vector still accepts has *survived*: either the mutation is equivalent
     python tools/mutation_check.py corpus --cases dead,revive,... --n 300 --out /tmp/vec.json
     # mutate: every function of a module, replaying the corpus
     python tools/mutation_check.py run --module ffd.battle.death --corpus /tmp/vec.json
+    # whole-action corpus (tools/action_oracle.py scenario kinds) for the action layer
+    python tools/mutation_check.py corpus --action-kinds cmd,magic,escape --n 60 --out /tmp/act.json
+    python tools/mutation_check.py run --module ffd.battle.escape --corpus /tmp/act.json
 
 Survivors are listed with their line so they can be judged by hand.  Nothing
 from the binary is stored; the corpus is regenerated locally.
@@ -27,6 +30,7 @@ import copy
 import importlib
 import json
 import os
+import signal
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -87,7 +91,15 @@ def cmd_corpus(args):
     o = B.BattleOracle(os.environ.get('FFD_LIBJNIPROXY', B.DEFAULT_SO))
     r = random.Random(args.seed)
     out = []
-    for name in args.cases.split(','):
+    if args.action_kinds:
+        import action_oracle as AO
+        for kind in args.action_kinds.split(','):
+            for _ in range(args.n):
+                ok, probs, vec = AO.run_case(o, r, kind)
+                if not ok:
+                    raise SystemExit(f'model disagrees with ARM on {kind}: {probs[:3]}')
+                out.append(vec)
+    for name in filter(None, args.cases.split(',')):
         for _ in range(args.n):
             ok, probs, vec = B.run_case(o, name, r)
             if not ok:
@@ -98,8 +110,17 @@ def cmd_corpus(args):
     print(f'wrote {len(out)} vectors to {args.out}')
 
 
+class _Timeout(Exception):
+    pass
+
+
+def _on_alarm(_sig, _frame):
+    raise _Timeout()
+
+
 def cmd_run(args):
     from ffd.battle import vectors as V
+    signal.signal(signal.SIGALRM, _on_alarm)
     with open(args.corpus) as fh:
         corpus = json.load(fh)
     if args.cases:
@@ -107,7 +128,7 @@ def cmd_run(args):
         corpus = [v for v in corpus if v['case'] in keep]
     by_case = {}
     for v in corpus:                        # interleave cases: a mutant dies on its first bad vector
-        by_case.setdefault(v['case'], []).append(v)
+        by_case.setdefault(v.get('kind') or v['case'], []).append(v)
     corpus = [v for group in zip(*by_case.values()) for v in group] + \
         [v for g in by_case.values() for v in g[min(map(len, by_case.values())):]]
     mod = importlib.import_module(args.module)
@@ -129,10 +150,13 @@ def cmd_run(args):
             exec(code, mod.__dict__)
             dead = False
             for vec in corpus:
+                signal.alarm(3)                     # a mutant can loop forever
                 try:
-                    ok, _p = V.replay(vec)
+                    ok, _p = (V.replay_action if vec['case'] == 'action' else V.replay)(vec)
                 except Exception:
                     ok = False
+                finally:
+                    signal.alarm(0)
                 if not ok:
                     dead = True
                     break
@@ -155,7 +179,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
     p = sub.add_parser('corpus')
-    p.add_argument('--cases', required=True)
+    p.add_argument('--cases', default='')
+    p.add_argument('--action-kinds', default='', help='tools/action_oracle.py scenario kinds')
     p.add_argument('--n', type=int, default=300)
     p.add_argument('--seed', type=int, default=7)
     p.add_argument('--out', required=True)

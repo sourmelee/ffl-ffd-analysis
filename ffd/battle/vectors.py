@@ -534,3 +534,151 @@ def replay_game(vec: dict):
         if got['members'].get(k, []) != v:
             probs.append(f'member {k} differs')
     return (not probs), probs
+
+
+# ------------------------------------------------------------ whole actions ---
+#
+# ``tools/action_oracle.py`` runs the ORIGINAL BattleScadule frame after frame
+# (every gameplay routine native, presentation stubbed) from a synthetic battle
+# state with an action, a script or a reaction pending; an action vector stores
+# that state, the number of frames and everything the frames changed.  Schema:
+# ``fforacle.battle.action/1`` (docs/development/conformance_vectors.md).
+
+#: BattleClass routines the whole-action cases run natively (demangled names; the
+#: oracle adds the base resolution routines of ``battle_oracle.NATIVE``).
+ACTION_NATIVE = (
+    'BattleScadule', 'DamageActionExec', 'ReflectionDamage', 'ReflectionDamageOne',
+    'ChrActionExec', 'BattleScriptExec', 'BattleScaduleMain', 'CheckChrStatusInterval',
+    'CheckCounter', 'CheckBattleEnd',
+    'ChrActionStart', 'ChrActionAttack', 'ChrActionMagic', 'ChrActionMagicUse',
+    'ChrActionPlayMagicEffect', 'ChrActionProtection', 'ChrActionRibra', 'ChrActionMoveBasePos',
+    'ChrActionEnd', 'EneActionStart', 'EneActionTransform', 'EneActionReturn', 'EneActionDead',
+    'EneActionBossDead', 'EneActionZanntetuDead', 'EneActionSwap', 'ActionMyExprosion',
+    'ActionChainExprosion',
+    'SetPlayAction', 'SetStartAction', 'ResetAction', 'InitATBWait', 'ClsDeadChrStatus',
+    'ClearCommand', 'ClsChrGuard', 'AddCommandQueue', 'AddMenuQueue', 'DeadBtlCharacter',
+    'ReturnBtlCharacter', 'AddEnemyDropData', 'AddDropItem', 'CheckEnemyPosition',
+    'CheckInvokeFusion', 'MoveBasePos', 'SetAtkTargetBuf', 'SetRandomTarget', 'CreateTargetIDList',
+    'CheckProtect', 'CheckClitical', 'SetMagicTarget', 'SetMagicHit', 'SetTargetMagicDamage',
+    'CheckRefrec', 'CalcActivateParam', 'CalcMagicUseLostValue', 'GetMagicUseLostValue',
+    'IsMagicUse', 'StartBattleScript', 'BSC_SetAction', 'BSC_SetTarget',
+    'CheckPlayerAutoCommand', 'CheckEnemyAutoAction', 'SetCommand',
+    'SetEnemyTransformStatus', 'SetPlayerTransform',
+    'CheckEscape', 'IsEscapeOK', 'IsChrAction', 'IsBtlWait', 'BattleScaduleEscape', 'InitBtlStatus',
+    # base resolution routines (battle_oracle.NATIVE)
+    'CalcElementPoint', 'CalcRacePoint', 'CalcRevisionDmg', 'IsAtkRangeBack', 'CheckEquipFlag',
+    'GetCharacterParam', 'CalcPhysicAttackDmg', 'IsPhysicAttackHit', 'CalcAttackAddStatus',
+    'AddDamageHP', 'AddDamageMP', 'CheckDamageHPMax', 'CheckDamageMPMax', 'CalcTargetDivDamage',
+    'IsMagicHit', 'CalcMagicDmg', 'CalcNormalMagicAttackDmg', 'SetUseWeaponParam',
+    'CalcMagicHpDamage', 'CalcMagicMpDamage', 'CalcAddStatus', 'CalcMagicStatus',
+    'SetMagicStatus', 'SetMagicStatusTime', 'AddStatus', 'ClsStatus', 'CalcMyTimer',
+    'AddSlowlyStone', 'SetBtlEquipParam', 'SetTarget', 'SetNormalPhysicAttack',
+    'SetNormalMagicAttack', 'SetMagicDamage', 'BSC_SetAttackStatus', 'BSC_ClearAttackStatus',
+    'SetTargetNormalPhysicAttack', 'SetTargetNormalMagicAttack', 'SetActionMagicAttack',
+    'CheckMagicStatusInterval',
+)
+
+#: BattleClass scalars only the whole-action vectors carry (name -> (offset, size)).
+BCX2 = {'msg_on': (0x7c6c, 1), 'msg_icon': (0x7d74, 4), 'cover_count': (0x7f78, 4),
+        # escape / frame gate (ffd.battle.escape)
+        'escape_count': (0x7e84, 4), 'escape_frames': (0x7e88, 4), 'main_state': (0x6dec, 4),
+        'bottom_msg': (0x7d78, 1), 'bottom_msg2': (0x7d79, 1), 'result_wait': (0x38, 1),
+        'result_wait_mode': (0x3f, 1), 'result_wait_timer': (0x40, 4), 'screen_fx1': (0x50, 4),
+        'screen_fx2': (0xa8, 4), 'fx2_ac': (0xac, 4), 'fx2_b0': (0xb0, 4), 'fx2_b4': (0xb4, 4),
+        'fx2_b8': (0xb8, 4), 'fx2_bc': (0xbc, 4), 'fx2_c0': (0xc0, 4)}
+
+
+def encode_aux(bt, actors) -> dict:
+    """The state an action vector adds to :func:`encode_state`."""
+    return {
+        'frames': [None if f is None else dict(f) for f in bt.frames],
+        'bsc_image': bytes(bt.bsc_image).hex(),
+        'bsc_offsets1': {str(k): v for k, v in sorted(bt.bsc_offsets1.items())},
+        'move_results': list(bt.move_results),
+        'bag': {str(k): v for k, v in sorted(bt.bag.items())},
+        'obj_pos': {str(s): [float(v) for v in a.obj_pos] for s, a in actors.items() if a.obj_pos is not None},
+        'obj_box': {str(s): [float(v) for v in a.obj_box] for s, a in actors.items() if a.obj_box is not None},
+        'alt': [_slot(x) for x in bt.alt_targets],
+        'bcx2': {k: getattr(bt, k) for k in BCX2},
+        'fusion_count': bt.fusion_count,
+        'present_actors': sorted(int(s) for s in actors),
+        'escape_held': bt.escape_held,
+    }
+
+
+def apply_aux(bt, actors, aux: dict) -> None:
+    bt.frames = [None if f is None else dict(f) for f in aux['frames']]
+    bt.bsc_image = bytes.fromhex(aux['bsc_image'])
+    bt.bsc_offsets1 = {int(k): v for k, v in aux['bsc_offsets1'].items()}
+    bt.move_results = list(aux['move_results'])
+    bt.move_pos = 0
+    bt.bag = {int(k): v for k, v in aux['bag'].items()}
+    for k, v in aux['obj_pos'].items():
+        object.__setattr__(actors[int(k)], 'obj_pos', [float(x) for x in v])
+    for k, v in aux['obj_box'].items():
+        object.__setattr__(actors[int(k)], 'obj_box', tuple(float(x) for x in v))
+    bt.alt_targets = [actors[s] if s is not None else None for s in aux['alt']]
+    for k, v in aux['bcx2'].items():
+        setattr(bt, k, v)
+    bt.fusion_count = aux['fusion_count']
+    bt.escape_held = aux.get('escape_held', 0)
+
+
+def action_result(bt, actors, before) -> dict:
+    """What a whole-action run changed (compared by :func:`replay_action`)."""
+    out = result_state(bt, actors, 0, before)
+    out.pop('ret')
+    out['aux'] = {
+        'frames': [None if f is None else dict(f) for f in bt.frames[:max(0, bt.script_top + 1)]],
+        'obj_pos': {str(s): [float(v) for v in a.obj_pos] for s, a in actors.items() if a.obj_pos is not None},
+        'alt': [_slot(x) for x in bt.alt_targets[:13]],
+        'bcx2': {k: getattr(bt, k) & (0xff if BCX2[k][1] == 1 else 0xFFFFFFFF) for k in BCX2},
+        'moves_used': bt.move_pos,
+        'item_calls': [list(h[1:]) for h in bt.hooks if h[0] == 'GameClass::AddItem'],
+        'messages': [h[1] for h in bt.hooks if h[0] == 'GameClass::GetSystemMessage' and len(h) > 1],
+        'escape_held': bt.escape_held & 0xff,
+    }
+    return out
+
+
+def run_action_model(bt, n_frames: int, driver: str = 'scadule', inputs=()) -> None:
+    """Drive the model like the oracle drove the original: ``scadule`` = BattleScadule
+    per frame; ``escape`` = BattleMain's gate (the Escape-button input, CheckEscape →
+    IsBtlWait → BattleScadule) per frame; ``init`` = one InitBtlStatus."""
+    from . import escape as ES
+    if driver == 'init':
+        ES.init_btl_status(bt)
+        return
+    if driver == 'escape':
+        for held in inputs:
+            bt.escape_held = held
+            ES.battle_frame(bt)
+        return
+    for _ in range(n_frames):
+        SC.battle_scadule(bt)
+
+
+def replay_action(vec: dict):
+    """Replay one whole-action vector on the model; return (ok, problems)."""
+    bt, actors = decode_state(vec['state'])
+    apply_aux(bt, actors, vec['state']['aux'])
+    bt.native = frozenset(ACTION_NATIVE)
+    exp = vec['expect']
+    probs = []
+    try:
+        run_action_model(bt, exp['n_frames'], vec.get('driver', 'scadule'), vec.get('inputs', ()))
+    except NotImplementedError as e:          # a path the model does not cover (vector marks it)
+        return False, [f'not modelled: {e}']
+    got = action_result(bt, actors, vec['state'])
+    for k in ('rand_used', 'hooks', 'bc', 'cur_targets', 'targets', 'hit_by', 'loot', 'bcx', 'queues', 'extra'):
+        if got[k] != exp[k]:
+            probs.append(f'{k} {got[k]} != {exp[k]}')
+    for s, v in exp['actors'].items():
+        if got['actors'][s]['b'] != v['b']:
+            probs.append(f'actor {s} bytes differ')
+        if got['actors'][s]['member'] != v['member']:
+            probs.append(f'member {s} differs')
+    for k, v in exp['aux'].items():
+        if got['aux'][k] != v:
+            probs.append(f'aux {k} {got["aux"][k]} != {v}')
+    return not probs, probs

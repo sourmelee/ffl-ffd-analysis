@@ -175,3 +175,27 @@
 ## 43. "Scripted battles end without Game Over because a battle script sets bit 8 or 9 itself" (`battles.md`) (found 2026-09-22)
 **Evidence:** Game Over is chosen only in `BattleScaduleLose` (return mode 1 unless `BC+0x7dd4` bit1, ScriptEncount's defeat-allowed flag); a script that leaves through F0/F1 never reaches it and keeps the return mode read at battle start. The result bits alone do not decide it.
 **Resolution:** battles.md paragraph rewritten; `battle_resolution.md` §8.6.3.
+
+## 44. `form.bin` record byte 0 = "no_escape" (`battles.md`, `ffd/formats/form_bin.py`, FENC bake, since 2026-06-10) (found 2026-09-28)
+**Evidence:** `LoadFormation` (fx:93160) reads it with `RomReadBoolean` and, when true, does `BattleClass+0x6e35 = 0` — nothing else. BC+0x6e35 is the **Auto-battle** toggle: `BattleSceneInit` copies it into the UI button's pressed byte, `BattleMain` copies the button back into it every frame, and `SetAutoModeCommand` reads it. Escaping is forbidden by `start_flags` (BC+0x7de8) bit4, which is set only by the field's `StartBattle` op (flags word bit0 clear) and by `FLAG bank 5 0x0004` in a battle script. 215 of 1,887 retail formations set the byte.
+**Resolution:** documented as "start with Auto-battle off" in `battles.md` and in the parser docstring; the dict key `no_escape` and the FENC field are **kept as compatibility artifacts** (FFSmith reads them) — flagged in both places. Engines must not use it to block escaping.
+
+## 45. Event op 0x50 `StartBattle` p3 "encounter transition effect (1..3)" and p6 bit1 "escape flag" (`ffd/events/opcodes.py`, since 2026-06-10) (found 2026-09-28)
+**Evidence:** `FieldClass::ScriptEncount` (fx:107769) maps `p3 − 1 < 3` through the table at 0x418f94 = {1, 2, 4} into `start_flags` — i.e. **forced preemptive / sneak attack / back attack**; `p6` bit0 **clear** sets start_flags bit4 (escape forbidden) and `p6` bit1 sets BC+0x7dd4 bit1, which `BattleScaduleLose` reads as "defeat allowed" (no Game Over, §8.6.3); `p4 == p5` sets +0x7dd4 bit2 (keep the field BGM).
+**Resolution:** opcode description corrected; the operand is named `initiative`.
+
+## 46. Roadmap: "Escape — the Flee command (bank-1 script 830)" (`docs/development/roadmap.md`, 0.10.0) (found 2026-09-28)
+**Evidence:** command body[20..21] is the bank-1 script id **+ 1**: Flee (command 29) carries 830 → script **829**; 830 is Steal (command 30 carries 831).
+**Resolution:** corrected in the roadmap and `battle_scripts.md` §8; the Flee script is 829 and it escapes unconditionally (no chance roll) unless start_flags bit4 forbids it.
+
+## 47. "Escape chance formula" assumed to exist (FFSmith's 50 % coin flip; every FF convention) (found 2026-09-28)
+**Evidence:** `CheckEscape` (fx:63903) has **no RNG draw at all**. Escaping is a hold-to-run counter (BC+0x7e84) against a per-battle frame budget (BC+0x7e88) computed once in `InitBtlStatus` from the level ratio. Failure only happens when nobody can run or the battle forbids it; repeated attempts do not change the odds, and there are no odds.
+**Resolution:** `battle_resolution.md` §8.10; FFSmith's run behaviour is listed as a **DISCARD APPROXIMATION** in `docs/development/migration_notes.md`.
+
+## 48. BSC op F3 "menu byte (LOW)" (`battle_scripts.md` §6, `ffd/bsc/opcodes.py`) (found 2026-09-28)
+**Evidence:** F3 writes 0 to `*(*(*(BC+0x6e40)+0xb0)+8)+0x12` — the **second** UI button (the Auto-battle toggle), not the Escape button at +0x18 that `CheckEscape` polls.
+**Resolution:** renamed "Auto-battle off" (MEDIUM-HIGH); only one retail (debug) monster uses it.
+
+## 49. Model bug found by the widened whole-action generator: the Cover count survived a re-target (found 2026-09-28)
+**Evidence:** `SetAtkTargetBuf` (fx:81740) and `BSC_SetTarget` (fx:91680) store a **u64** zero at BC+0x7f74, which also zeroes **BC+0x7f78** — the Cover count set by `CheckProtect`. A grep for "0x7f78" does not show these sites, so the first model kept a stale count across a later target build; a counter-stance case with a reflecting target exposed it once the generator started producing status-removal spells and Reflect targets together.
+**Resolution:** `ffd/battle/auto.set_atk_target_buf` clears `cover_count`; documented in `battle_resolution.md` §8.9.5. Lesson for the harness: a field can be written by a *wider* store at a lower address — search the surrounding stores, not just the offset.

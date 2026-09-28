@@ -14,7 +14,16 @@
                   (banks 0..15; [0] = header word)
       section:    BE u16 record-offset table indexed by formation id
                   (offset relative to section start; 0 = no record)
-      record:     u8   no_escape      (engine: clears BattleClass[0x6e35])
+      record:     u8   no_escape      *** MISNOMER, kept as a compatibility key ***
+                                      LoadFormation reads it as a boolean and,
+                                      when set, clears BattleClass+0x6e35 = the
+                                      **Auto-battle** toggle (BattleMain copies
+                                      the UI button into it every frame).  It has
+                                      nothing to do with escaping: escape is
+                                      forbidden by start_flags bit4 (the field's
+                                      StartBattle op / battle scripts) --
+                                      corrected 2026-09-28, see
+                                      docs/reverse_engineering/contradictions.md
                   i16BE battle_script (id into bsc.dat; <=0 = none)
                   u8   n_enemies      (engine keeps at most 8)
                     n × { i16BE enemy_id, i16BE x, i16BE y, u8 flags }
@@ -69,7 +78,7 @@ def parse_form_bin_android(data: bytes, max_banks: int = 16):
             p = sec + off
             if p + 4 > len(data):
                 continue
-            no_escape = data[p]
+            no_escape = data[p]           # = "start with Auto-battle off" (see the module doc)
             bsc = struct.unpack_from(">h", data, p + 1)[0]
             n_e = data[p + 3]
             p += 4

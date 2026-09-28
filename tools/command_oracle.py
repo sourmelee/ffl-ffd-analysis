@@ -479,7 +479,7 @@ def cmd_export(o, args):
     r = random.Random(args.seed)
     with open(args.so, 'rb') as fh:
         sha = hashlib.sha256(fh.read()).hexdigest()
-    out = {'about': 'Synthetic inputs + outputs of the ORIGINAL FFD Android command-menu / '
+    out = {'schema': 'fforacle.battle.command_menu/1', 'about': 'Synthetic inputs + outputs of the ORIGINAL FFD Android command-menu / '
                     'Memorandom / Memory routines (libjniproxy.so arm64 under Unicorn, '
                     'tools/command_oracle.py). No game data. Replay: ffd.battle.vectors.replay_game.',
            'so_sha256': sha, 'seed': args.seed, 'cases': []}

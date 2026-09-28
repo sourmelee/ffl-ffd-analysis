@@ -1,6 +1,22 @@
 # FFOracle Testing Strategy
 
-*Audit 2026-06-10; updated 2026-09-21, 2026-09-22 (`test_commands.py`: command menu / Memorandom / Recollect, vectors `tests/fixtures/command_oracle_vectors.json`; `test_shops.py`: money / bag / shops, vectors `tests/fixtures/shop_oracle_vectors.json`, retail census tier needs `FFD_OBB`). Automated tests now exist for the decoded battle/progression systems (`python -m unittest discover -s tests` from Python/: `test_bsc.py`, `test_job_progression.py`, `test_battle.py`, `test_commands.py`, `test_shops.py`), each with synthetic / vector / retail / oracle tiers. The **ARM oracle** (`tools/arm_harness.py`, `docs/development/arm_oracle.md`) is the standard verification step for any isolatable FFD routine. Everything else is still eyeball-verified. 0.10.0 adds `tests/test_battle.py` `TestDeathLifecycle` / `TestAutoActions` (hand-worked) and `tools/mutation_check.py` (mutants of a model module replayed against an ARM-generated corpus; survivors are either proven equivalent or drive new boundary-value generators).*
+*Audit 2026-06-10; updated 2026-09-21, 2026-09-22 (`test_commands.py`: command menu / Memorandom / Recollect, vectors `tests/fixtures/command_oracle_vectors.json`; `test_shops.py`: money / bag / shops, vectors `tests/fixtures/shop_oracle_vectors.json`, retail census tier needs `FFD_OBB`). Automated tests now exist for the decoded battle/progression systems (`python -m unittest discover -s tests` from Python/: `test_bsc.py`, `test_job_progression.py`, `test_battle.py`, `test_commands.py`, `test_shops.py`), each with synthetic / vector / retail / oracle tiers. The **ARM oracle** (`tools/arm_harness.py`, `docs/development/arm_oracle.md`) is the standard verification step for any isolatable FFD routine. Everything else is still eyeball-verified. 0.10.0 adds `tests/test_battle.py` `TestDeathLifecycle` / `TestAutoActions` (hand-worked) and `tools/mutation_check.py` (mutants of a model module replayed against an ARM-generated corpus; survivors are either proven equivalent or drive new boundary-value generators). 2026-09-28 adds the **whole-action tier**: `tests/fixtures/action_oracle_vectors.json` (synthetic battles run frame by frame through the original `BattleScadule` / `CheckEscape`), replayed by `TestActionVectors`, plus a live differential across all 11 scenario kinds in `TestArmOracle`; `tools/mutation_check.py corpus --action-kinds …` builds corpora from those runs.*
+
+## The testing pyramid
+
+```
+original ARM routine  (libjniproxy.so, the user's own copy)
+        ↓  tools/*_oracle.py  — level 1: one routine        level 2: whole actions / frames
+Python executable specification  (ffd/battle/*.py, ffd/bsc/*, ffd/jobs/*)
+        ↓  export-vectors (fixed seed, .so hash, schema id)
+portable synthetic vectors  (tests/fixtures/*.json — the cross-engine contract,
+        ↓                     docs/development/conformance_vectors.md)
+FFSmith / FFSeraph native implementation
+        ↓
+retail-data corpora + story regression  (corpus-attack, corpus-status, battle_census)
+```
+
+Each level is allowed to depend only on the level above it: a model change that the vectors do not notice is a hole in a *generator*, which mutation testing is there to find.
 
 ## What implicitly tests FFOracle today
 

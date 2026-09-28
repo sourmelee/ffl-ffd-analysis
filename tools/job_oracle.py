@@ -652,7 +652,8 @@ def main(argv=None):
     if fails:
         print(f'{len(fails)} disagreements — not exporting'); return 1
     with open(a.out, 'w') as fh:
-        json.dump({'source': 'tools/job_oracle.py (ARM64 libjniproxy.so, synthetic tables)',
+        json.dump({'schema': 'fforacle.jobs.progression/1',
+                   'source': 'tools/job_oracle.py (ARM64 libjniproxy.so, synthetic tables)',
                    'seed': a.seed, 'cases': cases}, fh, separators=(',', ':'))
     print(f'wrote {len(cases)} vectors to {a.out}')
     return 0

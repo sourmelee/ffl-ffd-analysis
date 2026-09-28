@@ -2086,7 +2086,7 @@ def cmd_export(o, args):
     r = random.Random(args.seed)
     with open(args.so, 'rb') as fh:
         sha = hashlib.sha256(fh.read()).hexdigest()
-    out = {'about': 'Synthetic inputs + outputs of the ORIGINAL FFD Android battle routines '
+    out = {'schema': 'fforacle.battle.routines/1', 'about': 'Synthetic inputs + outputs of the ORIGINAL FFD Android battle routines '
                     '(libjniproxy.so arm64, run under Unicorn by tools/battle_oracle.py). '
                     'No game data. Replay: ffd.battle.vectors.replay / replay_equip.',
            'so_sha256': sha, 'seed': args.seed, 'cases': [], 'equip': [], 'loaders': []}

@@ -8,29 +8,75 @@
 1b. ~~NPC movement block~~ **DONE 2026-07-11** (0.9.0: event header +0x35..+0x3b parsed, FFM6 bake, field_constant.bin; pairs with engine N4).
 2. **Body decodes for battle fidelity** (engine N2): magic body 54 B, monster body field map (replace stat_b/stat_c guesses), ~~job tail~~ (**DONE 2026-09-21**, 0.9.3 — plus ability/command bodies and the whole progression chain), item use-effects. Each lands as parser fields + comparison-tab columns + re-bake.
 2c. **Battle resolution in the engines** (engine N2/N8, Codex-sized): port `ffd/battle/physical.py`, `magic.py`, `status.py` literally; bake the item/magic/monster fields of `formats/battle_resolution.md` §3 (item `use_magic`, magic formula/power/factor/mode/effect kind/flags/status fields, monster combat block incl. hand items); acceptance = `tests/fixtures/battle_oracle_vectors.json` replays exactly. Removes the description-text item heuristics. Also the command menu / Memorandom / Memory pool (`ffd/battle/commands.py`, `battle_resolution.md` §10; acceptance = `tests/fixtures/command_oracle_vectors.json` via `replay_game`); bake Memory item points (`decode_item_body.memory_points`) and the boot §10 Spellblade links.
+2f. **Action layer, reactions and Escape in the engines** (2026-09-28, Codex-sized): port `ffd/battle/action.py` and `ffd/battle/escape.py` per `formats/battle_resolution.md` §8.9–§8.10 (`docs/development/migration_notes.md` says what to discard); acceptance = `tests/fixtures/action_oracle_vectors.json` replayed through the engine's own scheduler (schema `fforacle.battle.action/1`, `docs/development/conformance_vectors.md`).
 2e. **Battle lifecycle in the engines** (0.10.0, Codex-sized): port `ffd/battle/death.py` (commit / apply / DeadBtlCharacter with death-hook deferral / ReturnBtlCharacter / CheckBattleEnd / END_ACTION), `ffd/battle/auto.py` (CheckPlayerAutoCommand, CheckEnemyAutoAction, SetCommand, SetAtkTargetBuf target modes, CreateTargetIDList cursor order) and the frame driver in `scheduler.py` (BattleScadule, CheckActionWait sequence numbers, StartBattleScript, SetStartAction) per `formats/battle_resolution.md` §5 and §8.6–§8.8; replace "HP ≤ 0 = dead" and fixed-target auto actions; acceptance = the `dead` … `schedauto` records of `tests/fixtures/battle_oracle_vectors.json`.
 2d. **Shops in the engines** (Codex-sized): bake the op-0x4f shop list from local data (`ffd.shops.parser.iter_shops`; never commit the output) or run op 0x4f from the script VM; port `ffd/shops/model.py` (money per side, bag stacks, buy/sell rules); acceptance = `tests/fixtures/shop_oracle_vectors.json`.
 2b. **Job progression bake** (engine N7/N2, Codex-sized): bake the job learn tables, ability defs (cost/category/priority/command/rank/flags130/modifiers) and command category masks into the bundle (new `data/progression.bin` or extended FJOB) per `formats/job_progression.md` §1; fix contradictions #15 (chara_set bonus keys, all 7 bytes into FCHR). Acceptance: the engine reproduces `tests/fixtures/job_oracle_vectors.json`.
 3. **Wrap flags** — ~~locate in the map header~~ LOCATED 2026-07-11 (per-LAYER bytes +3/+4 of the 0x28-byte records @FieldClass+0xdc40, modulo-w/h in CheckMovePass c:114790); remaining: find them in the map-chunk layer records toolkit-side and bake into FFM (engine N6 prerequisite).
 4. **Encounter tables** + floor-attr values 1/8/12/15 (engine N3).
 
-## Battle gap analysis after 0.10.0 (2026-09-22)
+## Fresh gap analysis after the action / reaction / escape phase (2026-09-28)
 
-The core lifecycle (scheduler, statuses, scripts, resolution, KO / revival, automatic actions, result) is ARM-specified. What is left in combat, by impact:
+The **normal FFD combat execution path is closed**: command or script action → setup → targeting
+→ Cover / Reflect / Runic → primitive → commit → apply → Counter → nested continuation →
+completion, plus Run/Escape, are ARM-verified and vector-covered (`battle_resolution.md`
+§8.5–§8.10, `tests/fixtures/action_oracle_vectors.json`). What is left, reclassified from the
+evidence rather than from the old task list:
 
-| item | class | state |
-|---|---|---|
-| **Action execution layer** — ChrActionStart / ChrActionAttack / ChrActionMagic / ChrActionMagicUse / item use / EneActionStart step machines (which routine runs in which step, multi-hit and multi-pass order, when the damage phase is requested) | **major fidelity** (every turn goes through it; engines currently improvise the order) | MEDIUM: decompile-read; every routine they call is ARM-verified |
-| **Reactions** — CheckCounter (party counter %, enemy counter hooks), CheckProtect (cover), CheckRefrec (reflect) | **major fidelity** (285 monster counter hooks; bosses) | MEDIUM: decompile-read, one ARM probe |
-| **Escape** — the Flee command (bank-1 script 830), escape chance, `no_escape` formations, BattleScaduleEscape | **major fidelity** (blocks nothing — every battle can be won — but changes play) | not decoded |
-| Job mechanics outside the ATTACK op — CalcBattleFieldParam (songs / dances), Fusion (CheckInvokeFusion), CalcSteal, Throw, Jump's off-field phase | major fidelity for those jobs | partly decoded (BSC side), formulas open |
-| Battle start roll (preemptive / sneak / back attack) and back-attack formation flip | minor fidelity | decompile-read (InitBtlStatus) |
-| Result screens — BattleScaduleWin / Lose / Escape internals beyond rewards, return mode names, which story battles set "defeat allowed" | minor fidelity | rewards HIGH; the rest decompile |
-| Display timing (numbers on screen, death animations, message timer) | minor fidelity | UI; the state effects are ARM-verified |
-| Battle-speed default / frame rate | minor fidelity | open |
-| Exact RNG (bionic `random()` seeded from the clock), status bit15 / timed 14–15 names, result bit31, form.bin AI guests (unused in retail) | preservation only | open / engine-only |
+### Story-playability blockers (needed for New Game → ending)
 
-**Next target (recommended): the action execution layer together with the reactions** — ChrActionStart … EneActionStart, CheckCounter, CheckProtect, CheckRefrec, with an oracle that runs whole action step machines (animation calls stubbed as in `schedauto`). It is the last piece every battle turn passes through that is not machine-verified, and counters/cover change boss fights. Escape comes right after (small, self-contained). Nothing in the list blocks story playability once an engine implements §8.5–§8.8.
+| item | state |
+|---|---|
+| *(none in battle)* — every retail encounter can now be specified end to end | — |
+| **Field-event long tail**: boot conditions 2/3 trigger types, parallel common events 0x102/0x105/0x106, the page register (+0xe474), the script timer's tick rate | decompile-read, MEDIUM; a wrong tick rate or parallel rule can stall a scripted scene |
+| **World-map behaviour**: per-map wrap flags (located in the header, not yet baked), vehicle / chocobo states as the encounter script reads them (`player_chara.state == 3`) | partly decoded |
+
+### Major gameplay fidelity
+
+| item | state |
+|---|---|
+| **Fusion** (`CheckInvokeFusion`, ChrActionStart steps 500–502, the GameClass+0x4ddf0 table) — it sits *inside* the action layer and the model refuses to guess | not decoded; cheapest target (the whole-action oracle already drives the path) |
+| **Songs / dances / battlefield parameters** (`CalcBattleFieldParam`, the side tables BC+0x11c/+0x160, state bit21) | partly decoded (BSC side + CalcActivateParam); the per-song tables are open |
+| **Job-command formulas still in bytecode-only form**: Steal's `param[275]` source, Throw, Jump's off-field phase, Charge/Focus, Aim, Dragon arts | scripts readable (`battle_scripts.md` §8); the *engine-side* helpers (`CalcSteal`) are not ARM-verified |
+| **Enemy AI selection** at the script level (weighted `ACTION_RANDOM`, conditions) — verified as a VM, not yet censused per monster | VM HIGH; behaviour census open |
+| **Auto-battle** (BC+0x6e35, `SetAutoModeCommand`, the `form.bin` reset byte, BSC `F3`) | sketched 2026-09-28; what an auto turn repeats is open |
+
+### Minor fidelity
+
+* `BattleScaduleWin` / `Lose` / `End` internals beyond the result and return mode (the victory
+  sequence, level-up presentation); which story battles set "defeat allowed".
+* Display timing: damage-number hold, death animation lengths, message timers (all specified as
+  *frames* in §8.9.9 — an engine that ignores them is visibly different but mechanically right).
+* Battle-speed default and the frame rate (the models count passes / frames).
+* Screen-effect layer progression (`BtlBgExec`) that releases `IsBtlWait` bits 4/5.
+* `+0x254` (Riposte writes 52), the unnamed status/state/act bits listed in §13.
+
+### Preservation / compatibility
+
+* Exact RNG (bionic `random()` seeded from the clock) — bit-exact replay is impossible and
+  unnecessary; only draw *counts* and *order* matter.
+* Original `save.bin` (15 KB/slot) — entirely undecoded.
+* Mobile-format assets shipped unused in the Android OBB; MFi v5 `trac` → MIDI.
+* Chain explosion (magic special 11), magic specials 5/12/13, `form.bin` AI-guest records:
+  engine capabilities with **no retail user** (censused 2026-09-28) — implement only for modding.
+
+### Tooling / modding (FFOracle's own SDK role)
+
+* The comparison-tab stubs, non-48 character grids, parser fixtures (testing_strategy.md).
+* A writable path for the decoded tables (bsc.dat assembler, form.bin writer) — the census tools
+  already read everything an editor would need to write.
+* `mc_id` 27 % tail, capk word B, floor-attr values 1/8/12/15.
+
+### Recommended next Opus target
+
+**Fusion + the remaining in-action job mechanics** (Fusion, songs/battlefield tables, Steal's
+modifier source, Throw, Jump's off-field phase). Leverage: they are the only gameplay paths left
+*inside* the machinery that is now fully instrumented — the whole-action oracle can drive them
+with a scenario kind each, so the marginal cost per mechanic is small, and Fusion is currently a
+hard `NotImplementedError` in the model (the one place where FFOracle cannot answer a question an
+engine will ask). Second choice, if the engines need field work first: **the field-event long
+tail + world-map wrap/vehicle states**, which is what remains between here and a scripted
+New Game → ending run.
 
 ## FFOracle-own (asset-toolkit layer)
 

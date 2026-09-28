@@ -261,6 +261,8 @@ class Btlact(ByteStruct):
         object.__setattr__(self, 'hit_by', None)     # +0x4f0: actor that last hit this one
         object.__setattr__(self, 'obj_visible', None)  # (*(+0x648))+0x8e: model drawn; None = no object
         object.__setattr__(self, 'obj_size', None)     # (*(+0x648))+0x64/+0x68 floats (w, h): cursor order
+        object.__setattr__(self, 'obj_pos', None)      # (*(+0x648))+0x1c/+0x20/+0x28/+0x2c floats: sprite target/current
+        object.__setattr__(self, 'obj_box', None)      # (*(+0x648))+0xb0/+0xb4 floats (w, h): CheckEnemyPosition
 
     def ptr(self, bt, off):
         """Actor pointer field (see PTR_SLOT): the model keeps slot + 1 (0 = null)."""
@@ -625,6 +627,31 @@ class Battle:
         self.wait_count = 0                                  # BC+0x6ce8
         self.actors = {}                                     # slot -> Btlact (all 13 BattleClass actors)
         self.party_count = 0                                 # g_ActivePartyCount
+        # action layer (ffd.battle.action)
+        self.frames = [None] * 32                            # BC+0x81cc+0x2c*i: BSC frames (whole-action VM)
+        self.bsc_image = b''                                 # bsc.dat image the frames' pc index
+        self.bsc_offsets1 = {}                               # script id -> bank-1 record offset
+        self.move_results = []                               # MovePos return values, in call order
+        self.move_pos = 0
+        self.msg_on = 0                                      # BC+0x7c6c (u8): top message shown
+        self.msg_icon = 0                                    # BC+0x7d74: top-message icon
+        self.cover_count = 0                                 # BC+0x7f78: CheckProtect coverers
+        self.fusion_count = 0                                # GameClass+0x4ddf0: Fusion table size
+        self.bag = {}                                        # item id -> count (GameClass+0x25338 table)
+        # escape / frame gate (ffd.battle.escape)
+        self.escape_held = 0                                 # UI: Escape button pressed byte (BC+0x6e40 → +0xb0 → [3] +0x12)
+        self.escape_count = 0                                # BC+0x7e84: frames the button has counted
+        self.escape_frames = 0                               # BC+0x7e88: frames needed (InitBtlStatus)
+        self.main_state = 0                                  # BC+0x6dec: BattleMain state (4 = EndBattle)
+        self.bottom_msg = 0                                  # BC+0x7d78 (u8): bottom (story) message shown
+        self.bottom_msg2 = 0                                 # BC+0x7d79 (u8)
+        self.result_wait = 0                                 # BC+0x38 (u8): result window waits for input
+        self.result_wait_mode = 0                            # BC+0x3f (u8)
+        self.result_wait_timer = 0                           # BC+0x40
+        self.screen_fx1 = 0                                  # BC+0x50: screen effect A mode word
+        self.screen_fx2 = 0                                  # BC+0xa8: screen effect B mode word (fades)
+        self.fx2_ac = self.fx2_b0 = self.fx2_b4 = 0          # BC+0xac/+0xb0/+0xb4: effect B parameters
+        self.fx2_b8 = self.fx2_bc = self.fx2_c0 = 0          # BC+0xb8/+0xbc/+0xc0
         self.hooks = []
 
     @property

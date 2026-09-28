@@ -365,7 +365,7 @@ def cmd_export(o, args):
     r = random.Random(args.seed)
     with open(args.so, 'rb') as fh:
         sha = hashlib.sha256(fh.read()).hexdigest()
-    out = {'about': 'Synthetic inputs + outputs of the ORIGINAL FFD Android money / bag / shop '
+    out = {'schema': 'fforacle.shops/1', 'about': 'Synthetic inputs + outputs of the ORIGINAL FFD Android money / bag / shop '
                     'routines (libjniproxy.so arm64 under Unicorn, tools/shop_oracle.py). '
                     'No game data. Replay: ffd.shops.vectors.replay.',
            'so_sha256': sha, 'seed': args.seed, 'cases': []}

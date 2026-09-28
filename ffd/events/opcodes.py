@@ -84,7 +84,7 @@ EVENT_SCRIPT_OPCODES = {
     0x42: {"name": "ChangeViewMode",      "fmt": "B*",     "desc": "Toggle field/cinematic camera"},
     0x43: {"name": "SetOblique",          "fmt": "BBBB",   "desc": "Set oblique / isometric camera angle"},
     0x4f: {"name": "OpenShop",            "fmt": "BWWWBB*", "desc": "Shop (FieldClass::ScriptShop): [1] type 0 items / 1 magic, [2..3] title message id, [4..5] ignored, [6..7]/[8] unused, [9] count, [10..] 64 BE id slots (formats/shops.md)"},
-    0x50: {"name": "StartBattle",         "fmt": "BWBWBWBWBWBWBW", "desc": "FieldClass::ScriptEncount (c:120374) -- 22 bytes: 7 x (u8 indirect flag + u16-BE value). p0=formation id -> LoadFormation, p1/p2=battle bg pair, p3=encounter transition effect (1..3), p4/p5=bgm (p4==p5 keeps current), p6=flags (bit0 clear -> 0x10, bit1 -> escape flag). indirect!=0 means the value is a script-variable index. This is the ONLY entry point to battle in the Android build"},
+    0x50: {"name": "StartBattle",         "fmt": "BWBWBWBWBWBWBW", "desc": "FieldClass::ScriptEncount (c:120374) -- 22 bytes: 7 x (u8 indirect flag + u16-BE value). p0=formation id -> LoadFormation, p1/p2=battle bg pair, p3=FORCED INITIATIVE 1 preemptive / 2 sneak attack / 3 back attack (start_flags |= {1,2,4}; corrected 2026-09-28 -- it is not a transition effect), p4/p5=bgm (p4==p5 keeps current: BC+0x7dd4 bit2), p6=flags (bit0 CLEAR -> start_flags bit4 = ESCAPE FORBIDDEN, bit1 -> BC+0x7dd4 bit1 = defeat allowed, i.e. no Game Over). indirect!=0 means the value is a script-variable index. This is the ONLY entry point to battle in the Android build"},
     0x51: {"name": "OpenItemBag",         "fmt": "B",      "desc": "Open item bag / equipment menu"},
     0x52: {"name": "ReadString",          "fmt": "*",      "desc": "Read string from script buffer"},
     0x53: {"name": "SetConnectCertify",   "fmt": "B*",     "desc": "Online network cert check [Android]"},
@@ -240,7 +240,7 @@ def disassemble_script_block(data: bytes, version: str = "mobile") -> str:
             detail += (f"  ; ifnot {_ref(lt, lp, lk, li)} {OPS.get(op, '?')} "
                        f"{_ref(rt, rp, rk, ri)} -> block {tgt}")
         elif opcode == 0x50 and len(args) >= 21:
-            names = ["formation", "bg", "bg_water", "effect", "bgm", "bgm_cmp",
+            names = ["formation", "bg", "bg_water", "initiative", "bgm", "bgm_cmp",
                      "flags"]
             parts = []
             for i, nm in enumerate(names):

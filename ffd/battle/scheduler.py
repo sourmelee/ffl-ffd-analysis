@@ -108,19 +108,26 @@ def _start_player_turn(x: Btlact) -> None:
 
 def battle_scadule_main(bt: Battle, actors: dict) -> None:
     """BattleClass::BattleScaduleMain fx:71283 — one scheduler pass (see module doc)."""
+    from . import action as AC
     hold = atb_hold(bt, actors)
     if not bt.hooks_off:
         for slot in range(13):
             if not bt.hook0_done[slot]:
                 bt.hook0_done[slot] = 1
                 x = actors.get(slot)
-                if x is not None and x.present:
-                    bt.hook('StartBattleScript')          # bank-0 hook 0 (returns 0 here)
+                if x is not None and x.present and call(      # bank-0 hook 0 (init)
+                        bt, 'StartBattleScript', lambda: start_battle_script(bt, 0, x, 0, x.i32(0x18))[0]) & 1:
+                    bt.flags_7df0 |= 1
+                    return
     if bt.formation_script > 0 and not hold:
         for slot in range(13):
             x = actors.get(slot)
             if x is not None and x.present:
-                bt.hook('StartBattleScript')              # formation script, mode 100
+                if call(bt, 'StartBattleScript',                # formation script, mode 100
+                        lambda: start_battle_script(bt, 0, x, 100, bt.formation_script)[0]) & 1:
+                    bt.flags_7df0 |= 4
+                    if call(bt, 'BattleScriptExec', AC.battle_script_exec, bt) & 1:
+                        return
                 break
     bt.flags_7df0 &= 0xfffffffb
     bt.hook('CalcBattleFieldParam')
@@ -128,10 +135,15 @@ def battle_scadule_main(bt: Battle, actors: dict) -> None:
         x = actors.get(slot)
         if x is not None and x.present and bit(x.result, 28):
             x.set32(0xbc, x.result & 0xefffffff)
-            bt.hook('StartBattleScript')                  # death hook (mode 3)
+            if call(bt, 'StartBattleScript',                    # death hook (mode 3)
+                    lambda: start_battle_script(bt, 0, x, 3, x.i32(0x18))[0]) & 1:
+                x.or32(0xc0, 0x200)
+                if call(bt, 'BattleScriptExec', AC.battle_script_exec, bt) & 1:
+                    return
     from . import death as DE
     from . import auto as AU
-    bt.hook('CheckCounter')
+    if call(bt, 'CheckCounter', AC.check_counter, bt) & 1:
+        return
     # CheckBattleEnd runs even when the ATB is held; a decided battle ends the pass
     # before the status ticks and the queue (fx:71465).
     if call(bt, 'CheckBattleEnd', DE.check_battle_end, bt) & 1 or hold:
@@ -158,7 +170,7 @@ def battle_scadule_main(bt: Battle, actors: dict) -> None:
                 call(bt, 'SetStartAction', set_start_action, bt, x, 10)
                 x.set32(0x19c, s32(x.i32(0x19c) + 1))     # turn counter (BSC param 0)
             x.or32(0xbc, 0x2000000)
-            bt.hook('CheckEnemyPosition')
+            call(bt, 'CheckEnemyPosition', AC.check_enemy_position, bt)
             return
     for slot in range(13):
         x = actors.get(slot)
@@ -289,8 +301,11 @@ def battle_scadule(bt: Battle) -> None:
     if bt.apply_pending and call(bt, 'ReflectionDamage', DE.reflection_damage, bt) & 1:
         return
     if check_action_wait(bt):
-        bt.hook('ChrActionExec')                  # 1 = still running → stop (taken as 0 here)
-        bt.hook('BattleScriptExec')               # likewise
+        from . import action as AC
+        if call(bt, 'ChrActionExec', AC.chr_action_exec, bt) & 1:
+            return
+        if call(bt, 'BattleScriptExec', AC.battle_script_exec, bt) & 1:
+            return
         f = bt.flags_7df0
         bt.flags_7df0 = f & 0xfffeffff
         if f >> 17 & 1:
@@ -305,7 +320,8 @@ def battle_scadule(bt: Battle) -> None:
     if ph == 0:
         sf = bt.start_flags
         if sf & 1 or sf & 6:
-            bt.hook('GameClass::GetSystemMessage')
+            bt.hook('GameClass::GetSystemMessage',        # 0x109 / 0x10a / 0x10b
+                    0x109 if sf & 1 else 0x10a if sf & 2 else 0x10b)
             bt.hook('StartTopMessage')
         bt.wait_flags |= 0x100
         if bt.msg_timer == -1:
@@ -320,8 +336,12 @@ def battle_scadule(bt: Battle) -> None:
     elif ph == 2:
         call(bt, 'BattleScaduleMain', battle_scadule_main, bt, bt.actors)
         return
+    elif ph == 5:
+        from . import escape as ES
+        call(bt, 'BattleScaduleEscape', ES.battle_scadule_escape, bt)
+        return
     else:
-        bt.hook({3: 'BattleScaduleWin', 4: 'BattleScaduleLose', 5: 'BattleScaduleEscape',
+        bt.hook({3: 'BattleScaduleWin', 4: 'BattleScaduleLose',
                  6: 'BattleScaduleEnd', 7: 'BattleScaduelTelepo'}[ph])
         return
     bt.phase_timer = bt.phase_timer2 = 0
@@ -347,7 +367,7 @@ def start_battle_script(bt: Battle, bank: int, a: Btlact, mode: int, sid: int) -
     bt.hook('BufferControl::Get')
     if sid == -1:
         return 0, None
-    rec = bt.bsc_offsets.get(sid, 0)
+    rec = (bt.bsc_offsets if bank == 0 else bt.bsc_offsets1).get(sid, 0)
     eff = 2 if a.b[0xb5] & 4 else 4
     if mode != 4:
         eff = mode
@@ -364,6 +384,9 @@ def start_battle_script(bt: Battle, bank: int, a: Btlact, mode: int, sid: int) -
     bt.seq = s32(bt.seq + 1)
     if 0 <= bt.script_top < len(bt.frame_seq):
         bt.frame_seq[bt.script_top] = bt.seq
+        bt.frames[bt.script_top] = {'bank': bank, 'mode': mode, 'owner': a.party_slot,
+                                    'sel': a.party_slot, 'pc': pc, 'op': 0xff,
+                                    'a1': a.party_slot, 'a2': a.party_slot, 'tmode': -1, 'tslot': -1}
     bt.bsc_x81c8 = 0
     a.set32(0x174, -1)
     return 1, pc

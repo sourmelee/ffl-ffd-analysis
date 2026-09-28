@@ -1,6 +1,6 @@
 # The ARM oracle — running original FFD routines under Unicorn
 
-*Added 2026-09-21 (toolkit 0.9.4). Code: `tools/arm_harness.py` (generic), `tools/bsc_oracle.py` (battle-script VM), `tools/job_oracle.py` (job/AP/ability progression), `tools/battle_oracle.py` (battle resolution, loaders, actor setup), `tools/command_oracle.py` (command menu, Memorandom, Memory pool; 2026-09-22), `tools/shop_oracle.py` (money, bag, shop screens; 2026-09-22).*
+*Added 2026-09-21 (toolkit 0.9.4). Code: `tools/arm_harness.py` (generic), `tools/bsc_oracle.py` (battle-script VM), `tools/job_oracle.py` (job/AP/ability progression), `tools/battle_oracle.py` (battle resolution, loaders, actor setup), `tools/command_oracle.py` (command menu, Memorandom, Memory pool; 2026-09-22), `tools/shop_oracle.py` (money, bag, shop screens; 2026-09-22), `tools/action_oracle.py` (**whole actions, reactions and escape, frame by frame**; 2026-09-28).*
 
 The oracle executes **one routine of the user's own Android `libjniproxy.so`** (arm64-v8a) on a synthetic object image and compares the result with FFOracle's Python reference model. It is the project's standard verification step for any isolatable routine: it has caught four decompiler errors so far (`BattleScriptExec` CALC ops > 8, `CheckClitical`'s guard grouping, the `CalcMagicDmg` formula-3–7 path, and confirmed a suspected-but-real double store in `LoadItemData`). Nothing from the binary is stored or redistributed: the `.so` is mapped at run time and exported vectors hold synthetic inputs and outputs only.
 
@@ -48,6 +48,7 @@ The oracle executes **one routine of the user's own Android `libjniproxy.so`** (
 | `job_oracle.py` | AddAp, IsMemberAddApEnable, SetJobStatus core, ability slots/lists, passive/command/magic learn params | `tests/fixtures/job_oracle_vectors.json` |
 | `battle_oracle.py` | loaders (item/magic/monster byte probes), SetBtlEnemyParam, SetMemberStatus, SetMemberEquipStatus, SetBtlEquipParam, SetTarget/SetRandomTarget, CalcElementPoint, CalcRacePoint, CalcRevisionDmg, IsAtkRangeBack, IsPhysicAttackHit, CheckClitical, CalcPhysicAttackDmg, CalcAttackAddStatus, AddDamageHP/MP, CalcTargetDivDamage, SetNormalPhysicAttack, GetCharacterParam, IsMagicHit, SetUseWeaponParam, CalcMagicDmg, CalcMagicHp/MpDamage, CalcAddStatus, CalcMagicStatus, SetMagicDamage, SetMagicStatus, SetMagicStatusTime, AddStatus, ClsStatus, CalcMyTimer, ReflectionDamageOne; CalcNormalMagicAttackDmg, SetNormalMagicAttack, BSC_Set/ClearAttackStatus, SetTargetNormalPhysicAttack, SetTargetNormalMagicAttack, SetActionMagicAttack, and **BattleScriptExec running the ATTACK op** (`bscatk`, 2026-09-22); CheckMagicStatusInterval, CheckChrStatusInterval, InitATBWait, ClsDeadChrStatus, AddCommandQueue/AddMenuQueue, InitBaseTimer, SetStartATB and **the whole BattleScaduleMain pass** (`sched`); **0.10.0:** DamageActionExec, ReflectionDamage, DeadBtlCharacter, ReturnBtlCharacter, ClearCommand, ResetAction, ClsChrGuard, AddEnemyDropData, AddDropItem, CheckBattleEnd, GetBtlEndType, CheckDeadScript, END_ACTION inside BattleScriptExec, CheckActionWait, **BattleScadule** (the frame driver), StartBattleScript, SetStartAction, CheckPlayerAutoCommand, CheckEnemyAutoAction, SetCommand, SetAtkTargetBuf, CreateTargetIDList (+ native SetRandomTarget, QuickSort) and the scheduler pass with all of those native (`schedauto`) | `tests/fixtures/battle_oracle_vectors.json` |
 | `shop_oracle.py` | Get/Set/AddMoney, AddItem, GetItemSealPrice, MakeList(4), FieldClass::ScriptShop, ShopItemNum, ShopFuncItemBuySelect / BuyItem / BuyMagic, ShopFuncItemSealSelect / SealItem / SealComplete (keys stubbed as bit masks) | `tests/fixtures/shop_oracle_vectors.json` |
+| `action_oracle.py` (**level 2: whole actions**) | the original `BattleScadule` run **frame after frame** with every gameplay routine native (ChrActionExec and all the action step machines, BattleScriptExec, BattleScaduleMain, CheckCounter, CheckBattleEnd, DamageActionExec, ReflectionDamage(One), targeting, CheckProtect, CheckRefrec, SetMagicTarget/Hit/TargetMagicDamage, CalcActivateParam, StartBattleScript, SetPlayAction/SetStartAction/ResetAction, the auto actions, SetEnemyTransformStatus/SetPlayerTransform) and only presentation stubbed; the `escape` / `phase5` scenarios additionally drive `CheckEscape` → `IsBtlWait` → `BattleScadule` per frame with a scripted Escape-button pattern, and `init` calls `InitBtlStatus` | `tests/fixtures/action_oracle_vectors.json` (schema `fforacle.battle.action/1`) |
 | `command_oracle.py` | SetBtlPlayerAbility (+ native CreateMemberSelectAbilityList), IsAbilityUse, CheckBattleMenuCommand, StartSelectCommand, MakeListToCommand, IsMagicLearn, IsAbilityLearn, SetMemory/GetMemory/CheckMemory, MenuClass::UpdateMemoryParam, FieldClass::SetPartyMemoryParam | `tests/fixtures/command_oracle_vectors.json` |
 
 ```
@@ -61,12 +62,35 @@ python tools/command_oracle.py diff --n 1500           # command menu / Memorand
 python tools/command_oracle.py export-vectors
 python tools/shop_oracle.py diff --n 1500              # money / bag / shops
 python tools/shop_oracle.py export-vectors
+python tools/action_oracle.py diff --n 300              # whole actions + escape, all scenario kinds
+python tools/action_oracle.py diff --n 60 --kind escape # one kind
+python tools/action_oracle.py export-vectors --n 150    # regenerate the whole-action fixture
+python tools/battle_census.py --section counter,flags   # what retail actually uses (needs boot/bsc)
 python tools/mutation_check.py corpus --cases dead,revive,tgtbuf --n 300 --out /tmp/c.json   # ARM corpus
+python tools/mutation_check.py corpus --action-kinds escape,phase5,init --n 80 --out /tmp/a.json  # whole-action corpus
 python tools/mutation_check.py run --module ffd.battle.death --corpus /tmp/c.json           # mutant survivors
 ```
 
 `command_oracle.py` subclasses `BattleOracle` and adds two harness conventions worth reusing: libc `memset` is given a real implementation through `retval` (imported libc calls are otherwise no-op stubs, which silently leaves stale memory that a routine expects cleared), and each case records only the GameClass tables its routine can read (`READS`), which keeps exported vectors small.
 
 **Running a VM op inside the battle layout (2026-09-22).** `battle_oracle.run_bse` runs the original `BattleScriptExec` on one instruction inside the `BattleOracle` memory layout, so the op's effect on real actors is compared byte-for-byte: script at `BUF`, `BattleClass+0x81b8` → script, `+0x81c0 = 0` (frame top), frame 0 at `+0x81cc` (mode 4, selected/owner slot, pc 16), `+0x6e40` → a self-pointing page, `g_ActivePartyCount` set, vars at `+0x87cc`; the instruction is followed by `MOVE_WAIT` (0x52), which yields with the wait bit 0x004 — pc − 17 is the length the machine code consumed. The BSC helpers (`GetBuffToWord`, `BSC_GetValue`, `BSC_GetParamValue`, …) run natively. Readback additionally covers the resolved target list (`+0x7e9c/+0x7ea0`; slots past the count must be null), every actor's `+0x4f0` pointer (as a slot) and `+0x7e10/+0x7e14`. The same driver replays **retail** instructions (`corpus-attack`) without storing them: only pass/fail counts are printed.
+
+**Level 2: running whole actions (2026-09-28).** `tools/action_oracle.py` reuses `battle_oracle`'s harness, state installer and readers and adds what a *multi-frame* run needs:
+
+* **the frame loop** — `BattleScadule` is called until the battle is quiet (nothing pending, no frames, no commit/apply request) plus K extra frames, capped at 600; the frame count goes into the vector so the model replays exactly as many passes;
+* **a synthetic `bsc.dat` image** (`bsc_image`) with bank-0 monster records (hooks) and bank-1 action scripts, so `StartBattleScript` / `BattleScriptExec` can run for real;
+* **libc `memmove` implemented** through `retval` (the target-list copy is a real memmove; a no-op stub silently leaves the resolved list stale);
+* **`MovePos` as an input queue** (`Battle.move_results`) — the only presentation stub whose *return value* changes control flow;
+* **per-actor `MtxObjCtrl` stand-ins** (position, size, box, visibility) because targeting reads sprite geometry (`CheckEnemyPosition`, the run-off in phase 5);
+* **a UI object** for the escape driver: `BC+0x6e40 → +0xb0 → [3] → +0x12` is the Escape button byte, written before each frame from the vector's `inputs` list, and `GetTouchInfo` is pointed at a zeroed page (the ELF header would otherwise be read as "touched");
+* **the comparison** covers every BTLACT byte, MEMBER_STATUS, the target / resolved / alternate lists, BSC frames and their sequence numbers, the pending table, `BattleClass` scalars (`BCX` + the action-layer `BCX2`), RNG draws consumed, sprite positions, `AddItem` calls and **the ordered list of every stubbed call across all frames** — so an ordering error fails even when the arithmetic is right.
+
+Mutation results for the level-2 models (2026-09-28): `escape.py` 87.4 % of 364 mutants killed;
+`action.py` 79.8 % of 2 781 over the whole module, 83.0 % over the reaction functions. Widening
+the generators (status-removal spells + Reflect targets, KO / Stone actors, non-zero pass
+indices, RNG boundary values) is what killed the last interesting ones — and found a real bug:
+the Cover count is cleared by a **u64** store at BC+0x7f74 inside `SetAtkTargetBuf`, which a
+grep for the field's own offset (0x7f78) never shows. When a field "should" be cleared and is
+not, look at the wider stores around it.
 
 **Per-case natives (2026-09-22).** `battle_oracle.call_with_native(o, extra, sym, …)` widens the native list for one call only. Needed when a callee must run natively in one case but stays a recorded stub in others — e.g. `InitATBWait` is a hook inside SetMagicStatus/ReflectionDamageOne but must execute inside SetStartATB; `CheckChrStatusInterval` and the queue functions execute inside BattleScaduleMain. BattleClass/GameClass scalars that a routine may change are listed once in `ffd.battle.actor.BCX`/`GCX`; `install` writes them, `read_bcx` reads them back and vectors store only the changed ones.

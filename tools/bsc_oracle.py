@@ -322,7 +322,8 @@ def export_vectors(o: Oracle, path: str):
                  bytes([1, 0, 4, 0x52, 0x52, 0x52, 0x52]), bytes([0x51, 1, 2, 3])):
         rec('flow', code)
     with open(path, 'w') as f:
-        json.dump({'generator': 'tools/bsc_oracle.py export-vectors',
+        json.dump({'schema': 'fforacle.bsc.vm/1',
+                   'generator': 'tools/bsc_oracle.py export-vectors',
                    'binary_sha256': '4c6dec4cec9cb58dddcb85a7dd70e289356d55564902949da2a21844b38ef93e',
                    'program_offset': START, 'padding': '52', 'vectors': vecs}, f, separators=(',', ':'))
     return len(vecs)

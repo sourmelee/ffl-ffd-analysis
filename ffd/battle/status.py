@@ -419,12 +419,14 @@ def reflection_damage_one(bt: Battle, a: Btlact) -> int:
         call(bt, 'DeadBtlCharacter', _death().dead_btl_character, bt, a, True)
     elif bit(a.result, 14) and a.side == 1:
         ret = 1
-        bt.hook('SetEnemyTransformStatus')
+        from . import action as AC
+        call(bt, 'SetEnemyTransformStatus', AC.set_enemy_transform_status, bt, a, True)
         if a.b[0x504] and not a.b[0x506]:
             a.b[0x506] = 1
             bt.wait_count += 1
     elif bit(a.result, 14) and a.side == 0:
-        bt.hook('SetPlayerTransform')
+        from . import action as AC
+        call(bt, 'SetPlayerTransform', AC.set_player_transform, bt, a)
         if a.status & 0x30:
             call(bt, 'ClsChrGuard', _death().cls_chr_guard, bt, a)
         ret = 1

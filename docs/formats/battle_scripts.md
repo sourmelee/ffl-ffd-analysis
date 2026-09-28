@@ -266,7 +266,7 @@ Semantics confidence in the last column.
 | F0 | BATTLE_END | — | phase 6 (`BattleScaduleEnd`: fade, EndBattle); return | HIGH |
 | F1 | SCENE_4 | — | EndBattle immediately; return | MEDIUM |
 | F2 | BATTLE_PHASE_5 | — | phase 5; return | MEDIUM |
-| F3 / F7 | — | — | menu byte / BC+0x7db2 = 1 (cleared by DamageActionExec) | LOW |
+| F3 / F7 | — | — | **F3 = Auto-battle off** (clears the Auto toggle byte of the battle UI, `*(*(*(BC+0x6e40)+0xb0)+8)+0x12`, which `BattleMain` copies into BC+0x6e35 every frame — retail: one debug monster) / F7 = BC+0x7db2 = 1 (cleared by DamageActionExec) | F3 MEDIUM-HIGH, F7 LOW |
 | F5 | DAMAGE_PHASE | — | request the commit step: resolved list rebuilt from the target list, BC+0x7db1 = BC+0x6e7d, BC+0x7db0 = 1 → DamageActionExec next frame; yield (was RESTORE_TARGETS) | HIGH |
 | F6 | APPLY | — | request the apply step: BC+0x7db4 = 1 unless BC+0x6e7c → ReflectionDamage next frame (deaths happen here); yield | HIGH |
 | FA / FB / FC | EVENT_START_ON / _REVIVE / _OFF | u8 selector | `+0xc0` bit 24 on/off; FB also revives KO'd players to 1 HP | MEDIUM |
@@ -433,6 +433,22 @@ not engine C — the battle-fidelity work must read them:
   Box …) and every job's special attacks (Holy Blade arts, Dance, Aim, Dragon
   Arts…) have scripts too — see `tools/bsc_disasm.py --bank 1 --all`.
 
+**Reaction and escape scripts** (census `tools/battle_census.py`, mechanics
+`battle_resolution.md` §8.9/§8.10) — these are the only retail writers of the
+stance bits, so an engine that implements the bits gets the abilities for free:
+
+| script | referenced by | what it does |
+|---|---|---|
+| 829 | command 29 **Flee** (ability 12) | `IF btl_ctrl[0x0004]` ("escape forbidden") → msg 46 and stop; else battle menu off, msg 47, effect, `result.escaped` + `btl_ctrl[0x100b]` (fade done) + `btl_ctrl[0x0006]` (no escape SE), `F2` → phase 5. **Always succeeds** |
+| 12 / 75 | magic 12 **Teleport** (special 7) / magic 228 **Smoke Bomb** (the item's effect) | the same sequence with their own effect and fade |
+| 833 | command 33 **Riposte** | `actor_bit[0x3008]` (act bit8 = counter stance), `param[227]` (+0x21c) = 50 %, `param[241]`/`[242]`/`[243]` = 52/100/100 |
+| 836 | command 36 **Backup** | `actor_bit[0x1017]` (state bit23) — the only retail source of the Backup stance |
+| 839 | command 39 **Attune Blade** (Runic) | `actor_bit[0x101c]` (state bit28) — magic 466 *Absorb Magic* (script 466) does the same |
+| 99 | command 44 **Draw Attacks** | `actor_bit[0x1019]` (state bit25, decoy); magic 171 *Taunt* sets it, 1000/10000 Needles clear it |
+| 170 | magic 169 **Bonecrusher** | the monster-side counter stance (act bit8) |
+| bank-0 hook 1 | 285 distinct monster records | the **counter hook**: 250 test `hits_taken` (+0x1a4) or `IF_HIT_BY` first, 35 react to any reaction bit — including poison / Regen ticks (`battle_resolution.md` §8.9.4) |
+| bank-0, `FLAG 1 0x2012` | 23 monster scripts | **fled**: result bit18 + self-kill, no rewards |
+
 ## 9. Side discoveries (persist elsewhere too)
 
 * **Magic body BE16 [28..29]** = bank-1 action script id (0 = none) — HIGH
@@ -453,7 +469,7 @@ not engine C — the battle-fidelity work must read them:
 ## 10. Open questions
 
 * Exact meanings of `EVENT_PARAM` (0x66), `ACTOR_EVENT` (0x1d), `ACTOR_ORDER`
-  (0xe6), F3/F7. ~~F5/F6~~ resolved 0.10.0 (DAMAGE_PHASE / APPLY). ~~`ATTACK_MODS` bytes `+0xac`/`+0xb0`~~ resolved
+  (0xe6), F7. ~~F3~~ resolved 2026-09-28: Auto-battle off. ~~F5/F6~~ resolved 0.10.0 (DAMAGE_PHASE / APPLY). ~~`ATTACK_MODS` bytes `+0xac`/`+0xb0`~~ resolved
   2026-09-21: element / race-killer overrides.
 * ~~Status-word bit names~~ **resolved 2026-09-21** (HIGH): 0x1 Poison, 0x2 Venom,
   0x4 Blind, 0x8 Silence, 0x10 Mini, 0x20 Toad, **0x40 Stone, 0x80 KO**, 0x100

@@ -1,0 +1,116 @@
+# Conformance vectors — the cross-engine contract
+
+*Added 2026-09-28 (FFOracle). Scope: `Python/tests/fixtures/*.json`. Producers: `tools/*_oracle.py`;
+readable reference consumer: `ffd.battle.vectors` / `ffd.shops.vectors` / `ffd.bsc` replay functions.*
+
+FFOracle proves its Python models against the original Android routines with the ARM oracle
+(`arm_oracle.md`). The **vector files are that proof made portable**: each one holds synthetic
+inputs and the outputs the *original machine code* produced for them, so any engine — FFSmith,
+FFSeraph, a future tool — can assert "my implementation agrees with the original" **without a
+copy of `libjniproxy.so`, without game data and without Python**.
+
+The Python model stays the readable reference; the vectors are the acceptance contract.
+
+## Redistribution safety
+
+Every vector is generated from **synthetic** state: random flag words, random stat values (often
+outside retail ranges), synthetic item / magic / monster records and synthetic battle scripts.
+No bytes of the game, the OBB or the executable are stored — only the SHA-256 of the `.so` the
+run was verified against, so a future regeneration can prove it used the same build. Retail data
+is used only for *corroboration* inside FFOracle (`corpus-attack`, `corpus-status`,
+`battle_census.py`), never for these files.
+
+## The files
+
+| file | schema id | what one record is | replay |
+|---|---|---|---|
+| `bsc_vm_vectors.json` | `fforacle.bsc.vm/1` | one battle-script instruction executed by the original VM: program bytes, actor/battle state, the state afterwards | `ffd.bsc.vm` (see `tests/test_bsc.py`) |
+| `job_oracle_vectors.json` | `fforacle.jobs.progression/1` | one AP / job-level / ability-list call | `tests/test_job_progression.py` |
+| `battle_oracle_vectors.json` | `fforacle.battle.routines/1` | one resolution routine (65 families): `state` (battle + actors + tables), `args`, `expect` (return value, RNG draws used, changed BattleClass scalars, changed actor bytes, hook order) — plus `equip` (SetMemberEquipStatus) and `loaders` (body → struct byte maps) | `ffd.battle.vectors.replay` / `replay_equip` |
+| `command_oracle_vectors.json` | `fforacle.battle.command_menu/1` | one command-menu / Memorandom / Memory-pool call | `ffd.battle.vectors.replay_game` |
+| `shop_oracle_vectors.json` | `fforacle.shops/1` | one money / bag / shop-screen call | `ffd.shops.vectors.replay` |
+| `action_oracle_vectors.json` | `fforacle.battle.action/1` | **a whole action or escape sequence**: a synthetic battle state, the number of frames the original ran, and everything it changed | `ffd.battle.vectors.replay_action` |
+
+Common envelope: `{schema, about, so_sha256, seed, <records>}`.
+
+## The whole-action schema (`fforacle.battle.action/1`)
+
+```jsonc
+{
+  "case": "action",
+  "kind": "cmd|magic|auto|script|react|solo|backup|stance|escape|phase5|init",
+  "driver": "scadule|escape|init",      // absent = "scadule"
+  "inputs": [1,1,0,…],                  // escape driver: the Escape button byte per frame
+  "state": {                            // the battle before the run
+    "rand": [...],                      // the GetRand() queue (Rand(n) = (v & 0x7fffffff) % n)
+    "actors": {"0": {"b": <BTLACT byte image, run-length encoded>,
+                     "member": <MEMBER_STATUS image>, "hit_by": <slot|null>}, …},
+    "items": {...}, "magic": {...}, "monsters": {...}, "commands": {...},
+    "bcx": {...},                       // BattleClass scalars (name -> value), non-zero only
+    "queues": {...}, "targets": [...], "cur_targets": [...], "alt_targets": [...],
+    "extra": {...},                     // pending table, BSC record hooks/offsets, drops, obj flags
+    "aux": {                            // what the action layer adds
+      "frames": [...],                  // BSC frames (bank, mode, owner, sel, pc, op, …)
+      "bsc_image": "<hex>",             // the synthetic bsc.dat the frames index
+      "bsc_offsets1": {...}, "move_results": [...], "bag": {...},
+      "obj_pos": {...}, "obj_box": {...}, "bcx2": {...}, "escape_held": 0, …
+    }
+  },
+  "expect": {
+    "n_frames": 37,                     // frames the ORIGINAL ran before the battle went quiet
+    "rand_used": 12,                    // RNG draws consumed
+    "hooks": ["SetChrWaitAnim", "MovePos", …],   // every stubbed call, in order, across all frames
+    "actors": {"0": {"b": [[off,"hex"],…], "member": [...]}},   // CHANGES against state
+    "bcx": {...}, "queues": …, "extra": {...},
+    "cur_targets": [...], "targets": [...], "hit_by": {...}, "loot": [gil, item],
+    "aux": {"frames": [...], "obj_pos": {...}, "alt": [...], "bcx2": {...},
+            "moves_used": 3, "item_calls": [[id, -1]], "escape_held": 0}
+  }
+}
+```
+
+**How another engine consumes it** (no Python required):
+
+1. build a battle from `state` — the actor images are raw BTLACT bytes (field map:
+   `battle_resolution.md` §2 / `BTLACT_MAP.md`), so a port that keeps the original layout can
+   `memcpy` them; a port with its own structures needs a loader for the fields it models;
+2. take RNG values from `state.rand` in order (the engine's own RNG is *not* used for the test);
+3. run its scheduler for `expect.n_frames` frames — or, with `driver: "escape"`, its
+   `CheckEscape → IsBtlWait → BattleScadule` gate once per entry of `inputs`, writing that
+   entry as the Escape button state first; `driver: "init"` runs the encounter-start roll once;
+4. compare: every changed actor byte, the BattleClass scalars in `bcx`/`aux.bcx2`, the target /
+   resolved / alternate lists, the pending table and BSC frames, the number of RNG draws, and —
+   if the engine records them — the ordered hook list.
+
+An engine that does not model presentation can ignore `hooks`, `obj_pos` and `moves_used`, but
+then it must also accept that `n_frames` will differ; everything else is gameplay state and must
+match exactly.
+
+## Versioning policy
+
+* A schema id is `fforacle.<area>/<major>`. **Adding** a key to `state`, `expect` or `aux` does
+  not bump the major (a consumer must ignore keys it does not know); **removing or re-meaning**
+  one does.
+* The major bump is announced in `CHANGELOG.md` under the release that ships it, and the previous
+  id keeps working until the next release at the latest — engines pin the id they support.
+* `so_sha256` identifies the binary the vectors were verified against. If a different build ever
+  appears, regenerate rather than reinterpret.
+* Regeneration is deterministic: same seed + same `.so` ⇒ same file. Always regenerate through
+  the tool (`python tools/<x>_oracle.py export-vectors`), never by hand-editing a fixture; the
+  exporter refuses to write if the model and the original disagree on any case.
+
+## Coverage today (2026-09-28)
+
+| contract | vectors | status |
+|---|---|---|
+| BSC conformance | 2 137 | every opcode and sub-op the VM implements |
+| Battle formula conformance | 794 + 24 + 18 | 65 routine families, loaders, equip derivation |
+| Command generation | 154 | menu build, Memorandom, Memory pool |
+| Job / AP progression | 480 | AddAp, job levels, ability lists |
+| Shops / money / bag | 120 | buy, sell, quantities, caps |
+| Scheduler / status | in the battle file (`sched`, `csint`, `msint`, `atbwait`, `startatb`, `basetimer`, `queue`) | one full pass per vector |
+| **Action / reaction / escape** | 150 | whole actions frame by frame, 11 scenario kinds, all three drivers |
+
+Gaps an engine should know about: Fusion and chain explosion are not modelled (the model raises,
+so no vector covers them), `BattleScaduleWin/Lose/End` internals are out of scope, and the frame
+*rate* is not part of the contract — only frame counts.

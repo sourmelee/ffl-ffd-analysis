@@ -93,9 +93,30 @@ Retail census (all 1,679 map packs, static): 48 × `0x6d` — jobs 2–8 at maps
 
 `BattleClass::InitDropData` (c:90049) has exactly **one** caller — `ScriptEncount` (c:120391), the `0x50` handler — and `ScriptEncount` is the only writer of the formation id handed to `LoadFormation`. So **every battle in the Android build is launched from the event script**, random encounters included. The per-step roll lives in **common event 262, boot condition 4**, blocks 0-3 being a 4-way subroutine dispatch. Byte-identical in all 15 chapter packs. Full decoded listing and the resulting formula: `formats/battles.md` § "Random-encounter roll". This also explains why every encounter constant is exposed to the VM through `GetReference` targets `0x11`/`0x12` — the script, not the engine, is the consumer.
 
+## How battles are actually started (census 2026-09-28, HIGH)
+
+A static scan of **every** event pack in the retail OBB (70 packs, 10 217 script blocks) finds
+**exactly one `StartBattle` (op 0x50) instruction in the whole game** — in the common event pack
+(`mpk11_6.dat`, event id 0x101) — and **all seven of its operands are indirect** (script
+variables 0..6: formation, battle bg, bg variant, forced initiative, BGM, BGM-compare, flags).
+Every battle therefore runs through that one shared event; 11 `CallEvent(0x101)` sites reach it:
+
+* the **random-encounter** path (common event id 0x106) sets `var[2][0] = encount(0,0,0)` (the
+  area's formation), `var[2][3] = 0` (no forced initiative) and **`var[2][6] = 1`** — bit0 set,
+  i.e. **escaping is allowed in every random encounter**;
+* the **story / scripted** path (common event id 0x103) copies a block of script variables
+  (50..57) into 0..7 and calls the same event, so a scripted battle's formation, initiative and
+  flags are whatever the *calling map event* wrote into those variables.
+
+Consequence for censuses: "which battles forbid escaping / force an ambush / allow defeat"
+cannot be answered by scanning op 0x50 operands — it needs the variable writes at each story
+call site to be evaluated (open; `ffd/events/opcodes.py` decodes the `0x03 SetReferenceVariable`
+and `0x6b BulkSetVars` blocks that carry them). The engine-side meaning of the three flags is in
+`battle_resolution.md` §8.10.3.
+
 ## Hypotheses / open
 
 - Choice option *value* = message id of the choice line (works in practice; the real text source unconfirmed).
 - Within cutscene ops: pose rendering (0x40-0x44), jump arcs (0x30/0x32 approximated as walks), anim-frequency semantics, chara flags 0x100/0x200/0x8/0x10, command 0x91, exact 0x32 tick rate, `GetReferenceParty/Event` sub-queries (0x101 uses target-5 type-1 and target-6 — stubbed).
-- ~~`0x50 ScriptEncount` operand layout~~ **DECODED 2026-06-10** (`FieldClass::ScriptEncount` c:120371): seven (indirect-flag u8, BE u16) pairs at offsets (1,2),(4,5),(7,8),(10,0xb),(0xd,0xe),(0x10,0x11),(0x13,0x14) = formation id, battle-bg id, bg variant, battle-condition 1–3 (flag table DAT_00418f94 — values unread), battle BGM, BGM-compare (p4==p5 → "keep BGM" flag), behavior flags (bit0 clear → cond-flag 0x10, bit1 → result-flag 2). Implemented in FFSmith (VM pause → formation battle → script resume; result via GetReference target 8). Still open within 0x50: the exact meaning of the condition-flag table values and `bsc.dat` battle scripts.
+- ~~`0x50 ScriptEncount` operand layout~~ **DECODED 2026-06-10** (`FieldClass::ScriptEncount` c:120371): seven (indirect-flag u8, BE u16) pairs at offsets (1,2),(4,5),(7,8),(10,0xb),(0xd,0xe),(0x10,0x11),(0x13,0x14) = formation id, battle-bg id, bg variant, **forced initiative** 1–3 (flag table DAT_00418f94 = {1, 2, 4} → start_flags bit0 preemptive / bit1 sneak attack / bit2 back attack — **decoded 2026-09-28**), battle BGM, BGM-compare (p4==p5 → "keep BGM" flag), behavior flags (bit0 **clear** → start_flags bit4 = **escape forbidden**; bit1 → BC+0x7dd4 bit1 = "defeat allowed", no Game Over — 2026-09-28). Implemented in FFSmith (VM pause → formation battle → script resume; result via GetReference target 8). Still open within 0x50: nothing in the operands (the `bsc.dat` battle scripts they point at are decoded — `battle_scripts.md`). A retail census of which encounters forbid escaping / force an initiative / allow defeat is still to be run.
 - Page register (`+0xe474`) full semantics; `0x32` wait timing; fade/palette ops. ~~NPC-move op family parameters~~ **DECODED 2026-07-11** (see "NPC auto-wander" above; scripted moves were already decoded 2026-06-11).

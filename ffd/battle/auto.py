@@ -147,10 +147,15 @@ def set_atk_target_buf(bt: Battle, mode: int, a: Btlact, chosen, mask: int) -> N
     mode 4 for a party attacker with no chosen monster takes the first monster in
     cursor order *without* SetTarget's checks, and a monster attacker falls back to
     a random monster.  The resolved list is cleared afterwards and the mask is kept
-    in BC+0x7e98."""
+    in BC+0x7e98.
+
+    The prologue also clears the **alternate** list (reflect / Cover destinations) and
+    — through the u64 store at BC+0x7f74 — the **Cover count** BC+0x7f78, so a Cover
+    rolled for an earlier pass does not survive a new target build."""
     bt.alt_targets = []
     bt.cur_targets = []
     bt.targets = []
+    bt.cover_count = 0
     party = [bt.actors.get(s) for s in range(max(0, bt.party_count))]
     monsters = [bt.actors.get(s) for s in range(5, 13)]
     extra = None
@@ -234,7 +239,8 @@ def check_player_auto_command(bt: Battle, a: Btlact) -> int:
     """
     st = a.status
     if not st & 0x600:
-        return call(bt, 'StartBattleScript', lambda: 0)
+        from . import scheduler as SC
+        return call(bt, 'StartBattleScript', lambda: SC.start_battle_script(bt, 0, a, 4, a.i32(0x18))[0])
     if bt.menu_actor is not None and bt.menu_actor.party_slot == a.party_slot:
         bt.hook('EndBattleMenu')
         st = a.status

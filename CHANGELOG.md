@@ -18,6 +18,41 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+### Added
+
+- **The action layer, the reactions and Escape are specified and ARM-verified.**
+  New models `ffd/battle/action.py` (the `ChrAction` / `EneAction` step machines: the action
+  stack and `ChrActionExec`'s 22 action ids, `ChrActionStart`'s pass loop, `ChrActionAttack`'s
+  swings, the magic chain `ChrActionMagic` → `MagicUse` → `PlayMagicEffect`, `EneActionStart` →
+  `ChrActionEnd`, the death / transform / swap / explosion actions, **Backup**, the **counter
+  stance**, **Cover** (`CheckProtect` + `ChrActionProtection`), **Reflect** (`CheckRefrec` inside
+  `SetMagicHit`), **Runic** (`SetMagicTarget`) and **Counter** (`CheckCounter`)) and
+  `ffd/battle/escape.py` (`CheckEscape` / `IsEscapeOK` / `IsChrAction` / `IsBtlWait` /
+  `BattleScaduleEscape` and the encounter-initiative roll in `InitBtlStatus`).
+  Spec: `docs/formats/battle_resolution.md` §8.9 / §8.10.
+- **`tools/action_oracle.py` — a whole-action oracle**: synthetic battle states run through the
+  original `BattleScadule` **frame after frame** (every gameplay routine native, only
+  presentation stubbed), compared byte for byte including the order of every stubbed call; the
+  `escape` / `phase5` / `init` scenarios drive `CheckEscape → IsBtlWait → BattleScadule` with a
+  scripted Escape-button pattern. 11 scenario kinds, 500+ differential cases.
+- **`tests/fixtures/action_oracle_vectors.json`** (schema `fforacle.battle.action/1`, 150
+  vectors) and the `TestActionVectors` tier in `tests/test_battle.py`; every other fixture now
+  carries a schema id too, documented in the new **`docs/development/conformance_vectors.md`**
+  (the cross-engine acceptance contract).
+- **`tools/battle_census.py`** — what the shipped game uses of the reaction / escape engine
+  (counter hooks, ability and equipment modifiers, stance-setting scripts, reflectable magic,
+  magic specials, item use flags, the escape scripts).
+- **`docs/development/migration_notes.md`** — PORT / KEEP / REIMPLEMENT / MERGE / DISCARD /
+  STILL-NEEDS-RE classifications for the coming migration audit, including an explicit list of
+  FFSmith behaviours now known to be obsolete.
+- `tools/mutation_check.py` learns whole-action corpora (`corpus --action-kinds …`); the new
+  models score 87.4 % (escape) and 79.8 % / 83.0 % (action, whole module / reaction functions),
+  and the widened generators found a real model bug (the Cover count is cleared by the u64 store
+  at BC+0x7f74 inside `SetAtkTargetBuf` — contradictions #49).
+- The whole-action vectors also compare the **system-message ids** the original asks for
+  (`GameClass::GetSystemMessage`), so "Counter" / "Backup" / "Can't escape!" and the status
+  texts are part of the contract.
+
 ### Changed
 
 - **Project renamed FFOracle** (identity only). FFOracle is the authoritative
@@ -27,6 +62,15 @@ commit as the changelog entry.
   package and every import, `ffd_toolkit.py` and all CLI flags, `.ffdproj` (still
   records `toolkit_version`), baked-bundle formats and every path FFSmith / FFSeraph
   rely on. `docs/architecture/toolkit_status.md` keeps its filename (retitled).
+- **Corrections** (evidence in `docs/reverse_engineering/contradictions.md` #44–#48):
+  `form.bin` record byte 0 is the **Auto-battle** toggle reset, **not** a no-escape flag (the
+  dict key `no_escape` is kept as a compatibility artifact); event op 0x50's fourth parameter is
+  the **forced initiative** (preemptive / sneak / back attack), its flags bit0 **clear** forbids
+  escaping and bit1 allows defeat; BSC op `F3` is "Auto-battle off"; the Flee command runs
+  bank-1 script **829** (not 830 — command bodies store the script id + 1); and there is **no
+  escape chance formula** at all.
+- `docs/development/roadmap.md` carries a **fresh gap analysis** (story blocker / major fidelity
+  / minor fidelity / preservation / tooling) with the next recommended target.
 - `docs/architecture/repository_relationships.md` rewritten for the three-project
   structure (FFOracle / FFSmith / FFSeraph): authority per question type, the
   evidence hierarchy and the discovery → model → oracle → vectors → engines flow.

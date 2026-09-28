@@ -55,6 +55,7 @@ BOOT = _find('FFD_BOOT', ('Android', 'raw_obb', 'boot_data.dat'), ('Android', 'p
 BSC = _find('FFD_BSC', ('Android', 'raw_obb', 'bsc.dat'), ('Android', 'proper_obb', 'bsc.dat'))
 SO = _find('FFD_LIBJNIPROXY', ('Android', 'FF DIMENSIONS', 'lib', 'arm64-v8a', 'libjniproxy.so'))
 VECTORS = os.path.join(HERE, 'fixtures', 'battle_oracle_vectors.json')
+ACTION_VECTORS = os.path.join(HERE, 'fixtures', 'action_oracle_vectors.json')
 
 
 def raw_for(r, n):
@@ -953,6 +954,50 @@ class TestOracleVectors(unittest.TestCase):
             self.assertEqual(got[start:], want[start:], v['which'])
 
 
+class TestActionVectors(unittest.TestCase):
+    """Whole-action vectors: a synthetic battle state run frame by frame through the
+    ORIGINAL BattleScadule (or, for the escape driver, BattleMain's
+    CheckEscape → IsBtlWait → BattleScadule gate), compared against the model in
+    ffd.battle.action / ffd.battle.escape — actor bytes, lists, frames, the pending
+    table, RNG draws and the order of every stubbed presentation call."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(ACTION_VECTORS) as fh:
+            cls.data = json.load(fh)
+
+    def test_schema(self):
+        self.assertEqual(self.data['schema'], 'fforacle.battle.action/1')
+
+    def test_whole_actions(self):
+        bad = []
+        for i, v in enumerate(self.data['vectors']):
+            ok, probs = V.replay_action(v)
+            if not ok:
+                bad.append((i, v['kind'], probs[:2]))
+        self.assertEqual(bad, [])
+
+    def test_kinds_and_drivers_covered(self):
+        kinds = {v['kind'] for v in self.data['vectors']}
+        drivers = {v.get('driver', 'scadule') for v in self.data['vectors']}
+        self.assertLessEqual({'cmd', 'magic', 'auto', 'script', 'react', 'solo', 'backup', 'stance',
+                              'escape', 'phase5', 'init'}, kinds)
+        self.assertEqual(drivers, {'scadule', 'escape', 'init'})
+
+    def test_escape_vectors_reach_phase_5(self):
+        """At least one held-button run escapes (phase 5) and one run is refused."""
+        escaped = refused = 0
+        for v in self.data['vectors']:
+            if v.get('driver') != 'escape':
+                continue
+            bcx = v['expect']['bcx']
+            aux = v['expect']['aux']['bcx2']
+            escaped += bcx.get('phase') == 5 or bcx.get('control_flags', 0) & 0x400 != 0
+            refused += aux.get('msg_on') == 1
+        self.assertTrue(escaped, 'no vector escapes')
+        self.assertTrue(refused, 'no vector shows "Can\'t escape"')
+
+
 # ================================================================== retail ===
 
 @unittest.skipUnless(BOOT, 'retail boot_data.dat not found (set FFD_BOOT)')
@@ -1065,6 +1110,18 @@ class TestArmOracle(unittest.TestCase):
         res = self.bo.corpus_attack(self.o, data, k=2, seed=7, boot_data=boot)
         self.assertEqual({k: v[2] for k, v in res.items()}, {k: 0 for k in res})
         self.assertEqual(set(res), {0, 1, 2, 3, 4, 5})
+
+    def test_differential_whole_actions(self):
+        """A short whole-action / escape fuzz straight against the ARM (all scenario kinds)."""
+        import action_oracle as AO
+        r = random.Random(4321)
+        bad = []
+        for kind in AO.ACTION_KINDS + AO.ESCAPE_KINDS:
+            for _ in range(3):
+                ok, probs, vec = AO.run_case(self.o, r, kind)
+                if not ok:
+                    bad.append((kind, probs[:2]))
+        self.assertEqual(bad, [])
 
     def test_loader_maps(self):
         r = random.Random(99)
