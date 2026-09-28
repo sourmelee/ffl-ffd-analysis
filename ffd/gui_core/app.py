@@ -1,8 +1,9 @@
-"""Top-level Tk application -- notebook of all tabs + status bar + menu."""
+"""Top-level Tk application -- grouped navigation of lazily built views + status bar + menu."""
 
 from __future__ import annotations
 
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -40,22 +41,28 @@ from ..comparison.tab import ComparisonTab
 from ..maps.annotation_tab import MapAnnotationTab
 from ..android_export.tab import AndroidExportTab
 from ..sprites.converter_tab import SpriteConverterTab
+from ..effects.tab import EffectPlayerTab
 
 
 class FFDApp(tk.Tk):
-    """Top-level Tk application: notebook of all tabs + status bar + menu."""
+    """FFOracle workbench: a grouped sidebar of views; each view is built the first time it is
+    opened (startup no longer constructs twenty tabs) and then kept alive."""
 
-    TAB_ORDER = [
-        FilesTab, ExtractTab, AndroidExportTab, MapTab, MapAnnotationTab,
-        EventScriptTab, TextTab, CharacterTab, AnimationTab, TilesetTab,
-        BackgroundTab, BattleEffectTab, MonsterTab, MusicTab, AbilityTab,
-        ItemTab, JobTab, CrossRefTab, ComparisonTab, SpriteConverterTab,
+    NAV = [
+        ("Project", [FilesTab, ExtractTab, AndroidExportTab, SpriteConverterTab]),
+        ("World", [MapTab, MapAnnotationTab, EventScriptTab, TilesetTab, BackgroundTab]),
+        ("Graphics", [CharacterTab, AnimationTab, BattleEffectTab, EffectPlayerTab]),
+        ("Game data", [ItemTab, AbilityTab, JobTab, MonsterTab]),
+        ("Text & audio", [TextTab, MusicTab]),
+        ("Analysis", [CrossRefTab, ComparisonTab]),
     ]
+    # flat order, kept for scripts that iterate the historical tab list
+    TAB_ORDER = [cls for _g, group in NAV for cls in group]
 
     def __init__(self):
         super().__init__()
-        self.title(f"FFD/FFL Toolkit v{__version__} -- Reverse-Engineering GUI")
-        self.geometry("1280x820")
+        self.title(f"FFOracle v{__version__} -- FFD/FFL reverse-engineering workbench")
+        self.geometry("1500x880")
         self.minsize(900, 600)
         style = ttk.Style()
         for cand in ("clam", "alt", "default"):
@@ -77,8 +84,8 @@ class FFDApp(tk.Tk):
         # is loaded. Tracked so we can wipe it on shutdown / next load.
         self._bundle_temp_dir: Path | None = None
         self._build_menu()
-        self._build_notebook()
         self._build_status()
+        self._build_workspace()
         # Intercept the window-close (X button) so we can clean up the
         # bundle temp dir before tearing the app down. The Quit menu
         # also goes through this code path via _on_close.
@@ -133,40 +140,73 @@ class FFDApp(tk.Tk):
         bar.add_cascade(label="Help", menu=m_help)
         self.config(menu=bar)
 
-    def _build_notebook(self):
-        nb = ttk.Notebook(self)
-        nb.pack(fill="both", expand=True)
-        self.tabs = []
-        for cls in self.TAB_ORDER:
-            label = getattr(cls, "LABEL", cls.__name__)
+    # ---- navigation ----------------------------------------------------
+    @staticmethod
+    def _label(cls):
+        return getattr(cls, "LABEL", None) or getattr(cls, "TAB_LABEL", None) or cls.__name__
+
+    def _build_workspace(self):
+        pw = ttk.Panedwindow(self, orient="horizontal")
+        pw.pack(fill="both", expand=True)
+        side = ttk.Frame(pw)
+        self.nav = ttk.Treeview(side, show="tree", selectmode="browse")
+        self.nav.column("#0", width=170)
+        self.nav.pack(fill="both", expand=True)
+        self._nav_cls = {}
+        for group, classes in self.NAV:
+            gid = "g:" + group
+            self.nav.insert("", "end", iid=gid, text=group, open=True)
+            for cls in classes:
+                iid = "v:" + cls.__name__
+                self.nav.insert(gid, "end", iid=iid, text=self._label(cls))
+                self._nav_cls[iid] = cls
+        self.nav.bind("<<TreeviewSelect>>", self._on_nav)
+        pw.add(side, weight=0)
+        self.view_host = ttk.Frame(pw)
+        pw.add(self.view_host, weight=1)
+        self.tabs = []            # built views, in build order (menu refresh loops use this)
+        self._views = {}          # cls -> container frame
+        self._current = None
+        self.nav.selection_set("v:" + FilesTab.__name__)
+
+    def _on_nav(self, _e=None):
+        sel = self.nav.selection()
+        if sel and sel[0] in self._nav_cls:
+            self.show_view(self._nav_cls[sel[0]])
+
+    def show_view(self, cls):
+        """Build ``cls`` on first use, then raise it."""
+        frame = self._views.get(cls)
+        if frame is None:
+            frame = ttk.Frame(self.view_host)
+            t0 = time.perf_counter()
             try:
-                frame = ttk.Frame(nb)
-                tab = cls(frame, self) if cls is MapAnnotationTab else cls(frame, self.data)
+                tab = cls(frame, self) if cls in (MapAnnotationTab, EffectPlayerTab) else cls(frame, self.data)
                 tab.pack(fill="both", expand=True)
-                nb.add(frame, text=label)
                 self.tabs.append(tab)
             except Exception as exc:
-                print("\n[FFDApp] FAILED to build %s: %s: %s" % (
+                print("\n[FFOracle] FAILED to build %s: %s: %s" % (
                     cls.__name__, type(exc).__name__, exc), file=sys.stderr)
                 traceback.print_exc(file=sys.stderr)
-                try:
-                    frame = ttk.Frame(nb)
-                    ttk.Label(
-                        frame,
-                        text=("%s failed to load.\n\n%s: %s\n\n"
-                              "See the terminal for the full traceback." %
-                              (cls.__name__, type(exc).__name__, exc)),
-                        foreground="#a00", justify="left", padding=12,
-                    ).pack(anchor="nw")
-                    nb.add(frame, text="! " + label)
-                except Exception:
-                    pass
+                ttk.Label(
+                    frame,
+                    text=("%s failed to load.\n\n%s: %s\n\n"
+                          "See the terminal for the full traceback." %
+                          (cls.__name__, type(exc).__name__, exc)),
+                    foreground="#a00", justify="left", padding=12,
+                ).pack(anchor="nw")
+            self._views[cls] = frame
+            self.status_var.set("%s built in %.0f ms" % (self._label(cls), (time.perf_counter() - t0) * 1000))
+        if self._current is not None and self._current is not frame:
+            self._current.pack_forget()
+        frame.pack(fill="both", expand=True)
+        self._current = frame
 
     def _build_status(self):
         bar = ttk.Frame(self, relief="sunken")
         bar.pack(fill="x", side="bottom")
         self.status_var = tk.StringVar(
-            value="Ready. Use the Files tab to load .sp / .obb data.")
+            value="Ready. Use Project > Files to load .sp / .obb data.")
         ttk.Label(bar, textvariable=self.status_var).pack(side="left", padx=4)
 
     def _on_data_change(self):
@@ -428,9 +468,9 @@ class FFDApp(tk.Tk):
     def _show_about(self):
         messagebox.showinfo(
             "About",
-            f"FFD/FFL Toolkit v{__version__}\n"
-            "Final Fantasy Dimensions / Legends -- reverse-engineering toolkit.\n"
+            f"FFOracle v{__version__}\n"
+            "Final Fantasy Dimensions / Legends -- reverse-engineering workbench.\n"
             "Pure Python 3.7+; requires Pillow.\n\n"
-            "Use the Files tab (or this File menu) to load .sp scratchpads "
+            "Use Project > Files (or this File menu) to load .sp scratchpads "
             "and an .obb / .apk / .jar / .jam archive, then explore via the "
-            "other tabs.")
+            "sidebar. Views are built the first time you open them.")

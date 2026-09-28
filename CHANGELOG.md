@@ -18,6 +18,40 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+Workbench overhaul, phase 1 (`docs/development/gui_overhaul.md`): new shell + Effect Player.
+
+### Added
+
+- **Effect Player** (sidebar *Graphics*): plays any `btlefc_sp.dat` effect through the
+  executable models — `keyframe.set_view_param` per frame, the exact `keyframe.draw_ops` stream,
+  and a software rasteriser of it — with a record browser, step / play / scrub, draggable base /
+  target objects, per-layer hide / solo, inspectors (layers per frame, decoded KeyFrameParam +
+  raw bytes, annotated draw stream, btlanm animation), PNG / contact-sheet export and a frame
+  cache (*Pre-render*). Needs NumPy.
+- `ffd/effects/anime.py` — `MtxAnmData` (btlanm records): layout, `CalcLoopFrame`,
+  `CalcFrameIndex`, `Draw` → the parts drawn for (animation, time).
+- `ffd/effects/render.py` — software `MtxGraphics3D`: matrix stack, `CalcFlipMatrix` tables,
+  `DrawImageEx` orientations 0–7 and anchor bits, `SetBlendMode` 0–7 + alpha test, rectangles /
+  circles; nearest texel sampling, integer zoom only.
+- `ffd/services/` — headless services behind the views: `assets.AssetSource` (loaded archives
+  and/or a raw folder; ICP / PNG / `INP\0`+PNG images) and `effects.EffectSession`.
+- `tests/test_effect_player.py` (synthetic MtxAnmData / rasteriser tests; retail tier and a GUI
+  smoke test that skip without the files / a display).
+- `docs/formats/effects.md` §4 — rendering: btlanm layout (parts: two unread i16s, colour stored
+  A, B, G, R), `efcimg%d_%d_%d.dat` binding, flip / DrawImageEx / blend semantics (mode 7 is a
+  visual no-op), the screen-coordinate mapping.
+
+### Changed
+
+- **Grouped, lazy navigation**: the 20-tab notebook is replaced by a sidebar (Project / World /
+  Graphics / Game data / Text & audio / Analysis); each view is built the first time it is
+  opened (`FFDApp.NAV`, `FFDApp.show_view`; `TAB_ORDER` kept as the flat order, `app.tabs` now
+  lists the views built so far). Window title and About say FFOracle.
+
+## [0.11.1] - 2026-09-28
+
+Field image effects (event opcode 0x25) specified end to end — FFSeraph's opening blocker.
+
 ### Added
 
 - **Field image effects — event opcode 0x25 end to end** (FFSeraph's opening blocker, frame 659).

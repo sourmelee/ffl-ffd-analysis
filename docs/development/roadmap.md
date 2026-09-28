@@ -15,6 +15,11 @@
 3. **Wrap flags** — ~~locate in the map header~~ LOCATED 2026-07-11 (per-LAYER bytes +3/+4 of the 0x28-byte records @FieldClass+0xdc40, modulo-w/h in CheckMovePass c:114790); remaining: find them in the map-chunk layer records toolkit-side and bake into FFM (engine N6 prerequisite).
 4. **Encounter tables** + floor-attr values 1/8/12/15 (engine N3).
 
+## Workbench overhaul (2026-09-28, Jack: restructure, keep Tk)
+
+Phase 1 (shell + Effect Player) done; next: data browsers, script tools (event / bsc steppers),
+battle sandbox, monolith-tab splits — `docs/development/gui_overhaul.md`.
+
 ## Fresh gap analysis after the action / reaction / escape phase (2026-09-28)
 
 The **normal FFD combat execution path is closed**: command or script action → setup → targeting

@@ -1,6 +1,6 @@
 # Format & behaviour: image effects (MtxEfcCtrl) — archive, field lifecycle, per-tick evaluation
 
-*Rewritten 2026-09-28 (FFOracle 0.11.x). Replaces the 2026-06-10 "viewer-only, largely undecoded"
+*Rewritten 2026-09-28 (FFOracle 0.11.x; §4 rendering added the same day). Replaces the 2026-06-10 "viewer-only, largely undecoded"
 page. Everything below is **HIGH, ARM** unless labelled otherwise: executed natively under Unicorn
 by `tools/effect_oracle.py` and reproduced by the models `ffd/effects/lifecycle.py` and
 `ffd/effects/keyframe.py`. Citations: `libjniproxy_c.c` line (c:) and ELF address (Ghidra labels
@@ -10,7 +10,7 @@ are ELF + 0x100000). The compact implementation contract for FFSeraph is
 The same effect engine (MtxEfcCtrl / MtxEfcData / MtxAnmCtrl / MtxObjCtrl, shared with battle
 presentation) draws field image effects started by event opcode **0x25**. This page covers what
 the field needs: §1 the data, §2 the lifecycle (ownership, clocks, triggers, the wait-15 contract),
-§3 what every layer evaluates to per tick and how it is drawn, §4 what is still open.
+§3 what every layer evaluates to per tick and how it is drawn, §4 how the draw calls rasterise (MEDIUM), §5 what is still open.
 
 ## 1. Data
 
@@ -215,11 +215,73 @@ frame **0.0 on even ticks, 1.0 on odd ticks** (f loops 0, 1), colour 0xffffffff,
 sprite frame shown for animation time 0/1 is `MtxAnmData::CalcFrameIndex` (FFSeraph already has
 MtxAnmData, NATIVE_PREVIEW.md).
 
-## 4. Seams and open points
+## 4. Rendering the draw stream (MEDIUM, decompile — previewed by the Effect Player)
+
+What `MtxGraphics3D` does with the §3.2 stream. Not yet under a GL-trace oracle; the Effect Player
+(`ffd/effects/anime.py`, `ffd/effects/render.py`, `ffd/services/effects.py`) implements exactly
+this and reproduces the title logo (7/72) pixel-aligned, so treat it as MEDIUM-high.
+
+### 4.1 `btlanm_sp.dat` records (`MtxAnmData::SetData` c:36066 / `Draw` c:36132)
+
+Bank/entry archive like `btlefc`; a record is 6 section offsets (from the record start):
+
+| § | content | stride |
+|---|---|---|
+| 0 | u32 animation count, i16 sprite count, i16 image count, then image count × (i16 group, i16 entry) texture bindings | — |
+| 1 | sprites: image index, u, v, w, h (i16) | 10 |
+| 2 | animations: key count, first key, loop count, first loop (i32) | 16 |
+| 3 | loops: start, end, limit (i16) — `CalcLoopFrame`: stop at the first loop with f < start; apply `f = start + (f − start) mod (end − start)` when end ≠ start, start ≤ end and (limit < 1 or f ≤ limit) | 6 |
+| 4 | keys: duration (i16), part count (i16), first part (i32) — `CalcFrameIndex`: subtract durations until negative, else the last key | 8 |
+| 5 | parts: sprite (i16), x, y (i16), **two i16 never read (retail 1, 1)**, orientation (i16 @+0xa), colour (4 bytes @+0xc stored **A, B, G, R**), rotation (f32 @+0x10, degrees about +z) | 20 |
+
+`Draw(anime, time, pos, flip, colour)`: push; translate(pos); `Flip(flip)`; per part of the
+key: skip sprite < 0 or ≥ sprite count, skip image < 0 or **> image count** (retail tests `<=`);
+colour = part colour × call colour (`color4b::Mul`, skipped for −1); push; translate(x, y);
+rotate(rot°); `DrawImageEx(tex[image], 0, 0, w, h, u, v, w, h, orientation, colour, 9)`; pop.
+A per-record half-texel flag (`this[0x14]`: u, v + 0.5, w, h − 1) exists; retail effects do not
+set it. `MtxAnmCtrl::Draw` for an effect layer: push; translate(ctrl position); `Flip(ctrl
+flip)`; rotate; two scales (identity here); `MtxAnmData::Draw(anime id, (int)frame, 0, flip 0,
+colour)`; pop.
+
+Texture binding (group, entry) → `efcimg{group}_{entry}_0.dat` (`BattleClass::ReadPackBufferImage`,
+format string `efcimg%d_%d_%d.dat`); kind-1 image layers use (a, b, 0). The shipped files come in
+three encodings: `ICP` paletted (`ffd.containers.obb.decode_icp`), plain PNG, and `INP\0` + PNG.
+
+### 4.2 `MtxGraphics3D`
+
+* **Flip** (`CalcFlipMatrix` c:35512): n in 1..7 reads four 7-entry f32 tables at ELF 0x317fc4 /
+  0x317fe0 / 0x317ffc / 0x318018 into m00 / m01 / m10 / m11 (column-major GL):
+  1 (−1,0,0,1) mirror x · 2 (1,0,0,−1) mirror y · 3 (−1,0,0,−1) · 4 (0,1,−1,0) · 5 (0,1,1,0) ·
+  6 (0,−1,−1,0) · 7 (0,−1,1,0); anything else identity. Post-multiplied onto the current matrix.
+* **DrawImageEx(tex, x, y, w, h, u, v, tw, th, orient, rgba, anchor)** (c:46598): anchor bit 1
+  → x −= w′/2, bit 2 → x −= w′, bit 4 → y −= h′/2, bit 5 → y −= h′ (w′, h′ = w, h swapped when
+  orient bit 2 is set; integer halves truncate toward 0); anchor 9 = top-left. Orientation
+  gives an origin shift and the two edges the texture's u and v axes run along:
+  0: e1 (w,0), e2 (0,h) · 1: x += w, e1 (−w,0) · 2: y += h, e2 (0,−h) · 3: both ·
+  4: y += w, e1 (0,−w), e2 (h,0) · 5: e1 (0,w), e2 (h,0) · 6: x += h, y += w, e1 (0,−w),
+  e2 (−h,0) · 7: x += h, e1 (0,w), e2 (−h,0). Texcoords (u, v)…(u + tw, v + th) / texture
+  size; triangle strip; GL_MODULATE by the vertex colour.
+* **SetBlendMode**: 0 blending off · 1 / 3 (SRC_ALPHA, ONE_MINUS_SRC_ALPHA) · 2 (SRC_ALPHA, ONE)
+  · 4 (ZERO, SRC_COLOR) · 5 (DST_COLOR, ZERO) · 6 (DST_COLOR, ONE) · 7 (DST_COLOR,
+  ONE_MINUS_SRC_COLOR) — **7 is visually a no-op** (s·d + d·(1 − s) = d); every enabled mode
+  also sets `glAlphaFunc(GREATER, 0.01)`.
+* **Coordinates**: object positions are screen pixels (top-left origin, y down) and the
+  projection is plain top-left. The stream's `translate(W/2, H/2)` and `CalcAnchorPosition`'s
+  −W/2 / −H/2 cancel: a screen anchor with alignment 0 / 1 / 2 lands on the left edge / centre /
+  right edge (top / centre / bottom), an object anchor on the object's min / centre / max edge.
+  §3.3's "world (0, −42) → screen (320, 150)" is the same mapping written camera-relative.
+
+### 4.3 Retail census (Effect Player, all 692 btlefc records)
+
+Every record evaluates; 196 btlanm records parse and draw at every frame. Part orientations in
+use: 0 (most), 1, 2, 3, 4, 6; 29 parts rotate; 11 parts carry a non-white colour. Nested effect
+layers (kind 4) are skipped by the preview (§5).
+
+## 5. Seams and open points
 
 * **Presentation-only, not modelled**: event layers (battle's MtxEfcEventCtrl), nested-effect
   (kind 4) drawing, variant environment colours, the MtxObjCtrl updates `SetViewParam` makes for
-  layers bound to the base / target object, `MtxAnmData` sprite selection (FFSeraph has it), the
+  layers bound to the base / target object, the
   full `SortIndexOfChara` order (MEDIUM formula above), 3D field mode.
 * **Not part of the contract**: non-finite arithmetic (NaN payload / sign), interpolation flags
   other than 0/1 (uninitialised stack), mode-0 (character-attached) effect sides.

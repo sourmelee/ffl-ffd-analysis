@@ -1,6 +1,6 @@
 # FFOracle
 
-[![version](https://img.shields.io/badge/version-0.11.0-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.11.1-blue.svg)](CHANGELOG.md)
 
 **FFOracle** is the authoritative reverse-engineering, executable-specification, validation, import/conversion and (eventually) modding layer for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. It decodes the original asset and data formats, documents recovered engine behaviour, executes reference models of that behaviour (`ffd/battle`, `ffd/bsc`, `ffd/jobs`, `ffd/shops`, …), runs the original Android ARM64 routines under Unicorn as an oracle and differentially verifies the models against them, exports redistribution-safe conformance vectors, validates the retail corpus, imports / converts / bakes game data, and supplies the specifications that the **FFSmith** and **FFSeraph** engines implement. Which project is authoritative for what: [`docs/architecture/repository_relationships.md`](docs/architecture/repository_relationships.md).
 
@@ -14,14 +14,14 @@ FFOracle's asset-toolkit layer is a single Tk GUI plus a parser library, structu
 
 ## Getting started
 
-**Requirements**: Python 3.7+, [Pillow](https://pillow.readthedocs.io/). Tk and `PIL.ImageTk` are needed for the GUI but optional for headless parser use.
+**Requirements**: Python 3.7+, [Pillow](https://pillow.readthedocs.io/). Tk and `PIL.ImageTk` are needed for the GUI but optional for headless parser use. The Effect Player (and `ffd.effects.render`) also needs [NumPy](https://numpy.org/).
 
 ```bash
 pip install pillow
 python ffd_toolkit.py
 ```
 
-The GUI opens to the **Files** tab. Use the *File* menu (or the buttons inside the Files tab) to load:
+The GUI opens to the **Files** view (sidebar: *Project*). Use the *File* menu (or the buttons inside the Files tab) to load:
 
 - One or more **`.sp` scratchpads** — DoCoMo FOMA mobile chapters (Prologue + Chapters 1-10 + Finale Part 1/2 + Postgame, 14 slots total).
 - The Android **`.obb`** archive, the **`.apk`**, and/or a `.jar` + `.jam` pair for the mobile build.
@@ -60,7 +60,8 @@ Python/
 │   ├── bsc/                  # bsc.dat battle-script VM: container, opcodes, disassembler, reference VM
 │   ├── battle/               # battle models: resolution, targeting, actor setup, command menu, scheduler, KO lifecycle, action layer + reactions, escape
 │   ├── shops/                # op 0x4f shops, money, bag, buy/sell rules (ARM-verified models)
-│   ├── effects/              # image effects: field lifecycle (0x25 / wait 15 / 0x26) + per-tick layer evaluation and draw (ARM-verified)
+│   ├── effects/              # image effects: field lifecycle (0x25 / wait 15 / 0x26) + per-tick layer evaluation and draw (ARM-verified); anime.py (MtxAnmData), render.py (software MtxGraphics3D), tab.py (Effect Player)
+│   ├── services/             # headless services behind the GUI views (assets.py: file sources + image decoding; effects.py: effect player session)
 │   ├── events/               # Event-script opcodes + per-platform extractors
 │   ├── cross_ref/            # Cross-reference tab (enemy ↔ sprite ↔ formation)
 │   ├── files_io/             # Files + Extract tabs
@@ -90,9 +91,11 @@ The legacy mega-module pattern is preserved: `from ffd_toolkit import parse_ic` 
 
 ---
 
-## GUI tabs
+## GUI views
 
-The notebook displays 20 tabs in this order, every one defined by a `TabBase` subclass with a `LABEL` constant. (Two tabs not detailed below: **Android Export** — batch Mobile→Android asset export + ICP re-encode, see `ffd/android_export/`; **Comparison** — side-by-side Mobile/Android record diffing, see `ffd/comparison/` and `--compare`.)
+The window is a **grouped sidebar** — *Project* (Files, Extract, Android Export, Sprite Converter), *World* (Maps, Map Annotations, Event Scripts, Tilesets, Backgrounds), *Graphics* (Characters, Animation, Battle Effects, Effect Player), *Game data* (Items, Abilities, Jobs, Monsters), *Text & audio* (Text, Music), *Analysis* (Cross-Ref, Comparison). Each view is a `TabBase` subclass with a `LABEL`, built the first time it is opened (`FFDApp.show_view`). The overhaul plan (data browsers, script tools, battle sandbox) is in `docs/development/gui_overhaul.md`. (Two views not detailed below: **Android Export** — batch Mobile→Android asset export + ICP re-encode, see `ffd/android_export/`; **Comparison** — side-by-side Mobile/Android record diffing, see `ffd/comparison/` and `--compare`.)
+
+**Effect Player** — plays any `btlefc_sp.dat` effect through the executable models: `keyframe.set_view_param` per frame → the exact `keyframe.draw_ops` stream → a software rasteriser of `MtxGraphics3D` (`ffd/effects/render.py`: flip matrices, `DrawImageEx` orientations/anchors, blend modes, alpha test; nearest-neighbour, integer zoom). Record browser with filter, step / play / scrub, draggable base / target objects, per-layer hide / solo, and inspectors for the layers, the decoded KeyFrameParam (+ raw bytes), the draw stream and the btlanm animation. Reads `btlefc_sp.dat`, `btlanm_sp.dat` and `efcimg*.dat` from the loaded `.obb` or a raw folder (*Raw folder…*, default `../Android/raw_obb` or `$FFD_RAW_OBB`); the exact sine table comes from your `libjniproxy.so` (`$FFD_LIBJNIPROXY`), else an approximation is used and flagged. Nested (kind-4) layers are not drawn yet.
 
 **Files** — load `.sp` scratchpads into chapter slots and pick the Android container (`.obb` / `.apk` / `.jar` / `.jam`). Empty slots are flagged across every other viewer.
 
@@ -266,7 +269,7 @@ Cross-reference browser. Subject = enemies or characters, filtered live, with sp
 - **`extract_tab.py`** — the `Extract` tab UI + `EXTRACT_OPTIONS` table that drives the checkboxes (name, label, default-on flag, mobile-applicable, android-applicable, output-subfolder).
 
 ### `gui_core/`
-- **`app.py`** — `FFDApp(tk.Tk)`. Builds the menu (File → Load .sp / .obb / .apk / .jar / .jam / folder; Help → About), the notebook in `TAB_ORDER`, and the status bar. Per-tab construction failures get a loud `[FFDApp] FAILED to build XxxTab` banner and a red placeholder tab so regressions are obvious.
+- **`app.py`** — `FFDApp(tk.Tk)`. Builds the menu (File → Load .sp / .obb / .apk / .jar / .jam / folder; Help → About), the grouped sidebar (`NAV`; `TAB_ORDER` is its flat order), the lazily built views (`show_view`; `app.tabs` = views built so far) and the status bar. A view whose construction fails gets a loud `[FFOracle] FAILED to build XxxTab` banner and a red placeholder so regressions are obvious.
 - **`base.py`** — `TabBase(ttk.Frame)`. Accepts either an `FFData` or an app instance (for tabs that need cross-notebook refreshes, e.g. `MapAnnotationTab`).
 - **`helpers.py`** — `pil_to_photo`, `_scaled`, `open_in_default_app`, `format_element_bits`, `format_status_bits`, `hex_dump`, `_hex_dump`.
 - **`image_panel.py`** — shared zoomable image panel.
