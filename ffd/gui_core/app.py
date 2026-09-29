@@ -42,6 +42,9 @@ from ..maps.annotation_tab import MapAnnotationTab
 from ..android_export.tab import AndroidExportTab
 from ..sprites.converter_tab import SpriteConverterTab
 from ..effects.tab import EffectPlayerTab
+from ..browser.tab import DataBrowserTab
+from ..scripts_view.tab import ScriptToolsTab
+from ..sandbox.tab import BattleSandboxTab
 
 
 class FFDApp(tk.Tk):
@@ -50,9 +53,10 @@ class FFDApp(tk.Tk):
 
     NAV = [
         ("Project", [FilesTab, ExtractTab, AndroidExportTab, SpriteConverterTab]),
-        ("World", [MapTab, MapAnnotationTab, EventScriptTab, TilesetTab, BackgroundTab]),
+        ("World", [MapTab, MapAnnotationTab, ScriptToolsTab, EventScriptTab, TilesetTab, BackgroundTab]),
         ("Graphics", [CharacterTab, AnimationTab, BattleEffectTab, EffectPlayerTab]),
-        ("Game data", [ItemTab, AbilityTab, JobTab, MonsterTab]),
+        ("Game data", [DataBrowserTab, ItemTab, AbilityTab, JobTab, MonsterTab]),
+        ("Battle", [BattleSandboxTab]),
         ("Text & audio", [TextTab, MusicTab]),
         ("Analysis", [CrossRefTab, ComparisonTab]),
     ]
@@ -166,6 +170,7 @@ class FFDApp(tk.Tk):
         pw.add(self.view_host, weight=1)
         self.tabs = []            # built views, in build order (menu refresh loops use this)
         self._views = {}          # cls -> container frame
+        self._view_obj = {}       # cls -> built view instance
         self._current = None
         self.nav.selection_set("v:" + FilesTab.__name__)
 
@@ -174,6 +179,16 @@ class FFDApp(tk.Tk):
         if sel and sel[0] in self._nav_cls:
             self.show_view(self._nav_cls[sel[0]])
 
+    def open_view(self, cls):
+        """Raise ``cls`` (building it if needed), select it in the sidebar, return the instance
+        (``None`` if it failed to build) — for cross-view jumps."""
+        iid = "v:" + cls.__name__
+        if self.nav.exists(iid):
+            self.nav.selection_set(iid)
+            self.nav.see(iid)
+        self.show_view(cls)
+        return self._view_obj.get(cls)
+
     def show_view(self, cls):
         """Build ``cls`` on first use, then raise it."""
         frame = self._views.get(cls)
@@ -181,9 +196,10 @@ class FFDApp(tk.Tk):
             frame = ttk.Frame(self.view_host)
             t0 = time.perf_counter()
             try:
-                tab = cls(frame, self) if cls in (MapAnnotationTab, EffectPlayerTab) else cls(frame, self.data)
+                tab = cls(frame, self) if cls in (MapAnnotationTab, EffectPlayerTab, DataBrowserTab, ScriptToolsTab) else cls(frame, self.data)
                 tab.pack(fill="both", expand=True)
                 self.tabs.append(tab)
+                self._view_obj[cls] = tab
             except Exception as exc:
                 print("\n[FFOracle] FAILED to build %s: %s: %s" % (
                     cls.__name__, type(exc).__name__, exc), file=sys.stderr)

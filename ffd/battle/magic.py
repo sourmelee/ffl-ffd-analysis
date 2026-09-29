@@ -546,7 +546,9 @@ def set_magic_damage(bt: Battle, a: Btlact, t: Btlact):
         a.set32(0x500, a.i32(0x46c))
         a.or32(0xb8, 0x200000)
         a.or32(0xbc, 0x800)
-        bt.hook('CalcBattleFieldParam')
+        from .actor import call
+        from .status import calc_battle_field_param
+        call(bt, 'CalcBattleFieldParam', calc_battle_field_param, bt)
     elif ek == 4:
         t.set32(0x134, a.i32(0x46c))
     elif ek == 5:

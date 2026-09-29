@@ -636,7 +636,9 @@ class RewardMember:
 
 def battle_rewards(exp_pool: int, gil_pool: int, ap_pool: int,
                    party: Sequence[RewardMember]) -> dict:
-    """``BattleClass::BattleScaduleWin`` fx:71760-71965.
+    """``BattleClass::BattleScaduleWin`` fx:71760-71965 — summary form.  The ARM-verified
+    reference is ``ffd.battle.victory.battle_scadule_win`` (bonus sums count standing
+    *party-side* members; the EXP divisor counts every standing party slot).
 
     Bonus percents are summed over living members.  EXP is split between the
     living (``max(1, exp // alive)``); gil is added once; AP is **not** split:

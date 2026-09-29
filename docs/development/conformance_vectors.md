@@ -30,6 +30,8 @@ is used only for *corroboration* inside FFOracle (`corpus-attack`, `corpus-statu
 | `command_oracle_vectors.json` | `fforacle.battle.command_menu/1` | one command-menu / Memorandom / Memory-pool call | `ffd.battle.vectors.replay_game` |
 | `shop_oracle_vectors.json` | `fforacle.shops/1` | one money / bag / shop-screen call | `ffd.shops.vectors.replay` |
 | `action_oracle_vectors.json` | `fforacle.battle.action/1` | **a whole action or escape sequence**: a synthetic battle state, the number of frames the original ran, and everything it changed | `ffd.battle.vectors.replay_action` |
+| `action_oracle_fusion_vectors.json` | `fforacle.battle.action/1` (kind `fusion`) | a party command / spell with a fusion table: `aux.fusion` = records (result, chance, A type/id, B type/id), `bag_side`, `bag_magic` / `bag_abilities` (hex), boot §10 `links`; half the vectors fire a Fusion (message 0x153, steps 500–502, the free cast) | `ffd.battle.vectors.replay_action` (`TestFusion`) |
+| `action_oracle_ai_vectors.json` | `fforacle.battle.action/1` (kind `ai`) | **a random battle script over the whole op set** run as a monster's frame, plus `aux.bsc` before / after: battle vars (128 s32), flags (128 u8), TARGET_SAVE memory (words of BC+0x89cc, non-zero only), `tpad` (the 6 bytes after `hook0_done`), the saved list, `ui_auto`, and the `BSC_BCX` scalars (flash / shake / event-param / pools). `needs_so_tables`: flash colours come from `GameClass::_color_tbl` (ELF 0x319a50) of your own `.so` | `ffd.battle.vectors.replay_action` (`TestAIVectors`) |
 | `effect_lifecycle_vectors.json` | `fforacle.field.effect_lifecycle/1` | **a field event script using image effects** (0x25 / 0x26 / 0x32 / 0x57) with a synthetic effect / animation archive, pool sizes, busy actors and view state; per frame: event PC / wait, live records, the manager's controllers (clock, flags, objects), triggers, borrowed actors, pool free lists, object positions, texture references | `tools/effect_oracle.py` `replay` (`tests/test_effects.py`) |
 | `effect_keyframe_vectors.json` | `fforacle.effect.keyframe/1` | **one effect record evaluated over a list of frames**: view, base / target objects, captured positions, nested flag, draw bindings; per frame every layer's 0xb4-byte KeyFrameParam and the ordered `MtxEfcData::Draw` graphics calls. `needs_sine_table` vectors use polar offsets and need the SinToDeg table of your own `.so` (ELF 0x317480) | `tools/effect_oracle.py` `replay_kf` |
 
@@ -108,16 +110,22 @@ match exactly.
 | contract | vectors | status |
 |---|---|---|
 | BSC conformance | 2 137 | every opcode and sub-op the VM implements |
-| Battle formula conformance | 794 + 24 + 18 | 65 routine families, loaders, equip derivation |
+| Battle formula conformance | 850 + 24 + 18 | 69 routine families, loaders, equip derivation |
 | Command generation | 154 | menu build, Memorandom, Memory pool |
 | Job / AP progression | 480 | AddAp, job levels, ability lists |
 | Shops / money / bag | 120 | buy, sell, quantities, caps |
 | Scheduler / status | in the battle file (`sched`, `csint`, `msint`, `atbwait`, `startatb`, `basetimer`, `queue`) | one full pass per vector |
 | **Action / reaction / escape** | 150 | whole actions frame by frame, 11 scenario kinds, all three drivers |
+| **Auto-battle** | 16 (routine file, case `automode`) | SetAutoModeCommand: the recorded command replayed, spell / item checks, Attack / Defend fallback, pseudo targets (actor-pointer handle = slot + 1, so ≤ 0 for the list pseudo entries −2 all party, −4 all monsters, −6 everyone, −1 none) |
+| **End phases** | 80 (`action_oracle_win_vectors.json`, kind `win`) | BattleScaduleWin from every sub-state (rewards with bonus sums and 32-bit wrap, the EXP split, the AP pool, level-up / job-level / learned-entry messages, fades, BattleMain state 3 / 4), BattleScaduleLose (Game Over rule), BattleScaduleEnd, BattleScaduelTelepo; `aux.win.gc_calls` = AddMoney / AddExp / LevelUp / AddAp / IsMemberAddApEnable / GetJobData / GetPassiveAbilityData with arguments |
+| **Screen layers / shakes** | 40 (routine file, cases `shake`, `scrfx`, `bgexec`) + `expect.bcw` in every whole-action vector | ShakeExec RNG draws and sign toggling, ScreenEffectExec flash repeats (incl. negative counts) and fade loops on layers A / C / B, BtlBgExec; whole actions compare BC+0x50..+0x118 (critical area flash, spell flashes, both shakes) |
+| **Songs** | (in every whole-action vector) | `aux.side`: both battlefield side tables after the run (CalcBattleFieldParam native) |
+| **Fusion** | 60 | CheckInvokeFusion (learned / unlearned, chances, castable / enabled partners, Silence / Toad), the flash and the fused cast |
+| **Battle scripts in the action layer** | 120 | every BSC op incl. `JOIN_PARTY` against the BattleClass state (kind `ai`); `resolved` lists may end in `'stale'` (TARGET_LOAD does not clear) |
 | **Field effect lifecycle** | 200 | wait-15 release, hangs, auto-release, 0x26, 0x32, actor / pool exhaustion, screen / tile / wrapped coordinates, animation and image layers (effects the original crashes on are excluded) |
 | **Effect layer evaluation + draw** | 150 | all 8 channels, layer kinds 1/3/4/5/7, loops, key search, interpolation, anchors, polar offsets (85 need the sine table), child layers, flips, colours |
 
-Gaps an engine should know about: Fusion and chain explosion are not modelled (the model raises,
-so no vector covers them); states in which the original dereferences NULL (§8.9.6 "stale bit2")
+Gaps an engine should know about: chain explosion is not
+modelled (the model raises, so no vector covers them); states in which the original dereferences NULL (§8.9.6 "stale bit2")
 are excluded; `BattleScaduleWin/Lose/End` internals are out of scope, and the frame
 *rate* is not part of the contract — only frame counts.

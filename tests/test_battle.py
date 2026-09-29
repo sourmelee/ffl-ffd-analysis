@@ -56,6 +56,9 @@ BSC = _find('FFD_BSC', ('Android', 'raw_obb', 'bsc.dat'), ('Android', 'proper_ob
 SO = _find('FFD_LIBJNIPROXY', ('Android', 'FF DIMENSIONS', 'lib', 'arm64-v8a', 'libjniproxy.so'))
 VECTORS = os.path.join(HERE, 'fixtures', 'battle_oracle_vectors.json')
 ACTION_VECTORS = os.path.join(HERE, 'fixtures', 'action_oracle_vectors.json')
+AI_VECTORS = os.path.join(HERE, 'fixtures', 'action_oracle_ai_vectors.json')
+FUSION_VECTORS = os.path.join(HERE, 'fixtures', 'action_oracle_fusion_vectors.json')
+WIN_VECTORS = os.path.join(HERE, 'fixtures', 'action_oracle_win_vectors.json')
 
 
 def raw_for(r, n):
@@ -996,6 +999,285 @@ class TestActionVectors(unittest.TestCase):
             refused += aux.get('msg_on') == 1
         self.assertTrue(escaped, 'no vector escapes')
         self.assertTrue(refused, 'no vector shows "Can\'t escape"')
+
+
+class TestAIVectors(unittest.TestCase):
+    """Kind ``ai``: random battle scripts over the whole BSC op set (ai_gen) run as a
+    monster's script frame by the ORIGINAL BattleScadule, compared with ffd.battle.bsc_exec
+    — plus the battle vars / flags / TARGET_SAVE memory / saved list / BSC scalars
+    (``aux['bsc']``).  Replaying needs ``GameClass::_color_tbl`` from the user's
+    libjniproxy.so (flash colours); without it the vectors are skipped."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(AI_VECTORS) as fh:
+            cls.data = json.load(fh)
+
+    def test_schema_and_kind(self):
+        self.assertEqual(self.data['schema'], 'fforacle.battle.action/1')
+        self.assertEqual({v['kind'] for v in self.data['vectors']}, {'ai'})
+        self.assertTrue(all('bsc' in v['state']['aux'] and 'bsc' in v['expect']['aux']
+                            for v in self.data['vectors']))
+
+    def test_scripts(self):
+        from ffd.battle.bsc_exec import load_color_table
+        if load_color_table() is None:
+            self.skipTest('needs libjniproxy.so (FFD_LIBJNIPROXY) for GameClass::_color_tbl')
+        bad = []
+        for i, v in enumerate(self.data['vectors']):
+            ok, probs = V.replay_action(v)
+            if not ok:
+                bad.append((i, probs[:2]))
+        self.assertEqual(bad, [])
+
+    def test_op_coverage(self):
+        """Every op the executor models appears in some vector's script."""
+        from ffd.bsc.disasm import decode_instruction
+        seen = set()
+        for v in self.data['vectors']:
+            fr = v['state']['aux']['frames'][0]
+            img = bytes.fromhex(v['state']['aux']['bsc_image'])
+            pc = fr['pc']
+            while pc < len(img):
+                op = img[pc]
+                seen.add(op)
+                if op in (0x00, 0xfe, 0xff):
+                    break
+                pc += decode_instruction(img, pc).length
+        want = {0x00, 0x01, 0x02, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x1e, 0x37, 0x3d, 0x47, 0x48,
+                0x64, 0x65, 0x68, 0x6e, 0x6f, 0x71, 0xf5, 0xf6, 0xff}
+        self.assertLessEqual(want, seen)
+
+    def test_join_party_covered(self):
+        """Some vectors run JOIN_PARTY into a free slot (SetBtlPlayerParam on a live actor)."""
+        joins = [v for v in self.data['vectors'] if 'FieldClass::SetPartyMember' in v['expect']['hooks']]
+        self.assertTrue(joins)
+
+
+class TestSongs(unittest.TestCase):
+    """CalcBattleFieldParam (battle_resolution.md §8.13): the side tables rebuilt from the
+    singing actors — strongest song wins, the other-side flag, the second table, the regen
+    timers; the whole-action vectors read both tables back after every run."""
+
+    def _song(self, mid, mask, amt, amt12=0, neg=0, other=0, second=False):
+        m = A.Magic()
+        m.put(0x2e, mask, 'i16')
+        m.put(0x2a, amt, 'i16')
+        m.put(0x2c, amt12, 'i16')
+        m.put(0x24, neg, 'i16')
+        m.put(0x26, other, 'i16')
+        m.put(0x42, 0x800 if second else 0, 'u16')
+        return m
+
+    def test_tables(self):
+        bt = A.Battle()
+        bt.time_unit = 100
+        bt.magic = {1: self._song(1, 0b101001, 20), 2: self._song(2, 0b000001, 50),
+                    3: self._song(3, 0b000110, 10, amt12=7, neg=1, other=2),
+                    4: self._song(4, 0b100000, 15, second=True)}
+        singers = [(0, 1), (1, 2), (5, 3), (6, 4)]
+        bt.actors = {}
+        for slot, mid in singers:
+            a = party(slot) if slot < 5 else enemy(slot)
+            a.set32(0xb8, a.state | 0x200000)
+            a.set32(0x500, mid)
+            bt.actors[slot] = a
+        ST.calc_battle_field_param(bt)
+        self.assertEqual(bt.side_mod[0], [50, -7, -7, 20, 0, 20])       # strongest level song wins
+        self.assertEqual(bt.side_mod[1], [0, 0, 0, 0, 0, 15])
+        self.assertEqual(bt.side_mod2, [[0] * 6, [0, 0, 0, 0, 0, 15]])
+        self.assertEqual(bt.hp_regen_timer, 0)                           # HP regen present: kept
+        bt.actors[5].set32(0xb8, bt.actors[5].state & ~0x200000)
+        ST.calc_battle_field_param(bt)
+        self.assertEqual(bt.hp_regen_timer, 400)                         # none left: 4·time_unit
+
+    def test_vectors_read_tables(self):
+        with open(ACTION_VECTORS) as fh:
+            data = json.load(fh)
+        self.assertTrue(any(any(v for row in x['expect']['aux']['side'] for v in row)
+                            for x in data['vectors']))
+
+
+class TestScreen(unittest.TestCase):
+    """Screen layers and shakes (battle_resolution.md §8.16): ShakeExec's RNG draws,
+    ScreenEffectExec's flash / fade counters, the critical-hit area flash, and the ARM
+    routine families shake / scrfx / bgexec in the routine fixture."""
+
+    def test_shake_draws_rng_each_period(self):
+        from ffd.battle import screen as SCR
+        bt = A.Battle(A.Rng([5, 6, 7, 8, 9, 10]))
+        for k, v in enumerate((1, 0, 0, 4, 0, 0, 2)):      # on, x, y, amp x 4, amp y 0, counter, period 2
+            bt.set_bcw(0xe4 + 4 * k, v)
+        SCR.shake_exec(bt, 0xe4)                            # counter 1 < period: nothing drawn
+        self.assertEqual((bt.rng.pos, bt.bcw(0xf8)), (0, 1))
+        SCR.shake_exec(bt, 0xe4)                            # period reached: Rand(4) (+1: x was 0)
+        self.assertEqual(bt.rng.pos, 1)
+        self.assertEqual((bt.bcw(0xe8), bt.bcw(0xf8), bt.bcw(0xe4)), (5 % 4 + 1, 0, 3))
+        SCR.shake_exec(bt, 0xe4)
+        SCR.shake_exec(bt, 0xe4)                            # bit1 set: negative offset
+        self.assertEqual((bt.rng.pos, bt.bcw(0xe8), bt.bcw(0xe4)), (2, -(6 % 4), 1))
+
+    def test_flash_repeats_then_ends(self):
+        from ffd.battle import action as AC, screen as SCR
+        bt = A.Battle(A.Rng([0]))
+        AC.start_area_flash(bt, -1, 1, 2)                  # the critical-hit flash shape
+        self.assertEqual([bt.bcw(o) for o in (0x6c, 0x70, 0x74, 0x78)], [-1, 1, 1, 2])
+        self.assertEqual(bt.screen_fx1 & 0x30, 0x30)
+        seen = []
+        for _ in range(8):
+            SCR.screen_effect_exec(bt, 0x50)
+            seen.append((bt.screen_fx1 & 0x30, bt.bcw(0x70), bt.bcw(0x78)))
+        self.assertEqual(seen[:6], [(0x30, 0, 2), (0x30, 1, 1), (0x30, 0, 1), (0x00, 1, 0),
+                                    (0x00, 1, 0), (0x00, 1, 0)])
+
+    def test_fade_loops_and_one_shot(self):
+        from ffd.battle import screen as SCR
+        bt = A.Battle(A.Rng([0]))
+        bt.set_bcw(0xa8, 0x3)                               # on + fading, one-shot
+        bt.set_bcw(0xbc, 1)
+        SCR.screen_effect_exec(bt, 0xa8)
+        self.assertEqual((bt.screen_fx2, bt.bcw(0xbc)), (3, 0))
+        SCR.screen_effect_exec(bt, 0xa8)
+        self.assertEqual(bt.screen_fx2, 2)                  # layer off
+        bt.set_bcw(0xa8, 0x7)                               # looping: bit3 toggles, reload
+        bt.set_bcw(0xc0, 4)
+        SCR.screen_effect_exec(bt, 0xa8)
+        self.assertEqual((bt.screen_fx2, bt.bcw(0xbc)), (0xf, 4))
+
+    def test_fixture_families(self):
+        with open(VECTORS) as fh:
+            cases = json.load(fh)['cases']
+        fam = {c['case'] for c in cases}
+        self.assertTrue({'shake', 'scrfx', 'bgexec'} <= fam)
+        for c in cases:
+            if c['case'] in ('shake', 'scrfx', 'bgexec'):
+                ok, probs = V.replay(c)
+                self.assertTrue(ok, (c['case'], probs))
+
+
+class TestFusion(unittest.TestCase):
+    """Fusion (battle_resolution.md §8.12): CheckInvokeFusion on synthetic tables, the
+    whole-action vectors of kind ``fusion`` (the fused cast frame by frame through the
+    ORIGINAL BattleScadule) and the retail table."""
+
+    def _setup(self, recs, learned=(), castable=(11,)):
+        from ffd.battle import action as AC
+        bt = A.Battle(A.Rng([0] * 16))
+        a = party(0)
+        a.member.b[0x30] = 0
+        for sp in castable:
+            a.member.b[0x2b4 + (sp >> 3)] |= 1 << (sp & 7)
+        for sp in learned:
+            a.member.b[0x5c + (sp >> 3)] |= 1 << (sp & 7)
+        bt.actors = {0: a}
+        bt.fusions = list(recs)
+        bt.fusion_count = len(recs)
+        return AC, bt, a
+
+    def test_roll_and_partner(self):
+        AC, bt, a = self._setup([(155, 255, 2, 10, 2, 11)])
+        self.assertEqual(AC.check_invoke_fusion(bt, a, 2, 10), 155)   # either order of the pair
+        self.assertEqual(bt.rng.pos, 1)
+        AC, bt, a = self._setup([(155, 255, 2, 11, 2, 10)])
+        self.assertEqual(AC.check_invoke_fusion(bt, a, 2, 10), 155)
+        AC, bt, a = self._setup([(155, 255, 2, 10, 2, 11)], castable=())
+        self.assertEqual(AC.check_invoke_fusion(bt, a, 2, 10), -1)    # partner not castable
+
+    def test_learned_and_chance(self):
+        AC, bt, a = self._setup([(155, 255, 2, 10, 2, 11)], learned=(155,))
+        self.assertEqual(AC.check_invoke_fusion(bt, a, 2, 10), -1)
+        self.assertEqual(bt.rng.pos, 0)                               # learned: no draw at all
+        AC, bt, a = self._setup([(155, 0, 2, 10, 2, 11)])
+        self.assertEqual(AC.check_invoke_fusion(bt, a, 2, 10), -1)    # Rand(256) < 0 never
+        self.assertEqual(bt.rng.pos, 1)
+
+    def test_vectors(self):
+        with open(FUSION_VECTORS) as fh:
+            data = json.load(fh)
+        self.assertEqual({v['kind'] for v in data['vectors']}, {'fusion'})
+        fired = [v for v in data['vectors'] if 0x153 in v['expect']['aux']['messages']]
+        self.assertGreater(len(fired), 10)
+        bad = [(i, V.replay_action(v)[1][:2]) for i, v in enumerate(data['vectors'])
+               if not V.replay_action(v)[0]]
+        self.assertEqual(bad, [])
+
+    @unittest.skipUnless(BOOT, 'retail boot_data.dat not found (set FFD_BOOT)')
+    def test_retail_table(self):
+        from ffd.battle.fusion import parse_fusions
+        with open(BOOT, 'rb') as fh:
+            recs = parse_fusions(fh.read())
+        self.assertEqual(len(recs), 50)
+        self.assertEqual((recs[0].magic, recs[0].chance), (0, 0))       # dummy
+        self.assertTrue(all(155 <= r.magic <= 203 for r in recs[1:]))
+        self.assertTrue(all({r.a_type, r.b_type} <= {1, 2} for r in recs))
+
+
+class TestVictory(unittest.TestCase):
+    """The end phases (battle_resolution.md §8.17): BattleScaduleWin's rewards and state
+    machine, Lose's Game Over rule, and the whole-action vectors of kind ``win``."""
+
+    def _bt(self, n=3):
+        from ffd.battle import victory as VI
+        bt = A.Battle(A.Rng([0] * 8))
+        bt.actors = {s: party(s) for s in range(n)}
+        bt.party_count = n
+        bt.native = frozenset(V.ACTION_NATIVE)
+        return VI, bt
+
+    def test_rewards(self):
+        VI, bt = self._bt(3)
+        bt.actors[2].status |= 0x80                                  # KO: no share, no bonus
+        bt.actors[0].member.set32(0x164, 50)                         # +50 % EXP
+        bt.actors[1].member.set32(0x160, 10)                         # +10 % gil
+        bt.actors[2].member.set32(0x160, 100)
+        bt.exp_total, bt.gil_total, bt.ap_total = 101, 200, 3
+        bt.gc_results = {'GameClass::IsMemberAddApEnable': [0, 1]}
+        bt.phase_step = 1
+        VI.battle_scadule_win(bt)
+        self.assertEqual((bt.exp_total, bt.gil_total, bt.ap_total), (75, 220, 3))   # (101+50)/2
+        self.assertEqual(bt.phase_step, 2)
+        self.assertIn(('GameClass::AddMoney', 220), bt.hooks)
+
+    def test_no_ap_taker_zeroes_ap_and_min_one_exp(self):
+        VI, bt = self._bt(2)
+        bt.exp_total, bt.gil_total, bt.ap_total = 1, 0, 9
+        bt.phase_step = 1
+        VI.battle_scadule_win(bt)
+        self.assertEqual((bt.exp_total, bt.ap_total), (1, 0))       # 1 // 2 → at least 1
+        VI, bt = self._bt(2)
+        bt.phase_step = 1                                             # nothing to give: fade, 300
+        VI.battle_scadule_win(bt)
+        self.assertEqual((bt.phase_step, bt.screen_fx2 & 0xf, bt.fx2_b8), (300, 3, 0xff))
+
+    def test_level_up_message_then_results(self):
+        VI, bt = self._bt(1)
+        bt.exp_total, bt.phase_step = 5, 2
+        bt.gc_results = {'GameClass::LevelUp': [1]}
+        for _ in range(4):
+            VI.battle_scadule_win(bt)
+        self.assertIn(('GameClass::AddExp', 0, 5), bt.hooks)
+        self.assertIn(('GameClass::GetSystemMessage', 0x103), bt.hooks)
+        self.assertEqual((bt.phase_step, bt.result_wait_timer), (200, 8))
+
+    def test_lose_game_over_unless_allowed(self):
+        from ffd.battle import victory as VI
+        for flags, mode in ((0, 1), (2, 0)):
+            bt = A.Battle(A.Rng([0]))
+            bt.encounter_flags = flags
+            for _ in range(3):
+                VI.battle_scadule_lose(bt)
+            self.assertEqual((bt.return_mode, bt.main_state), (mode, 4))
+
+    def test_vectors(self):
+        with open(WIN_VECTORS) as fh:
+            data = json.load(fh)
+        self.assertEqual({v['kind'] for v in data['vectors']}, {'win'})
+        calls = [c[0] for v in data['vectors'] for c in v['expect']['aux']['win']['gc_calls']]
+        for name in ('GameClass::AddExp', 'GameClass::AddAp', 'GameClass::AddMoney'):
+            self.assertIn(name, calls)
+        bad = [(i, V.replay_action(v)[1][:2]) for i, v in enumerate(data['vectors'])
+               if not V.replay_action(v)[0]]
+        self.assertEqual(bad, [])
 
 
 class TestOriginalNullDeref(unittest.TestCase):

@@ -272,6 +272,17 @@ class Btlact(ByteStruct):
     def set_ptr(self, off, x):
         self.b[off:off + 8] = (0 if x is None else x.party_slot + 1).to_bytes(8, 'little')
 
+    def set_slot_ptr(self, bt, off, slot: int):
+        """Store ``BC + slot·0x840 + 0x1a8`` for a target-list entry: an actor, or one of
+        the list's pseudo entries (−2 all party, −4 all monsters, −6 everyone, −1 none),
+        which the model keeps as the handle slot + 1 (≤ 0)."""
+        if 0 <= slot <= 12:
+            self.set_ptr(off, bt.actors.get(slot))
+        elif PSEUDO_MIN <= slot <= -1:
+            self.b[off:off + 8] = (slot + 1).to_bytes(8, 'little', signed=True)
+        else:
+            raise NotImplementedError(f'actor pointer to slot {slot}')
+
     def timer(self, k):
         return self.i32(0x1b0 + 4 * k)
 
@@ -512,13 +523,34 @@ BCX = {
     'script_display': (0x7db2, 1), 'dmg_wait_force': (0x6e7d, 1), 'hit_effect': (0x7db6, 1),
     'script_top': (0x81c0, 4), 'seq': (0x8130, 4), 'msg_unit': (0x7de4, 4), 'msg_timer': (0x7d70, 4),
     'play_action': (0x81c4, 4), 'target_mask': (0x7e98, 4), 'bsc_x81c8': (0x81c8, 4),
+    'auto_on': (0x6e35, 1),
 }
 #: BTLACT fields holding BTLACT pointers; the model image stores slot + 1 there
 #: (0 = null) and the oracle translates: +0x448..+0x467 the current action's chosen
 #: target per pass, +0x4a0..+0x4bf the queued command's, +0x618 the BSC action target.
 PTR_SLOT = (0x448, 0x450, 0x458, 0x460, 0x4a0, 0x4a8, 0x4b0, 0x4b8, 0x618)
+#: BattleClass screen-effect / shake words BC+0x50..+0x118 (three 0x2c-byte layers A +0x50,
+#: C +0x7c, B +0xa8; the shake blocks +0xe4 and +0x100).  Words that have a named ``Battle``
+#: attribute use it; the others live in ``Battle.bc_words`` (offset -> s32).
+BCW_ATTR = {0x50: 'screen_fx1', 0x54: 'fx1_54', 0x58: 'fx1_58', 0x5c: 'fx1_5c', 0x60: 'fx1_60',
+            0x64: 'fx1_64', 0x68: 'fx1_68',
+            0xa8: 'screen_fx2', 0xac: 'fx2_ac', 0xb0: 'fx2_b0', 0xb4: 'fx2_b4', 0xb8: 'fx2_b8',
+            0xbc: 'fx2_bc', 0xc0: 'fx2_c0',
+            0xe4: 'shake_e4', 0xe8: 'shake_e8', 0xec: 'shake_ec', 0xf0: 'shake_f0', 0xf4: 'shake_f4',
+            0xf8: 'shake_f8', 0xfc: 'shake_fc'}
+BCW_OFFS = tuple(range(0x50, 0x11c, 4))
+#: lowest pseudo slot a target-list entry can name (−6 everyone)
+PSEUDO_MIN = -6
 #: GameClass scalars carried the same way (name -> (offset, size)).
 GCX = {'cfg_active': (0x1a14c, 4), 'exp_rate': (0x169d4, 4), 'gil_rate': (0x169d8, 4), 'ap_rate': (0x169dc, 4)}
+
+
+#: TARGET_SAVE memory BC+0x89cc: slot k's list = words 13k..13k+12, its count = word 104+k
+#: (BC+0x8b6c + 4k).  Words below TSAVE_WORDS are stored in ``Battle.tsave``; slot 8's count
+#: and list tail (words 112..116, BC+0x8b8c..+0x8ba0) alias ``hooks_off``, ``hook0_done[13]``
+#: and six bytes after them (``Battle.tsave_pad``) — retail layout, see bsc_exec.tsave_get
+TSAVE_WORDS = 112
+TSAVE_COUNT = 104
 
 
 class OriginalNullDeref(RuntimeError):
@@ -545,8 +577,11 @@ def deref(x, where: str):
 
 def call(bt, name, fn, *args):
     """Run the model of ``name`` when the case executes it natively (``bt.native``),
-    otherwise record it as an out-of-scope hook (and return 0, like the oracle stub)."""
+    otherwise record it as an out-of-scope hook (and return 0, like the oracle stub).
+    ``bt.overrides`` (name -> fn, empty by default) lets a *sandbox* substitute a routine
+    — e.g. a stand-in AI — without touching the verified models; oracle runs never set it."""
     if name in bt.native:
+        fn = bt.overrides.get(name, fn)
         r = fn(*args)
         return 0 if r is None else r
     bt.hook(name)
@@ -635,6 +670,7 @@ class Battle:
         self.play_action = 0                                 # BC+0x81c4: play action of the next monster action
         self.target_mask = 0                                 # BC+0x7e98: mask of the last SetAtkTargetBuf
         self.menu_actor = None                               # BC+0x6e20: actor whose command menu is open
+        self.auto_on = 0                                     # BC+0x6e35: Auto-battle toggle (copied from the battle UI)
         self.commands = {}                                   # id -> Command (GameClass::GetCommandAbilityData)
         self.bsc_offsets = {}                                # script id -> bank-0 record offset in bsc.dat
         self.bsc_x81c8 = 0                                   # BC+0x81c8 (zeroed when a frame is pushed)
@@ -659,6 +695,12 @@ class Battle:
         self.msg_icon = 0                                    # BC+0x7d74: top-message icon
         self.cover_count = 0                                 # BC+0x7f78: CheckProtect coverers
         self.fusion_count = 0                                # GameClass+0x4ddf0: Fusion table size
+        self.fusions = []                                    # *(GC+0x4ddf8): (magic, rate, type_a, id_a, type_b, id_b)
+        self.bc_words = {}                                   # BC+0x50..+0x118 words without an attribute (BCW_ATTR)
+        self.bag_side = 0                                    # GC+0x21730 (Light 0 / Dark 1)
+        self.bag_magic = {}                                  # side -> 32 B shared learned-magic bits (GC+0x21494)
+        self.bag_abilities = {}                              # side -> 16 B shared learned-ability bits (GC+0x214f4)
+        self.magic_links = []                                # boot §10 (*(GC+0x4de68)): (spell, learned-if spell)
         self.bag = {}                                        # item id -> count (GameClass+0x25338 table)
         # escape / frame gate (ffd.battle.escape)
         self.escape_held = 0                                 # UI: Escape button pressed byte (BC+0x6e40 → +0xb0 → [3] +0x12)
@@ -675,6 +717,38 @@ class Battle:
         self.fx2_ac = self.fx2_b0 = self.fx2_b4 = 0          # BC+0xac/+0xb0/+0xb4: effect B parameters
         self.fx2_b8 = self.fx2_bc = self.fx2_c0 = 0          # BC+0xb8/+0xbc/+0xc0
         self.hooks = []
+        self.overrides = {}                                  # sandbox-only routine substitutes (see call)
+        # victory (ffd.battle.victory — BattleScaduleWin)
+        self.result_x3c = [0, 0, 0]                          # BC+0x3c..+0x3e (u8): result-window bytes
+        self.encounter_flags = 0                             # BC+0x7dd4 (ScriptEncount: bit1 defeat allowed, bit2 keep BGM, bit3)
+        self.return_mode = 0                                 # BC+0x8bb0: GameClass::ModeChange after the battle (1 = Game Over)
+        self.win_learned = []                                # GameClass+0x17654 / +0x1806c kind / +0x1766c id
+        self.gc_results = {}                                 # stubbed GameClass answers, in call order
+        self.gc_pos = {}                                     #   (LevelUp / AddAp / IsMemberAddApEnable)
+        # battle-script state (ffd.battle.bsc_exec)
+        self.bsc_vars = {}                                   # BC+0x87cc + 4k: battle variables
+        self.bsc_flags = {}                                  # BC+0x874c + k: battle flag bytes
+        self.bsc_x6e7b = 0                                   # BC+0x6e7b (u8): control flag 0x8001
+        self.bsc_other100 = 0                                # BC+0x8bc4 (other value 100)
+        self.party_joins = 0                                 # BC+0x7dfc (other value 0x68)
+        self.roster = {}                                     # chara -> Member: GameClass+0x1a180 + chara·0x4c4
+        self.game_mode = 0                                   # GameClass+8 (SetBtlPlayerParam row placement)
+        self.obj_pool = None                                 # free MtxObjCtrls in GetObjManager()'s pool (None = plenty)
+        # TARGET_SAVE / TARGET_LOAD memory, flat: BC+0x89cc + 4i (i < TSAVE_WORDS).  Slot k's
+        # list is words 13k.., its count word 104+k (BC+0x8b6c) — slot 8's list overlaps the
+        # counts (retail layout, reproduced as is)
+        self.tsave = [0] * TSAVE_WORDS
+        self.tsave_pad = bytearray(6)                        # BC+0x8b9a..+0x8b9f (unnamed)
+        self.saved_targets = []                              # BC+0x6d78 count / +0x6d80: TARGET 0xfe source
+        self.evp_on = self.evp_a = self.evp_b = self.evp_c = 0   # BC+0x81a8 u8, +0x81ac, +0x81b0, +0x81b4 (EVENT_PARAM)
+        self.shake_e4 = self.shake_e8 = self.shake_ec = self.shake_f0 = 0   # BC+0xe4..+0xfc (SHAKE)
+        self.shake_f4 = self.shake_f8 = self.shake_fc = 0
+        self.fx1_54 = self.fx1_58 = self.fx1_5c = 0          # BC+0x54..+0x68: screen effect A parameters
+        self.fx1_60 = self.fx1_64 = self.fx1_68 = 0
+        self.color_table = None                              # GameClass::_color_tbl (read from the .so)
+        self.color_missing = False
+        self.bg_effects = {}                                 # BC+0x28 + 8·slot: running BG effects (presentation)
+        self.ui_auto = None                                  # battle UI Auto toggle (BSC F3); None = no UI
 
     @property
     def break_limit(self):
@@ -688,6 +762,69 @@ class Battle:
         from .commands import Command
         return self.commands.get(cid) or Command()
 
+    @property
+    def cur_targets(self):
+        """The resolved list BC+0x7e9c count / +0x7ea0.  ``cur_stale`` = non-null entries
+        remain past the count (only TARGET_LOAD shrinks the count without clearing the
+        list; every other writer rebuilds it, so assigning resets the flag)."""
+        return self._cur_targets
+
+    @cur_targets.setter
+    def cur_targets(self, v):
+        self._cur_targets = v
+        self.cur_stale = False
+
+    def bcw(self, off: int) -> int:
+        """BattleClass word at ``off`` (screen layers / shakes, BC+0x50..+0x118)."""
+        name = BCW_ATTR.get(off)
+        v = getattr(self, name) if name else self.bc_words.get(off, 0)
+        v &= 0xFFFFFFFF
+        return v - (1 << 32) if v & 0x80000000 else v
+
+    def set_bcw(self, off: int, v: int) -> None:
+        v &= 0xFFFFFFFF
+        v = v - (1 << 32) if v & 0x80000000 else v
+        name = BCW_ATTR.get(off)
+        if name:
+            setattr(self, name, v)
+        else:
+            self.bc_words[off] = v
+
+    def mgc(self, mid: int):
+        """GameClass::GetMgcData (a zero record for ids the battle does not define)."""
+        return self.magic.get(mid) or Magic()
+
+    def member_of(self, chara: int):                        # GameState-compatible name
+        return self.member_record(chara)
+
+    def member_record(self, chara: int):
+        """MEMBER_STATUS of ``chara`` (``GameClass+0x1a180 + chara·0x4c4``): the roster entry,
+        else the member of a party actor with that id, else a zero record (kept, so later
+        reads see the same object)."""
+        if not getattr(self, '_roster_linked', False):      # every actor's own record, by the id
+            explicit = set(self.roster)                       # it had before any join (as the
+            for x in self.actors.values():                    # harness lays GameClass out: actors
+                if x is not None and x.member is not None and x.member_id not in explicit:
+                    self.roster[x.member_id] = x.member       # in order, the roster over them)
+            self._roster_linked = True
+        m = self.roster.get(chara)
+        if m is None:
+            f = getattr(self, 'member_factory', None)      # a host (sandbox) may build it
+            m = self.roster[chara] = (f(chara) if f is not None else None) or Member()
+        return m
+
+    #: GetEnemyData indexes its table unchecked; ids below this read a (zero) record when the
+    #: model has none, ids outside it are not modelled (the original reads other memory)
+    MONSTER_IDS = 512
+
+    def enemy_data(self, mid: int, where: str = 'GetEnemyData'):
+        m = self.monsters.get(mid)
+        if m is None:
+            if not 0 <= mid < self.MONSTER_IDS:
+                raise NotImplementedError(f'{where}: GetEnemyData({mid}) outside the monster table')
+            m = Monster()
+        return m
+
     def item(self, iid):
         if not 0 <= iid < 0x280:
             return None
@@ -695,6 +832,19 @@ class Battle:
 
     def rand(self, n):
         return self.rng.rand(n)
+
+    def color(self, i):
+        """``GameClass::_color_tbl[i]`` (FADE / PAL ops) — the table ships in the user's
+        ``libjniproxy.so`` (:func:`ffd.battle.bsc_exec.load_color_table`, loaded on first
+        use).  Without the .so the colour reads as 0 and ``color_missing`` is set: only the
+        flash colour words BC+0x54/+0x58 are then wrong (compared by ``ai`` vectors only)."""
+        if self.color_table is None:
+            from .bsc_exec import load_color_table
+            self.color_table = load_color_table() or ()
+        if not self.color_table:
+            self.color_missing = True
+            return 0
+        return self.color_table[i] if 0 <= i < len(self.color_table) else 0
 
     def hook(self, name, *args):
         self.hooks.append((name,) + args)

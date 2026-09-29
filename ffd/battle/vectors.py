@@ -21,6 +21,7 @@ from . import script_attack as SA
 from . import scheduler as SC
 from . import death as DE
 from . import auto as AU
+from . import screen as SCR
 from .cint import s32
 
 
@@ -55,6 +56,21 @@ def changed(before, after) -> list:
     return out
 
 
+def _hook_diff(got, want) -> str:
+    i = next((k for k, (a, b) in enumerate(zip(got, want)) if a != b), min(len(got), len(want)))
+    return (f'hooks differ at {i} of {len(got)}/{len(want)}: got {got[max(0, i - 2):i + 5]} '
+            f'want {want[max(0, i - 2):i + 5]}')
+
+
+def _run_diff(got, want, limit=8) -> str:
+    """``off: got/want`` byte pairs of two change-run lists (for problem messages)."""
+    def flat(rs):
+        return {o + i: b for o, h in rs for i, b in enumerate(bytes.fromhex(h))}
+    g, w = flat(got), flat(want)
+    offs = sorted(o for o in set(g) | set(w) if g.get(o) != w.get(o))
+    return ' '.join(f'{o:#x}:{g.get(o, "-")}/{w.get(o, "-")}' for o in offs[:limit]) + (' …' if len(offs) > limit else '')
+
+
 def unruns(rs, size) -> bytearray:
     b = bytearray(size)
     for off, hx in rs:
@@ -83,6 +99,7 @@ def encode_state(bt: A.Battle, actors: dict) -> dict:
         **({'monsters': {str(i): runs(m.b) for i, m in bt.monsters.items()}} if bt.monsters else {}),
         **({'commands': {str(i): runs(c.b) for i, c in bt.commands.items()}} if bt.commands else {}),
         **({'bcx': _bcx(bt, nonzero=True)} if _bcx(bt, nonzero=True) else {}),
+        **({'bcw': _bcw(bt, nonzero=True)} if _bcw(bt, nonzero=True) else {}),
         **({'party_count': bt.party_count} if bt.party_count else {}),
         **({'queues': _queues(bt)} if not _queues_default(bt) else {}),
         **({'alt_targets': [_slot(x) for x in bt.alt_targets]} if bt.alt_targets else {}),
@@ -112,6 +129,12 @@ def _extra(bt, actors):
 
 _BCX_ALL = {**A.BCX, **A.GCX}
 _BCX_IN = [k for k in _BCX_ALL if k not in ('field_element', 'field_element_turns', 'atb_base')]  # 'field'/'atb_base' keys
+
+
+def _bcw(bt, nonzero=False):
+    """The screen-layer / shake words BC+0x50..+0x118 (``A.BCW_OFFS``), keyed by hex offset."""
+    d = {f'{off:#x}': bt.bcw(off) & 0xFFFFFFFF for off in A.BCW_OFFS}
+    return {k: v for k, v in d.items() if v} if nonzero else d
 
 
 def _bcx(bt, nonzero=False):
@@ -166,6 +189,8 @@ def decode_state(d: dict):
         bt.commands = {int(k): Command(unruns(v, COMMAND_SIZE)) for k, v in d['commands'].items()}
     for k, v in d.get('bcx', {}).items():
         setattr(bt, k, s32(v) if _BCX_ALL[k][1] == 4 else v)
+    for k, v in d.get('bcw', {}).items():
+        bt.set_bcw(int(k, 16), v)
     bt.party_count = d.get('party_count', 0)
     bt.alt_targets = [actors[s] if s is not None else None for s in d.get('alt_targets', [])]
     bt.cur_targets = [actors[s] if s is not None else None for s in d.get('cur_targets', [])]
@@ -206,11 +231,12 @@ def result_state(bt, actors, ret, before):
     return {'ret': s32(ret), 'rand_used': bt.rng.pos,
             'bc': [bt.flags_7df0 & 0xFFFFFFFF, bt.field_magic & 0xFFFFFFFF, bt.wait_count & 0xFFFFFFFF],
             'hooks': [h[0] for h in bt.hooks], 'actors': out,
-            'cur_targets': [_slot(x) for x in bt.cur_targets],
+            'cur_targets': [_slot(x) for x in bt.cur_targets] + (['stale'] if bt.cur_stale else []),
             'targets': [_slot(x) for x in bt.targets],
             'hit_by': {str(s): _slot(a.hit_by) for s, a in actors.items()},
             'loot': [s32(bt.stolen_gil), s32(bt.stolen_item)],
             'bcx': _changed_dict(_bcx_of_state(before), _bcx(bt)),
+            'bcw': _changed_dict(_bcw(decode_state(before)[0]), _bcw(bt)),
             'extra': _changed_dict(_extra(*decode_state(before)), _extra(bt, actors)),
             'queues': _queues(bt) if _queues(bt) != _queues_of_state(before) else None}
 
@@ -311,6 +337,10 @@ MODEL_CALLS = {
     'autoplayer': ('BattleClass::CheckPlayerAutoCommand', lambda b, ac, m: AU.check_player_auto_command(b, _t(ac, m))),
     'autoenemy': ('BattleClass::CheckEnemyAutoAction', lambda b, ac, m: AU.check_enemy_auto_action(b, _t(ac, m))),
     'setcmd': ('BattleClass::SetCommand', lambda b, ac, m: AU.set_command(b, _t(ac, m), m['cmd']) or 0),
+    'automode': ('BattleClass::SetAutoModeCommand', lambda b, ac, m: _automode(b, ac, m)),
+    'shake': ('BattleClass::ShakeExec', lambda b, ac, m: SCR.shake_exec(b, m['base']) or 0),
+    'scrfx': ('BattleClass::ScreenEffectExec', lambda b, ac, m: SCR.screen_effect_exec(b, m['base']) or 0),
+    'bgexec': ('BattleClass::BtlBgExec', lambda b, ac, m: SCR.btl_bg_exec(b) or 0),
     'tgtbuf': ('BattleClass::SetAtkTargetBuf', lambda b, ac, m: AU.set_atk_target_buf(
         b, m['mode'], ac[m.get('att', m['a'])], ac.get(m['chosen']) if m['chosen'] is not None else None,
         m['mask']) or 0),
@@ -356,6 +386,12 @@ def _startscript(b, ac, m):
     return pc if ok else -1
 
 
+def _automode(b, ac, m):
+    b.bag = {int(k): v for k, v in m.get('bag', {}).items()}
+    AU.set_auto_mode_command(b, _t(ac, m))
+    return 0
+
+
 def _tgtlist(b, ac, m):
     lst = AU.create_target_id_list(b, m['kind'], m['flags'], ac.get(m['who']) if m['who'] is not None else None)
     v = lst[m['idx']] if m['idx'] < len(lst) else -99
@@ -379,12 +415,12 @@ def replay(vec: dict):
         probs.append(f"battleclass {got['bc']} != {exp['bc']}")
     if got['hooks'] != exp['hooks']:
         probs.append(f"hooks {got['hooks']} != {exp['hooks']}")
-    for k in ('cur_targets', 'targets', 'hit_by', 'loot', 'bcx', 'queues', 'extra'):  # newer vectors only
+    for k in ('cur_targets', 'targets', 'hit_by', 'loot', 'bcx', 'bcw', 'queues', 'extra'):  # newer vectors only
         if k in exp and got[k] != exp[k]:
             probs.append(f'{k} {got[k]} != {exp[k]}')
     for s, v in exp['actors'].items():
         if got['actors'][s]['b'] != v['b']:
-            probs.append(f'actor {s} bytes differ')
+            probs.append(f'actor {s} bytes differ: {_run_diff(got["actors"][s]["b"], v["b"])}')
         if v['member'] is not None and got['actors'][s]['member'] != v['member']:
             probs.append(f'actor {s} member differs')
     return (not probs), probs
@@ -547,7 +583,8 @@ def replay_game(vec: dict):
 #: BattleClass routines the whole-action cases run natively (demangled names; the
 #: oracle adds the base resolution routines of ``battle_oracle.NATIVE``).
 ACTION_NATIVE = (
-    'BattleScadule', 'DamageActionExec', 'ReflectionDamage', 'ReflectionDamageOne',
+    'ShakeExec', 'BtlBgExec', 'BattleScaduleWin', 'BattleScaduleLose', 'BattleScaduleEnd',
+    'BattleScaduelTelepo', 'BattleScadule', 'DamageActionExec', 'ReflectionDamage', 'ReflectionDamageOne',
     'ChrActionExec', 'BattleScriptExec', 'BattleScaduleMain', 'CheckChrStatusInterval',
     'CheckCounter', 'CheckBattleEnd',
     'ChrActionStart', 'ChrActionAttack', 'ChrActionMagic', 'ChrActionMagicUse',
@@ -576,6 +613,15 @@ ACTION_NATIVE = (
     'SetNormalMagicAttack', 'SetMagicDamage', 'BSC_SetAttackStatus', 'BSC_ClearAttackStatus',
     'SetTargetNormalPhysicAttack', 'SetTargetNormalMagicAttack', 'SetActionMagicAttack',
     'CheckMagicStatusInterval',
+    'SetBtlPlayerParam', 'SetMemberStatus',                 # BSC JOIN_PARTY
+    'CalcBattleFieldParam',                                 # songs / dances (the side tables)
+    'IsAbilityUse', 'GameClass::LearnMagic', 'GameClass::IsMagicLearn',  # Fusion
+    'GameClass::IsUseMagic', 'GameClass::GetFusionData', 'GameClass::IsAbilityLearn',
+    # battle scripts (bsc_exec): the BattleClass side of the ops
+    'BSC_GetFlag', 'BSC_SetFlag', 'BSC_GetValue', 'BSC_SetValue', 'BSC_GetParamValue',
+    'BSC_SetParamValue', 'BSC_GetStatus', 'BSC_SetStatus', 'BSC_SearchCharacter',
+    'BSC_GetOtherValue', 'BSC_SetOtherValue', 'BSC_GetItemParam', 'BSC_SetItemParam',
+    'BSC_SetEventStartParam',
 )
 
 #: BattleClass scalars only the whole-action vectors carry (name -> (offset, size)).
@@ -585,7 +631,20 @@ BCX2 = {'msg_on': (0x7c6c, 1), 'msg_icon': (0x7d74, 4), 'cover_count': (0x7f78, 
         'bottom_msg': (0x7d78, 1), 'bottom_msg2': (0x7d79, 1), 'result_wait': (0x38, 1),
         'result_wait_mode': (0x3f, 1), 'result_wait_timer': (0x40, 4), 'screen_fx1': (0x50, 4),
         'screen_fx2': (0xa8, 4), 'fx2_ac': (0xac, 4), 'fx2_b0': (0xb0, 4), 'fx2_b4': (0xb4, 4),
-        'fx2_b8': (0xb8, 4), 'fx2_bc': (0xbc, 4), 'fx2_c0': (0xc0, 4)}
+        'fx2_b8': (0xb8, 4), 'fx2_bc': (0xbc, 4), 'fx2_c0': (0xc0, 4),
+}
+#: BattleClass scalars the battle-script ops write, carried in ``aux['bsc']['bcx']`` (only by
+#: vectors that have ``aux['bsc']`` — kind ``ai``)
+BSC_BCX = {'bsc_x6e7b': (0x6e7b, 1), 'bsc_other100': (0x8bc4, 4), 'party_joins': (0x7dfc, 4),
+           'fx1_54': (0x54, 4), 'fx1_58': (0x58, 4), 'fx1_5c': (0x5c, 4), 'fx1_60': (0x60, 4),
+           'fx1_64': (0x64, 4), 'fx1_68': (0x68, 4),
+           'evp_on': (0x81a8, 1), 'evp_a': (0x81ac, 4), 'evp_b': (0x81b0, 4), 'evp_c': (0x81b4, 4),
+           'shake_e4': (0xe4, 4), 'shake_e8': (0xe8, 4), 'shake_ec': (0xec, 4), 'shake_f0': (0xf0, 4),
+           'shake_f4': (0xf4, 4), 'shake_f8': (0xf8, 4), 'shake_fc': (0xfc, 4),
+           'exp_total': (0x7e04, 4), 'gil_total': (0x7e08, 4), 'ap_total': (0x7e0c, 4),
+           'stolen_gil': (0x7e10, 4), 'stolen_item': (0x7e14, 4)}
+#: battle-script arrays carried in ``aux['bsc']`` (sizes the oracle installs / reads back)
+BSC_VARS, BSC_FLAGS = 128, 128        # BC+0x87cc s32[128] (ends where TARGET_SAVE starts), BC+0x874c u8[128]
 
 
 def encode_aux(bt, actors) -> dict:
@@ -601,9 +660,51 @@ def encode_aux(bt, actors) -> dict:
         'alt': [_slot(x) for x in bt.alt_targets],
         'bcx2': {k: getattr(bt, k) for k in BCX2},
         'fusion_count': bt.fusion_count,
+        **({'fusion': {'recs': [list(x) for x in bt.fusions], 'bag_side': bt.bag_side,
+                       'bag_magic': {str(k): bytes(v).hex() for k, v in sorted(bt.bag_magic.items())},
+                       'bag_abilities': {str(k): bytes(v).hex() for k, v in sorted(bt.bag_abilities.items())},
+                       'links': [list(x) for x in bt.magic_links]}}
+           if (bt.fusions or bt.bag_magic or bt.bag_abilities or bt.magic_links) else {}),
         'present_actors': sorted(int(s) for s in actors),
         'escape_held': bt.escape_held,
+        **({'win': encode_win(bt)} if (bt.phase in (3, 4, 6, 7) or bt.win_learned or bt.gc_results) else {}),
     }
+
+
+#: GameClass calls of the victory phase compared with their arguments (aux ``win.gc_calls``)
+WIN_CALLS = ('GameClass::AddMoney', 'GameClass::AddExp', 'GameClass::LevelUp', 'GameClass::AddAp',
+             'GameClass::IsMemberAddApEnable', 'GameClass::GetJobData', 'GameClass::GetPassiveAbilityData')
+
+
+def encode_win(bt) -> dict:
+    """The victory-phase inputs (``ffd.battle.victory``): BC+0x3c..+0x3e, BC+0x7dd4, battle var 0, the GameClass learned list and the stubbed answers."""
+    return {'x3c': list(bt.result_x3c), 'encounter_flags': bt.encounter_flags, 'return_mode': bt.return_mode,
+            'var0': bt.bsc_vars.get(0, 0), 'learned': [list(x) for x in bt.win_learned],
+            'gc_results': {k: list(v) for k, v in sorted(bt.gc_results.items())}}
+
+
+def _win_result(bt) -> dict:
+    return {'x3c': list(bt.result_x3c), 'return_mode': s32(bt.return_mode),
+            'var0': s32(bt.bsc_vars.get(0, 0)),
+            'gc_calls': [list(h) for h in bt.hooks if h[0] in WIN_CALLS]}
+
+
+def encode_bsc(bt, inputs: bool = False) -> dict:
+    """The battle-script state (kind ``ai`` vectors): battle vars / flags, TARGET_SAVE
+    slots, the TARGET 0xFE source list and the :data:`BSC_BCX` scalars."""
+    d = {'bcx': {k: getattr(bt, k) & (0xff if size == 1 else 0xFFFFFFFF) for k, (_o, size) in BSC_BCX.items()},
+         'vars': {str(k): v for k, v in sorted(bt.bsc_vars.items()) if v},
+         'flags': {str(k): v for k, v in sorted(bt.bsc_flags.items()) if v},
+         'tsave': {str(i): v for i, v in enumerate(bt.tsave) if v},
+         'tpad': bytes(bt.tsave_pad).hex(),
+         **({'ui_auto': bt.ui_auto} if bt.ui_auto is not None else {}),
+         'saved': [_slot(x) for x in bt.saved_targets]}
+    if inputs:                          # state only: the join roster and GameClass+8
+        d['game_mode'] = bt.game_mode
+        d['obj_pool'] = bt.obj_pool
+        d['roster'] = {str(k): runs(m.b) for k, m in sorted(bt.roster.items())
+                       if not any(x.member is m for x in bt.actors.values())}
+    return d
 
 
 def apply_aux(bt, actors, aux: dict) -> None:
@@ -621,7 +722,40 @@ def apply_aux(bt, actors, aux: dict) -> None:
     for k, v in aux['bcx2'].items():
         setattr(bt, k, v)
     bt.fusion_count = aux['fusion_count']
+    f = aux.get('fusion')
+    if f:
+        bt.fusions = [tuple(x) for x in f['recs']]
+        bt.bag_side = f['bag_side']
+        bt.bag_magic = {int(k): bytes.fromhex(v) for k, v in f['bag_magic'].items()}
+        bt.bag_abilities = {int(k): bytes.fromhex(v) for k, v in f.get('bag_abilities', {}).items()}
+        bt.magic_links = [tuple(x) for x in f['links']]
     bt.escape_held = aux.get('escape_held', 0)
+    w = aux.get('win')
+    if w:
+        bt.result_x3c = list(w['x3c'])
+        bt.encounter_flags = w['encounter_flags']
+        bt.return_mode = s32(w.get('return_mode', 0))
+        if w['var0']:
+            bt.bsc_vars[0] = s32(w['var0'])
+        bt.win_learned = [tuple(x) for x in w['learned']]
+        bt.gc_results = {k: list(v) for k, v in w['gc_results'].items()}
+        bt.gc_pos = {}
+    b = aux.get('bsc')
+    if b:
+        bt.bsc_vars = {int(k): v for k, v in b['vars'].items()}
+        bt.bsc_flags = {int(k): v for k, v in b['flags'].items()}
+        bt.tsave = [0] * A.TSAVE_WORDS
+        for i, v in b['tsave'].items():
+            bt.tsave[int(i)] = s32(v)
+        bt.tsave_pad = bytearray.fromhex(b.get('tpad', '00' * 6))
+        bt.ui_auto = b.get('ui_auto')
+        bt.game_mode = b.get('game_mode', 0)
+        bt.obj_pool = b.get('obj_pool')
+        bt.roster = {int(k): A.Member(bytes(unruns(v, A.MEMBER_SIZE))) for k, v in b.get('roster', {}).items()}
+        bt.saved_targets = [actors[s] if s is not None else None for s in b['saved']]
+        for k, v in b.get('bcx', {}).items():
+            size = BSC_BCX[k][1]
+            setattr(bt, k, v if size == 1 else s32(v))
 
 
 def action_result(bt, actors, before) -> dict:
@@ -633,10 +767,13 @@ def action_result(bt, actors, before) -> dict:
         'obj_pos': {str(s): [float(v) for v in a.obj_pos] for s, a in actors.items() if a.obj_pos is not None},
         'alt': [_slot(x) for x in bt.alt_targets[:13]],
         'bcx2': {k: getattr(bt, k) & (0xff if BCX2[k][1] == 1 else 0xFFFFFFFF) for k in BCX2},
+        'side': [[s32(v) for v in row] for row in bt.side_mod] + [[s32(v) for v in row] for row in bt.side_mod2],
         'moves_used': bt.move_pos,
         'item_calls': [list(h[1:]) for h in bt.hooks if h[0] == 'GameClass::AddItem'],
         'messages': [h[1] for h in bt.hooks if h[0] == 'GameClass::GetSystemMessage' and len(h) > 1],
         'escape_held': bt.escape_held & 0xff,
+        'bsc': encode_bsc(bt),
+        'win': _win_result(bt),
     }
     return out
 
@@ -649,6 +786,10 @@ def run_action_model(bt, n_frames: int, driver: str = 'scadule', inputs=()) -> N
     if driver == 'init':
         ES.init_btl_status(bt)
         return
+    if driver == 'frames':
+        for _ in inputs:
+            SC.battle_scadule(bt)
+        return
     if driver == 'escape':
         for held in inputs:
             bt.escape_held = held
@@ -658,11 +799,27 @@ def run_action_model(bt, n_frames: int, driver: str = 'scadule', inputs=()) -> N
         SC.battle_scadule(bt)
 
 
+def _diff_into(probs, name, g, v):
+    """Append ``name got != want`` lines, naming the differing entries of nested dicts."""
+    if g == v:
+        return
+    if isinstance(v, dict) and isinstance(g, dict):
+        for kk in sorted(set(v) | set(g), key=str):
+            _diff_into(probs, f'{name}.{kk}', g.get(kk), v.get(kk))
+    else:
+        probs.append(f'{name} {g} != {v}')
+
+
 def replay_action(vec: dict):
     """Replay one whole-action vector on the model; return (ok, problems)."""
     bt, actors = decode_state(vec['state'])
     apply_aux(bt, actors, vec['state']['aux'])
     bt.native = frozenset(ACTION_NATIVE)
+    if vec.get('needs_so_tables'):
+        from .bsc_exec import load_color_table
+        bt.color_table = load_color_table()
+        if bt.color_table is None:
+            return None, ['needs GameClass::_color_tbl from libjniproxy.so (FFD_LIBJNIPROXY)']
     exp = vec['expect']
     probs = []
     try:
@@ -670,15 +827,19 @@ def replay_action(vec: dict):
     except NotImplementedError as e:          # a path the model does not cover (vector marks it)
         return False, [f'not modelled: {e}']
     got = action_result(bt, actors, vec['state'])
-    for k in ('rand_used', 'hooks', 'bc', 'cur_targets', 'targets', 'hit_by', 'loot', 'bcx', 'queues', 'extra'):
+    if got['hooks'] != exp['hooks']:
+        probs.append(_hook_diff(got['hooks'], exp['hooks']))
+    for k in ('rand_used', 'bc', 'cur_targets', 'targets', 'hit_by', 'loot', 'bcx', 'queues', 'extra'):
         if got[k] != exp[k]:
             probs.append(f'{k} {got[k]} != {exp[k]}')
+    if 'bcw' in exp and got['bcw'] != exp['bcw']:
+        probs.append(f"bcw {got['bcw']} != {exp['bcw']}")
     for s, v in exp['actors'].items():
         if got['actors'][s]['b'] != v['b']:
-            probs.append(f'actor {s} bytes differ')
+            probs.append(f'actor {s} bytes differ: {_run_diff(got["actors"][s]["b"], v["b"])}')
         if got['actors'][s]['member'] != v['member']:
-            probs.append(f'member {s} differs')
+            probs.append(f'member {s} differs: '
+                         + (_run_diff(got['actors'][s]['member'] or [], v['member'] or [])))
     for k, v in exp['aux'].items():
-        if got['aux'][k] != v:
-            probs.append(f'aux {k} {got["aux"][k]} != {v}')
+        _diff_into(probs, f'aux {k}', got['aux'].get(k), v)
     return not probs, probs

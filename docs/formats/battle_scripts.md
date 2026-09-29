@@ -154,8 +154,12 @@ none preset), 1 all party, 2 random party member, 3 all KO'd party, 4 one enemy,
 5 all enemies, 6 random enemy, 7 all KO'd enemies, 8 everyone, 9 the preset
 actor, 10 random anyone, 11 own side except self, 12 random own side except
 self; special: `0xFA` **last attacker** (`BTLACT+0x4f0`), `0xFB` preset list,
-`0xFC`/`0xFF` self, `0xFD` previous target (`+0x618`), `0xFE` copy the current
-action's target list.
+`0xFC`/`0xFF` self, `0xFD` previous target (`+0x618`), `0xFE` the **saved list**
+BC+0x6d78 count / +0x6d80 becomes both the target and the resolved list, alternates
+cleared, the frame's mode/slot (+0x24/+0x28) untouched (ARM, 2026-09-29; the only native
+writer of +0x6d78 is `BattleSceneInit` (= 0) and no retail script uses 0xFE, so in practice
+it empties the lists). 0xFA/0xFD with a NULL pointer crash the original. With the selected
+slot > 12 `BSC_SetTarget` does nothing and returns 0.
 
 **Value banks** (`BSC_GetValue`/`SetValue` c:101706/101785):
 
@@ -240,14 +244,14 @@ Semantics confidence in the last column.
 | 1E | SET_ROLE | u8 which, u8 kind, u8 ind, s16 id | frame attacker (0) / target (≠0) = search() | HIGH |
 | 32 | SHAKE | u8 ×3 | screen shake | MEDIUM |
 | 33 | SHAKE_STOP | — | | MEDIUM |
-| 34 | LOAD_BG | u8 bg, u8 variant | load `btlbg{bg}_{variant}.dat` | HIGH |
+| 34 | LOAD_BG | u8 bg, u8 variant | load `btlbg{bg}_{variant}.dat` (`__vsprintf_chk` → `ReadResourceImageForICP`); **resets the battlefield element** BC+0x154/+0x158/+0x15c | HIGH (ARM `ai`) |
 | 35 | ENEMY_MODEL | s16 model, u8 variant, u8 flag | enemy transform (`SetBtlEnemyModel` + action 0x15), yields when applied | HIGH |
-| 36 | BG_EFFECT | u8 mode, u8 slot, u8 kind, s16, u8 | start / stop BG effect | MEDIUM |
+| 36 | BG_EFFECT | u8 mode, u8 slot, u8 kind, s16, u8 | mode 0: `SetBtlBgEffect(slot, kindtab[kind], s16, u8)`; else stop and recycle the `MtxEfcCtrl` at BC+0x28+8·slot (nothing when empty) | MEDIUM (ARM `ai` for mode 0 / empty slot) |
 | 37 | STATUS_BITS | u8 field, s32 mask, u8 mode | field `|= mask` (0) / `&= ~mask` (1) | HIGH |
 | 38 | PLAYER_MODEL | s16 model, u8, u8 | player model override | MEDIUM |
 | 3C | PLAY_ACTION_1D | — | `SetStartAction(0x1d)`, yield | MEDIUM |
-| 3D | JOIN_PARTY | u8 chara | mid-battle join into the first free party slot | HIGH |
-| 47 / 48 | TARGET_SAVE / LOAD | u8 slot | 9 saved target lists | HIGH |
+| 3D | JOIN_PARTY | u8 chara | mid-battle join into the first absent slot of the active party (none if that character is already present): `SetBtlPlayerParam` on the live actor, BC+0x7dfc += 1, placed and walked in (`battle_resolution.md` §8.11) | HIGH (ARM `ai`) |
+| 47 / 48 | TARGET_SAVE / LOAD | u8 slot | 9 saved lists: slot k = BC+0x89cc+0x34·k (slots as ints, −1 = NULL), count BC+0x8b6c+4·k; slot ≥ 9 ignored. LOAD stores the count and rewrites only that many resolved entries (**no clear** — older entries survive past the count). **Slot 8 aliases** `hooks_off`/`hook0_done` (its count word is BC+0x8b8c); retail uses slots 0–5 | HIGH (ARM `ai`) |
 | 50 | MOVE | u8 mode, s16 x, s16 y, u8 speed | relative / base / action / absolute move | MEDIUM |
 | 51 | NOP3 | u8 ×3 | nothing | HIGH |
 | 52 | MOVE_WAIT | — | bit 0x004, yield | HIGH |
@@ -266,13 +270,24 @@ Semantics confidence in the last column.
 | F0 | BATTLE_END | — | phase 6 (`BattleScaduleEnd`: fade, EndBattle); return | HIGH |
 | F1 | SCENE_4 | — | EndBattle immediately; return | MEDIUM |
 | F2 | BATTLE_PHASE_5 | — | phase 5; return | MEDIUM |
-| F3 / F7 | — | — | **F3 = Auto-battle off** (clears the Auto toggle byte of the battle UI, `*(*(*(BC+0x6e40)+0xb0)+8)+0x12`, which `BattleMain` copies into BC+0x6e35 every frame — retail: one debug monster) / F7 = BC+0x7db2 = 1 (cleared by DamageActionExec) | F3 MEDIUM-HIGH, F7 LOW |
+| F3 / F7 | — | — | **F3 = Auto-battle off** (ARM `ai`: exactly this byte, via a synthetic UI chain) (clears the Auto toggle byte of the battle UI, `*(*(*(BC+0x6e40)+0xb0)+8)+0x12`, which `BattleMain` copies into BC+0x6e35 every frame — retail: one debug monster) / F7 = BC+0x7db2 = 1 (cleared by DamageActionExec) | F3 MEDIUM-HIGH, F7 LOW |
 | F5 | DAMAGE_PHASE | — | request the commit step: resolved list rebuilt from the target list, BC+0x7db1 = BC+0x6e7d, BC+0x7db0 = 1 → DamageActionExec next frame; yield (was RESTORE_TARGETS) | HIGH |
 | F6 | APPLY | — | request the apply step: BC+0x7db4 = 1 unless BC+0x6e7c → ReflectionDamage next frame (deaths happen here); yield | HIGH |
 | FA / FB / FC | EVENT_START_ON / _REVIVE / _OFF | u8 selector | `+0xc0` bit 24 on/off; FB also revives KO'd players to 1 HP | MEDIUM |
 | FD | OPEN_MENU | — | `AddMenuQueue(owner)`; return | MEDIUM |
 | FE | END_TURN | — | owner turn count = 0, then as FF | HIGH |
 | FF | END_ACTION | — | end frame: bank-0 modes ≥ 2 restart the owner's ATB (not while off-field or BC+0x7df0 bit9); mode 3 → `DeadBtlCharacter(owner, false)`, act bit9 off; pop (**ARM** `endaction`) | HIGH |
+
+**Whole-action verification (2026-09-29).** Every row now also runs inside the
+action layer (`ffd/battle/bsc_exec.py`) and is ARM-verified there by
+`tools/action_oracle.py --kind ai`: random scripts over the whole op set, executed by the
+original `BattleScadule` frame after frame, compared on every BTLACT byte, the lists, the
+battle vars / flags / TARGET_SAVE memory, the screen scalars and the order of every stubbed
+presentation call (`battle_resolution.md` §8.11; vectors
+`tests/fixtures/action_oracle_ai_vectors.json`). Row semantics marked MEDIUM / LOW above are
+thereby confirmed for their **state effects**; the naming of presentation parameters stays
+as rated. Retail census: TARGET modes used are 1–3, 5–9, 11, 12, 0xFA–0xFC, 0xFF (never
+0xFE); CALC ops 0–5 only.
 
 ### 6.1 IF (0x09) — condition TRUE → fall through past the rel word; FALSE → jump
 
@@ -417,8 +432,12 @@ not engine C — the battle-fidelity work must read them:
   `rate = target.steal_rate × (thief.param[275] > 0 ? param[275]/100 : 1)`,
   `chance = (thief.level + 50 − target.level) × rate / 100`, success iff
   `chance > rand(0..99)` → `ATK_STEAL 2`, mark the target, "Stole X!".
-  (`param[275]` = `MEMBER_STATUS+0x19c`, a player-side steal-rate modifier —
-  its source, presumably a passive or equipment, is not traced; MEDIUM.)
+  (`param[275]` = `MEMBER_STATUS+0x19c` = modifier slot 25 of the block +0x138: filled by
+  `SetMemberEquipStatus` from an equipped item's modifier (item +0x4a type / +0x4c value) and by
+  `AddPassiveAbility` from a passive's two modifiers (ability +0x25/+0x27, +0x26/+0x28; types
+  0x1a/0x1b take the max, others add). **Retail: only item 638 "Debug Sword" (+200 → ×2) sets
+  slot 25; no passive does — so in the shipped game the modifier is always 1.** HIGH (decompile
+  + retail census). `ATK_STEAL` itself = `CalcSteal` / `CalcStealGil` (ARM, §6.2).)
 * **Mug (31 → 831):** `ACTION ability 1` (a normal Attack) and, only if it
   landed physically (`hits_taken & 1`), the Steal formula without the
   modifier.
@@ -484,7 +503,7 @@ stance bits, so an engine that implements the bits gets the abilities for free:
   7 weapon on-hit status, 8 fails on boss-class targets (`+0xa4`; was "ground attack"), 9 misses Float, 10 weapon specials,
   11 override element only, 12 no crit — so Jump's `status=5` = sure hit + no
   row penalty (`battle_resolution.md` §2.7). Item `+0x38` = body[32] (Throw
-  power = the weapon's ATK). Still open: `param[275]` (steal modifier) provenance.
+  power = the weapon's ATK). ~~`param[275]` (steal modifier) provenance~~ resolved 2026-09-29 (§8).
 
 ## 12. Implementing the VM in an engine (FFSmith / FFSeraph) — spec for coders
 

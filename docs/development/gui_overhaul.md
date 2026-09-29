@@ -36,26 +36,70 @@ tools, Data browsers**.
   Known gaps: nested (kind-4) layers skipped, event layers ignored, variant colours, weapon /
   object-bound animation layers drawn as placeholders.
 
-## Phase 2 — Data browsers
+## Phase 2 — Data Browser (DONE, [Unreleased])
 
-One generic *record browser* view (table + filter + inspector with every decoded field, raw
-offset, hex, cross-references) instantiated per table: items, magic, abilities, commands,
-monsters (drop / steal / AI script link), jobs (learn tables), shops. Replaces the per-table
-tabs' ad-hoc layouts. Calculators: AP → job level, job-level → abilities, damage preview
-(`ffd.battle.physical` / `magic`) for a chosen attacker / target.
+`ffd/services/tables.py` + `ffd/browser/tab.py`. One generic record browser over items, magic,
+passive abilities, commands, jobs, monsters and shops: English names, chosen columns, filter
+language, sort, JSON / CSV export; inspector with decoded fields + probed body-byte map, the
+**engine struct** of the ARM-probed loaders, hex view, outgoing / incoming links with back
+navigation, AP calculator (`progression.add_ap`).
 
-## Phase 3 — Script tools
+Findings the byte maps surfaced (Android retail, 2026-09-28):
 
-* Event-script viewer with semantic decoding (opcode names + operands resolved to maps, items,
-  messages, effects — 0x25 links into the Effect Player) and a stepper driving
-  `ffd.effects.lifecycle.Script` / the field VM models where they exist.
-* `bsc.dat` viewer/stepper on `ffd.bsc` (disassembly, branch graph, census links).
+* `decode_magic_body` leaves body[1, 9–14, 30, 37–53] unsurfaced although `LoadMagicData`
+  reads every byte (level, +0x1c / +0x1e, x3c, and the struct tail); the battle model's `Magic`
+  struct leaves **+0x46…+0x57 (body[37–53]) unnamed** — nonzero in up to 228 spells. Next RE
+  target for the magic record.
+* `decode_item_body` leaves body[43–50] unsurfaced; the battle `Item` struct names only the
+  first of the six modifier words (+0x4c…+0x56 from body[42–47]) and leaves +0x58…+0x5b
+  (body[48–50]) unnamed. Item +0x22 / +0x24 (body[15–18]) are the decoder's `magic_alt3/4`.
+* The battle `Monster` struct leaves the drop block (+0x3d…+0x43, body[47–52]) and the hand
+  items (+0x4a…+0x4d, body[60–63]) unnamed although `decode_monster_body` names them — naming
+  only, no unknowns.
 
-## Phase 4 — Battle sandbox
+Still to do here: damage preview (`ffd.battle.physical` / `magic` for a chosen attacker /
+target), Mobile tables, retiring the old per-table tabs once the browser covers them.
 
-Pick a formation + party, run `ffd.battle` frame by frame (scheduler, actions, reactions,
-escape), inspect BTLACT / MEMBER_STATUS bytes, RNG draws, the resolved target lists, and replay
-`fforacle.battle.action/1` vectors visually.
+## Phase 3 — Script Tools (DONE for battle scripts; events = browser + usage index)
+
+`ffd/services/scripts.py` + `ffd/scripts_view/tab.py`. Battle scripts: named disassembly and a
+stepper on the reference VM (`ffd.bsc.vm`) with editable host state. Field events: per-map
+packet listing with semantic links, corpus usage index, jumps into the Data Browser and the
+Effect Player. **No event stepper**: there is no general field-VM model yet (only the 0x25
+effect lifecycle's `Script`); a stepper follows when the field VM is modelled.
+
+## Phase 4 — Battle Sandbox (DONE: vector library + retail encounters)
+
+`ffd/services/battle.py` + `ffd/sandbox/tab.py`. Every shipped conformance vector (150 whole
+actions frame by frame, 850 routine calls) steps on the models with per-step BTLACT snapshots,
+diffs against the previous step, unnamed changed bytes, call trace, RNG draws, a verdict
+against the original's recorded outputs (all 1 000 match when stepped) and a hit / damage probe.
+
+`ffd/services/encounter.py` + `ffd/sandbox/encounter_panel.py`: retail encounters — any
+`form.bin` formation against a party built from boot data, run to victory / defeat on the
+models (automatic or manual party input; monster AI = real script or the sandbox auto-attack
+stand-in).
+
+**Finding (2026-09-29): retail monster AI does not run in the models yet.** The whole-action
+BSC executor (`action.battle_script_exec`) models END / ACTION / END_TURN / END_ACTION only.
+Only **14 of 640** retail monster scripts stay inside that subset. Running every formation
+(1 887) with the real scripts: 146 reach an end; 1 741 stop at the first op outside the subset
+— CALC 0x08 (693), TARGET 0x0A (667), IF 0x09 (312), FLAG 0x07 (28), SELECT 0x0B (23), then
+WAIT / MSG / JMP / 0x65 / 0xFA / 0xFB / BOTTOM_MSG. The semantics are specified
+(`formats/battle_scripts.md` §5–§6, value / flag / status banks, target modes) and the pure-VM
+part is ARM-tested (`ffd/bsc/vm.py`), but the action-layer integration (Battle-backed value /
+flag banks, TARGET → SetAtkTargetBuf, SELECT, WAIT / MSG yields inside `BattleScriptExec`) is
+not modelled or oracle-verified. **Next RE task**: extend `tools/action_oracle.py` with an
+`ai` scenario kind (random scripts over those ops) and the model with the ops — then the
+sandbox runs retail AI end to end, and the engines get vectors for it.
+
+**Done (2026-09-29).** `ffd/battle/bsc_exec.py` models every op, verified by
+`tools/action_oracle.py --kind ai` (random scripts from `tools/ai_gen.py`; ≈ 15 000 cases,
+120 exported vectors) — `formats/battle_resolution.md` §8.11 lists what the oracle corrected.
+Census with script AI (now the sandbox default), level-1 and level-50 parties, 6 000 frames:
+**all 1 887** formations run through (victory, defeat, escape phase or still fighting). The
+three monster scripts with `JOIN_PARTY` (80, 220, 577) find no free slot in the sandbox's full
+party; a joining character would get a sandbox member (job 1, the party's mean level).
 
 ## Phase 5 — Hygiene
 

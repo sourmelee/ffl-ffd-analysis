@@ -201,6 +201,17 @@ class EffectPlayerTab(TabBase):
                     continue
                 self.rec.insert(node, 'end', iid=f'{b}/{e}', text=label, values=(self._summaries[key],))
 
+    def goto(self, bank, entry):
+        """Select effect ``bank/entry`` (cross-view jumps, e.g. from an event's opcode 0x25)."""
+        iid = f'{bank}/{entry}'
+        if self.filter_var.get():
+            self.filter_var.set('')
+            self._fill_records()
+        if self.rec.exists(iid):
+            self.rec.item(f'b{bank}', open=True)
+            self.rec.see(iid)
+            self.rec.selection_set(iid)
+
     def _on_record(self, _e=None):
         sel = self.rec.selection()
         if not sel or '/' not in sel[0]:

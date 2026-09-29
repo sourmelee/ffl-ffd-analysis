@@ -485,7 +485,7 @@ def reflection_damage(bt: Battle) -> int:
             a.set32(0xec + 4 * slot, 0)
             a.set32(0x134, 0)
             a.set32(0xbc, a.result & 0x5ffcf000)
-    bt.hook('CalcBattleFieldParam')
+    call(bt, 'CalcBattleFieldParam', ST.calc_battle_field_param, bt)
     from . import action as AC
     call(bt, 'CalcActivateParam', AC.calc_activate_param, bt, True)
     bt.seq = seq

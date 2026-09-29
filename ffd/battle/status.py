@@ -9,7 +9,7 @@ contract (command queue, animation, ATB, death/revival) are recorded in
 
 from __future__ import annotations
 
-from .actor import Battle, Btlact, Magic, call
+from .actor import Battle, Btlact, Magic, call, deref
 from .cint import bit, cdiv, s32
 
 
@@ -230,8 +230,9 @@ def add_status(bt: Battle, a: Btlact) -> int:
                     a.set32(0x23c, v)
                 r = a.result
                 call(bt, 'ClearCommand', _death().clear_command, bt, a)
-                if r & 0x380000:
-                    bt.hook('CheckPlayerAutoCommand')
+                if r & 0x380000:                   # it had a command: pick the forced one now
+                    from . import auto
+                    call(bt, 'CheckPlayerAutoCommand', auto.check_player_auto_command, bt, a)
             m = a.u32(0xe4)
             if m & 3:                              # poison / venom
                 w = a.status | (m & 3)
@@ -464,7 +465,9 @@ def _set_hp_critical(bt: Battle, a: Btlact, hp: int) -> None:
 
 def _rebuild_resolved(bt: Battle) -> None:
     """The target-copy prologue without the last-attacker stamps (tick paths)."""
-    bt.cur_targets = [bt.alt_targets[i] if t.u32(0xbc) & 4 else t for i, t in enumerate(bt.targets)]
+    bt.cur_targets = [(bt.alt_targets[i] if i < len(bt.alt_targets) else None)
+                      if deref(t, 'rebuild resolved list: NULL target').u32(0xbc) & 4 else t
+                      for i, t in enumerate(bt.targets)]
 
 
 def _damage_phase(bt: Battle) -> None:
@@ -597,6 +600,47 @@ def check_magic_status_interval(bt: Battle, a: Btlact, k: int) -> int:
         call(bt, 'DeadBtlCharacter', _death().dead_btl_character, bt, a, True)
         return 2
     return 0
+
+
+def calc_battle_field_param(bt: Battle) -> None:
+    """BattleClass::CalcBattleFieldParam fx:72302 — the **song / dance field**, rebuilt from
+    scratch on every call (each scheduler pass, after an apply step, when a song starts).
+
+    Both side tables (BC+0x11c ``side_mod`` and BC+0x160 ``side_mod2``, [side][k] percent,
+    k = 0 level, 1 HP regen, 2 MP regen, 3 strength / weapon attack, 4 (magic), 5 speed) are
+    zeroed; every present actor with state bit21 (singing) contributes its song (magic id
+    +0x500): for each k in the magic's mask (+0x2e), side = the other side when magic
+    +0x26 == 2 else its own, table = side_mod2 when magic +0x42 bit11 else side_mod, value =
+    magic +0x2c for k = 1, 2 when that is > 0 else magic +0x2a, negated when magic +0x24 == 1;
+    it is stored only when larger in magnitude than the entry (the strongest song wins — songs
+    do not add up).  Then side_mod += side_mod2 entry by entry; with no HP regen on either
+    side the HP tick timer BC+0x14c restarts at 4·time_unit, likewise MP (+0x150)."""
+    t1 = [[0] * 6 for _ in range(2)]
+    t2 = [[0] * 6 for _ in range(2)]
+    for slot in range(13):
+        a = bt.actors.get(slot)
+        if a is None or not a.present or not a.state >> 21 & 1:
+            continue
+        m = bt.magic.get(a.i32(0x500)) or Magic()
+        mask = m.get(0x2e, 'i16') & 0xFFFFFFFF
+        amt, amt12 = m.get(0x2a, 'i16'), m.get(0x2c, 'i16')
+        neg, other = m.get(0x24, 'i16') == 1, m.get(0x26, 'i16') == 2
+        tab = t2 if m.get(0x42, 'u16') & 0x800 else t1
+        side = (~a.u32(0x14) & 1) if other else a.u32(0x14)
+        if side > 1:
+            raise NotImplementedError(f'CalcBattleFieldParam: side {side} indexes past the tables')
+        for k in range(6):
+            if not mask >> k & 1:
+                continue
+            v = amt12 if (k in (1, 2) and amt12 >= 1) else amt
+            if abs(tab[side][k]) < v:
+                tab[side][k] = -v if neg else v
+    bt.side_mod = [[s32(t1[s][k] + t2[s][k]) for k in range(6)] for s in range(2)]
+    bt.side_mod2 = t2
+    if bt.side_mod[0][1] == 0 and bt.side_mod[1][1] == 0:
+        bt.hp_regen_timer = s32(bt.time_unit << 2)
+    if bt.side_mod[0][2] == 0 and bt.side_mod[1][2] == 0:
+        bt.mp_regen_timer = s32(bt.time_unit << 2)
 
 
 def _period(bt: Battle, name: str) -> bool:

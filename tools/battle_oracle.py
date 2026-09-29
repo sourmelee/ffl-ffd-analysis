@@ -228,6 +228,8 @@ def install(o, bt, actors):
         o.write(o.magic(mid), m.b)
     for mid, m in bt.monsters.items():
         o.write(o.MON + mid * MON_SIZE, m.b)
+    for off in A.BCW_OFFS:                           # screen layers / shakes
+        o.w32(bc + off, bt.bcw(off) & 0xFFFFFFFF)
     o.w32(bc + 0x7e10, bt.stolen_gil)
     o.w32(bc + 0x7e14, bt.stolen_item)
     for name, (off, size) in A.BCX.items():
@@ -256,8 +258,8 @@ def install(o, bt, actors):
             struct.pack_into('<Q', data, 8, 0)
         addr[slot] = o.actor(slot)
         for off in A.PTR_SLOT:                       # model slot handles -> BTLACT pointers
-            v = struct.unpack_from('<Q', data, off)[0]
-            if v and not 1 <= v <= 13:
+            v = struct.unpack_from('<q', data, off)[0]
+            if v and not (1 <= v <= 13 or A.PSEUDO_MIN + 1 <= v <= 0):
                 raise ValueError(f'actor {slot} +{off:#x}: bad slot handle {v}')
             struct.pack_into('<Q', data, off, o.actor(v - 1) if v else 0)
         o.write(addr[slot], data)
@@ -289,11 +291,23 @@ def readback(o, actors):
         for p_ in PTR_FIELDS:
             data[p_:p_ + 8] = bytes(8)
         for p_ in A.PTR_SLOT:
-            k = slot_of(o, struct.unpack_from('<Q', data, p_)[0])
-            struct.pack_into('<Q', data, p_, 0 if k is None else k + 1)
+            p = struct.unpack_from('<Q', data, p_)[0]
+            k = pseudo_slot_of(o, p)
+            if k is None:
+                k = slot_of(o, p)
+            struct.pack_into('<q', data, p_, 0 if k is None else k + 1)
         mem = o.read(o.member(a.member_id), MEMBER_SIZE) if a.member is not None else None
         out[slot] = (bytes(data), mem)
     return out
+
+
+def pseudo_slot_of(o, ptr):
+    """The "pseudo actor" a target list's all-entries become (slot −2 all party, −4 all
+    monsters, −6 everyone, −1 none: ``BC + slot·0x840 + 0x1a8``), else None."""
+    if not ptr:
+        return None
+    k, rem = divmod(ptr - o.actor(0), BTLACT_SIZE)
+    return k if rem == 0 and A.PSEUDO_MIN <= k <= -1 else None
 
 
 def slot_of(o, ptr):
@@ -389,6 +403,10 @@ def read_extra(o, actors):
             'menu_actor': slot_of(o, o.r64(bc + 0x6e20)),
             'obj_size': {str(s_): list(struct.unpack('<ff', o.read(OBJ + s_ * 0x100 + 0x64, 8)))
                          for s_, a in actors.items() if a.obj_visible is not None and a.obj_size is not None}}
+
+
+def read_bcw(o):
+    return {f'{off:#x}': o.r32(o.BC + off) for off in A.BCW_OFFS}
 
 
 def read_bcx(o):
@@ -769,6 +787,7 @@ def run_case(o, name, r, built=None):
               'actors': exp_actors, 'cur_targets': cur, 'targets': tgts, 'hit_by': hit_by,
               'loot': [o.r32(o.BC + 0x7e10, signed=True), o.r32(o.BC + 0x7e14, signed=True)],
               'bcx': V._changed_dict(V._bcx(bt0), bcx_after),
+              'bcw': V._changed_dict(V._bcw(bt0), read_bcw(o)),
               'queues': q_after if q_after != V._queues(bt0) else None,
               'extra': V._changed_dict(V._extra(bt0, _ac0), extra_after)}
     vec = {'case': name, 'routine': V.MODEL_CALLS[name][0], 'args': meta, 'state': state, 'expect': expect}
@@ -1713,6 +1732,150 @@ def _startaction_meta(r, bt, t):
 SYM['startscript'] = '_ZN11BattleClass17StartBattleScriptEiR6BTLACTii'
 _native_case('startscript', (), _startscript_arm, meta=_startscript_meta)
 
+SYM['automode'] = '_ZN11BattleClass18SetAutoModeCommandER6BTLACT'
+N_AUTOMODE = N_SETCMD + N_TARGET + ('_ZN11BattleClass12IsAbilityUseER6BTLACTi',
+                                    '_ZN11BattleClass20GetMagicUseLostValueER6BTLACTR8MGC_DATA',
+                                    '_ZN9GameClass10IsUseMagicEii',
+                                    '_ZN9GameClass10IsUseMagicER13MEMBER_STATUSi',
+                                    '_ZN9GameClass22IsItemSelectForCommandER19COMMANDABILITY_DATAR9ITEM_DATAb')
+AUTOBAG = HEAP + 0x3f0000
+
+
+def _c_automode(r):
+    """SetAutoModeCommand (Auto-battle): a party member's recorded last command (member
+    +0x494..+0x4c1) replayed or replaced by Attack / Defend."""
+    bt, actors, a, t = auto_case(r)
+    party = [x for x in actors.values() if x.side == 0 and x.member is not None]
+    if not party:
+        x = rand_actor(r, 0, 4, member_id=4)
+        actors[4] = x
+        party = [x]
+    t = r.choice(party)
+    bt.auto_on = pick(r, 1, 1, 1, 0)
+    for x in actors.values():
+        if x.member is not None:
+            x.member.b[0x30] = x.member_id
+    mem = t.member
+    cid = pick(r, 1, 2, r.randint(0, 15), -1)
+    mem.put(0x494, cid, 'i16')
+    mem.set32(0x498, pick(r, 0, 1, 2, 3, 4))
+    n = pick(r, 0, 1, 1, 2, 4)
+    mem.set32(0x49c, n)
+    for i in range(4):
+        mem.put(0x4a0 + 2 * i, pick(r, r.randint(1, 30), r.randint(1, 30), 0), 'i16')
+        mem.b[0x4a8 + i] = pick(r, 0, 0, 1)
+        mem.put(0x4ac + 2 * i, pick(r, 4, 5, 0, 1, 2, 6, 8, 9, r.randint(0, 12)), 'i16')
+        mem.put(0x4b4 + 2 * i, pick(r, r.randint(0, 12), r.choice(list(actors)), 0xffff), 'u16')
+        mem.put(0x4bc + 2 * i, r.randint(-2, 5), 'i16')
+        sp = mem.get(0x4a0 + 2 * i, 'i16')
+        if sp > 0:
+            if sp not in bt.magic:
+                bt.magic[sp] = rand_magic(r)
+            mg = bt.magic[sp]
+            mg.b[0x18] = pick(r, 0, 1, 2, 3)
+            mg.b[0x19] = pick(r, 0, 5, 50, 250)
+            mg.b[0x10] = pick(r, 1, 2, 16, 17)
+            mg.b[0x20] = pick(r, 0, 0x20, 0x40, 0x60)
+            if r.random() < 0.7:
+                mem.b[0x2b4 + (sp >> 3)] |= 1 << (sp & 7)
+            if sp not in bt.items and r.random() < 0.7:
+                it = A.Item()
+                it.put(0x20, pick(r, 4, 0x40, 0x80, 0x100, 0, rbits(r, 16, 0.3)), 'u16')
+                it.b[0x10] = r.randint(0, 30)
+                bt.items[sp] = it
+    if r.random() < 0.7 and cid >= 0:                   # the command is in the menu
+        k = r.randint(0, 3)
+        t.set32(0x2b4 + 4 * k, cid)
+        t.set32(0x2b0, max(t.i32(0x2b0), k + 1))
+    else:
+        t.set32(0x2b0, pick(r, 0, r.randint(1, 6)))
+    if all(t.i32(0x2b4 + 4 * i) >= 0 for i in range(8)):   # SetBtlPlayerAbility's −1 end marker
+        t.set32(0x2b4 + 4 * 8, -1)
+    if not any(t.i32(0x2b4 + 4 * i) < 0 for i in range(9)):
+        t.set32(0x2b4 + 4 * 8, -1)
+    for c in bt.commands.values():
+        c.put(0x1e, pick(r, 0, 1, 1, 0x101, 0x401, 0x801, 0x1001, rbits(r, 16, 0.3)), 'u16')
+        c.b[0x20] = pick(r, 0, 0, 1)
+        c.put(0x18, pick(r, 0, 0, c.get(0x18, 'u16')), 'u16')
+        c.put(0x1a, pick(r, 0, 0, 0, 1 << r.randint(0, 15)), 'u16')
+    t.set32(0x38, pick(r, 0, 3, 100, r.randint(0, 999)))
+    t.b[0xc3] &= ~pick(r, 0x40, 0x40, 0)
+    bag = {i: pick(r, 0, 1, 3) for i in list(bt.items)}
+    m = {'native': native_names(N_AUTOMODE), 'bag': {str(k): v for k, v in bag.items()}}
+
+    def arm(o, ad):
+        o.write(AUTOBAG, bytes(0x280 * 4))
+        for i, v in bag.items():
+            if 0 <= i < 0x280:
+                o.w32(AUTOBAG + 4 * i, v)
+        o.w64(o.GC + 0x25338, AUTOBAG)
+        ret = call_with_native(o, N_AUTOMODE, SYM['automode'], o.BC, ad[t.party_slot]) * 0
+        return ret
+    return bt, actors, a, t, m, arm
+
+
+CASES['automode'] = _c_automode
+
+
+SYM['shake'] = '_ZN11BattleClass9ShakeExecEPi'
+SYM['scrfx'] = '_ZN11BattleClass16ScreenEffectExecEPi'
+SYM['bgexec'] = '_ZN11BattleClass9BtlBgExecEv'
+
+
+def _rand_shake(r, bt, base):
+    """A random 7-word shake block (flags, x, y, amp x, amp y, counter, period)."""
+    words = (pick(r, 1, 3, 0, 2, r.randint(0, 15)),
+             pick(r, 0, 0, r.randint(-9, 9)), pick(r, 0, 0, r.randint(-9, 9)),
+             pick(r, 0, 4, 8, r.randint(1, 12), -r.randint(1, 5)),
+             pick(r, 0, 4, 8, r.randint(1, 12), -r.randint(1, 5)),
+             pick(r, 0, 1, r.randint(-2, 8)), pick(r, 0, 1, 2, 3, r.randint(-2, 8)))
+    for k, v in enumerate(words):
+        bt.set_bcw(base + 4 * k, v)
+
+
+def _rand_layer(r, bt, base):
+    """A random 11-word screen layer (mode; +0x14/+0x18 fade; +0x20/+0x24/+0x28 flash)."""
+    bt.set_bcw(base, pick(r, 0x33, 0x23, 0x3, 0x7, 0xf, 0x37, r.randint(0, 0x3f),
+                          r.randint(0, 0x3f) | pick(r, 0x40, 0x100, 0x80000000)))
+    for off in (0x4, 0x8, 0xc, 0x10, 0x1c):              # colours / levels (untouched)
+        bt.set_bcw(base + off, pick(r, 0, r.randint(0, 0xff), r.randint(-1000, 1000)))
+    bt.set_bcw(base + 0x14, pick(r, 0, 1, r.randint(-2, 6)))
+    bt.set_bcw(base + 0x18, pick(r, 0, 5, r.randint(-2, 9)))
+    bt.set_bcw(base + 0x20, pick(r, 0, 1, r.randint(-2, 6)))
+    bt.set_bcw(base + 0x24, pick(r, 0, 3, r.randint(-2, 9)))
+    bt.set_bcw(base + 0x28, pick(r, 0, 1, 2, -1, r.randint(-3, 5)))
+
+
+@case('shake')
+def _c_shake(r):
+    """ShakeExec on the background (BC+0xe4) or actor (BC+0x100) shake block."""
+    bt, actors, a, t = rand_pair(r, 4)
+    base = r.choice((0xe4, 0x100))
+    _rand_shake(r, bt, base)
+    return bt, actors, a, t, {'base': base}, \
+        lambda o, ad: o.call(SYM['shake'], o.BC, o.BC + base) * 0
+
+
+@case('scrfx')
+def _c_scrfx(r):
+    """ScreenEffectExec on layer A (BC+0x50), C (+0x7c) or B (+0xa8)."""
+    bt, actors, a, t = rand_pair(r, 0)
+    base = r.choice((0x50, 0x7c, 0xa8))
+    _rand_layer(r, bt, base)
+    return bt, actors, a, t, {'base': base}, \
+        lambda o, ad: o.call(SYM['scrfx'], o.BC, o.BC + base) * 0
+
+
+@case('bgexec')
+def _c_bgexec(r):
+    """BtlBgExec: ShakeExec(BC+0xe4) native, then layer A inlined."""
+    bt, actors, a, t = rand_pair(r, 4)
+    _rand_shake(r, bt, 0xe4)
+    _rand_layer(r, bt, 0x50)
+    nat = (SYM['shake'],)
+    return bt, actors, a, t, {'native': native_names(nat)}, \
+        lambda o, ad: call_with_native(o, nat, SYM['bgexec'], o.BC) * 0
+
 _auto_native_case('tgtlist', N_TARGET, _tgtlist_arm, meta=lambda r, bt, ac, a, t: {
     'kind': pick(r, 4, 4, 5, 0, 1, 8, 9, 11, r.randint(0, 12)), 'flags': pick(r, 4, 0xc, rbits(r, 4, 0.5)),
     'who': pick(r, None, a.party_slot), 'idx': r.randint(0, 9)})
@@ -2078,7 +2241,7 @@ EXPORT_N = {'swing': 24, 'pdmg': 24, 'mdmg': 24, 'setmdmg': 24, 'apply': 16, 'mh
             # 0.10.0 lifecycle / automatic actions / frame driver
             'dead': 16, 'revive': 12, 'reflect': 16, 'dmgexec': 12, 'scadule': 16, 'schedauto': 16,
             'endaction': 8, 'btlend': 8, 'dropdata': 12, 'tgtbuf': 16, 'tgtlist': 12, 'autoplayer': 12,
-            'autoenemy': 12, 'setcmd': 12, 'startscript': 8, 'startaction': 8, 'actwait': 8}
+            'autoenemy': 12, 'setcmd': 12, 'automode': 16, 'shake': 12, 'scrfx': 16, 'bgexec': 12, 'startscript': 8, 'startaction': 8, 'actwait': 8}
 
 
 def cmd_export(o, args):

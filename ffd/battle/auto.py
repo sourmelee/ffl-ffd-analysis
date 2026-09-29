@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import struct
 
-from .actor import Battle, Btlact, call
+from .actor import Battle, Btlact, call, deref
 from .cint import cdiv, s32
 from . import physical as P
 from . import status as ST
@@ -394,3 +394,186 @@ def set_command(bt: Battle, a: Btlact, cmd: int) -> None:
         from . import scheduler as SC
         call(bt, 'AddCommandQueue', SC.add_command_queue, bt, a)
         a.set32(0xbc, a.result | 0x200000)
+
+
+# ------------------------------------------------------------ Auto-battle ---
+
+def is_item_select_for_command(c, it, strict: bool = False) -> bool:
+    """GameClass::IsItemSelectForCommand(command, item, strict): command +0x1e bit8 and item
+    +0x20 bit2 (with ``strict``: not item type 1..23); or bit10 / 11 / 12 with item +0x20 bit
+    6 / 7 / 8."""
+    f, g = c.get(0x1e, 'u16'), it.get(0x20, 'u16')
+    ok = bool(f >> 8 & 1 and g >> 2 & 1 and not (strict and 1 <= it.b[0x10] <= 23))
+    if f >> 10 & 1 and g >> 6 & 1:
+        ok = True
+    if f >> 11 & 1 and g >> 7 & 1:
+        ok = True
+    if f >> 12 & 1 and g >> 8 & 1:
+        ok = True
+    return ok
+
+
+def _sealed(a: Btlact, m) -> bool:
+    st = a.u32(0xb4)
+    return ((m.b[0x10] < 0x11 or st & 0x20)
+            and ((st >> 3 & 1 and m.b[0x20] >> 5 & 1) or (st >> 5 & 1 and not m.b[0x20] >> 6 & 1)))
+
+
+def set_auto_mode_command(bt: Battle, a: Btlact) -> None:
+    """BattleClass::SetAutoModeCommand fx:68050 — **Auto-battle** (BC+0x6e35 set): a party
+    member whose turn comes repeats the command it last chose from the menu, as recorded in
+    its MEMBER_STATUS by EndBattleMenu (+0x494 command, +0x498 play-action type, +0x49c
+    passes, per pass +0x4a0 spell / item id, +0x4a8 "from a hand" byte, +0x4ac target mode,
+    +0x4b4 target slot, +0x4bc the +0x4c0 value).
+
+    The record is replayed when the command is still in the actor's menu (+0x2b0 / +0x2b4)
+    and IsAbilityUse allows it, and — for a spell command (command +0x1e bit0, +0x20 bit0
+    clear) — every pass's spell is still castable (act bit30, or the character's bitmap),
+    not sealed by Silence / Toad and affordable (cost types 1/2: MP ≥ GetMagicUseLostValue;
+    other nonzero types fail); for an item command (+0x20 bit0) every item is still
+    selectable for the command and in the bag (or in a hand when the byte says so).  Passes
+    get their spell / flag / mode / +0x4c0 back and the target: the recorded slot if it is
+    still in CreateTargetIDList(mode, 5), else the list's first entry — **written to pass 0's
+    target** whatever the pass (quirk).  Otherwise: the first menu command with default play
+    action 1 → **command 1** against the first monster (mode 4; mode 5 = all when that
+    command's +0x1c bit3); none → **Defend** (command 3, self, mode 9).  Then SetCommand."""
+    from .action import get_magic_use_lost_value, mgc
+    from .commands import is_ability_use
+    if not bt.auto_on:
+        return
+    if bt.menu_actor is a:
+        bt.hook('EndBattleMenu')
+    m = deref(a.member, 'SetAutoModeCommand: player without MEMBER_STATUS')
+    bt.hook('SetBtlPlayerAbility')
+    cmd = m.get(0x494, 'i16')
+    n = m.i32(0x49c)
+    restore = None
+    if cmd >= 0 and a.i32(0x2b0) > 0:
+        for i in range(a.u32(0x2b0)):
+            if a.u32(0x2b4 + 4 * i) != cmd & 0xffff:
+                continue
+            if is_ability_use(bt, a, cmd):
+                c = bt.command(cmd)
+                if not c.get(0x1e, 'u16') & 1:
+                    restore = n
+                elif not c.b[0x20] & 1:                      # spells
+                    k = 0
+                    while n > 0:
+                        sp = m.get(0x4a0 + 2 * k, 'i16')
+                        mg = mgc(bt, sp)
+                        if sp < 1 or (not a.b[0xc3] >> 6 & 1
+                                      and not _member_can_cast(bt, m.get(0x30, 'i8'), sp)):
+                            break
+                        if _sealed(a, mg):
+                            break
+                        cost = get_magic_use_lost_value(bt, a, mg)
+                        if (mg.b[0x18] - 1) & 0xff < 2:
+                            if a.i32(0x38) < cost:
+                                break
+                        elif mg.b[0x18] != 0:
+                            break
+                        k += 1
+                        if n <= k:
+                            break
+                    restore = n if k == n else None
+                else:                                        # items
+                    k = 0
+                    while n > 0:
+                        iid = m.get(0x4a0 + 2 * k, 'i16')
+                        it = bt.item(iid)
+                        if it is not None and not is_item_select_for_command(c, it, False):
+                            break
+                        if m.b[0x4a8 + k] == 0:
+                            if not 0 <= iid < 0x280:
+                                raise NotImplementedError(f'SetAutoModeCommand: bag index {iid}')
+                            if bt.bag.get(iid, 0) < 1:
+                                break
+                        elif m.get(0x4e, 'i16') != iid and m.get(0x50, 'i16') != iid:
+                            break
+                        k += 1
+                        if n <= k:
+                            break
+                    restore = n if k == n else None
+            break
+    if restore is not None:
+        for i in range(max(0, restore)):
+            a.set32(0x47c + 4 * i, m.get(0x4a0 + 2 * i, 'i16'))
+            a.b[0x48c + i] = m.b[0x4a8 + i]
+            mode = m.get(0x4ac + 2 * i, 'i16')
+            a.set32(0x490 + 4 * i, mode)
+            a.set32(0x4c0 + 4 * i, m.get(0x4bc + 2 * i, 'i16'))
+            ids = call(bt, 'CreateTargetIDList', create_target_id_list, bt, mode, 5, a) or []
+            slot = m.get(0x4b4 + 2 * i, 'u16')
+            if slot < 13 and slot in ids:
+                a.set_ptr(0x4a0 + 8 * i, bt.actors[slot])
+            else:                                     # quirk: pass 0's target; an empty list
+                a.set_slot_ptr(bt, 0x4a0, ids[0] if ids else -1)   # leaves −1 ("slot −1")
+        a.set32(0x478, n)
+        a.set32(0x4d0, m.i32(0x498))
+        cmd_out = cmd
+    else:
+        cmd_out = 3
+        j = 0
+        while True:
+            if j >= 64:                                   # the list ends with −1 (64 entries)
+                raise NotImplementedError('SetAutoModeCommand: command list without end marker')
+            v = a.i32(0x2b4 + 4 * j)
+            if v < 0:
+                break
+            c = bt.command(v)
+            if c.b[0x26] == 1:
+                allm = bool(c.b[0x1c] & 8)
+                mode = 5 if allm else 4
+                ids = call(bt, 'CreateTargetIDList', create_target_id_list, bt, mode, 8 if allm else 4, None) or []
+                a.set32(0x490, mode)
+                a.set32(0x4d0, 0)
+                a.set32(0x478, 1)
+                if ids:
+                    a.set_slot_ptr(bt, 0x4a0, ids[0])          # may be −4: "all monsters"
+                else:
+                    a.set_ptr(0x4a0, a)
+                cmd_out = 1
+                break
+            j += 1
+        if cmd_out == 3:
+            a.set_ptr(0x4a0, a)
+            a.set32(0x4d0, 0)
+            a.set32(0x490, 9)
+            a.set32(0x478, 1)
+    call(bt, 'SetCommand', set_command, bt, a, cmd_out)
+
+
+def _member_can_cast(bt: Battle, chara: int, sp: int) -> bool:
+    """GameClass::IsUseMagic(chara, id): MEMBER_STATUS[chara] castable bitmap +0x2b4."""
+    from .action import _is_use_magic
+    return _is_use_magic(bt.member_record(chara), sp)
+
+
+def record_last_command(a: Btlact, cmd: int) -> None:
+    """What EndBattleMenu (fx:66190, decompile — the menu is UI, not oracle-run) stores for
+    Auto-battle when the "remember" setting GameClass+0x1a158 == 1 and a command is confirmed:
+    member +0x494 = command, +0x498 = +0x4d0, +0x4a0 / +0x4ac / +0x4b4 = −1 first, then —
+    unless act bit30 (Memorandom pick) — +0x49c = passes (+0x478) and per pass +0x4a0 spell /
+    item (+0x47c), +0x4a8 hand byte (+0x48c), +0x4ac mode (+0x490), +0x4b4 target slot
+    (+0x4a0 → +4), +0x4bc (+0x4c0).  MEDIUM (decompile)."""
+    m = a.member
+    if m is None:
+        return
+    m.put(0x494, cmd, 'i16')
+    m.set32(0x498, 0)
+    m.set32(0x49c, 0)
+    m.b[0x4a0:0x4a8] = b'\xff' * 8
+    m.b[0x4ac:0x4bc] = b'\xff' * 16
+    if a.b[0xc3] >> 6 & 1:
+        return
+    n = a.i32(0x478)
+    m.set32(0x49c, n)
+    m.set32(0x498, a.i32(0x4d0))
+    for i in range(max(0, min(n, 4))):
+        m.put(0x4a0 + 2 * i, a.i32(0x47c + 4 * i), 'i16')
+        m.b[0x4a8 + i] = a.b[0x48c + i]
+        m.put(0x4ac + 2 * i, a.i32(0x490 + 4 * i), 'i16')
+        v = int.from_bytes(a.b[0x4a0 + 8 * i:0x4a8 + 8 * i], 'little')
+        if v:
+            m.put(0x4b4 + 2 * i, (v - 1) & 0xffff if 0 < v <= 13 else 0xffff, 'u16')
+        m.put(0x4bc + 2 * i, a.i32(0x4c0 + 4 * i), 'i16')

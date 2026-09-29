@@ -18,9 +18,124 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
-Workbench overhaul, phase 1 (`docs/development/gui_overhaul.md`): new shell + Effect Player.
+Workbench overhaul, phases 1–4 (`docs/development/gui_overhaul.md`): new shell, Effect Player,
+Data Browser, Script Tools, Battle Sandbox. **Battle scripts run inside the action layer**,
+ARM-verified op by op, so retail monster AI plays in the sandbox.
 
 ### Added
+
+- **Whole-op battle-script executor in the action layer** (`ffd/battle/bsc_exec.py`;
+  `battle_resolution.md` §8.11): `BattleScriptExec` with every op against
+  the BattleClass state — value / flag / status banks (`BSC_GetValue` / `SetValue` /
+  `GetParamValue` / `SetParamValue` / `GetFlag` / `SetFlag` / `GetStatus` / `SetStatus` /
+  `SearchCharacter` / `Get|SetOtherValue`), TARGET incl. 0xFE, SELECT / SET_ROLE, messages,
+  waits, fades, shake, moves, EFFECT, ENEMY_MODEL, TARGET_SAVE / LOAD, ACTION / ACTION_RANDOM,
+  ATTACK, COMMAND / CLEAR_COMMAND, EVENT_PARAM, SHOW / HIDE, EVENT_START, DAMAGE_PHASE /
+  APPLY, LOAD_BG, BG_EFFECT, JOIN_PARTY (`derive.set_btl_player_param` — SetBtlPlayerParam on
+  a live actor, `Battle.roster` / `member_record` / `member_factory`, `game_mode`,
+  `obj_pool`), F0–F3, F7, OPEN_MENU, END_TURN / END_ACTION.
+- **`tools/action_oracle.py --kind ai`** + `tools/ai_gen.py`: random scripts over the whole op
+  set run as a monster's frame by the original `BattleScadule`; installs / reads back the
+  battle vars (BC+0x87cc, 128), flags (BC+0x874c), TARGET_SAVE memory, the saved list, the
+  screen-flash / shake / event-param scalars (`vectors.BSC_BCX`), a message table at BC+8 and
+  a battle-UI chain at BC+0x6e40. A wild-pointer crash of the original (Unicorn `UcError`) is a
+  match only when the model refuses too. ≈ 15 000 cases, 0 mismatches on the final model.
+  120 vectors: `tests/fixtures/action_oracle_ai_vectors.json` (`TestAIVectors`; replay needs
+  `GameClass::_color_tbl` from the user's `libjniproxy.so`).
+- **Fusion** (F-Abilities; `battle_resolution.md` §8.12): `ffd/battle/fusion.py` (the boot §7
+  table: 50 retail records), `action.check_invoke_fusion` (the full roll), the fired path
+  (LearnMagic, command 5, target mode from magic +0x44, message 0x153) and `ChrActionStart`
+  steps 500–502; `tools/action_oracle.py --kind fusion` (≈ 8 400 cases, ≈ 450 fired, 0
+  mismatches; `IsMagicLearn` / `IsAbilityLearn` / `IsUseMagic` / `LearnMagic` / `GetFusionData` /
+  `IsAbilityUse` now run natively), 60 vectors in `tests/fixtures/action_oracle_fusion_vectors.json`
+  (`TestFusion`); the Data Browser's *Fusions* table; the Battle Sandbox loads the retail table.
+  BSC `IF_LEARNED` now evaluates `IsMagicLearn` / `IsAbilityLearn` (was an external hook).
+- **Songs and dances** (`battle_resolution.md` §8.13): `status.calc_battle_field_param` — the
+  side tables rebuilt from the singing actors (strongest song wins; the second table stacks; the
+  other-side flag; regen timers); now native in every whole-action vector, which reads both
+  tables back (`aux.side`); scenarios decorate singers. The three action fixtures were
+  re-exported. `TestSongs`.
+- `tools/action_oracle.py --kind retail` (diff only): real job commands / spells / monster AI
+  from the user's boot_data + bsc.dat through both sides — 3 166 cases, 0 mismatches
+  (`battle_resolution.md` §8.14). Steal's `param[275]` traced to modifier slot 25 (item +0x4a /
+  passive +0x25/+0x26; retail: only the Debug Sword).
+- **Auto-battle** (`battle_resolution.md` §8.15): `auto.set_auto_mode_command` (ARM routine
+  family `automode`, 16 new vectors) and `record_last_command` (EndBattleMenu's record,
+  decompile); `Battle.auto_on` (BC+0x6e35, in `BCX`); actor-pointer fields may hold a target
+  list's pseudo entries (−2 / −4 / −6 / −1: `Btlact.set_slot_ptr`, oracle install / readback);
+  the Battle Sandbox gains the player policy `auto`.
+- **Chain explosion** (action 0x21; `battle_resolution.md` §8.9.8): `action_chain_explosion`
+  models the original exactly — the next exploder is a by-value stack copy, so the chain never
+  propagates and a stale pending-table entry **soft-locks the battle** (no retail spell uses
+  magic special 11). Verified in the `solo` kind.
+- **The end phases** (`battle_resolution.md` §8.17): `ffd/battle/victory.py` —
+  `battle_scadule_win` (the victory state machine: pose / BGM, bonus sums, gil → AddMoney, the
+  EXP split (≥ 1), the unsplit AP pool, AddExp / LevelUp / AddAp per member with the level-up,
+  job-level and learned-entry messages, the fade, BattleMain state 3 / 4),
+  `battle_scadule_lose` (Game Over = return mode BC+0x8bb0 1 unless BC+0x7dd4 bit1),
+  `battle_scadule_end`, `battle_scadule_telepo`; all four now run natively in every
+  whole-action vector (`ACTION_NATIVE`). New oracle kind **`win`** (driver `frames`: a fixed
+  number of BattleScadule frames; GameClass LevelUp / AddAp / IsMemberAddApEnable answered in
+  call order from `Battle.gc_results`, their calls compared with arguments in `aux.win`) and
+  `tests/fixtures/action_oracle_win_vectors.json` (80 vectors, seed 20261002). `Battle`
+  gains `encounter_flags` (BC+0x7dd4), `return_mode` (BC+0x8bb0), `result_x3c`,
+  `win_learned`, `gc_results`.
+- **Screen layers and shakes** (`battle_resolution.md` §8.16): `ffd/battle/screen.py` —
+  `shake_exec` (ShakeExec: **draws GameClass::Rand per axis per period**), `screen_effect_exec`
+  (flash repeats / fade loops of layers A, C, B), `btl_bg_exec`, `battle_main_screen`,
+  `message_timer_exec`; ARM routine families `shake`, `scrfx`, `bgexec` (40 new vectors,
+  appended at seed 20261001). The whole-action vectors now also compare every BattleClass
+  word BC+0x50..+0x118 (`expect.bcw`; `Battle.bcw` / `set_bcw` / `bc_words`); all three action
+  fixtures re-exported. The Battle Sandbox runs the screen tail every frame (shakes consume RNG
+  like the original; flashes / fades release `IsBtlWait`).
+- `Battle.enemy_data`, `Battle.cur_stale`, `Battle.ui_auto`, `Battle.color` (lazy
+  `_color_tbl`), `bsc_exec.UNMODELLED_OPS`; replay messages now name differing actor bytes,
+  the first diverging hook and nested aux entries.
+
+- **Battle Sandbox** (sidebar *Battle*): the 1 000 shipped battle conformance vectors (150
+  whole actions — commands, spells, scripts, reactions, Backup, stances, Escape, phase 5,
+  InitBtlStatus — plus 850 single-routine calls) replayed on the models **step by step**:
+  per-step actor table (Δ bytes, chosen BTLACT columns), every BTLACT field with its previous
+  value, confidence and evidence (status / state / act bits spelled out), changed bytes the
+  catalog does not name (RE leads), the step's call trace and RNG draws, the **verdict against
+  the ORIGINAL's recorded outputs**, and a **probe** (hit + damage of a physical swing or a
+  spell between any two actors, on a copy). `ffd/services/battle.py`, `ffd/sandbox/`,
+  `tests/test_battle_sandbox.py` (every vector matches when stepped).
+- **Retail encounters in the Battle Sandbox** (`ffd/services/encounter.py`, page *Retail
+  encounter*): any `form.bin` formation (1 887) against a party built from boot data (level
+  row × job growth → SetJobStatus, hand items → SetMemberEquipStatus, Attack + the job's innate
+  abilities → the battle command list, SetBtlPlayerParam), started with InitBtlStatus /
+  SetStartATB and run frame by frame on the verified models through BattleMain state 2 —
+  victory / defeat, EXP / gil / AP / drops. Party input automatic (Attack) or manual (command +
+  target per turn); monster AI the real bank-0 script (default — every retail script runs;
+  all 1 887 formations run through) or a sandbox stand-in (plain
+  auto attack). Sandbox seams are explicit: presentation waits resolve at once, the top-message
+  timer counts down in the session, seeded RNG. `tests/test_encounter.py`.
+- `Battle.overrides` (name → routine, empty by default): a sandbox can substitute a routine
+  inside `call()`; oracle runs never set it.
+
+- **Data Browser** (sidebar *Game data*): items, magic, passive abilities, commands, jobs,
+  monsters (boot_data) and the op-0x4f shops in one view — English names from
+  `system_message`, chosen columns, a filter language (`level>60 element=4 name~dragon`),
+  sortable, JSON / CSV export. Inspector: every decoded field with the **body bytes it reads**
+  (byte map probed from the decoder itself), the **engine struct** built by the ARM-probed
+  loaders (`ffd.battle.actor` Item / Magic / Monster `from_body`, every struct byte with the body
+  bytes feeding it — unnamed ones in red), a hex view flagging bytes no toolkit field reads,
+  outgoing and incoming cross-references (item → spell, monster → drops / steal / hand items,
+  job → learned abilities / spells, ability → command, shop → wares) with back navigation, and
+  an **AP calculator** on `progression.add_ap`.
+- **Script Tools** (sidebar *World*): **battle scripts** — `bsc.dat` bank 0 (monster AI) and
+  bank 1 (labelled with the spells / commands that call them), named disassembly (monsters,
+  spells, items, battle messages), and a **stepper** on the reference VM `ffd.bsc.vm` (one
+  *Exec* = one `BattleScriptExec`; executed lines highlighted; editable flags / values /
+  status / hit-by / learned / actor host state; seeded or forced RNG; frame stack and effect
+  log). **Field events** — every Android map's event pack with per-packet semantic links
+  (items, magic, abilities, shops, formations, **0x25 effects → Effect Player**) and a
+  corpus-wide *Find usage* index (`items 420`, `effect 7/72`, `op 0x4f` …).
+- `ffd/services/tables.py`, `ffd/services/scripts.py`; `FFDApp.open_view(cls)` for cross-view
+  jumps; `EffectPlayerTab.goto(bank, entry)`; magic `price` (body[2..5]) in the browser's magic
+  decoding.
+- `tests/test_data_browser.py`, `tests/test_script_tools.py`.
 
 - **Effect Player** (sidebar *Graphics*): plays any `btlefc_sp.dat` effect through the
   executable models — `keyframe.set_view_param` per frame, the exact `keyframe.draw_ops` stream,
@@ -43,6 +158,22 @@ Workbench overhaul, phase 1 (`docs/development/gui_overhaul.md`): new shell + Ef
 
 ### Changed
 
+- Action-layer model fixes found by the `ai` oracle: `CALC` op > 8 keeps the destination (was
+  `= src`); `ChrActionPlayMagicEffect` / `ChrActionStart` 500 / `EneActionBossDead` write the
+  screen-flash (BC+0x54..+0x68) and shake (BC+0xe4..+0xfc) scalars; Berserk / Confuse on an
+  actor with a queued command runs `CheckPlayerAutoCommand` natively (was an external hook);
+  NULL target-list entries are dereferenced like the original (`SetTargetBuf`, `CopyTarget`,
+  the post-tick rebuild, `ATK_STEAL`, `ATK_FORMULA` → `OriginalNullDeref`); TARGET 0xFA / 0xFD
+  with no actor → `OriginalNullDeref`; TARGET_SAVE / LOAD reproduce the retail memory layout
+  (slot 8 aliases `hooks_off` / `hook0_done`) and the no-clear LOAD (stale entries); battle-var
+  indices ≥ 128 reach the TARGET_SAVE memory; `SetBtlEquipParam` with a hand item > 0x27f →
+  `OriginalNullDeref`; `SetTargetMagicDamage` / DAMAGE_PHASE dereference NULL targets.
+- Found by the new `bcw` comparison: a critical hit starts the area flash
+  (`StartBtlAreaFlash(−1, 3, 2)` inlined in `ChrActionAttack`: BC+0x6c..+0x78), and a spell
+  with magic +0x56 bit9 starts / stops the **actor** shake BC+0x100 as well as the background
+  shake. `Battle.member_record` links the records of *every* actor (was slots 0–4), as the
+  original's GameClass member array holds them — fixes a rare `automode` mismatch.
+- The Battle Sandbox's retail encounters default to script AI.
 - **Grouped, lazy navigation**: the 20-tab notebook is replaced by a sidebar (Project / World /
   Graphics / Game data / Text & audio / Analysis); each view is built the first time it is
   opened (`FFDApp.NAV`, `FFDApp.show_view`; `TAB_ORDER` kept as the flat order, `app.tabs` now

@@ -130,7 +130,7 @@ def battle_scadule_main(bt: Battle, actors: dict) -> None:
                         return
                 break
     bt.flags_7df0 &= 0xfffffffb
-    bt.hook('CalcBattleFieldParam')
+    call(bt, 'CalcBattleFieldParam', ST.calc_battle_field_param, bt)
     for slot in range(13):
         x = actors.get(slot)
         if x is not None and x.present and bit(x.result, 28):
@@ -341,8 +341,12 @@ def battle_scadule(bt: Battle) -> None:
         call(bt, 'BattleScaduleEscape', ES.battle_scadule_escape, bt)
         return
     else:
-        bt.hook({3: 'BattleScaduleWin', 4: 'BattleScaduleLose',
-                 6: 'BattleScaduleEnd', 7: 'BattleScaduelTelepo'}[ph])
+        from . import victory as VI
+        name, fn = {3: ('BattleScaduleWin', VI.battle_scadule_win),
+                    4: ('BattleScaduleLose', VI.battle_scadule_lose),
+                    6: ('BattleScaduleEnd', VI.battle_scadule_end),
+                    7: ('BattleScaduelTelepo', VI.battle_scadule_telepo)}[ph]
+        call(bt, name, fn, bt)
         return
     bt.phase_timer = bt.phase_timer2 = 0
     bt.phase, bt.phase_step = nxt, 0

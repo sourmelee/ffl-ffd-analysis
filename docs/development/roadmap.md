@@ -17,8 +17,11 @@
 
 ## Workbench overhaul (2026-09-28, Jack: restructure, keep Tk)
 
-Phase 1 (shell + Effect Player) done; next: data browsers, script tools (event / bsc steppers),
-battle sandbox, monolith-tab splits — `docs/development/gui_overhaul.md`.
+Phases 1–4 (shell, Effect Player, Data Browser, Script Tools, Battle Sandbox incl. retail
+encounters) done; ~~BSC ops in the whole-action executor~~ **done 2026-09-29** (`ffd/battle/bsc_exec.py`,
+ARM kind `ai`; every op incl. `JOIN_PARTY`; all 640 retail monster scripts and 1 887 formations run);
+next: monolith-tab splits (phase 5) — `docs/development/gui_overhaul.md`. RE leads the Data
+Browser's byte maps surfaced: magic struct +0x46…+0x57 (body[37–53]) unnamed; item +0x58…+0x5b.
 
 ## Fresh gap analysis after the action / reaction / escape phase (2026-09-28)
 
@@ -40,16 +43,17 @@ evidence rather than from the old task list:
 
 | item | state |
 |---|---|
-| **Fusion** (`CheckInvokeFusion`, ChrActionStart steps 500–502, the GameClass+0x4ddf0 table) — it sits *inside* the action layer and the model refuses to guess | not decoded; cheapest target (the whole-action oracle already drives the path) |
-| **Songs / dances / battlefield parameters** (`CalcBattleFieldParam`, the side tables BC+0x11c/+0x160, state bit21) | partly decoded (BSC side + CalcActivateParam); the per-song tables are open |
-| **Job-command formulas still in bytecode-only form**: Steal's `param[275]` source, Throw, Jump's off-field phase, Charge/Focus, Aim, Dragon arts | scripts readable (`battle_scripts.md` §8); the *engine-side* helpers (`CalcSteal`) are not ARM-verified |
+| ~~**Fusion**~~ (`CheckInvokeFusion`, ChrActionStart steps 500–502, the boot §7 table) | **done 2026-09-29** — ARM kind `fusion`, `battle_resolution.md` §8.12 |
+| ~~**Songs / dances / battlefield parameters**~~ (`CalcBattleFieldParam`, the side tables BC+0x11c/+0x160, state bit21) | **done 2026-09-29** (ARM, `battle_resolution.md` §8.13). Old note: partly decoded (BSC side + CalcActivateParam); the per-song tables are open |
+| **Job-command formulas still in bytecode-only form**: ~~Steal's `param[275]` source~~ (2026-09-29: item modifier 25, retail only the Debug Sword), Throw, Jump's off-field phase, Charge/Focus, Aim, Dragon arts — **2026-09-29: all retail commands now run end to end against the original (kind `retail`, `battle_resolution.md` §8.14)** | scripts readable (`battle_scripts.md` §8); the *engine-side* helpers (`CalcSteal`) are not ARM-verified |
 | **Enemy AI selection** at the script level (weighted `ACTION_RANDOM`, conditions) — verified as a VM, not yet censused per monster | VM HIGH; behaviour census open |
-| **Auto-battle** (BC+0x6e35, `SetAutoModeCommand`, the `form.bin` reset byte, BSC `F3`) | sketched 2026-09-28; what an auto turn repeats is open |
+| ~~**Auto-battle**~~ (BC+0x6e35, `SetAutoModeCommand`, the `form.bin` reset byte, BSC `F3`) | **done 2026-09-29** (§8.15; routine family `automode`) |
 
 ### Minor fidelity
 
-* `BattleScaduleWin` / `Lose` / `End` internals beyond the result and return mode (the victory
-  sequence, level-up presentation); which story battles set "defeat allowed".
+* ~~`BattleScaduleWin` / `Lose` / `End` internals~~ — **done 2026-09-29** (§8.17, ARM kind `win`;
+  Telepo too). Open: which story battles set "defeat allowed"; the item window (BattleMain
+  state 3); `AddExp` / `LevelUp` under the oracle (decompile only).
 * Display timing: damage-number hold, death animation lengths, message timers (all specified as
   *frames* in §8.9.9 — an engine that ignores them is visibly different but mechanically right).
 * Battle-speed default and the frame rate (the models count passes / frames).
@@ -76,8 +80,14 @@ evidence rather than from the old task list:
 
 **Done 2026-09-28 (after 0.11.0):** opcode 0x25 is specified and ARM-verified
 (`formats/effects.md`, `development/contract_opcode_0x25.md`, `ffd/effects/`, two vector files) —
-FFSeraph can move the real opening past frame 659. **Next Opus target: Fusion**, then songs /
-battlefield parameters, the Steal/Mug residue, Throw, Jump (the list below).
+FFSeraph can move the real opening past frame 659. ~~Fusion~~ (done 2026-09-29, with the whole
+BSC op set in the action layer), ~~songs~~ (done 2026-09-29, §8.13), ~~Steal/Mug residue~~ (param[275] traced; retail commands
+diffed end to end, §8.14), ~~Auto-battle~~ (§8.15). Fresh gap analysis (2026-09-29):
+~~chain explosion~~ (§8.9.8, soft-lock), ~~the presentation-gated waits `BtlBgExec` releases~~
+(§8.16 — shakes consume RNG), ~~BattleScaduleWin / Lose / End / Telepo~~ (§8.17). **Next Opus
+target: FFSeraph-facing hand-off** — the battle core is now specified end to end (turn loop,
+actions, scripts, reactions, escape, rewards); remaining battle items are minor (the item
+window, AddExp / LevelUp under the oracle, the retail "defeat allowed" call sites).
 
 *Previous note (kept for history):* **Superseded 2026-09-28 (0.11.0 release, after FFSeraph's pre-reset handoff):** the only precisely
 identified RE unknown that blocks FFSeraph's *real* opening is event opcode **0x25** (image effect

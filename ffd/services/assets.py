@@ -76,3 +76,31 @@ def default_raw_dir() -> Optional[str]:
     here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     cand = os.path.join(os.path.dirname(here), 'Android', 'raw_obb')
     return cand if os.path.isdir(cand) else None
+
+
+class FileMap:
+    """Name → bytes mapping over an ``AssetSource`` (iteration lists every file name), the shape
+    ``ffd.android_export`` / ``ffd.shops.iter_shops`` expect."""
+
+    def __init__(self, src: AssetSource):
+        self.src = src
+        names = set()
+        if src.data is not None and getattr(src.data, 'obb_files', None):
+            names.update(src.data.obb_files)
+        if src.raw_dir and os.path.isdir(src.raw_dir):
+            names.update(n for n in os.listdir(src.raw_dir) if os.path.isfile(os.path.join(src.raw_dir, n)))
+        self.names = sorted(names)
+
+    def __iter__(self):
+        return iter(self.names)
+
+    def __contains__(self, k):
+        return self.src.get(os.path.basename(k)) is not None or self.src.get(k) is not None
+
+    def __getitem__(self, k):
+        b = self.src.get(k)
+        if b is None:
+            b = self.src.get(os.path.basename(k))
+        if b is None:
+            raise KeyError(k)
+        return b

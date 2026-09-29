@@ -229,6 +229,9 @@ def btl_equip_param(bt: Battle, a: Btlact, hand_items):
     a.hand0_item = i0
     a.hand1_item = i1
     it0, it1 = bt.item(i0), bt.item(i1)
+    if it0 is None or it1 is None:              # GetItemData(id > 0x27f) = NULL, then +0x10 is read
+        from .actor import OriginalNullDeref
+        raise OriginalNullDeref(f'SetBtlEquipParam: hand item {i0 if it0 is None else i1} outside the item table')
     w0 = it0 if (it0 is not None and 1 <= it0.type <= 15) else None
     w1 = it1 if (it1 is not None and 1 <= it1.type <= 15) else None
     a.hand_mode = 0
@@ -333,6 +336,39 @@ def btlact_init(a: Btlact = None) -> Btlact:
     for off, v in INIT_DEFAULTS:
         a.set32(off, v)
     return a
+
+
+def set_btl_player_param(bt: Battle, a: Btlact, chara: int) -> None:
+    """BattleClass::SetBtlPlayerParam fx:79351 as called on a live actor (BSC JOIN_PARTY):
+    a fresh MtxObjCtrl from the object manager's pool (presentation — the model gives the
+    actor a zeroed object, as the oracle's pool holds), actor id / side / present, the base
+    y position by GameClass+8 (1: slot·50 + 108; 0: (210 / party count)·slot + 80; else
+    kept), ``GameClass::SetJobStatus(member, false)`` (stubbed here: the job model is
+    verified on its own, :mod:`ffd.jobs.progression`), then :func:`player_to_btlact`
+    (SetMemberStatus and the rest).  ``chara < 0`` → nothing.  ARM (kind ``ai``)."""
+    if chara < 0:
+        return
+    m = bt.member_record(chara)
+    bt.hook('GetObjManager')
+    if bt.obj_pool is not None:                 # the pool's free list is popped unchecked
+        if bt.obj_pool <= 0:
+            from .actor import OriginalNullDeref
+            raise OriginalNullDeref('SetBtlPlayerParam: object pool empty')
+        bt.obj_pool -= 1
+    object.__setattr__(a, 'obj_visible', 0)
+    object.__setattr__(a, 'obj_size', (0.0, 0.0))
+    object.__setattr__(a, 'obj_box', (0.0, 0.0))
+    object.__setattr__(a, 'obj_pos', [0.0, 0.0, 0.0, 0.0])
+    a.member_id = chara
+    a.side = 0
+    a.present = 1
+    if bt.game_mode == 1:
+        a.set32(0x640, s32(a.party_slot * 0x32 + 0x6c))
+    elif bt.game_mode == 0:
+        n = bt.party_count & 0xFFFFFFFF
+        a.set32(0x640, s32((0xd2 // n if n else 0) * a.party_slot + 0x50))
+    bt.hook('GameClass::SetJobStatus')
+    player_to_btlact(bt, a, m, chara)
 
 
 def player_to_btlact(bt: Battle, a: Btlact, m: Member, member_id: int):

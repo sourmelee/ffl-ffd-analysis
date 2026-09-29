@@ -90,7 +90,7 @@ def resolve_targets(bt: Battle) -> None:
     (reflected) is set replaced by its alternate BC+0x7f80[i]."""
     out = []
     for i, x in enumerate(bt.targets):
-        out.append(_alt(bt, i) if x is not None and x.result >> 2 & 1 else x)
+        out.append(_alt(bt, i) if deref(x, 'SetTargetBuf: NULL target').result >> 2 & 1 else x)
     bt.cur_targets = out
 
 
@@ -315,14 +315,95 @@ def _act_rewards(bt, a):
 
 # ---------------------------------------------------------- ChrActionStart ---
 
+def _is_use_magic(m, mid: int) -> bool:
+    """GameClass::IsUseMagic(MEMBER_STATUS&, id): the member's castable-spell bitmap +0x2b4."""
+    i = (mid + 7 if mid < 0 else mid) >> 3
+    if not 0 <= 0x2b4 + i < len(m.b):
+        raise NotImplementedError(f'IsUseMagic({mid}) outside MEMBER_STATUS')
+    return bool(m.b[0x2b4 + i] >> (mid & 7) & 1)
+
+
 def check_invoke_fusion(bt: Battle, a: Btlact, kind: int, ident: int) -> int:
-    """BattleClass::CheckInvokeFusion fx:85515 — the Fusion roll (see
-    battle_resolution.md §8.9.6); −1 when nothing fuses.  Only the no-table case is
-    modelled: a monster, a member without MEMBER_STATUS, member +0xbc bit1, or an
-    empty fusion table (GameClass+0x4ddf0 ≤ 0) → −1 without an RNG draw."""
+    """BattleClass::CheckInvokeFusion fx:85515 — the **Fusion** roll (battle_resolution.md
+    §8.12): the component ``(kind, ident)`` the actor is using (1 command +0x418, 2 spell
+    +0x46c).  Nothing for a monster, a member without MEMBER_STATUS, member +0xbc bit1 or
+    an empty table.  For every fusion record (magic, rate, a, b) in table order whose
+    result spell the character (member +0x30) has **not learned yet** (IsMagicLearn):
+    ``Rand(256) < rate``; then if either component equals (kind, ident), the *other* must be
+    usable now — a spell in the member's castable bitmap (+0x2b4) that Silence / Toad do not
+    seal, or a command the actor has (+0x3b4 + id) and IsAbilityUse allows — and the result
+    spell must not be sealed either: return it.  −1 when nothing fuses."""
     if a.side == 1 or a.member is None or a.member.b[0xbc] >> 1 & 1 or bt.fusion_count <= 0:
         return -1
-    raise NotImplementedError('Fusion table rolls are not modelled')
+    from .commands import is_ability_use, is_magic_learn
+    m = a.member
+    chara = m.get(0x30, 'i8')
+    for i in range(bt.fusion_count):
+        if i >= len(bt.fusions):
+            raise NotImplementedError('fusion table shorter than GameClass+0x4ddf0')
+        fid, rate, ta, ia, tb, ib = bt.fusions[i]
+        if is_magic_learn(bt, bt.member_record(chara), fid):
+            continue
+        if not bt.rand(0x100) < rate:
+            continue
+        for (t, c), (pt, pc) in (((ta, ia), (tb, ib)), ((tb, ib), (ta, ia))):
+            if t != kind or c != ident:
+                continue
+            if pt == 2:
+                ok = _is_use_magic(m, pc) and not magic_blocked(a, mgc(bt, pc))
+            elif pt == 1:
+                ok = bool(a.b[0x3b4 + pc]) and is_ability_use(bt, a, pc)
+            else:
+                ok = False
+            if ok and not magic_blocked(a, mgc(bt, fid)):
+                return fid
+    return -1
+
+
+def learn_magic(bt: Battle, chara: int, mid: int) -> None:
+    """GameClass::LearnMagic(chara, id): member +0x5c bit ``id`` (ids < 0x100)."""
+    if mid < 0x100:
+        m = bt.member_record(chara)
+        i = (mid + 7 if mid < 0 else mid) >> 3
+        m.b[0x5c + i] |= 1 << (mid & 7)
+
+
+def _fusion_mode(m) -> int:
+    """The target mode a fused spell starts with (magic +0x44): bit6 → 8 (everyone),
+    bit3 → 5 (all monsters), bit2 → 4 (one monster), bit1 → 1 (all party), bits 4 and
+    not 0 → 11, else 0 (one party member)."""
+    f = m.b[0x44]
+    if f >> 6 & 1:
+        return 8
+    if f >> 3 & 1:
+        return 5
+    if f >> 2 & 1:
+        return 4
+    if f >> 1 & 1:
+        return 1
+    return 0xb if (f & 0x11) == 0x10 else 0
+
+
+def _start_fusion(bt: Battle, a: Btlact, fid: int) -> None:
+    """ChrActionStart step 0 when a Fusion fires: act bit27, the character learns the spell
+    (GameClass::LearnMagic; SetMemberEquipStatus and SetBtlPlayerAbility rebuild its lists),
+    the pass becomes command 5 casting it with its own target mode, message 0x153 → 500."""
+    a.or32(0xc0, 0x8000000)
+    m = mgc(bt, fid)
+    call(bt, 'GameClass::LearnMagic', learn_magic, bt, a.member.get(0x30, 'i8'), fid)
+    bt.hook('GameClass::SetMemberEquipStatus')
+    bt.hook('SetBtlPlayerAbility')
+    mode = _fusion_mode(m)
+    p = a.i32(0x41c)
+    a.set32(0x418, 5)
+    a.set32(0x424 + 4 * p, fid)
+    a.set32(0x490 + 4 * p, mode)
+    a.set32(0x47c + 4 * p, fid)
+    a.set32(0x434 + 4 * p, mode)
+    _message(bt, 0x153)
+    bt.msg_timer = -1
+    bt.msg_icon = -1
+    a.set32(_rec(a) + 8, 500)
 
 
 def chr_action_start(bt: Battle, a: Btlact) -> None:
@@ -374,7 +455,8 @@ def chr_action_start(bt: Battle, a: Btlact) -> None:
                 if not s32(fid) > 0 and a.i32(0x46c) > 0 and not cmd.b[0x20] & 1:
                     fid = call(bt, 'CheckInvokeFusion', check_invoke_fusion, bt, a, 2, a.i32(0x46c))
                 if s32(fid) > 0:
-                    raise NotImplementedError('Fusion invocation is not modelled')
+                    _start_fusion(bt, a, s32(fid))
+                    return
             step = 1
         if step == 1:
             a.set32(rec + 8, a.i32(rec + 8) + 1)
@@ -511,8 +593,19 @@ def chr_action_start(bt: Battle, a: Btlact) -> None:
                 return
         a.set32(rec + 8, 200)
         return
-    if step in (500, 501, 502):
-        raise NotImplementedError('Fusion flash steps are not modelled')
+    if step == 500:                                  # the Fusion flash (white, 1 frame in / out)
+        _flash(bt, 0xff, 0xff, 0, 0xb0, 1, 1)
+        bt.screen_fx1 = (bt.screen_fx1 & 0xfffffff0) | 3
+        bt.wait_flags |= 0x10
+        step = 501
+    if step == 501:                                  # the Fusion effect (EffectPlay 1, 6)
+        bt.hook('EffectPlay')
+        bt.wait_flags |= 8
+        a.set32(rec + 8, 0x1f6)
+        return
+    if step == 502:
+        bt.screen_fx1 &= 0xffffffc0
+        a.set32(rec + 8, 1)
 
 
 def _backup(bt: Battle, a: Btlact, t: Btlact) -> bool:
@@ -741,7 +834,7 @@ def _swing(bt: Battle, a: Btlact, rec: int, step: int) -> None:
     if call(bt, 'CheckClitical', P.check_critical, bt, a) & 1:
         a.set32(0xb8, a.state | 0x2000)
         a.or32(0xc0, 0x400)
-        bt.screen_fx1 |= 0x30                            # critical: screen flash (BC+0x6c..+0x78 params)
+        start_area_flash(bt, -1, 3, 2)                   # critical: StartBtlAreaFlash(-1, 3, 2) inlined
     bt.hook('MtxAnmCtrl::SetAnimeID')
     bt.cur_targets = []
     resolve_targets(bt)
@@ -1100,6 +1193,35 @@ def _magic_use_1(bt: Battle, a: Btlact, rec: int, m: Magic) -> None:
 
 # --------------------------------------------- effect, cover, Libra, walking ---
 
+def _shake(bt: Battle, on: int, f0: int, fc: int) -> None:
+    """The screen-shake block BC+0xe4..+0xfc (+0xe4 on, +0xf0 amplitude, +0xfc mode; the
+    rest cleared) as ChrActionPlayMagicEffect / EneActionBossDead / BSC SHAKE write it."""
+    bt.shake_e4, bt.shake_e8, bt.shake_ec, bt.shake_f0 = on, 0, 0, f0
+    bt.shake_f4, bt.shake_f8, bt.shake_fc = 0, 0, fc
+
+
+def _shake_block(bt: Battle, base: int, on: int, amp_y: int, period: int) -> None:
+    """A 7-word shake block (flags, x, y, amp x, amp y, counter, period) at ``base``
+    (BC+0xe4 background shake, BC+0x100 actor shake) as the effect code writes it."""
+    for k, v in enumerate((on, 0, 0, amp_y, 0, 0, period)):
+        bt.set_bcw(base + 4 * k, v)
+
+
+def start_area_flash(bt: Battle, colour: int, frames: int, repeats: int) -> None:
+    """BattleClass::StartBtlAreaFlash fx:77467 — layer C (BC+0x7c) flash: +0x6c colour,
+    +0x70/+0x74 counter + reload, +0x78 repeats; layer-A word BC+0x50 |= 0x30."""
+    bt.set_bcw(0x6c, colour)
+    bt.set_bcw(0x70, frames)
+    bt.set_bcw(0x74, frames)
+    bt.set_bcw(0x78, repeats)
+    bt.screen_fx1 |= 0x30
+
+
+def _flash(bt: Battle, c54: int, c58: int, v5c: int, v60: int, v64: int, v68: int) -> None:
+    """The screen-flash parameters BC+0x54..+0x68 (colours, levels, fade frames)."""
+    bt.fx1_54, bt.fx1_58, bt.fx1_5c, bt.fx1_60, bt.fx1_64, bt.fx1_68 = c54, c58, v5c, v60, v64, v68
+
+
 def chr_action_play_magic_effect(bt: Battle, a: Btlact) -> None:
     """BattleClass::ChrActionPlayMagicEffect fx:89271 (play action 0xc) — the
     spell's visual effect on the resolved list (presentation), in three steps:
@@ -1117,9 +1239,13 @@ def chr_action_play_magic_effect(bt: Battle, a: Btlact) -> None:
                 call(bt, 'ResetAction', DE.reset_action, bt, a)
                 return
             if m.get(0x56, 'u16') & 1:                   # dark flash (screen effect A, mode 3)
+                _flash(bt, 0, 0, 0, 0x80, 5, 5)
                 bt.screen_fx1 = (bt.screen_fx1 & ~0xf) | 3
                 bt.wait_flags |= 0x10
             if m.b[0x53] and m.b[0x54] and m.b[0x55]:    # coloured flash (mode 7 = looping when +0x54 == 2)
+                col = s32(bt.color(m.b[0x53] - 1))
+                _flash(bt, col, col, 0x68 if m.b[0x10] == 3 else 0, 0xc0 if m.b[0x10] == 3 else 0x80,
+                       m.b[0x55], m.b[0x55])
                 bt.screen_fx1 = (bt.screen_fx1 | 7) if m.b[0x54] == 2 else (bt.screen_fx1 & ~0xf) | 3
                 if m.b[0x54] != 2:
                     bt.wait_flags |= 0x10
@@ -1136,10 +1262,14 @@ def chr_action_play_magic_effect(bt: Battle, a: Btlact) -> None:
             for x in bt.cur_targets:
                 if x.get(0xbc, 'u16') & 0x3f0:
                     x.b[0x83d] = 1
+            _shake_block(bt, 0x100, 1, 4, 2)             # actor shake
+            _shake(bt, 1, 8, 3)                          # background shake
         a.set32(rec + 8, 100)
         return
     if step == 100:
         f = bt.screen_fx1
+        if f >> 1 & 1:                                   # looping flash: fade out from its peak
+            bt.fx1_5c, bt.fx1_60, bt.fx1_64 = max(s32(bt.fx1_5c), s32(bt.fx1_60)), 0, bt.fx1_68
         bt.screen_fx1 = (f & ~0x3f) | 3 if f >> 1 & 1 else f & 0xffffffce
         bt.wait_flags |= 0x10
         if m.b[0x52] and len(bt.cur_targets) > 0:
@@ -1150,6 +1280,8 @@ def chr_action_play_magic_effect(bt: Battle, a: Btlact) -> None:
             for x in bt.cur_targets:
                 if x.get(0xbc, 'u16') & 0x3f0:
                     x.b[0x83d] = 0
+            _shake_block(bt, 0x100, 0, 0, 0)
+            _shake(bt, 0, 0, 0)
         a.set32(rec + 8, s32(step + 1))
         return
     if step == 0x65:
@@ -1424,6 +1556,7 @@ def ene_action_boss_dead(bt: Battle, a: Btlact) -> None:
     elif step == 1:
         a.set32(rec + 0xc, _i(a.obj_box[1]) if a.obj_box is not None else 0)
         bt.hook('SoundCtrlClass::ReserveSE2')
+        _shake(bt, 1, 4, 2)
         a.set32(rec + 8, 2)
     elif step == 2:
         bt.rand(8)
@@ -1437,6 +1570,7 @@ def ene_action_boss_dead(bt: Battle, a: Btlact) -> None:
         c = a.i32(rec + 0xc)
         a.set32(rec + 0xc, s32(c - 1))
         if c - 1 == 0 or c < 1:
+            _shake(bt, 0, 0, 0)
             bt.hook('SoundCtrlClass::ReserveSE2')
             a.set32(rec + 0xc, 0x3c)
             a.set32(rec + 8, 4)
@@ -1560,10 +1694,54 @@ def action_my_explosion(bt: Battle, a: Btlact) -> None:
         a.set32(rec + 8, s32(a.i32(rec + 8) + 1))
 
 
+def _chain_copy_hooks(bt: Battle) -> None:
+    """The by-value copy of one actor (BTLACT + its two embedded MtxAnmCtrl) — stubbed calls."""
+    bt.hook('memcpy')
+    for _ in range(2):
+        bt.hook('Rectf')
+        for _ in range(4):
+            bt.hook('vector3')
+
+
 def action_chain_explosion(bt: Battle, a: Btlact) -> None:
-    """BattleClass::ActionChainExprosion (action 0x21, magic special 11) — not
-    modelled (no retail spell uses special 11; battle_resolution.md §8.9.8)."""
-    raise NotImplementedError('ActionChainExprosion (magic special 11) is not modelled')
+    """BattleClass::ActionChainExprosion fx:90659 (action 0x21, magic special 11 — no retail
+    spell uses it).  Step 0: SetPlayAction(a, 0x20) (the Self-Destruct) and step 1 of this
+    record.  Step 1: over the actor's own side (party slots < g_ActivePartyCount, or 5..12)
+    the first other present actor that is not KO'd (status bit7) and has no pending KO (byte
+    +0xe0 bit7) is meant to explode next — **but the original copies that actor by value
+    onto the stack and starts action 0x21 on the copy** (+0x46c, SetStartAction / nested
+    SetPlayAction, the "in action" bytes): only the BattleClass side effects survive — a
+    pending-table entry and sequence number for that slot, and BC+0x6ce8 += 1 when the copy
+    was already acting — while the real actor stays idle.  Then ResetAction(a).  The chain
+    therefore never propagates (quirk; battle_resolution.md §8.9.8)."""
+    bt.hook('MtxAnmCtrl::Initialize')
+    bt.hook('MtxAnmCtrl::Initialize')
+    rec = _rec(a)
+    step = a.i32(rec + 8)
+    if step == 1:
+        lo, hi = (5, 13) if a.i32(0x14) != 0 else (0, bt.party_count)
+        for s in range(lo, hi):
+            real = bt.actors.get(s)
+            if real is None:
+                raise NotImplementedError(f'ActionChainExprosion: no actor in slot {s}')
+            _chain_copy_hooks(bt)
+            x = Btlact(bytes(real.b))                          # the stack copy
+            object.__setattr__(x, 'member', real.member)
+            if x.party_slot != a.party_slot and x.present and not x.b[0xb4] & 0x80 and not x.b[0xe0] & 0x80:
+                x.set32(0x46c, a.i32(0x46c))
+                if x.i32(0x608) < 1:
+                    call(bt, 'SetStartAction', SC.set_start_action, bt, x, 0x21)
+                else:
+                    call(bt, 'SetPlayAction', set_play_action, bt, x, 0x21)
+                if x.b[0x504] and not x.b[0x506]:
+                    bt.wait_count = s32(bt.wait_count + 1)
+                break
+        call(bt, 'ResetAction', DE.reset_action, bt, a)
+    elif step == 0:
+        call(bt, 'SetPlayAction', set_play_action, bt, a, 0x20)
+        a.set32(rec + 8, s32(a.i32(rec + 8) + 1))
+    bt.hook('MtxAnmCtrl::Release')
+    bt.hook('MtxAnmCtrl::Release')
 
 
 _ACTIONS = {
@@ -1758,10 +1936,10 @@ def set_target_magic_damage(bt: Battle, a: Btlact) -> None:
         return
     i = 0
     while i < len(bt.targets):
-        x = bt.targets[i]
+        x = deref(bt.targets[i], 'SetTargetMagicDamage: NULL target')
         if x.result >> 2 & 1:
             x = _alt(bt, i)
-        if x.result & 1:
+        if deref(x, 'SetTargetMagicDamage: NULL alternate').result & 1:
             call(bt, 'SetMagicDamage', MG.set_magic_damage, bt, a, x)
         i += 1
     resolve_targets(bt)
@@ -1886,7 +2064,7 @@ def bsc_set_target(bt: Battle, mode: int) -> int:
     p = a.i32(0x41c)
     chosen = a.ptr(bt, 0x448 + 8 * p)
     if mode == 0xfa:
-        chosen = a.hit_by
+        chosen = deref(a.hit_by, 'BSC_SetTarget 0xfa: no last attacker (+0x4f0)')
         mode = int(chosen.side != 0) << 2
     elif mode == 0xfb:
         mode = a.i32(0x434 + 4 * p)
@@ -1894,10 +2072,15 @@ def bsc_set_target(bt: Battle, mode: int) -> int:
         chosen = a
         mode = int(a.side != 0) << 2
     elif mode == 0xfd:
-        chosen = a.ptr(bt, 0x618)
+        chosen = deref(a.ptr(bt, 0x618), 'BSC_SetTarget 0xfd: no BSC target (+0x618)')
         mode = int(chosen.side != 0) << 2
     elif mode == 0xfe:
-        raise NotImplementedError('BSC_SetTarget 0xfe (saved list) is not modelled')
+        # the saved list (BC+0x6d78 count / +0x6d80) becomes both the target and the
+        # resolved list; alternates cleared; the frame's TARGET mode / slot are untouched
+        bt.targets = list(bt.saved_targets)
+        bt.cur_targets = list(bt.saved_targets)
+        bt.alt_targets = []
+        return 1
     call(bt, 'SetAtkTargetBuf', AU.set_atk_target_buf, bt, mode, a, chosen, 0)
     _copy_targets(bt)
     fr['tmode'] = mode
@@ -1992,45 +2175,9 @@ def bsc_set_action(bt: Battle, typ: int, ident: int) -> int:
 
 
 def battle_script_exec(bt: Battle) -> int:
-    """BattleClass::BattleScriptExec fx:68793 — the frame loop, for the opcode
-    subset the whole-action oracle uses (END 0x00, ACTION 0x64, END_TURN 0xFE,
-    END_ACTION 0xFF; the full VM is ffd.bsc.vm).  Only the top frame runs, and only
-    while BC+0x8130 ≤ its sequence number; an ACTION that the engine accepts yields
-    (the frame keeps its pc and the call returns 1); END / END_ACTION pop the frame
-    and return 0 (the frame below resumes on a later call)."""
-    top = bt.script_top
-    if top < 0 or bt.seq > bt.frame_seq[top]:
-        return 0
-    fr = bt.frames[top]
-    pc = fr['pc']
-    if pc == 0:
-        return 0
-    ret = 0
-    code = bt.bsc_image
-    while True:
-        op = code[pc]
-        fr['op'] = op
-        if op == 0:
-            DE.pop_frame(bt)
-            return 0
-        pc += 1
-        if op == 0x64:
-            typ = code[pc]
-            ident = int.from_bytes(code[pc + 1:pc + 3], 'big', signed=True)
-            pc += 3
-            ok = call(bt, 'BSC_SetAction', bsc_set_action, bt, typ, ident)
-            cont = (ok ^ 1) & 1
-            if ok & 1:
-                ret = 1
-        elif op in (0xfe, 0xff):
-            owner = bt.actors[fr['owner']]
-            DE.end_action(bt, fr['bank'], fr['mode'], owner, clear_turns=(op == 0xfe))
-            return 0
-        else:
-            raise NotImplementedError(f'BSC op {op:#x} is outside the whole-action subset')
-        if not cont or pc == 0:
-            bt.frames[bt.script_top]['pc'] = pc
-            return ret
+    """BattleClass::BattleScriptExec fx:68793 — the whole op set: ``ffd.battle.bsc_exec``."""
+    from .bsc_exec import battle_script_exec as _exec
+    return _exec(bt)
 
 
 def set_enemy_transform_status(bt: Battle, a: Btlact, start: bool) -> None:

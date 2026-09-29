@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from typing import Callable, Optional, Sequence
 
-from .actor import Battle, Btlact
+from .actor import Battle, Btlact, deref
 from .cint import cdiv, s32
 from . import magic as MG
 from . import physical as P
@@ -97,11 +97,14 @@ def copy_targets(bt: Battle, a: Btlact) -> None:
     if len(bt.targets) <= 0:
         return
     for i, t in enumerate(bt.targets):
-        bt.cur_targets.append(bt.alt_targets[i] if t.u32(0xbc) & 4 else t)
+        t = deref(t, 'CopyTarget: NULL chosen target')      # (TARGET 0xFE copies NULL entries)
+        alt = bt.alt_targets[i] if i < len(bt.alt_targets) else None
+        bt.cur_targets.append(alt if t.u32(0xbc) & 4 else t)
     if bt.flags_7df0 >> 9 & 1:
         return
     cmd, mid = a.i32(0x418), a.i32(0x46c)
     for x in bt.cur_targets:
+        x = deref(x, 'CopyTarget: NULL alternate target')
         object.__setattr__(x, 'hit_by', a)
         x.set32(0x4f8, cmd)
         x.set32(0x4fc, mid)
@@ -172,13 +175,18 @@ def atk_formula(bt: Battle, a: Optional[Btlact], code: Sequence[int], power: int
     while i < len(bt.cur_targets):
         x = bt.cur_targets[i]
         i += 1
-        if a is not None and ((a.act >> 13 & 1 and x.i32(0xa4) != 0) or x.b[0xb9] & 0xc or x.b[0xb4] & 0xc0):
-            x.or32(0xbc, 2)
-            continue
+        if a is not None:
+            x = deref(x, 'ATK_FORMULA: NULL resolved target')
+            if (a.act >> 13 & 1 and x.i32(0xa4) != 0) or x.b[0xb9] & 0xc or x.b[0xb4] & 0xc0:
+                x.or32(0xbc, 2)
+                continue
+        x = deref(x, 'ATK_FORMULA: NULL resolved target')   # its slot (+4) is loaded unconditionally
         v = s32(value(bank, key, x.party_slot if p3 else sel))
         v = cdiv(s32(v * power), 100)
         r = bt.rand(s32((hi - lo) * 100))
         v = s32(cdiv(s32(s32(r + lo * 100) * v), 10000) + v)
+        if stat in (0, 1):
+            x = deref(x, 'ATK_FORMULA: NULL resolved target')
         if stat == 1:
             d = s32(x.i32(0xd0) + (v if flag else -v))
             x.set32(0xd0, max(-999, min(999, d)))
@@ -205,12 +213,15 @@ def atk_steal(bt: Battle, what: int) -> None:
     C division) and ``AddMoney`` of it.  No checks — the calling script decides
     success (bank-1 Steal 830 / Mug 831, ``battle_scripts.md`` §8)."""
     for x in list(bt.cur_targets):
-        mon = bt.monsters.get(x.i32(0x10))
+        if what not in (1, 2):
+            continue
+        x = deref(x, 'ATK_STEAL: NULL resolved target')
+        mon = bt.enemy_data(x.i32(0x10), 'ATK_STEAL')
         if what == 2:
-            bt.stolen_item = mon.get(0x44, 'i16') if mon is not None else 0
+            bt.stolen_item = mon.get(0x44, 'i16')
             bt.hook('GameClass::AddItem', bt.stolen_item, 1)
         elif what == 1:
-            g = mon.i32(0x14) if mon is not None else 0
+            g = mon.i32(0x14)
             bt.stolen_gil = max(1, cdiv(g, 4))
             bt.hook('GameClass::AddMoney', bt.stolen_gil)
 
