@@ -213,5 +213,55 @@ class TestFieldHazards(unittest.TestCase):
         self.assertEqual(bad, [])
 
 
+VM_VECTORS = os.path.join(HERE, 'fixtures', 'field_vm_vectors.json')
+
+
+class TestFieldVM(unittest.TestCase):
+    """The event VM's variables / flags / references (ffd/field/vm_vars.py; events.md)."""
+
+    def test_pages(self):
+        from ffd.field import vm_vars as VM
+        m = VM.FieldMem()
+        m.w32(VM.PAGE_REG, 3)
+        VM.set_variable(m, 1, 5, 77)
+        self.assertEqual(m.r32(0xea2c + 3 * 0x140 + 20), 77)
+        VM.set_flag(m, 3, 40, True)
+        self.assertEqual(m.r32(0xe614 + 3 * 0x40 + 4), 1 << 8)
+        VM.set_variable(m, 5, 2, 0x1ff)                 # >= 0xff: the default page
+        m.w32(VM.PAGE_DEFAULT, 0)
+        VM.set_variable(m, 5, 2, 0x100)
+        self.assertEqual(m.page(), 0)
+
+    def test_calc_and_flags(self):
+        from ffd.field import vm_vars as VM
+        m = VM.FieldMem()
+        self.assertEqual(VM._s32(VM.calculate(m, -7, 5, 2)), -1)       # C remainder
+        self.assertEqual(VM.calculate(m, 5, 4, 0), 0)
+        self.assertEqual(m.prints, 1)
+        VM.set_reference_flag(m, 0, 3, 2)
+        VM.set_reference_flag(m, 0, 3, 2)
+        self.assertEqual(VM.is_flag_enabled(m, 0, 3), 0)
+
+    def test_script_if_jumps_when_false(self):
+        from ffd.field import vm_vars as VM
+        m = VM.FieldMem()
+        op = bytearray(26)
+        op[0], op[3], op[0xd] = 0x3d, 9, 9                              # immediate vs immediate
+        op[8:12] = (5).to_bytes(4, 'big'); op[0x12:0x16] = (5).to_bytes(4, 'big')
+        op[0x18:0x1a] = (7).to_bytes(2, 'big')
+        self.assertIsNone(VM.script_if(m, bytes(op)))                     # 5 == 5 holds
+        op[0x16:0x18] = (1).to_bytes(2, 'big')
+        self.assertEqual(VM.script_if(m, bytes(op)), 7)                   # 5 != 5 fails: jump
+
+    def test_vectors(self):
+        import field_oracle as FO
+        with open(VM_VECTORS) as fh:
+            data = json.load(fh)
+        self.assertEqual(data['schema'], 'fforacle.field.vm/1')
+        self.assertEqual({v['family'] for v in data['vectors']}, {'var', 'flag', 'ref', 'calc', 'if'})
+        bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
+        self.assertEqual(bad, [])
+
+
 if __name__ == '__main__':
     unittest.main()

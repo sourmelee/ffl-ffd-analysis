@@ -113,9 +113,51 @@ site are evaluated by `ffd/field/census.py` — 364 of 386 story / scripted batt
 escaping, 25 allow defeat, 10 force an initiative, 46 keep the BGM (§8.20.1). The engine-side meaning of the three flags is in
 `battle_resolution.md` §8.10.3.
 
+## Variables, flags and references (ARM 2026-09-29, HIGH)
+
+`ffd/field/vm_vars.py`; ARM `tools/field_oracle.py` families `var`, `flag`, `ref`, `calc`, `if`
+(≈ 1 300 cases, 0 mismatches; three single-point model mutants caught; 250 vectors `tests/fixtures/field_vm_vectors.json`,
+`fforacle.field.vm/1`). Every script's data access goes through these routines.
+
+**Banks** (FieldClass offsets). *page* = the **page register** FC+0xe474: banks 1, 3 and 4 hold
+**6 pages** (the bank-1 variables end exactly at bank 3, the bank-4 variables exactly at the
+trigger queue FC+0xf2cc). `SetVariable(5, 2, v)` selects the page (v ≥ 0xff → the default page
+FC+0xe470).
+
+| bank | flags | variables |
+|---|---|---|
+| 0 | +0xe478: 128 | +0xe7ac: 128 words |
+| 1 | +0xe494 + page·0x40: 512 per page | +0xea2c + page·0x140: 80 per page |
+| 2 | +0xe488: 96 | +0xe9ac: 32 words — the **indirect-operand bank** (every op's mask bits read operands from here) |
+| 3 | +0xe614 + page·0x40: 512 per page | +0xf1ac: 24 words |
+| 4 | +0xe794 + page·4: 32 per page | +0xf20c + page·0x20: 8 per page |
+| 5 | GameClass+0x1a174: 32 (index & 31, one word) | specials: 0 the story / `form.bin` bank (GameClass+0x19fe0), 2 the page register, 3 the scenario (FC+0xe464), 4 the language (GameClass+0xc; 5 reads as 1), 5 FC+0xe468, 6 byte FC+0xdc36 (set: ≠ 0), 7 FC+0xe46c, 8 reads 1; others read 0 (a debug print) and are not written |
+
+Flag *n* is bit n & 31 of word n / 32 (C division — negative indices round toward 0); no
+index is bounds-checked. Invalid banks read 0 with a debug print and are not written.
+
+**References** — `GetReference(target, p2, k, i)`: 1 flag (bank k, index i), 2 bool (i ≠ 0),
+3 variable (bank k, index i), 8 battle (`battle_resolution.md` §8.20), 9 / 10 immediate i,
+0xf random `Rand((i − k)·10) / 10 + k` (`Rand(0)` = 0 without a draw), 0x10 packed
+`k | p2 << 20 | i << 8`, 0x12 encounter area word `areas[p2·6 + k]` (FC+0xac8), 4 / 5 / 6 / 7 /
+0xb / 0xe / 0x11 the chara / party / event / item / etc / map-position / map subsystems (not
+modelled yet), 0 reads a table of the `.so` (never used in retail), others 0 with two prints.
+
+**`SetReferenceVariable`** (op 0x03): var[bank][idx] = var OP ref with OP 0 set, 1 +, 2 −, 3 ×,
+4 /, 5 %, 6 &, 7 |, 8 ^ on signed 32-bit words (C truncation); **/ or % by 0 and an invalid OP
+store 0** (with a debug print). **`ScriptIf`** (op 0x3d): the work area FC+0xf46c.. receives
+the decoded operands (mask bits 0..6 = left p2, k, i, right p2, k, i, operator from bank 2);
+operators 0 ==, 1 / 8 !=, 2 >, 3 <, 4 >=, 5 <=, 6 & ≠ 0, 7 either ≠ 0 (signed); the op
+**jumps to its block when the condition fails — and also on an invalid operator**.
+
+Retail use (distinct scripts): `ScriptIf` operands — immediate 3 151 + 1 325, bool 2 873,
+variable 2 850, flag 2 845, event 1 620, party 878, chara 255, item 140, rand 77, etc 74,
+map position 69, map 11, battle 9, encounter 5; operators == 6 476, <= 480, >= 414, < 300,
+!= 224, > 137, & 60. Op 0x03 calc: set 6 956, + 823, − 464, × 49, / 49, % 33, | 10, & 2, ^ 1.
+
 ## Hypotheses / open
 
 - Choice option *value* = message id of the choice line (works in practice; the real text source unconfirmed).
 - Within cutscene ops: pose rendering (0x40-0x44), jump arcs (0x30/0x32 approximated as walks), anim-frequency semantics, chara flags 0x100/0x200/0x8/0x10, command 0x91, exact 0x32 tick rate, `GetReferenceParty/Event` sub-queries (0x101 uses target-5 type-1 and target-6 — stubbed).
 - ~~`0x50 ScriptEncount` operand layout~~ **DECODED 2026-06-10** (`FieldClass::ScriptEncount` c:120371): seven (indirect-flag u8, BE u16) pairs at offsets (1,2),(4,5),(7,8),(10,0xb),(0xd,0xe),(0x10,0x11),(0x13,0x14) = formation id, battle-bg id, bg variant, **forced initiative** 1–3 (flag table DAT_00418f94 = {1, 2, 4} → start_flags bit0 preemptive / bit1 sneak attack / bit2 back attack — **decoded 2026-09-28**), battle BGM, BGM-compare (p4==p5 → "keep BGM" flag), behavior flags (bit0 **clear** → start_flags bit4 = **escape forbidden**; bit1 → BC+0x7dd4 bit1 = "defeat allowed", no Game Over — 2026-09-28). Implemented in FFSmith (VM pause → formation battle → script resume; result via GetReference target 8). **ARM-verified 2026-09-29** (`tools/handover_oracle.py` family `encount`, `battle_resolution.md` §8.20): the word is read by `GetBuffToWord`, which **sign-extends** (0x8000..0xffff are negative); an indirect operand is **bank-2 variable** *n* (FieldClass+0xe9ac + 4n, `GetReferenceIndex`); `GetReferenceBattle(0, 0, 2) == 1` additionally sets start flags bit3 and BC+0x7dd4 bit3 (a lost battle returns to the field). Still open within 0x50: nothing in the operands (the `bsc.dat` battle scripts they point at are decoded — `battle_scripts.md`). **Retail census done 2026-09-29** (`tools/handover_oracle.py census`, `battle_resolution.md` §8.20.1): there is **one** op 0x50 in the game — common event 257 script 11, all operands indirect (bank-2 vars 0..6); 386 call sites fill bank-2 vars 0..7 with op 0x6B `BulkSetVars` and `CallEvent(0x101)`: 364 forbid escaping, 25 allow defeat, 10 force an initiative, 46 keep the BGM.
-- Page register (`+0xe474`) full semantics; `0x32` wait timing; fade/palette ops. ~~NPC-move op family parameters~~ **DECODED 2026-07-11** (see "NPC auto-wander" above; scripted moves were already decoded 2026-06-11).
+- Page register (`+0xe474`): ~~layout~~ (6 pages of banks 1/3/4, see "Variables, flags and references"); what a page *is* (party side? chapter?) is still open; `0x32` wait timing; fade/palette ops. ~~NPC-move op family parameters~~ **DECODED 2026-07-11** (see "NPC auto-wander" above; scripted moves were already decoded 2026-06-11).

@@ -223,6 +223,13 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   `tools/field_oracle.py` (families `poison`, `floor`, `sethp`: 600 / 600); 180 vectors in
   `tests/fixtures/field_hazard_vectors.json` (`fforacle.field.hazards/1`), `TestFieldHazards`.
 
+- **Event VM data machine** (`ffd/field/vm_vars.py`; `events.md` "Variables, flags and
+  references"): variable / flag banks 0–5 with the 6-page layout of banks 1 / 3 / 4,
+  `SetReferenceFlag`, `GetReference` (targets 1–3, 8–10, 0xf, 0x10, 0x12), `CalculateVariable` /
+  `SetReferenceVariable`, `CheckCondition`, `ScriptIf`. `tools/field_oracle.py` families `var`,
+  `flag`, `ref`, `calc`, `if` (≈ 1 300 cases, 0 mismatches); 250 vectors in
+  `tests/fixtures/field_vm_vectors.json` (`fforacle.field.vm/1`), `TestFieldVM`.
+
 ### Changed
 
 - Corrected (contradictions #52): 386 `CallEvent(0x101)` battle call sites, not 11; common

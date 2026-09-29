@@ -7,7 +7,16 @@ Families (each run natively in the user's own ``libjniproxy.so`` under Unicorn, 
 * ``poison`` — ``FieldClass::IsDamagedPoison`` then (if it says so) ``FieldClass::DamagedPoison``;
 * ``floor``  — ``FieldClass::IsDamagedFloor`` then ``FieldClass::DamagedFloor``
   (``IsCharaFlags`` / ``GetFloorAttributeOfChara`` / ``IsAttributeEffect`` stubbed as inputs);
-* ``sethp``  — ``FieldClass::SetMemberHp(member, value, absolute)``.
+* ``sethp``  — ``FieldClass::SetMemberHp(member, value, absolute)``;
+* ``var`` / ``flag`` — ``GetVariable`` / ``SetVariable`` and ``IsFlagEnabled`` / ``SetFlag`` /
+  ``SetReferenceFlag`` on every bank (the page register random 0..5);
+* ``ref``  — ``GetReference`` (targets 1, 2, 3, 8, 9, 10, 0xf with ``GameClass::Rand`` native,
+  0x10, 0x12, the subsystem targets stubbed, invalid targets);
+* ``calc`` — ``SetReferenceVariable`` (every op incl. / and % by 0, every bank, immediate / flag
+  / variable / random right-hand sides);
+* ``if``   — ``ScriptIf`` (op 0x3d with random indirection masks, operators 0..9).
+
+(the VM families are diffed against ``ffd/field/vm_vars.py``.)
 
 ``GameClass::GetPartyMemberData(slot)`` is stubbed to return synthetic MEMBER_STATUS records
 (or NULL); ``MATH_MAX`` / ``MATH_MIN`` run natively; the sound calls are recorded.  The table
@@ -15,7 +24,9 @@ Families (each run natively in the user's own ``libjniproxy.so`` under Unicorn, 
 FieldClass+0xfbc0.  No game data.
 
     python tools/field_oracle.py diff [--n N] [--seed S] [--family F]
-    python tools/field_oracle.py export-vectors        # tests/fixtures/field_hazard_vectors.json
+    python tools/field_oracle.py export-vectors --family poison,floor,sethp --seed 20261007 --n 180
+    python tools/field_oracle.py export-vectors --family var,flag,ref,calc,if --seed 20261008 --n 250 \
+           --out tests/fixtures/field_vm_vectors.json
 """
 from __future__ import annotations
 
@@ -32,12 +43,32 @@ sys.path.insert(0, HERE)
 
 from arm_harness import ArmHarness, DEFAULT_SO  # noqa: E402
 from ffd.field import hazards as HZ  # noqa: E402
+from ffd.field import vm_vars as VM  # noqa: E402
+from ffd.field import handover as HO  # noqa: E402
 
 SCHEMA = 'fforacle.field.hazards/1'
-FAMILIES = ('poison', 'floor', 'sethp')
+VM_SCHEMA = 'fforacle.field.vm/1'
+FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if')
+VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if')
 NATIVE = ('_ZN10FieldClass15IsDamagedPoisonEv', '_ZN10FieldClass13DamagedPoisonEv',
           '_ZN10FieldClass14IsDamagedFloorEv', '_ZN10FieldClass12DamagedFloorEv',
-          '_ZN10FieldClass11SetMemberHpEP13MEMBER_STATUSib', '_Z8MATH_MAXii', '_Z8MATH_MINii')
+          '_ZN10FieldClass11SetMemberHpEP13MEMBER_STATUSib', '_Z8MATH_MAXii', '_Z8MATH_MINii',
+          '_ZN10FieldClass11GetVariableEii', '_ZN10FieldClass11SetVariableEiii',
+          '_ZN10FieldClass13IsFlagEnabledEii', '_ZN10FieldClass7SetFlagEiib',
+          '_ZN10FieldClass16SetReferenceFlagEiii', '_ZN10FieldClass12GetReferenceEiiii',
+          '_ZN10FieldClass20SetReferenceVariableEiiiiiii', '_ZN10FieldClass17CalculateVariableEiii',
+          '_ZN10FieldClass14CheckConditionEiii', '_ZN10FieldClass8ScriptIfEPcPi',
+          '_ZN10FieldClass18GetReferenceBattleEiii', '_ZN9GameClass4RandEi',
+          '_Z13GetBuffToWordPci', '_Z13GetBuffToLongPci')
+LO, HI = 0xe460, 0xf4a0          # the FieldClass range the VM families compare
+GC_WORDS = (VM.GC_LANG, VM.GC_BANK, VM.GC_FLAG5, 0x4cb6c)
+REF_STUBS = {'_ZN10FieldClass17GetReferenceCharaEiii': 'GetReferenceChara',
+             '_ZN10FieldClass17GetReferencePartyEiii': 'GetReferenceParty',
+             '_ZN10FieldClass17GetReferenceEventEiii': 'GetReferenceEvent',
+             '_ZN10FieldClass16GetReferenceItemEiii': 'GetReferenceItem',
+             '_ZN10FieldClass15GetReferenceEtcEiii': 'GetReferenceEtc',
+             '_ZN10FieldClass23GetReferenceMapPositionEiii': 'GetReferenceMapPosition',
+             '_ZN10FieldClass15GetReferenceMapEiii': 'GetReferenceMap'}
 SE = {'_ZN14SoundCtrlClass9ReserveSEEi': 'SoundCtrlClass::ReserveSE',
       '_ZN14SoundCtrlClass10ReserveSE2Ei': 'SoundCtrlClass::ReserveSE2'}
 N_WORDS = 256
@@ -203,8 +234,216 @@ def model(st):
     return out
 
 
+
+
+# ---------------------------------------------------------------- VM families ----
+def _vm_state(r, fam):
+    st = {'family': fam}
+    fc = {hex(o): r.getrandbits(32) if r.random() < 0.5 else r.randint(0, 3)
+          for o in range(LO, HI, 4)}
+    fc[hex(VM.PAGE_REG)] = _pick(r, 0, 1, 2, 3, 4, 5)
+    fc[hex(VM.PAGE_DEFAULT)] = _pick(r, 0, 1, 5)
+    st['fc'] = fc
+    st['dc36'] = _pick(r, 0, 1, 7)
+    st['gc'] = {hex(k): _pick(r, 0, 1, 5, r.getrandbits(32)) for k in GC_WORDS}
+    st['desc'] = bytes(r.getrandbits(8) for _ in range(0x40)).hex()
+    st['areas'] = [r.getrandbits(16) for _ in range(6 * 8)]
+    st['rand'] = [r.getrandbits(32) for _ in range(4)]
+    return st
+
+
+def _bank(r):
+    return _pick(r, 0, 0, 1, 2, 2, 3, 4, 5, 5, -1, 6, r.randint(-3, 9))
+
+
+def _idx(r, bank):
+    if bank == 5:
+        return _pick(r, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1)
+    lim = {0: 128, 1: 80, 2: 32, 3: 24, 4: 8}.get(bank, 8)
+    return _pick(r, 0, 1, r.randrange(lim), lim - 1)
+
+
+def _fidx(r, bank):
+    lim = {0: 128, 1: 512, 2: 96, 3: 512, 4: 32}.get(bank, 32)
+    return _pick(r, 0, 31, 32, r.randrange(lim), lim - 1, -1, -33)
+
+
+def _ref(r):
+    t = _pick(r, 1, 2, 3, 3, 8, 9, 10, 0xf, 0x10, 0x12, 4, 5, 7, 0xb, 0x11, 0xc, 0x13, 20)
+    if t == 1:
+        b = _pick(r, 0, 1, 2, 3, 4, 5, 6)
+        return [t, r.randint(0, 3), b, _fidx(r, b)]
+    if t == 3:
+        b = _bank(r)
+        return [t, r.randint(0, 3), b, _idx(r, b)]
+    if t == 8:
+        return [t, r.randint(0, 3), _pick(r, 0, 1, 2, 3, 4), _pick(r, 0, 1, 2, 3, 4)]
+    if t == 0xf:
+        k = r.randint(-5, 50)
+        return [t, 0, k, k + _pick(r, 0, 1, 5, 100, -3)]
+    if t == 0x12:
+        return [t, r.randrange(8), r.randrange(6), 0]
+    return [t, r.randint(-3, 300), r.randint(-3, 300), _pick(r, 0, 1, -1, r.getrandbits(31))]
+
+
+def vm_gen(r, fam):
+    st = _vm_state(r, fam)
+    if fam == 'var':
+        b = _bank(r)
+        st['call'] = [_pick(r, 'get', 'set'), b, _idx(r, b), _pick(r, 0, 1, 0xfe, 0xff, 300, -1, r.getrandbits(32))]
+    elif fam == 'flag':
+        b = _pick(r, 0, 1, 2, 3, 4, 5, -1, 6)
+        st['call'] = [_pick(r, 'is', 'set', 'ref'), b, _fidx(r, b), _pick(r, 0, 1, 2, 3, -1)]
+    elif fam == 'ref':
+        st['call'] = _ref(r)
+    elif fam == 'calc':
+        b = _pick(r, 0, 1, 2, 3, 4, 5, 5, -1)
+        st['call'] = [b, _idx(r, b), _pick(r, 0, 1, 2, 3, 4, 4, 5, 5, 6, 7, 8, 9, -1)] + \
+            _pick(r, [9, 0, 0, 0], [9, 0, 0, _pick(r, 1, -1, 7, 0x80000000 - (1 << 32))], _ref(r), _ref(r))
+    else:
+        op = bytearray(26)
+        op[0] = 0x3d
+        op[1] = _pick(r, 0, 0, r.getrandbits(7))
+        lt, rt = _ref(r), _ref(r)
+        op[2], op[3] = r.getrandbits(8), lt[0]
+        op[4:6] = (lt[1] & 0xffff).to_bytes(2, 'big'); op[6:8] = (lt[2] & 0xffff).to_bytes(2, 'big')
+        op[8:12] = (lt[3] & 0xffffffff).to_bytes(4, 'big')
+        op[0xc], op[0xd] = r.getrandbits(8), rt[0]
+        op[0xe:0x10] = (rt[1] & 0xffff).to_bytes(2, 'big'); op[0x10:0x12] = (rt[2] & 0xffff).to_bytes(2, 'big')
+        op[0x12:0x16] = (rt[3] & 0xffffffff).to_bytes(4, 'big')
+        op[0x16:0x18] = _pick(r, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9).to_bytes(2, 'big')
+        op[0x18:0x1a] = r.randint(0, 40).to_bytes(2, 'big')
+        if op[1]:                  # indirect operands: the intended value moves into a bank-2 slot
+            slots = list(range(32))
+            r.shuffle(slots)
+            for bit, (a, n) in enumerate(((4, 2), (6, 2), (8, 4), (0xe, 2), (0x10, 2), (0x12, 4), (0x16, 2))):
+                if op[1] >> bit & 1:
+                    val = int.from_bytes(op[a:a + n], 'big', signed=True)
+                    k = slots.pop()
+                    st['fc'][hex(VM.VAR_BASE[2][0] + 4 * k)] = val & 0xFFFFFFFF
+                    op[a:a + n] = k.to_bytes(n, 'big')
+        st['op'] = bytes(op).hex()
+    return st
+
+
+def _vm_install(o, st):
+    F, A = o.F, o.A
+    for k, v in st['fc'].items():
+        o.w32(F + int(k, 16), v)
+    o.w8(F + 0xdc36, st['dc36'])
+    for k, v in st['gc'].items():
+        o.w32(A + int(k, 16), v)
+    d = o.alloc(0x40); o.write(d, bytes.fromhex(st['desc'])); o.w64(A + 0x44c90, d)
+    ar = o.alloc(4 * len(st['areas']))
+    for i, v in enumerate(st['areas']):
+        o.w32(ar + 4 * i, v)
+    o.w64(F + 0xac8, ar)
+    o.rand_sequence(st['rand'])
+
+
+def vm_arm(o, st):
+    o.setup()
+    _vm_install(o, st)
+    fam, F = st['family'], o.F
+    ret = None
+    c = st.get('call')
+    if fam == 'var':
+        if c[0] == 'get':
+            ret = o.call('_ZN10FieldClass11GetVariableEii', F, c[1], c[2]) & 0xFFFFFFFF
+        else:
+            o.call('_ZN10FieldClass11SetVariableEiii', F, c[1], c[2], c[3])
+    elif fam == 'flag':
+        if c[0] == 'is':
+            ret = o.call('_ZN10FieldClass13IsFlagEnabledEii', F, c[1], c[2]) & 1
+        elif c[0] == 'set':
+            o.call('_ZN10FieldClass7SetFlagEiib', F, c[1], c[2], c[3] & 1)
+        else:
+            o.call('_ZN10FieldClass16SetReferenceFlagEiii', F, c[1], c[2], c[3])
+    elif fam == 'ref':
+        ret = o.call('_ZN10FieldClass12GetReferenceEiiii', F, *c) & 0xFFFFFFFF
+    elif fam == 'calc':
+        o.call('_ZN10FieldClass20SetReferenceVariableEiiiiiii', F, *c)
+    else:
+        op = bytes.fromhex(st['op'])
+        a = o.alloc(32); o.write(a, op)
+        fr = o.alloc(0x40)
+        for i in range(0x10):
+            o.w32(fr + 4 * i, 0x5a5a5a5a)
+        o.call('_ZN10FieldClass8ScriptIfEPcPi', F, a, fr)
+        ret = None if o.r32(fr + 0x18) == 0x5a5a5a5a else o.r32(fr + 0x18, True)
+    pre = {int(k, 16): v & 0xFFFFFFFF for k, v in st['fc'].items()}
+    fc = {hex(off): o.r32(F + off) for off in range(LO, HI, 4)
+          if o.r32(F + off) != pre.get(off, 0)}
+    out = {'ret': ret, 'fc': fc, 'dc36': o.r8(F + 0xdc36),
+           'gc': {hex(k): o.r32(o.A + k) for k in GC_WORDS},
+           'prints': sum(1 for n, _ in o.calls if '_sprintf' in n),
+           'hooks': [[REF_STUBS[n]] + [o.s32(x) for x in a[1:4]] for n, a in o.calls if n in REF_STUBS],
+           'rand_used': sum(1 for n, _ in o.calls if n == '_Z7GetRandv'),
+           'null': len(o.null_hits)}
+    return out
+
+
+def vm_model(st):
+    fam = st['family']
+    m = VM.FieldMem()
+    for k, v in st['fc'].items():
+        m.w32(int(k, 16), v)
+    m.fc[0xdc36] = st['dc36']
+    m.gc = {int(k, 16): v & 0xFFFFFFFF for k, v in st['gc'].items()}
+    seq = list(st['rand'])
+    used = [0]
+
+    def rand(n):
+        n = VM._s32(n)
+        if n == 0:
+            return 0
+        x = seq[used[0]] & 0x7fffffff if used[0] < len(seq) else 0
+        used[0] += 1
+        return x - VM._cdiv(x, n) * n
+
+    desc = bytes.fromhex(st['desc'])
+
+    def battle(p2, k, i):
+        words = [m.r32(VM.VAR_BASE[0][0] + 4 * j) for j in range(256)]
+        v = HO.get_reference_battle(words, desc, m.gc.get(0x4cb6c, 0), k, i)
+        ok = k in (2, 3) or (k == 0 and i in (0, 1, 2)) or (k == 1 and i in (0, 1, 2, 3))
+        if not ok:
+            m.prints += 1
+        return v
+    refs = dict(rand=rand, battle=battle, areas=st['areas'])
+    ret = None
+    c = st.get('call')
+    if fam == 'var':
+        if c[0] == 'get':
+            ret = VM.get_variable(m, c[1], c[2])
+        else:
+            VM.set_variable(m, c[1], c[2], c[3])
+    elif fam == 'flag':
+        if c[0] == 'is':
+            ret = VM.is_flag_enabled(m, c[1], c[2])
+        elif c[0] == 'set':
+            VM.set_flag(m, c[1], c[2], bool(c[3] & 1))
+        else:
+            VM.set_reference_flag(m, c[1], c[2], c[3])
+    elif fam == 'ref':
+        ret = VM.get_reference(m, *c, **refs)
+    elif fam == 'calc':
+        VM.set_reference_variable(m, *c, **refs)
+    else:
+        ret = VM.script_if(m, bytes.fromhex(st['op']), **refs)
+    pre = {int(k, 16): v & 0xFFFFFFFF for k, v in st['fc'].items()}
+    fc = {hex(off): m.r32(off) for off in range(LO, HI, 4) if m.r32(off) != pre.get(off, 0)}
+    return {'ret': ret, 'fc': fc, 'dc36': m.fc[0xdc36],
+            'gc': {hex(k): m.gc.get(k, 0) for k in GC_WORDS},
+            'prints': m.prints, 'hooks': [list(h) for h in m.hooks], 'rand_used': used[0], 'null': 0}
+
+
 def replay(vec):
-    got = model(vec['state'])
+    st = vec['state']
+    try:
+        got = vm_model(st) if st['family'] in VM_FAMILIES else model(st)
+    except NotImplementedError as e:
+        return False, [f'model refused: {e}']
     exp = vec['expect']
     probs = [f'{k}: {got.get(k)!r} != {exp[k]!r}' for k in exp if got.get(k) != exp[k]]
     return not probs, probs
@@ -227,13 +466,17 @@ def main(argv=None):
                                                   'field_hazard_vectors.json'))
     args = ap.parse_args(argv)
     o = FieldOracle(args.so)
-    fams = (args.family,) if args.family else FAMILIES
+    fams = tuple(args.family.split(',')) if args.family else FAMILIES
     r = random.Random(args.seed)
     stats, shown, vecs = {}, 0, []
     for i in range(args.n):
         fam = fams[i % len(fams)]
-        st = gen(r, fam)
-        vec = {'case': 'field', 'family': fam, 'state': st, 'expect': arm(o, st)}
+        if fam in VM_FAMILIES:
+            st = vm_gen(r, fam)
+            vec = {'case': 'field', 'family': fam, 'state': st, 'expect': vm_arm(o, st)}
+        else:
+            st = gen(r, fam)
+            vec = {'case': 'field', 'family': fam, 'state': st, 'expect': arm(o, st)}
         vec = json.loads(json.dumps(vec))
         ok, probs = replay(vec)
         s = stats.setdefault(fam, [0, 0])
@@ -252,8 +495,8 @@ def main(argv=None):
     print(f'{good}/{args.n} match {stats}')
     if args.cmd == 'export-vectors':
         with open(args.out, 'w') as fh:
-            json.dump({'schema': SCHEMA,
-                       'about': 'Synthetic field states run through the ORIGINAL FFD Android field-hazard '
+            json.dump({'schema': VM_SCHEMA if set(fams) <= set(VM_FAMILIES) else SCHEMA,
+                       'about': 'Synthetic field states run through the ORIGINAL FFD Android field routines '
                                 'routines (libjniproxy.so arm64 under Unicorn); no game data.',
                        'so_sha256': _sha256(args.so), 'seed': args.seed, 'vectors': vecs},
                       fh, separators=(',', ':'))

@@ -91,7 +91,9 @@ fresh battle gap analysis, §F). The Battle Sandbox plays a retail encounter to 
 boundary on the verified models. **Done 2026-09-29:** the battle start (`InitBtl`, §8.19) and
 the field side of the hand-over (op 0x50 / LoadFormation / GetReferenceBattle /
 ModeBattlePause, §8.20; `development/contract_battle_handover.md`). **Next Opus target: to be
-chosen with Jack** — candidates: field mode 0x10003 `init_reload` (what the map reload keeps
+chosen with Jack** — candidates: the event VM's subsystem references (`GetReferenceParty` / `Event` / `Chara` /
+`Item` / `Etc` / `MapPosition` / `Map` — thousands of retail uses; the variable / flag / condition
+core is ARM since 2026-09-29), field mode 0x10003 `init_reload` (what the map reload keeps
 and resets — shares code with Astra's Map 0 → Map 101 corridor, so coordinate first), the
 NAME-level rows of `formats/field_constant.md` (the file is mapped; the reserved indices, common
 events, hazards and map ranges are read, the UI / animation tables only named), BattleScene states 1 / 5, or the

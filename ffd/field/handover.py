@@ -34,7 +34,8 @@ import struct
 from dataclasses import dataclass, field
 
 #: FieldClass word arrays (``GetVariable`` banks): bank 0 at +0xe7ac (128 words), bank 2 at
-#: +0xe9ac (512 words; the indirect-operand bank).  ``FieldVars.words`` starts at +0xe7ac.
+#: +0xe9ac (32 words; the indirect-operand bank) — layout in ``ffd.field.vm_vars``.  The
+#: ``words`` lists below start at +0xe7ac (bank 2 = words 128..159).
 VARS_OFF, BANK2 = 0xe7ac, 128
 #: ScriptEncount's forced initiative (operand 3 = 1..3) → start flags (DAT_00418f94)
 INITIATIVE = (1, 2, 4)
