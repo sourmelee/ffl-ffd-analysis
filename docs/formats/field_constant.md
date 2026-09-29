@@ -66,7 +66,7 @@ so slot *k* at 0x0e + *k* is event 0x100 + *k*.
 | 0x2c | var (bank 0) | 13 | `GetReferenceBattle` (0, 0, 2) / type 2 | "a lost battle returns to the field" (event 257 ← bank-2 var 7) | **ARM** |
 | 0x2d | var (bank 0) | 14 | `GetReferenceBattle` (0, 0, 1) | the formation id of the battle | **ARM** |
 | 0x2e | var (bank 0) | 60 | `GetReferenceBattle` (0, 0, 0) | an event reference (257, 0, 5) | **ARM** |
-| 0x2f | var (bank 0) | 16 | `IsDamagedPoison`, `MoveMainProcess`, `MoveMapName` | **the field step counter**: poison ticks on it (0x85), the map name closes on it (0x87) | READ |
+| 0x2f | var (bank 0) | 16 | `IsDamagedPoison`, `MoveMainProcess`, `MoveMapName` | **the field step counter**: poison ticks on it (0x85), the map name closes on it (0x87). The engine never writes it: common event 272 (boot condition 5) adds 1, event 263 (the per-battle reset) sets 0 (DATA) | **ARM** (poison) |
 | 0x30 | var (bank 0) | 4 | `DrawMiniMapOfEvent` | selects which events the minimap marks (with the table at 0x128) | READ |
 
 ### 2.4 Character movement and animation (0x32–0x5d)
@@ -110,12 +110,34 @@ parameters. The tables' contents are game data: read them from the file.
 
 | off | consumer | meaning | conf. |
 |---|---|---|---|
-| 0x83 | `DamagedPoison` | **poison step damage = max(1, max HP / b83)** per poisoned member (status & 0xc1 == 1) | READ |
-| 0x84 | `DamagedFloor` | **damage-floor step damage = max(1, HP / b84)** (members without status 0x20c0) | READ |
-| 0x85 | `IsDamagedPoison` | **poison interval**: damage when step counter ≥ b85 and a multiple of it, and a member is poisoned | READ |
+| 0x83 | `DamagedPoison` | **poison step damage = max(1, max HP / b83)** per poisoned member (status & 0xc1 == 1) | **ARM** |
+| 0x84 | `DamagedFloor` | **damage-floor step damage = max(1, HP / b84)** (members without status 0x20c0) | **ARM** |
+| 0x85 | `IsDamagedPoison` | **poison interval**: damage when step counter ≥ b85 and a multiple of it, and a member is poisoned | **ARM** |
 | 0x87 | `MoveMainProcess`, `MoveMapName` | the map name closes on a key or when the step counter == b87 | READ |
 
 Both damages leave 1 HP (`max(HP − d, !KO)`) and are clamped to max HP.
+
+#### 2.6.1 The hazard routines (**ARM**, `tools/field_oracle.py`, `ffd/field/hazards.py`)
+
+After every finished player step `FieldClass::MovePlayer` runs, in this order:
+
+1. **Damage floor**: when the player chara has flag 0x40, its floor attribute has effect
+   0x10, and some party slot 0..7 holds a member with status & 0x20c0 == 0 (not KO, not
+   Stone, not bit13) → `DamagedFloor`: for each such member `ReserveSE2(0xc)` and
+   d = max(1, **current** HP / b84).
+2. **Field poison**: when common event 275 enables it (slot 0x21: bank-2 var 0 == 1 after
+   the event) and the step counter (var 16) is ≥ b85 and a multiple of b85 (b85 = 0: only
+   at 0), and some slot holds a poisoned member (status & 0xc1 == 1) → `DamagedPoison`: for
+   each such member `ReserveSE(0xc)` and d = max(1, **max** HP / b83).
+
+Each firing sets GameClass+0x169c8 = 1. The HP rule (`SetMemberHp`) skips Stone members,
+keeps a living member at ≥ 1 HP, clamps to max HP and clears KO when HP > 0 (the following
+bit6 test is dead code). A divisor of 0 gives the minimum damage 1. Retail values: poison
+every 4 steps for 1/16 of max HP; floors 1/10 of current HP.
+
+Verified: families `poison`, `floor`, `sethp` — 600 / 600 (seed 3); 180 vectors in
+`tests/fixtures/field_hazard_vectors.json` (`fforacle.field.hazards/1`, seed 20261007),
+`tests/test_handover.py` `TestFieldHazards`; a mutant using max HP for floors is caught.
 
 ### 2.7 Map ranges (0x89–0x8d)
 

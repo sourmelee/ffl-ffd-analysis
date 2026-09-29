@@ -169,5 +169,49 @@ class TestRetailCensus(unittest.TestCase):
         self.assertGreater(s['escape forbidden (flags bit0 clear)'], s['escape allowed'])
 
 
+HAZARD_VECTORS = os.path.join(HERE, 'fixtures', 'field_hazard_vectors.json')
+
+
+class TestFieldHazards(unittest.TestCase):
+    """Field poison / damage floors (ffd/field/hazards.py; field_constant.md §2.6)."""
+
+    def _fc(self, **kw):
+        fc = bytearray(0x90)
+        for k, v in kw.items():
+            fc[int(k[1:], 16)] = v
+        return bytes(fc)
+
+    def test_poison_interval_and_damage(self):
+        from ffd.field import hazards as HZ
+        fc = self._fc(b2f=16, b85=4, b83=10)
+        words = [0] * 64
+        party = [HZ.Member(50, 120, 1), HZ.Member(5, 100, 0), None, HZ.Member(3, 100, 1)]
+        for steps, want in ((0, False), (3, False), (4, True), (6, False), (8, True)):
+            words[16] = steps
+            self.assertEqual(HZ.is_damaged_poison(fc, words, party), want, steps)
+        hooks = []
+        HZ.damaged_poison(fc, party, hooks)
+        self.assertEqual([m and m.hp for m in party], [38, 5, None, 1])   # never KO
+        self.assertEqual(len(hooks), 2)
+
+    def test_floor_uses_current_hp(self):
+        from ffd.field import hazards as HZ
+        fc = self._fc(b84=4)
+        party = [HZ.Member(100, 200, 0), HZ.Member(0, 200, 0x80), HZ.Member(80, 90, 0x2000)]
+        self.assertTrue(HZ.is_damaged_floor(True, True, party))
+        self.assertFalse(HZ.is_damaged_floor(True, False, party))
+        HZ.damaged_floor(fc, party)
+        self.assertEqual([m.hp for m in party], [75, 0, 80])            # KO / bit13 skipped
+
+    def test_vectors(self):
+        import field_oracle as FO
+        with open(HAZARD_VECTORS) as fh:
+            data = json.load(fh)
+        self.assertEqual(data['schema'], 'fforacle.field.hazards/1')
+        self.assertEqual({v['family'] for v in data['vectors']}, {'poison', 'floor', 'sethp'})
+        bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
+        self.assertEqual(bad, [])
+
+
 if __name__ == '__main__':
     unittest.main()

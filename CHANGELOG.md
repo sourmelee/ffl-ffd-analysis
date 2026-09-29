@@ -217,6 +217,12 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   constants, field poison and damage-floor divisors, the story-map id range and the
   common-event map id.
 
+- **Field hazards** (`ffd/field/hazards.py`; `formats/field_constant.md` §2.6.1): field poison
+  (`IsDamagedPoison` / `DamagedPoison`: every b85 steps, max(1, max HP / b83)), damage floors
+  (`IsDamagedFloor` / `DamagedFloor`: max(1, HP / b84)), `SetMemberHp`. New
+  `tools/field_oracle.py` (families `poison`, `floor`, `sethp`: 600 / 600); 180 vectors in
+  `tests/fixtures/field_hazard_vectors.json` (`fforacle.field.hazards/1`), `TestFieldHazards`.
+
 ### Changed
 
 - Corrected (contradictions #52): 386 `CallEvent(0x101)` battle call sites, not 11; common
