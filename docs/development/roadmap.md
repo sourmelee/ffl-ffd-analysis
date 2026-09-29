@@ -93,8 +93,8 @@ the field side of the hand-over (op 0x50 / LoadFormation / GetReferenceBattle /
 ModeBattlePause, §8.20; `development/contract_battle_handover.md`). **Next Opus target: to be
 chosen with Jack** — candidates: field mode 0x10003 `init_reload` (what the map reload keeps
 and resets — shares code with Astra's Map 0 → Map 101 corridor, so coordinate first), the
-remaining reserved-index bytes of `field_constant.dat` (the descriptor itself and the retail
-battle-call census are done, §8.20 / §8.20.1), BattleScene states 1 / 5, or the
+NAME-level rows of `formats/field_constant.md` (the file is mapped; the reserved indices, common
+events, hazards and map ranges are read, the UI / animation tables only named), BattleScene states 1 / 5, or the
 presentation-side gaps of the hand-off §F.
 
 *Previous note (kept for history):* **Superseded 2026-09-28 (0.11.0 release, after FFSeraph's pre-reset handoff):** the only precisely

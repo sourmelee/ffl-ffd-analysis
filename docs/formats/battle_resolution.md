@@ -1644,7 +1644,7 @@ clear), else 0; anything else 0 with a debug print. The engine never writes thos
 type 0 index 2 / type 2 → **var 13** ("a lost battle returns to the field"), index 1 → **var
 14** (the formation id), index 0 → **var 60** (an event reference), type 1 → vars 10 / 11 / 12
 (three party references, index 0 packs them) — all four are written by common event 257
-right before the battle (§8.20.1).
+right before the battle (§8.20.1). The whole file is mapped in `formats/field_constant.md`.
 
 **`FieldClass::ModeBattlePause`** (fx:100056), the field modes around a battle (FC+0xc18
 current, +0xc20 next, +0xc2c next param = 0 on every change):

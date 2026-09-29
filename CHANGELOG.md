@@ -211,9 +211,16 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   (`BulkSetVars` bank 2 + `CallEvent(0x101)`) with their formation / initiative / BGM / flags.
   The `GetReferenceBattle` descriptor is `field_constant.dat` (FieldClass+0xfbc0; retail vars
   10–14 / 60). `TestRetailCensus` (skips without the user's extracted OBB).
+- `docs/formats/field_constant.md`: the byte map of `field_constant.dat` from every engine read —
+  the common-event ID table (W@0x0c | slot), reserved flag / variable numbers (var 16 = the field
+  step counter), character movement / animation bounds, message / timer / fog / zoom / minimap
+  constants, field poison and damage-floor divisors, the story-map id range and the
+  common-event map id.
 
 ### Changed
 
+- Corrected (contradictions #52): 386 `CallEvent(0x101)` battle call sites, not 11; common
+  event 0x101 is the battle launcher, not "chapter change → prologue battle".
 - `BTLACT::Init` (`derive.btlact_init`) is a **partial reset** now — only the ARM-extracted
   `INIT_RANGES` are written (the member link, the MtxAnmCtrl blocks and a few bytes are kept);
   its 32-bit defaults no longer spill into +0x507 / +0x633. Fresh actors are unchanged.

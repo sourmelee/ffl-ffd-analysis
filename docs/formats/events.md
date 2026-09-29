@@ -24,7 +24,7 @@ u8 event_count; then events back-to-back:
                           DOUBLES as the type-2 wander bounds
   u16-BE script_count; script_count length-prefixed scripts
 ```
-Common events live in **map 10000** (named by `field_constant.dat` @0x8d; `FieldClass::LoadCommonEvent` c:96813), byte-identical in all 15 groups, 26 routines: 0x104 move-map, 0x103 spawn, 0x101 chapter change→prologue battle, 0x107 system-flag reset, 0x114–0x116 party management, 0x117 full heal…
+Common events live in **map 10000** (named by `field_constant.dat` @0x8d; `FieldClass::LoadCommonEvent` c:96813), byte-identical in all 15 groups, 26 routines: 0x104 move-map, 0x103 spawn, 0x101 **battle launcher** (the game's only op 0x50; `field_constant.dat` slot 0x0f, `formats/field_constant.md`), 0x107 system-flag reset, 0x114–0x116 party management, 0x117 full heal…
 
 ## Mobile event region — HIGH
 
@@ -99,7 +99,7 @@ A static scan of **every** event pack in the retail OBB (70 packs, 10 217 script
 **exactly one `StartBattle` (op 0x50) instruction in the whole game** — in the common event pack
 (`mpk11_6.dat`, event id 0x101) — and **all seven of its operands are indirect** (script
 variables 0..6: formation, battle bg, bg variant, forced initiative, BGM, BGM-compare, flags).
-Every battle therefore runs through that one shared event; 11 `CallEvent(0x101)` sites reach it:
+Every battle therefore runs through that one shared event. ~~11 `CallEvent(0x101)` sites reach it~~ **corrected 2026-09-29 (contradictions #52): 386 call sites** — mostly map events that fill bank-2 variables 0..7 with `0x6b BulkSetVars` and call 0x101 directly (`battle_resolution.md` §8.20.1; `tools/handover_oracle.py census`). Besides those:
 
 * the **random-encounter** path (common event id 0x106) sets `var[2][0] = encount(0,0,0)` (the
   area's formation), `var[2][3] = 0` (no forced initiative) and **`var[2][6] = 1`** — bit0 set,
@@ -108,10 +108,9 @@ Every battle therefore runs through that one shared event; 11 `CallEvent(0x101)`
   (50..57) into 0..7 and calls the same event, so a scripted battle's formation, initiative and
   flags are whatever the *calling map event* wrote into those variables.
 
-Consequence for censuses: "which battles forbid escaping / force an ambush / allow defeat"
-cannot be answered by scanning op 0x50 operands — it needs the variable writes at each story
-call site to be evaluated (open; `ffd/events/opcodes.py` decodes the `0x03 SetReferenceVariable`
-and `0x6b BulkSetVars` blocks that carry them). The engine-side meaning of the three flags is in
+~~Consequence for censuses … (open)~~ **Done 2026-09-29**: the variable writes before every call
+site are evaluated by `ffd/field/census.py` — 364 of 386 story / scripted battles forbid
+escaping, 25 allow defeat, 10 force an initiative, 46 keep the BGM (§8.20.1). The engine-side meaning of the three flags is in
 `battle_resolution.md` §8.10.3.
 
 ## Hypotheses / open
