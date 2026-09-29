@@ -55,6 +55,8 @@ SYM = {
     'SetMemberPassiveAbility': '_ZN9GameClass23SetMemberPassiveAbilityER13MEMBER_STATUS',
     'SetMemberCommandAbility': '_ZN9GameClass23SetMemberCommandAbilityER13MEMBER_STATUS',
     'SetMemberMgcLearnParam': '_ZN9GameClass22SetMemberMgcLearnParamER13MEMBER_STATUS',
+    'AddExp': '_ZN9GameClass6AddExpEii',
+    'LevelUp': '_ZN9GameClass7LevelUpEi',
 }
 IS_MAGIC_LEARN = '_ZN9GameClass12IsMagicLearnER13MEMBER_STATUSi'
 NATIVE = ('MATH_', '_ZN9GameClass17AddPassiveAbility')
@@ -328,6 +330,69 @@ def case_job_status(o, rng, full=False):
             'trace': o.trace_names()}
 
 
+def _rand_thresholds(rng):
+    t = [rng.choice((0, rng.randrange(-5, 5)))]
+    ex = 0
+    for _ in range(98):
+        ex += rng.choice((rng.randrange(1, 500), rng.randrange(1, 500), 0, rng.randrange(-50, 5)))
+        t.append(ex)
+    if rng.random() < 0.2:
+        t[98] = rng.choice((0x7fffffff, 9999999, -1, t[97] - 1))
+    return t
+
+
+def _exp_case(o, rng, fn):
+    rows = [(0, 0, 0, t) for t in _rand_thresholds(rng)]
+    side = rng.choice((0, 0, 1))
+    party = [rng.choice((-1, rng.randrange(0, 0x18), rng.randrange(0, 0x18), rng.randrange(0x18, 0x1e)))
+             for _ in range(17)]
+    top = max(rows[98][3], 1)
+    members = {}
+    o.clear(); o.load_level_table(rows)
+    o.w32(o.GC + 0x17654, rng.randrange(0, 5))
+    o.w32(o.GC + 0x21424, side)
+    for i, v in enumerate(party):
+        o.w32(o.GC + 0x21428 + 4 * i, v)
+    for idx in {v for v in party if v >= 0}:
+        exp = rng.choice((0, rng.randrange(0, top + 1), top, rng.randrange(-5, 0), 0x7fffff00))
+        lvl = rng.choice((0, rng.randrange(0, 99), 98, 255, rng.randrange(0, 256)))
+        members[idx] = (exp, lvl)
+        a = o.member(idx)
+        o.w32(a + 0x38, exp)
+        o.w8(a + 0x114, lvl)
+    slot = rng.choice((0, 1, 2, 3, 4, rng.randrange(0, 8), 8, rng.choice((9, -1))))
+    gained = rng.choice((0, 1, rng.randrange(1, 5000), rng.randrange(-100, 0), 0x7fffffff))
+    case = {'fn': fn, 'thresholds': [r[3] for r in rows], 'side': side, 'party': party,
+            'members': {str(k): list(v) for k, v in members.items()}, 'slot': slot}
+    if fn == 'AddExp':
+        o.call('AddExp', slot, gained)
+        case['gained'] = gained
+        case['exp_after'] = {str(k): o.r32(o.member(k) + 0x38, signed=True) for k in members}
+    else:
+        r = o.call('LevelUp', slot) & 0xFFFFFFFF
+        case['ret'] = r & 1
+        case['learned_count'] = o.r32(o.GC + 0x17654, signed=True)
+        case['trace'] = o.trace_names()
+    return case
+
+
+def check_exp_case(c):
+    t, party, side, slot = c['thresholds'], c['party'], c['side'], c['slot']
+    mem = {int(k): v for k, v in c['members'].items()}
+    if c['fn'] == 'AddExp':
+        got = {int(k): v[0] for k, v in mem.items()}
+        if 0 <= slot < 9:
+            idx = P.party_member_index(party, side, slot)
+            if idx != -1:
+                got[idx] = P.add_exp(t, got[idx], c['gained'])
+        exp = {int(k): v for k, v in c['exp_after'].items()}
+        return got == exp, got, exp
+    up = P.level_up(t, party, side, slot, lambda i: mem[i][0], lambda i: mem[i][1])
+    got = {'ret': int(up), 'learned_count': 0, 'trace': ['job_status'] if up else []}
+    exp = {k: c[k] for k in got}
+    return got == exp, got, exp
+
+
 def level_index(rows, exp_pts):
     """SetJobStatus's scan: L = number of rows k+1 (k < 98) whose threshold <= exp."""
     L = 0
@@ -522,6 +587,8 @@ def check_case(c):
         return int(P.is_member_add_ap_enable(jobs[m.job], m)) == c['ret']
     if fn == 'SetJobStatus':
         return check_job_status(c)[0]
+    if fn in ('AddExp', 'LevelUp'):
+        return check_exp_case(c)[0]
     if fn == 'IsJobAllMaster':
         jobs = [_job_from(j, i) for i, j in enumerate(c['jobs'])]
         return int(P.is_job_all_master(jobs, _member_from(c['member']))) == c['ret']
@@ -554,6 +621,8 @@ def generate(o, n, seed):
     plan = [('AddAp', lambda: case_add_ap(o, rng), 6),
             ('IsMemberAddApEnable', lambda: case_enable(o, rng), 2),
             ('SetJobStatus', lambda: case_job_status(o, rng), 2),
+            ('AddExp', lambda: _exp_case(o, rng, 'AddExp'), 1),
+            ('LevelUp', lambda: _exp_case(o, rng, 'LevelUp'), 1),
             ('InitMemberAbilitySlot', lambda: case_init_slots(o, rng), 1),
             ('CreateMemberSelectAbilityList', lambda: case_select(o, rng), 1),
             ('Passives', lambda: case_passives(o, rng), 2),

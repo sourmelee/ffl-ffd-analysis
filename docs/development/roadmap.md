@@ -52,8 +52,8 @@ evidence rather than from the old task list:
 ### Minor fidelity
 
 * ~~`BattleScaduleWin` / `Lose` / `End` internals~~ — **done 2026-09-29** (§8.17, ARM kind `win`;
-  Telepo too). Open: which story battles set "defeat allowed"; the item window (BattleMain
-  state 3); `AddExp` / `LevelUp` under the oracle (decompile only).
+  Telepo too; `AddExp` / `LevelUp` ARM in `job_oracle`). Open: which story battles set
+  "defeat allowed"; the item window (BattleMain state 3) and `EndBattle`.
 * Display timing: damage-number hold, death animation lengths, message timers (all specified as
   *frames* in §8.9.9 — an engine that ignores them is visibly different but mechanically right).
 * Battle-speed default and the frame rate (the models count passes / frames).
@@ -87,7 +87,8 @@ diffed end to end, §8.14), ~~Auto-battle~~ (§8.15). Fresh gap analysis (2026-0
 (§8.16 — shakes consume RNG), ~~BattleScaduleWin / Lose / End / Telepo~~ (§8.17). **Next Opus
 target: FFSeraph-facing hand-off** — the battle core is now specified end to end (turn loop,
 actions, scripts, reactions, escape, rewards); remaining battle items are minor (the item
-window, AddExp / LevelUp under the oracle, the retail "defeat allowed" call sites).
+window and `EndBattle`, the retail "defeat allowed" call sites). The Battle Sandbox now plays a
+retail encounter through the end phase (rewards, level-ups, job levels) on the verified models.
 
 *Previous note (kept for history):* **Superseded 2026-09-28 (0.11.0 release, after FFSeraph's pre-reset handoff):** the only precisely
 identified RE unknown that blocks FFSeraph's *real* opening is event opcode **0x25** (image effect

@@ -149,3 +149,4 @@
 - The victory EXP divisor counts every standing slot of the first `g_ActivePartyCount` (any side), the bonus percents only standing party-side members; the share is at least 1. AP is never divided (every standing AP-enabled member gets the whole pool) — 2026-09-29, ARM (kind `win`).
 - `LevelUp` is called once per member per victory and reports one level-up, so the "level up" message appears once however many levels were gained — 2026-09-29, ARM (state machine) + decompile (LevelUp).
 - Victory with dropped items goes to BattleMain state 3 (item window) and fades only to half black; without drops straight to state 4 — 2026-09-29, ARM.
+- `AddExp` accepts party slot 8 (its bound is `< 9`) and then credits the *next* side's slot 0; `LevelUp` treats the level byte +0x114 as signed, so a byte ≥ 0x80 always reports a level-up — 2026-09-29, ARM (`job_oracle`).

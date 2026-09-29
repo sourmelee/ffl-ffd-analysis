@@ -112,7 +112,7 @@ match exactly.
 | BSC conformance | 2 137 | every opcode and sub-op the VM implements |
 | Battle formula conformance | 850 + 24 + 18 | 69 routine families, loaders, equip derivation |
 | Command generation | 154 | menu build, Memorandom, Memory pool |
-| Job / AP progression | 480 | AddAp, job levels, ability lists |
+| Job / AP progression | 540 | AddAp, job levels, ability lists, AddExp / LevelUp (EXP clamp, level scan, slot 8, the signed level byte) |
 | Shops / money / bag | 120 | buy, sell, quantities, caps |
 | Scheduler / status | in the battle file (`sched`, `csint`, `msint`, `atbwait`, `startatb`, `basetimer`, `queue`) | one full pass per vector |
 | **Action / reaction / escape** | 150 | whole actions frame by frame, 11 scenario kinds, all three drivers |

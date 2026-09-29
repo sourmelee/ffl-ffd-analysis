@@ -7,7 +7,14 @@
 What is *sandbox*, not game (every item is visible in the session's ``notes``):
 
 * **Presentation**: sprite moves report "arrived at once" (``MovePos`` 0), effect / object
-  managers idle, the top-message timer counts down here (BattleMain does it in the game).
+  managers idle; BattleMain's tail runs every frame (message timer, shakes — which draw RNG
+  — and screen layers, :mod:`ffd.battle.screen`); every result window is tapped as soon as
+  it may be (``Battle.touch``).
+* **The end phase** runs to BattleMain state 3 / 4 on the verified model
+  (:mod:`ffd.battle.victory`): rewards, level-ups, job levels and learned entries go through
+  ``ffd.jobs.progression`` (AddExp / LevelUp / AddAp / IsMemberAddApEnable, all
+  ARM-verified); the SetJobStatus after a level-up is the sandbox's member rebuild; job caps
+  are 20; gil is counted in ``gil_gained``.
 * **Player input**: a player whose ATB fills waits in the menu queue; the session either
   auto-issues Attack on a monster (policy ``attack``), pauses for ``choose()`` (``manual``;
   each choice is recorded as EndBattleMenu does), or runs the game's **Auto-battle**
@@ -146,6 +153,8 @@ class Encounter:
             a.set32(0x18, mid if ai == 'script' else 0xffffffff)
             DV.btl_equip_param(bt, a, (bt.monsters[mid].get(0x4a, 'i16'), bt.monsters[mid].get(0x4c, 'i16')))
             bt.enemy_count += 1
+        from ..jobs.derive import level_thresholds
+        self._thresholds = level_thresholds(gd.boot)
         self.members = []
         self._party_specs = list(party[:PARTY_SLOTS])
         for s, spec in enumerate(party[:PARTY_SLOTS]):
@@ -163,6 +172,16 @@ class Encounter:
         # BSC JOIN_PARTY: a character outside the party joins with a sandbox member (job 1 at
         # the party's mean level — the game would use its saved MEMBER_STATUS)
         bt.member_factory = self._join_member
+        # the victory phase's GameClass routines (ffd.battle.victory): the progression models
+        # stand in (AddExp / LevelUp ARM-verified, AddAp / IsMemberAddApEnable ARM-verified);
+        # SetJobStatus = the sandbox's member rebuild
+        self.gil_gained = 0
+        self.result = None
+        for name, fn in (('GameClass::AddMoney', self._add_money), ('GameClass::AddExp', self._add_exp),
+                         ('GameClass::LevelUp', self._level_up), ('GameClass::AddAp', self._add_ap),
+                         ('GameClass::IsMemberAddApEnable', self._ap_enable)):
+            bt.overrides[name] = fn
+        bt.touch = 1                                           # the sandbox taps every result window
         ES.init_btl_status(bt)
         ES.start_initiative(bt)
         SC.set_start_atb(bt, actors)
@@ -186,12 +205,15 @@ class Encounter:
         gd, bt = self.gd, self.bt
         m = A.Member()
         m.b[0x34] = spec.job
-        m.put(0x114, spec.level - 1, 'i8')
-        hp, mp, st = level_row_bases(gd.boot, spec.level)
+        lv = max(0, spec.level - 1)                            # level byte = level-table row
+        m.put(0x114, lv, 'i8')
+        m.set32(0x38, self._thresholds[min(lv, len(self._thresholds) - 1)])   # EXP at that level
+        m.b[0xbc] |= 1                                          # job system on
+        for k in range(20):                                     # sandbox: every job cap 20
+            m.b[0xd8 + k] = 20
+        m.b[0xc4 + spec.job] = spec.job_level & 0xff
         J = gd.jobs[spec.job]
-        fin, _plain = job_status_values(hp, mp, st, J.growth, spec.job_level if J.ap_enabled else 0)
-        for k, v in enumerate(fin):
-            m.set32(0x1d4 + 4 * k, v)
+        self._job_status(m, spec.job_level if J.ap_enabled else 0)
         for k, iid in enumerate(tuple(spec.hands) + tuple(spec.armour)):
             m.put(0x4e + 2 * k, iid, 'i16')
         # selected abilities (m+0x310/+0x312): Attack, the job's innate ones, then extras —
@@ -206,6 +228,68 @@ class Encounter:
         m.set32(0x11c, m.i32(0x1f4))
         return m
 
+    def _job_status(self, m, job_level=None):
+        """SetJobStatus stand-in: base values of the member's level row × its job's growth."""
+        from ..jobs.derive import level_row_bases
+        from ..jobs.progression import job_status_values
+        J = self.gd.jobs[m.b[0x34]]
+        if job_level is None:
+            job_level = m.b[0xc4 + m.b[0x34]] if J.ap_enabled else 0
+        hp, mp, st = level_row_bases(self.gd.boot, m.get(0x114, 'i8'))
+        fin, _plain = job_status_values(hp, mp, st, J.growth, job_level)
+        for k, v in enumerate(fin):
+            m.set32(0x1d4 + 4 * k, v)
+
+    # ------------------------------------------------ victory (GameClass stand-ins)
+    def _member_at(self, slot):
+        a = self.actors.get(slot)
+        return a.member if a is not None and a.member is not None else None
+
+    def _add_money(self, gil):
+        self.gil_gained += gil
+
+    def _add_exp(self, slot, gained):
+        from ..jobs.progression import add_exp
+        m = self._member_at(slot)
+        if m is not None:
+            m.set32(0x38, add_exp(self._thresholds, m.i32(0x38), gained))
+
+    def _level_up(self, slot):
+        from ..jobs.progression import level_of_exp
+        self.bt.win_learned = []                               # LevelUp clears GC+0x17654
+        m = self._member_at(slot)
+        if m is None:
+            return 0
+        lv = level_of_exp(self._thresholds, m.i32(0x38))
+        if m.get(0x114, 'i8') >= lv:
+            return 0
+        self.log(f'party {slot}: level {m.get(0x114, "i8") + 1} → {lv + 1}')
+        m.put(0x114, lv, 'i8')
+        self._job_status(m)
+        return 1
+
+    def _ap_enable(self, member_id):
+        from ..jobs.progression import is_member_add_ap_enable, member_progress_from_bytes
+        m = next((a.member for a in self.actors.values() if a.member is not None and a.member_id == member_id), None)
+        if m is None:
+            return 0
+        mp = member_progress_from_bytes(m.b)
+        return int(is_member_add_ap_enable(self.gd.jobs[mp.job], mp))
+
+    def _add_ap(self, slot, ap):
+        from ..jobs.progression import add_ap, member_progress_from_bytes, write_member_progress
+        m = self._member_at(slot)
+        if m is None:
+            return 0
+        mp = member_progress_from_bytes(m.b)
+        res = add_ap(self.gd.jobs, mp, ap)
+        write_member_progress(m.b, mp)
+        self.bt.win_learned = list(res.learned)
+        if res.levels_gained:
+            self.log(f'party {slot}: job level {mp.job_levels[mp.job]} (learned {res.learned})')
+            self._job_status(m)
+        return int(res.levelled)
+
     def _join_member(self, chara: int):
         lv = [sp.level for sp in self._party_specs] or [1]
         self.log(f'character {chara} joins (sandbox member: job 1, level {sum(lv) // len(lv)})')
@@ -219,7 +303,14 @@ class Encounter:
 
     @property
     def over(self) -> bool:
-        return self.stopped is not None or self.bt.phase >= 3
+        """The battle has left BattleMain state 2: the end phase finished (state 3 = the
+        item window after a victory with drops, 4 = EndBattle)."""
+        return self.stopped is not None or self.bt.main_state in (3, 4)
+
+    @property
+    def decided(self) -> bool:
+        """Won / lost / escaped / ended by a script (phase ≥ 3; the end phase may still run)."""
+        return self.bt.phase >= 3
 
     def targets(self, side=1):
         return [s for s, a in sorted(self.actors.items())
@@ -304,13 +395,20 @@ class Encounter:
                 who = f'{"party" if a.side == 0 else "enemy"} {s}'
                 self.log(f'{who} HP {old} → {a.hp} ({a.hp - old:+d})' + (' — KO' if a.status & 0x80 else ''))
                 self._hp[s] = a.hp
-        if bt.phase == 3:
-            self.log(f'VICTORY: exp {bt.exp_total}, gil {bt.gil_total}, AP {bt.ap_total}, '
-                     f'drops {[(i, n) for i, n in zip(bt.drop_items, bt.drop_nums) if n][:bt.drop_count]}')
-        elif bt.phase == 4:
-            self.log('DEFEAT')
-        elif bt.phase == 5:
-            self.log('ESCAPED')
+        if bt.phase >= 3 and self.result is None:
+            self.result = {'phase': bt.phase, 'exp': bt.exp_total, 'gil': bt.gil_total, 'ap': bt.ap_total}
+            if bt.phase == 3:
+                self.log(f'VICTORY: exp {bt.exp_total}, gil {bt.gil_total}, AP {bt.ap_total}, '
+                         f'drops {[(i, n) for i, n in zip(bt.drop_items, bt.drop_nums) if n][:bt.drop_count]}')
+            else:
+                self.log({4: 'DEFEAT', 5: 'ESCAPED', 6: 'BATTLE END (script)', 7: 'TELEPORTED'}.get(bt.phase, f'phase {bt.phase}'))
+        if bt.main_state in (3, 4) and self.result is not None and 'end' not in self.result:
+            self.result['end'] = bt.main_state
+            if self.result['phase'] == 3:
+                self.log(f'rewards paid: {bt.exp_total} EXP each, {self.gil_gained} gil, AP {bt.ap_total}'
+                         + (' → item window' if bt.main_state == 3 else ''))
+            elif bt.phase == 4 and bt.return_mode == 1:
+                self.log('GAME OVER')
 
     def summary(self) -> List[dict]:
         out = []

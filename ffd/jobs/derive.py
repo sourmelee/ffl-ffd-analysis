@@ -95,6 +95,18 @@ def level_row_bases(boot: bytes, level: int) -> tuple[int, int, int]:
     return ((e[2] << 8) | e[3], (e[4] << 8) | e[5], e[6])
 
 
+def level_thresholds(boot: bytes) -> list[int]:
+    """EXP thresholds of the boot §8 level rows (BE s32 at +7 of each 9-byte record, the
+    section's 2-byte count first — what ``*(GameClass+0x213f8)`` points at).  Row k's
+    threshold is the EXP needed for level index k (``progression.level_of_exp``)."""
+    import struct
+
+    t = [struct.unpack_from("<I", boot, i * 4)[0] for i in range(17)]
+    s8 = boot[t[8] : t[9]]
+    n = (len(s8) - 2) // 9
+    return [struct.unpack_from(">i", s8, 9 * k + 7)[0] for k in range(n)]
+
+
 def job_percents(boot: bytes, job_id: int) -> JobPercents:
     """Pull a job's growth percents from the Android §6 job table."""
     from .parser import parse_jobs_android, decode_job_body

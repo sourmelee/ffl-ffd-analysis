@@ -280,7 +280,7 @@ class TestAgainstARMVectors(unittest.TestCase):
         fns = {c['fn'] for c in cases}
         self.assertEqual(fns, {'AddAp', 'IsMemberAddApEnable', 'SetJobStatus', 'InitMemberAbilitySlot',
                                'CreateMemberSelectAbilityList', 'Passives', 'LearnLv',
-                               'IsJobAllMaster'})
+                               'IsJobAllMaster', 'AddExp', 'LevelUp'})
 
 
 @unittest.skipUnless(BOOT, 'retail boot_data.dat not found (set FFD_BOOT)')

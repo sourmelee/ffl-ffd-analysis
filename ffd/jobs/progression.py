@@ -276,6 +276,34 @@ class MemberProgress:
         return self.job_levels[self.job if job is None else job]
 
 
+def member_progress_from_bytes(b) -> MemberProgress:
+    """The :class:`MemberProgress` slice of a MEMBER_STATUS byte image."""
+    def s8(v):
+        return v - 256 if v & 0x80 else v
+    return MemberProgress(
+        job=b[0x34], job_levels=[s8(b[0xc4 + k]) for k in range(MEMBER_JOB_SLOTS)],
+        job_caps=[s8(b[0xd8 + k]) for k in range(MEMBER_JOB_SLOTS)],
+        job_ap=[struct.unpack_from('<h', b, 0xec + 2 * k)[0] for k in range(MEMBER_JOB_SLOTS)],
+        jp=struct.unpack_from('<I', b, 0xc0)[0], side_mask=b[0x32],
+        magic={i for i in range(256) if b[0x5c + (i >> 3)] >> (i & 7) & 1},
+        abilities={i for i in range(128) if b[0x9c + (i >> 3)] >> (i & 7) & 1},
+        job_system=bool(b[0xbc] & 1))
+
+
+def write_member_progress(b: bytearray, m: MemberProgress) -> None:
+    """Store ``m`` back into a MEMBER_STATUS byte image (inverse of the above)."""
+    b[0x34] = m.job & 0xff
+    b[0x32] = m.side_mask & 0xff
+    for k in range(MEMBER_JOB_SLOTS):
+        b[0xc4 + k] = m.job_levels[k] & 0xff
+        b[0xd8 + k] = m.job_caps[k] & 0xff
+        struct.pack_into('<h', b, 0xec + 2 * k, _s16(m.job_ap[k]))
+    struct.pack_into('<I', b, 0xc0, m.jp & 0xFFFFFFFF)
+    b[0x5c:0x7c] = bytes(sum(1 << (i & 7) for i in m.magic if i >> 3 == k) for k in range(32))
+    b[0x9c:0xac] = bytes(sum(1 << (i & 7) for i in m.abilities if i >> 3 == k) for k in range(16))
+    b[0xbc] = (b[0xbc] & ~1) | int(m.job_system)
+
+
 def new_game_caps(initial_cap: int = 3) -> List[int]:
     """``InitGameData`` fx:135069 fills all 20 caps with the scenario byte
     (boot §1 record tail[5+10] → GameClass+0x1a0c8; 3 in every retail bank)."""
@@ -619,6 +647,63 @@ def castable_spells(magic_cats_levels: Sequence[Tuple[int, int]], known: Iterabl
         if s in known and (lvl == 0 or (_s16(command_levels[cat]) >> ((lvl - 1) & 0x1F)) & 1):
             out.append(s)
     return out
+
+
+# --------------------------------------------------------------------------
+# EXP and character level (AddExp / LevelUp / GetLevel)
+# --------------------------------------------------------------------------
+
+LEVEL_ROWS_SCANNED = 0x62   # rows 1..98 of the boot level table (*(GC+0x213f8)); 99 levels
+
+
+def _s32(v: int) -> int:
+    v &= 0xFFFFFFFF
+    return v - (1 << 32) if v & 0x80000000 else v
+
+
+def level_of_exp(thresholds: Sequence[int], exp: int) -> int:
+    """``GameClass::GetLevel`` fx:140810 / the scan inside ``LevelUp`` and ``SetJobStatus``:
+    the number of rows k = 1..98 (in order) whose EXP threshold is <= ``exp`` before the
+    first one that is not (0-based level; the row index into the level table).
+    ``thresholds[k]`` = row k's BE s32 at +7 of its 9-byte record.  ARM-verified."""
+    lv = 0
+    while lv < LEVEL_ROWS_SCANNED:
+        if exp < _s32(thresholds[lv + 1]):
+            break
+        lv += 1
+    return lv
+
+
+def add_exp(thresholds: Sequence[int], exp: int, gained: int) -> int:
+    """``GameClass::AddExp`` fx:140874 — the member's new EXP (+0x38): ``exp + gained``
+    (32-bit wrap), at least 0, at most row 98's threshold (the level-99 cap).
+    ARM-verified."""
+    return min(max(_s32(exp + gained), 0), _s32(thresholds[LEVEL_ROWS_SCANNED]))
+
+
+def party_member_index(party: Sequence[int], side: int, slot: int) -> int:
+    """``GameClass+0x21428 + side·0x20 + slot·4`` — the member index of a party slot (−1 =
+    empty).  ``party`` is the flat word array starting at +0x21428 (two sides of 8 and
+    whatever follows: AddExp accepts slot 8, which reads the next side's slot 0)."""
+    return _s32(party[side * 8 + slot])
+
+
+def level_up(thresholds: Sequence[int], party: Sequence[int], side: int, slot: int,
+             exp_of: Callable[[int], int], level_byte_of: Callable[[int], int]) -> bool:
+    """``GameClass::LevelUp(slot)`` fx:140835: True (and ``SetJobStatus(member, false)``,
+    which recomputes the level) when the EXP-table level exceeds the member's signed level
+    byte +0x114.  Slots ≥ 8 and empty slots → False; member indices ≥ 0x18 count as level 0
+    (so a negative level byte still "levels up").  It always clears the learned-entry count
+    GameClass+0x17654 first.  One call reports one level-up however many levels were gained.
+    ARM-verified."""
+    if not 0 <= slot < 8:
+        return False
+    idx = party_member_index(party, side, slot)
+    if idx == -1:
+        return False
+    lv = level_of_exp(thresholds, exp_of(idx)) if 0 <= idx < 0x18 else 0
+    b = level_byte_of(idx) & 0xFF
+    return (b - 256 if b & 0x80 else b) < lv
 
 
 # --------------------------------------------------------------------------

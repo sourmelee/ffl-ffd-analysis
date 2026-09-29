@@ -153,7 +153,9 @@ AP jobs are exactly ids 2..18. Slot gains sit at job levels 10 and 19 on every A
 3. EXP is split (`max(1, exp/alive)`), **AP is not**: every living member for whom `IsMemberAddApEnable` holds receives `AddAp(slot, ap)` with the whole pool, one after another (states 0x65 → 0x66 job name + "stats increased!" → 0x67 learned list → 0x68 next member).
 4. AP goes only to the member's **current** job. A member in a non-AP job (Jobless, guests) or at cap/master gets nothing — nothing is banked.
 
-Model: `progression.battle_rewards()`.
+Model: `progression.battle_rewards()` (summary); the ARM-verified reference is the whole victory
+state machine `ffd.battle.victory` (`battle_resolution.md` §8.17: the bonus sums count standing
+*party-side* members, the EXP divisor every standing party slot of the first `g_ActivePartyCount`).
 
 ## 4. AddAp — HIGH, ARM (fx:140927, VA 0x3e6a60)
 
@@ -245,6 +247,28 @@ Fixed point ×256: `base = max(1, (row·256)·growth%/100)` per stat; `final = b
 ### 8.2 Other effects — HIGH (decompile), MEDIUM (bit names)
 
 Equip permission `+0x128` = job `equip_type_mask` | ability equip bits; dual wield / Recollect / Doublehand-type flags in `+0x12c`; modifier block feeds rewards (§3), drop rates, counters, etc.
+
+### 8.3 EXP and character level — HIGH, ARM (`AddExp` fx:140874, `LevelUp` fx:140835, `GetLevel` fx:140810)
+
+The level table is boot §8 (`*(GameClass+0x213f8)`: a BE u16 count, then 9-byte rows — BE s16
+HP, BE s16 MP, u8 stat, **BE s32 EXP threshold**; `derive.level_thresholds`). The level index
+of an EXP total is the number of rows k = 1..98, in order, whose threshold is ≤ EXP before the
+first that is not (`progression.level_of_exp`; `SetJobStatus` uses the same scan and stores it
+in member **+0x114** — the displayed level is +0x114 + 1; its base values are row +0x114).
+
+* `AddExp(slot, n)`: party slot → member index through `GameClass+0x21428 + side·0x20 +
+  slot·4` (empty = −1 → nothing); EXP +0x38 = clamp(EXP + n, 0, row 98's threshold) (32-bit
+  wrap before the clamp). **Slot 8 is accepted** (the check is `< 9`) and reads the next side's
+  slot 0. `progression.add_exp`.
+* `LevelUp(slot)`: always clears the learned-entry count GameClass+0x17654 first; slots ≥ 8
+  and empty slots → 0; member indices ≥ 0x18 count as level 0. When the EXP level exceeds the
+  **signed** byte +0x114 → `SetJobStatus(member, false)` (which rewrites +0x114 and the stats)
+  and 1 — once per call, however many levels were gained. A level byte ≥ 0x80 reads negative
+  and always "levels up". `progression.level_up`.
+
+Verified: `tools/job_oracle.py` cases `AddExp` / `LevelUp` (synthetic tables incl. non-monotonic
+and negative thresholds, the level-99 cap, slot 8, member indices ≥ 0x18); 60 vectors appended
+to `job_oracle_vectors.json` (seed 20261003).
 
 ## 9. Caps, JP, jobs, mastery
 

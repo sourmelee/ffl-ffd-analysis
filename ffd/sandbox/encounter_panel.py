@@ -210,7 +210,12 @@ class EncounterPanel(ttk.Frame):
                                     f"{r['atb']}/{r['atb_max']}", ' '.join(st)), tags=tags)
         if keep and self.tbl.exists(keep[0]):
             self.tbl.selection_set(keep[0])
-        ph = {2: 'running', 3: 'victory', 4: 'defeat', 5: 'escaped'}.get(e.bt.phase, f'phase {e.bt.phase}')
+        ph = {2: 'running', 3: 'victory', 4: 'defeat', 5: 'escaped', 6: 'script end',
+              7: 'teleported'}.get(e.bt.phase, f'phase {e.bt.phase}')
+        if e.bt.phase >= 3:
+            ph += {3: ' — item window', 4: ' — battle over'}.get(e.bt.main_state, ' — end phase running')
+            if e.bt.phase == 4 and e.bt.return_mode == 1 and e.bt.main_state == 4:
+                ph += ' (GAME OVER)'
         self.st_lbl.config(text=f'frame {e.frame} — {ph}' + (f' — waiting for party {e.waiting}' if e.waiting is not None
                                                              else '') + (f' — {e.stopped}' if e.stopped else ''))
         self.log.delete('1.0', 'end')

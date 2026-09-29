@@ -42,11 +42,31 @@ class TestRetailEncounter(unittest.TestCase):
         E = self.E
         e = E.Encounter(self.gd, 0, 1, [E.MemberSpec(1, 10)] * 4, seed=1)
         self.assertEqual([self.gd.formations[0][1]['enemies'][k]['enemy_id'] for k in (0, 1)], [1, 1])
+        exp0 = [m.i32(0x38) for m in e.members]
         e.run()
         self.assertEqual(e.bt.phase, 3)                          # victory
-        # Goblin: EXP 10, gil 3, AP 1 each (monster body) — the totals the result screen pays
-        self.assertEqual((e.bt.exp_total, e.bt.gil_total, e.bt.ap_total), (20, 6, 2))
+        # Goblin: EXP 10, gil 3, AP 1 each (monster body) — the pools at the victory
+        self.assertEqual((e.result['exp'], e.result['gil'], e.result['ap']), (20, 6, 2))
         self.assertIsNone(e.stopped)
+        # BattleScaduleWin ran to EndBattle: 20 EXP split over 4, gil paid, no drops → state 4
+        self.assertEqual(e.bt.main_state, 4)
+        self.assertEqual(e.gil_gained, 6)
+        self.assertEqual([m.i32(0x38) - x for m, x in zip(e.members, exp0)], [5] * 4)
+
+    def test_level_up_and_job_level(self):
+        E = self.E
+        e = E.Encounter(self.gd, 0, 1, [E.MemberSpec(2, 1)] * 2, seed=2)
+        J = self.gd.jobs[2]
+        for m in e.members:                                      # just below level 2 / job level 1
+            m.set32(0x38, 40)
+            m.put(0xec + 4, J.learn[0].threshold - 1, 'i16')
+        e.run()
+        self.assertEqual(e.bt.main_state, 4)
+        self.assertEqual([m.get(0x114, 'i8') for m in e.members], [1, 1])      # level byte 1 = Lv 2
+        self.assertEqual([m.b[0xc4 + 2] for m in e.members], [1, 1])           # job level 1
+        msgs = [h[1] for h in e.bt.hooks if h[0] == 'GameClass::GetSystemMessage']
+        self.assertIn(0x103, msgs)                               # level up
+        self.assertIn(0x105, msgs)                               # job level up
 
     def test_manual_player_input(self):
         E = self.E

@@ -80,6 +80,18 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   `tests/fixtures/action_oracle_win_vectors.json` (80 vectors, seed 20261002). `Battle`
   gains `encounter_flags` (BC+0x7dd4), `return_mode` (BC+0x8bb0), `result_x3c`,
   `win_learned`, `gc_results`.
+- **EXP and level** (`job_progression.md` §8.3): `progression.level_of_exp`, `add_exp`,
+  `level_up`, `party_member_index`, `member_progress_from_bytes` / `write_member_progress`;
+  `ffd.jobs.derive.level_thresholds` (boot §8). `tools/job_oracle.py` cases `AddExp` / `LevelUp`
+  (ARM), 60 vectors appended to `job_oracle_vectors.json` (seed 20261003).
+- **The Battle Sandbox plays the end phase**: a retail encounter runs through
+  BattleScaduleWin / Lose / End / Telepo to BattleMain state 3 / 4 with the progression models
+  plugged in through `Battle.overrides` (EXP, level-ups with the member rebuilt, AP, job levels,
+  learned entries, gil in `Encounter.gil_gained`); `Encounter.result` holds the pools at the
+  decision, `Encounter.decided` / `over` distinguish "decided" from "left the battle"; the
+  sandbox taps result windows (`Battle.touch`, read by `IsBtlWait`: a tap after the counter
+  runs out closes the window — decompile, the oracle never taps). All 1 887 formations still
+  run without a stop.
 - **Screen layers and shakes** (`battle_resolution.md` §8.16): `ffd/battle/screen.py` —
   `shake_exec` (ShakeExec: **draws GameClass::Rand per axis per period**), `screen_effect_exec`
   (flash repeats / fade loops of layers A, C, B), `btl_bg_exec`, `battle_main_screen`,
@@ -168,6 +180,9 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   (slot 8 aliases `hooks_off` / `hook0_done`) and the no-clear LOAD (stale entries); battle-var
   indices ≥ 128 reach the TARGET_SAVE memory; `SetBtlEquipParam` with a hand item > 0x27f →
   `OriginalNullDeref`; `SetTargetMagicDamage` / DAMAGE_PHASE dereference NULL targets.
+- Battle Sandbox: a party member's base values now come from the level-table row of its level
+  byte (+0x114 = level − 1), as `SetJobStatus` does (was one row too high), and it starts with
+  that row's EXP.
 - Found by the new `bcw` comparison: a critical hit starts the area flash
   (`StartBtlAreaFlash(−1, 3, 2)` inlined in `ChrActionAttack`: BC+0x6c..+0x78), and a spell
   with magic +0x56 bit9 starts / stops the **actor** shake BC+0x100 as well as the background

@@ -1454,9 +1454,10 @@ Quirks: when EXP ≤ 0 but AP > 0, state 2 goes to 100 *without* resetting the m
 `AddExp(i, 0)` + `LevelUp(i)`. `LevelUp` reports one level-up per call (the message is shown
 once per member, however many levels were gained — `SetJobStatus` recomputes the level from the
 EXP table). The level / job-level GameClass routines are outside this contract (`AddAp`,
-`IsMemberAddApEnable`: `ffd.jobs.progression`, ARM `job_oracle`; `AddExp` clamps EXP to
-[0, the level-99 threshold], `LevelUp` compares the EXP-table level with member +0x114 —
-decompile, MEDIUM).
+`IsMemberAddApEnable`, `AddExp`, `LevelUp`: `ffd.jobs.progression`, all ARM `job_oracle` —
+`job_progression.md` §4, §8.3). The Battle Sandbox runs the end phase with those models plugged
+in (`Battle.overrides`), so a retail encounter ends with EXP, levels, job levels and learned
+abilities applied.
 
 **Defeat (`BattleScaduleLose`, fx:72099):** 0 message **0xfd**, window (timer 10) → 1 fade to
 black over 30 frames (not with control bit11) → 2 **return mode BC+0x8bb0 = 1 (Game Over)
@@ -1574,7 +1575,7 @@ SetBtlPlayerAbility(actor) ─► BTLACT +0x2b0 count · +0x2b4 int[64] command 
 * ~~The action bodies after the start~~ — §8.9 (**ARM**, whole-action oracle: the step machines, Cover / Reflect / Counter, the monster path and the death / transform / swap / explosion actions all run natively frame by frame). Residue: ~~Fusion~~ (§8.12, ARM), ~~chain explosion~~ (§8.9.8, ARM: soft-locks the battle).
 * ~~The encounter-start roll for preemptive / sneak / back attack~~ — §8.10.2 (**ARM**, `init` vectors).
 * ~~Screen-effect progression (`BtlBgExec` and the two inline layer updates in `BattleMain`)~~ — §8.16 (ARM; ShakeExec consumes RNG).
-* ~~`BattleScaduleWin` / `Lose` / `End` / `Telepo`~~ — §8.17 (ARM kind `win`). Residue: `AddExp` / `LevelUp` (decompile), the item window (BattleMain state 3).
+* ~~`BattleScaduleWin` / `Lose` / `End` / `Telepo`~~ — §8.17 (ARM kind `win`; `AddExp` / `LevelUp` ARM in `job_oracle`). Residue: the item window (BattleMain state 3), `EndBattle`.
 * ~~**Auto-battle**~~ — §8.15 (SetAutoModeCommand ARM; the UI side — BattleMenuExec's gate, EndBattleMenu's record — decompile).
 * Status bit15, timed bits 14/15, state bits 10/11/20/23/24/28 names; act bit26. ~~result bit31 writer~~ — none natively; BSC flag 0x201F only (unused in retail).
 * ~~`CalcNormalMagicAttackDmg` (BSC ATTACK sub-ops 1/2)~~ — resolved in §7.7. ~~`CalcBattleFieldParam`~~ (§8.13, ARM), ~~Fusion~~ (§8.12), steal (`CalcSteal`). ~~`DeadBtlCharacter` / `ReturnBtlCharacter` internals~~ — §8.6 (ARM).

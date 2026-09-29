@@ -39,12 +39,26 @@ from . import action as AC
 
 
 def _gc(bt: Battle, name: str, *args) -> int:
-    """A stubbed GameClass predicate: recorded, answered from ``bt.gc_results``."""
+    """A stubbed GameClass predicate: recorded, answered from ``bt.gc_results`` (call
+    order) — or by a sandbox substitute in ``bt.overrides`` (the Battle Sandbox plugs the
+    ``ffd.jobs.progression`` models in; oracle runs never set it)."""
     bt.hook(name, *args)
+    f = bt.overrides.get(name)
+    if f is not None:
+        return int(f(*args))
     q = bt.gc_results.get(name, [])
     i = bt.gc_pos.get(name, 0)
     bt.gc_pos[name] = i + 1
     return q[i] if i < len(q) else 0
+
+
+def _gc_call(bt: Battle, name: str, *args) -> None:
+    """A GameClass reward call without a result (AddMoney, AddExp): recorded; a sandbox
+    substitute in ``bt.overrides`` applies it."""
+    bt.hook(name, *args)
+    f = bt.overrides.get(name)
+    if f is not None:
+        f(*args)
 
 
 def _standing(x) -> bool:
@@ -108,7 +122,7 @@ def _rewards(bt: Battle) -> None:
         bt.gil_total = 0
     else:
         bt.gil_total = s32(cdiv(s32(bt.party_bonus[1] * bt.gil_total), 100) + bt.gil_total)
-        bt.hook('GameClass::AddMoney', bt.gil_total)
+        _gc_call(bt, 'GameClass::AddMoney', bt.gil_total)
     if bt.exp_total < 1:
         bt.exp_total = 0
     else:
@@ -168,7 +182,7 @@ def _exp_member(bt: Battle, idx: int) -> None:
     if x is None:
         raise NotImplementedError(f'BattleScaduleWin: no actor in party slot {idx}')
     if _standing(x):
-        bt.hook('GameClass::AddExp', x.party_slot, bt.exp_total)
+        _gc_call(bt, 'GameClass::AddExp', x.party_slot, bt.exp_total)
         if _gc(bt, 'GameClass::LevelUp', x.party_slot) & 1:
             bt.bsc_vars[0] = x.member_id
             bt.hook('GameClass::GetSystemMessage', 0x103)

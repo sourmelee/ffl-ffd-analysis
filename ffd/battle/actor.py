@@ -724,6 +724,7 @@ class Battle:
         self.return_mode = 0                                 # BC+0x8bb0: GameClass::ModeChange after the battle (1 = Game Over)
         self.win_learned = []                                # GameClass+0x17654 / +0x1806c kind / +0x1766c id
         self.gc_results = {}                                 # stubbed GameClass answers, in call order
+        self.touch = 0                                       # UI: screen touched this frame (IsBtlWait result window)
         self.gc_pos = {}                                     #   (LevelUp / AddAp / IsMemberAddApEnable)
         # battle-script state (ffd.battle.bsc_exec)
         self.bsc_vars = {}                                   # BC+0x87cc + 4k: battle variables

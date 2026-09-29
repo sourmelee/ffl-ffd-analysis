@@ -80,18 +80,13 @@ against the original's recorded outputs (all 1 000 match when stepped) and a hit
 models (automatic or manual party input; monster AI = real script or the sandbox auto-attack
 stand-in).
 
-**Finding (2026-09-29): retail monster AI does not run in the models yet.** The whole-action
-BSC executor (`action.battle_script_exec`) models END / ACTION / END_TURN / END_ACTION only.
-Only **14 of 640** retail monster scripts stay inside that subset. Running every formation
-(1 887) with the real scripts: 146 reach an end; 1 741 stop at the first op outside the subset
-— CALC 0x08 (693), TARGET 0x0A (667), IF 0x09 (312), FLAG 0x07 (28), SELECT 0x0B (23), then
-WAIT / MSG / JMP / 0x65 / 0xFA / 0xFB / BOTTOM_MSG. The semantics are specified
-(`formats/battle_scripts.md` §5–§6, value / flag / status banks, target modes) and the pure-VM
-part is ARM-tested (`ffd/bsc/vm.py`), but the action-layer integration (Battle-backed value /
-flag banks, TARGET → SetAtkTargetBuf, SELECT, WAIT / MSG yields inside `BattleScriptExec`) is
-not modelled or oracle-verified. **Next RE task**: extend `tools/action_oracle.py` with an
-`ai` scenario kind (random scripts over those ops) and the model with the ops — then the
-sandbox runs retail AI end to end, and the engines get vectors for it.
+~~**Finding (2026-09-29): retail monster AI does not run in the models yet.**~~ **Resolved the
+same day**: the whole-action BSC executor models every op (`ffd/battle/bsc_exec.py`, ARM kind
+`ai`), so every retail monster script runs and all 1 887 formations play without a stop. Since
+then the sandbox also runs BattleMain's screen tail (shakes draw RNG) and **the end phase**:
+rewards, level-ups, job levels and learned entries through the ARM-verified progression models
+(`Battle.overrides`), result windows tapped automatically; the status line shows "item window"
+/ "battle over" / "GAME OVER".
 
 **Done (2026-09-29).** `ffd/battle/bsc_exec.py` models every op, verified by
 `tools/action_oracle.py --kind ai` (random scripts from `tools/ai_gen.py`; ≈ 15 000 cases,

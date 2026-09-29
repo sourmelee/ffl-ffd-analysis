@@ -260,13 +260,22 @@ def is_btl_wait(bt: Battle) -> int:
     report "idle" (the oracle's stubs)."""
     ret = 0
     if bt.wait_flags & 1 and bt.result_wait:
-        # touch / key input (UI) — the model's input is "nothing pressed"
+        # touch / key input (UI): ``bt.touch`` (the oracle's input is always "nothing
+        # pressed"; the Battle Sandbox taps).  A tap once the counter BC+0x40 has run out
+        # closes the window (SE 1, BC+0x38 = 0, wait bit0 off).
         bt.hook('GetTouchInfo')
+        touched = bool(bt.touch)
         if bt.result_wait_mode & 1:
             bt.hook('GetTouchInfo')
-            bt.hook('GameClass::KeyRepeat')
-        ret = 1
-        bt.result_wait_timer = s32(bt.result_wait_timer - 1)
+            if not touched:
+                bt.hook('GameClass::KeyRepeat')
+        if touched and bt.result_wait_timer < 1:
+            bt.hook('SoundCtrlClass::ReserveSE', 1)
+            bt.result_wait = 0
+            bt.wait_flags &= ~1
+        else:
+            ret = 1
+            bt.result_wait_timer = s32(bt.result_wait_timer - 1)
     if bt.wait_flags >> 1 & 1:
         if bt.wait_time < 1:
             bt.wait_flags &= ~2
