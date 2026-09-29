@@ -19,6 +19,7 @@ Canonical documents (all under `Python/docs/`):
 | **SH** | `formats/shops.md` (money, bag — AddMoney / AddItem) |
 | **BT** | `formats/battles.md` (formations, rewards, encounter start, results to scripts) |
 | **CV** | `development/conformance_vectors.md` (vector schemas and how to consume them) |
+| **HO** | `development/contract_battle_handover.md` (the field side around a battle: op 0x50, `LoadFormation`, `ModeBattlePause`, `GetReferenceBattle`) |
 
 Confidence labels: **ARM** = the original machine code was executed and the model agrees
 byte-for-byte on randomised states (the strongest level); **ARM-part** = every called routine is
@@ -35,9 +36,9 @@ and **one shared RNG** (`GameClass::Rand(n)`; every draw site and its order matt
 
 | # | stage | original routine(s) | FFOracle model | spec | conf. |
 |---|---|---|---|---|---|
-| 1 | **entry** from the field: event op 0x50 `StartBattle` → `FieldClass::ModeBattlePause` stores the return mode 3 in GC+0x17608 and requests mode 4 | field side | — | BT "StartBattle"; §8.18 | DEC (field side: Astra) |
+| 1 | **entry** from the field: event op 0x50 `StartBattle` → `ScriptEncount` (signed operands, bank-2 indirection, encounter / start flags, BGM, `LoadFormation`) → field mode 0x40000..0x40004 `ModeBattlePause` (encounter effect, `SetWipe(4, 3, 3)` requests mode 4, return mode 3 in GC+0x17608, return map) | `FieldClass::ScriptEncount`, `BattleClass::LoadFormation`, `FieldClass::ModeBattlePause` | `field/handover.py` | §8.20; HO | ARM (2026-09-29) |
 | 2 | **scene init**: return mode BC+0x8bb0 ← GC+0x17608, actors reset | `BattleSceneInit` | — | §8.18 "Battle start" | DEC |
-| 3 | **InitBtl**: `BTLACT::Init` ×13, lists / flag words cleared, time unit and message unit from the settings, party (`InitBtlPlayerParam` → `SetBtlPlayerParam`), monsters (`SetBtlEnemyParam` per formation entry), `InitBtlStatus` (initiative roll, escape hold time), ambush debt, the formation battle script run once per actor, `AppearBtlCharacter`, `CheckEnemyPosition`, `SetStartATB`, BGM; phase 0 (forced initiative message) or 1 | `InitBtl` | parts: `derive.py`, `escape.init_btl_status`, `scheduler.set_start_atb`, `bsc_exec` | §4, §8.10.2, §8.5, §8.18 | ARM-part |
+| 3 | **InitBtl**: `BTLACT::Init` ×13, lists / flag words cleared, time unit and message unit from the settings, party (`InitBtlPlayerParam` → `SetBtlPlayerParam`), monsters (`SetBtlEnemyParam` per formation entry), `InitBtlStatus` (initiative roll, escape hold time), ambush debt, the formation battle script run once per actor, `AppearBtlCharacter`, `CheckEnemyPosition`, `SetStartATB`, BGM; phase 0 (forced initiative message) or 1 | `InitBtl` | `start.init_btl` (+ `derive.py`, `escape.init_btl_status`, `scheduler.set_start_atb`, `bsc_exec`) | §4, §8.10.2, §8.5, §8.19 | ARM (kind `initbtl`, 2026-09-29) |
 | 4 | **actor derivation**: MEMBER_STATUS → BTLACT (`SetJobStatus` / `SetMemberEquipStatus` / `SetBtlPlayerParam` / `SetBtlEquipParam`), monster bodies → BTLACT | as named | `derive.py`, `jobs/progression.py` | §4, JP §7–§8 | ARM |
 | 5 | **fade-in** (BattleScene state 1, 10 frames) | `BattleScene` | presentation | §8.18 | DEC |
 | 6 | **per frame, BattleScene state 2 = BattleMain**: `CheckEscape` → `IsBtlWait` → `BattleScadule`; then menus, message timer, the screen tail (`ShakeExec` ×2 — **draws RNG** — screen layers) | `BattleMain` | `escape.battle_frame`, `screen.battle_main_screen` | §8.10.6, §8.16 | ARM (gameplay + screen tail) |
@@ -55,7 +56,7 @@ and **one shared RNG** (`GameClass::Rand(n)`; every draw site and its order matt
 | 18 | **progression calls** made by the end phase | `AddMoney`, `AddExp`, `LevelUp`, `AddAp`, `IsMemberAddApEnable`, `SetJobStatus` | `shops/model.py`, `jobs/progression.py` | SH, JP §3–§8.3 | ARM |
 | 19 | **item window** (BattleScene state 3, victory with drops only): drops → bag, window, close | `BattleResult` | `victory.battle_result` | §8.18 | ARM |
 | 20 | **EndBattle** (state 4): MEMBER_STATUS writeback, victory-only recovery, persistent statuses, teardown, return mode | `EndBattle` | `victory.end_battle` | §8.18 | ARM |
-| 21 | **return**: `GameClass::ModeChange(return mode)`: 3 field, 1 title (Game Over). The result bits BC+0x7dec stay readable by the field script | `ModeChange`, `BattleSceneEnd` | — | §8.18, BT | ARM (the mode) / DEC (teardown) |
+| 21 | **return**: `GameClass::ModeChange(return mode)`: 3 field, 1 title (Game Over). The result bits BC+0x7dec stay readable by the field script (`GetReferenceBattle` type 3). The field resumes in mode 0x40100 and leaves through 0x41000: `SetMapChange(3, same map)` → field mode 0x10003 (reload) + trigger 8 `battle_end` | `ModeChange`, `BattleSceneEnd`, `FieldClass::ModeBattlePause` | `field/handover.py` | §8.18, §8.20; HO | ARM (mode, ModeBattlePause) / DEC (teardown, 0x10003 reload) |
 
 **Ordering rules that break everything when wrong** (all ARM):
 
@@ -209,6 +210,8 @@ Replay references: `ffd.battle.vectors.replay` (routines), `replay_action` (whol
 | `action_oracle_ai_vectors.json` | `fforacle.battle.action/1` | 120 (kind ai) | available, not imported; needs `_color_tbl` from the user's `.so` |
 | `action_oracle_fusion_vectors.json` | `fforacle.battle.action/1` | 60 (kind fusion) | available, not imported |
 | `action_oracle_win_vectors.json` | `fforacle.battle.action/1` | 80 (kind win, driver `frames`) | available, not imported |
+| `action_oracle_initbtl_vectors.json` | `fforacle.battle.action/1` | 70 (kind initbtl, driver `initbtl`; `aux.start`, `hook_args`) | **new 2026-09-29**, not imported |
+| `field_handover_vectors.json` | `fforacle.field.handover/1` | 180 (getref 60, encount 60, pause 60) | **new 2026-09-29**, not imported — field side, see HO |
 | `effect_*_vectors.json` | effect schemas | 350 | consumed by FFSeraph's effect suite (field, not battle) |
 
 **Not intended for production intake**: the `retail` action kind (diff-only against the
@@ -230,18 +233,17 @@ gap).
 Nothing below is listed merely because FFSeraph has not implemented it.
 
 **Story-playability blockers (battle side): none.** Every retail formation runs from
-`InitBtl`'s parts to the return boundary on ARM-verified models. The remaining blockers of the
-first field → battle → field slice are on the **field side** of both hand-overs:
-`FieldClass::ModeBattlePause` (encounter → battle: wipe, return mode), and the field's
-re-initialisation after `ModeChange(3)` (`FieldSceneInit` restoring the map / party position,
-and the event script reading the outcome via `GetReferenceBattle` — types 0–2 still unmapped).
+`InitBtl` (ARM as a whole since 2026-09-29, §8.19) to the return boundary on ARM-verified
+models. **Update 2026-09-29:** the field side of both hand-overs is ARM-verified too (§8.20,
+HO): op 0x50 / `LoadFormation`, `ModeBattlePause` (entry and return) and `GetReferenceBattle`
+(all types). What remains of the slice is the field's **map reload** (mode 0x10003,
+`InitFlagAndVariableOfReload` + `LoadMap`: how the player's position comes back) — decompile
+only, and it sits on Astra's corridor code.
 
 **Remaining major gameplay fidelity**
-* `InitBtl` as one verified routine (a routine family would pin its order: formation script
-  run order, ambush debt, the time-unit / message-unit tables).
-* The story-battle parameters of `StartBattle` (defeat allowed, forced initiative, escape
-  forbidden) at the 11 call sites — their operands are script variables; needs the field VM
-  evaluation (Astra's corridor overlaps).
+* ~~`InitBtl` as one verified routine~~ — done (§8.19, kind `initbtl`).
+* ~~The story-battle parameters of `StartBattle`~~ — resolved 2026-09-29 (BR §8.20.1, HO §5):
+  one op 0x50 (common event 257) fed through bank-2 vars 0..7 by 386 call sites.
 * Which MEMBER_STATUS a scripted `JOIN_PARTY` uses in retail (the sandbox builds one).
 
 **Minor fidelity**
@@ -271,6 +273,7 @@ and the event script reading the outcome via `GetReferenceBattle` — types 0–
 * Intake: re-hash the six battle fixtures (the routine and action files changed on
   2026-09-29); the new keys are additive (`expect.scene`, `expect.hook_args`, `expect.bcw`,
   `aux.win`) — an importer must ignore keys it does not know (CV).
-* The suggested next FFOracle frontier is the **battle ↔ field hand-over** (ModeBattlePause,
-  the post-battle field init and `GetReferenceBattle` types 0–2) together with an `InitBtl`
-  routine family — chosen with Jack against Astra's new field boundary.
+* ~~The battle ↔ field hand-over and `InitBtl`~~ — done 2026-09-29: §8.19 / §8.20 and the
+  hand-over contract **HO** = `docs/development/contract_battle_handover.md` (the field-side
+  steps FFSeraph needs around a battle, for Astra's corridor). Next frontier: to be chosen with
+  Jack (roadmap).

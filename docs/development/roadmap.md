@@ -88,8 +88,14 @@ diffed end to end, §8.14), ~~Auto-battle~~ (§8.15). Fresh gap analysis (2026-0
 window and EndBattle~~ (§8.18). **The battle core is closed as a contract**:
 `development/contract_ffseraph_battle_core.md` is the FFSeraph implementation hand-off (with the
 fresh battle gap analysis, §F). The Battle Sandbox plays a retail encounter to the return
-boundary on the verified models. **Next Opus target: to be chosen with Jack** from that gap
-analysis and FFSeraph's field boundary (Map 0 → Map 101) — see the hand-off §F / §G.
+boundary on the verified models. **Done 2026-09-29:** the battle start (`InitBtl`, §8.19) and
+the field side of the hand-over (op 0x50 / LoadFormation / GetReferenceBattle /
+ModeBattlePause, §8.20; `development/contract_battle_handover.md`). **Next Opus target: to be
+chosen with Jack** — candidates: field mode 0x10003 `init_reload` (what the map reload keeps
+and resets — shares code with Astra's Map 0 → Map 101 corridor, so coordinate first), the
+remaining reserved-index bytes of `field_constant.dat` (the descriptor itself and the retail
+battle-call census are done, §8.20 / §8.20.1), BattleScene states 1 / 5, or the
+presentation-side gaps of the hand-off §F.
 
 *Previous note (kept for history):* **Superseded 2026-09-28 (0.11.0 release, after FFSeraph's pre-reset handoff):** the only precisely
 identified RE unknown that blocks FFSeraph's *real* opening is event opcode **0x25** (image effect

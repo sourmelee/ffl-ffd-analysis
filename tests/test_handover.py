@@ -1,0 +1,173 @@
+"""Field ↔ battle hand-over (``ffd/field/handover.py``; battle_resolution.md §8.20).
+
+The fixture ``tests/fixtures/field_handover_vectors.json`` (schema
+``fforacle.field.handover/1``) holds outputs of the ORIGINAL routines
+(GetReferenceBattle, ScriptEncount + LoadFormation, ModeBattlePause) on synthetic states,
+replayed through the model.  No game data.
+"""
+from __future__ import annotations
+
+import json
+import os
+import struct
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'tools'))
+
+from ffd.field import handover as H  # noqa: E402
+
+VECTORS = os.path.join(HERE, 'fixtures', 'field_handover_vectors.json')
+
+
+def _form(records, bank=0):
+    """A one-bank form.bin image: records = {fid: bytes}."""
+    n = max(records) + 1
+    table, body = [], b''
+    for fid in range(n):
+        rec = records.get(fid)
+        table.append(0 if rec is None else 2 * n + len(body))
+        body += rec or b''
+    head = bytearray(4 + 4 * 16)
+    struct.pack_into('<I', head, 4 + 4 * bank, len(head))
+    return bytes(head) + b''.join(struct.pack('>H', t) for t in table) + body
+
+
+def _op(*vals, indirect=()):
+    out = bytearray([0x50])
+    for k, v in enumerate(vals):
+        out += bytes([1 if k in indirect else 0]) + struct.pack('>H', v & 0xffff)
+    return bytes(out)
+
+
+class TestReferences(unittest.TestCase):
+    def test_outcome_type3(self):
+        w, d = [0] * H.BANK2 * 5, bytes(0x40)
+        self.assertEqual(H.get_reference_battle(w, d, 0x100, 3, 0), 1)     # victory
+        self.assertEqual(H.get_reference_battle(w, d, 0x200, 3, 0), 0)     # defeat
+        self.assertEqual(H.get_reference_battle(w, d, 0x400, 3, 0), 2)     # escaped
+        self.assertEqual(H.get_reference_battle(w, d, 0x600, 3, 0), 2)
+
+    def test_descriptor_variables(self):
+        w = list(range(640))
+        d = bytearray(0x40)
+        d[0x29], d[0x2a], d[0x2b], d[0x2c], d[0x2d], d[0x2e] = 1, 2, 3, 10, 11, 12
+        self.assertEqual([H.get_reference_battle(w, bytes(d), 0, 0, i) for i in (0, 1, 2, 3)],
+                         [12, 11, 10, 0])
+        self.assertEqual(H.get_reference_battle(w, bytes(d), 0, 2, 7), 10)
+        self.assertEqual(H.get_reference_battle(w, bytes(d), 0, 1, 0), 1 | 2 << 8 | 3 << 20)
+
+    def test_indirect_operands_are_bank2(self):
+        w = [0] * 640
+        w[H.BANK2 + 5] = 42
+        self.assertEqual(H.reference_index(w, True, 5), 42)
+        self.assertEqual(H.reference_index(w, False, 5), 5)
+
+
+class TestScriptEncount(unittest.TestCase):
+    def test_flags_and_formation(self):
+        rec = bytes([1]) + struct.pack('>h', 1001) + bytes([2]) \
+            + struct.pack('>hhh', 7, 10, 20) + b'\x00' + struct.pack('>hhh', 8, 30, 40) + b'\x01' \
+            + bytes([1, 0, 5]) + struct.pack('>h', 77)
+        form = _form({3: rec})
+        w = [0] * 640
+        w[H.BANK2 + 9] = 3                                   # formation id through a variable
+        e = H.script_encount(w, bytes(0x40), 0, _op(9, 4, 1, 2, 12, 12, 2, indirect=(0,)),
+                             form, 0, 4)
+        self.assertEqual(e.formation_id, 3)
+        self.assertEqual(e.start_flags, 0x10 | 2)            # escape forbidden, sneak attack
+        self.assertEqual(e.encounter_flags, 2 | 4)           # defeat allowed, keep BGM
+        f = e.formation
+        self.assertTrue(f.found and f.auto_off)
+        self.assertEqual((f.script, f.enemies), (1001, [(7, 10, 20, 0), (8, 30, 40, 1)]))
+        self.assertEqual(f.party, [[5, 77], [-1, 0], [-1, 0], [-1, 0]])
+
+    def test_signed_operands(self):
+        e = H.script_encount([0] * 640, bytes(0x40), 0, _op(0, 0, 0, 0, 0x8001, 0, 1),
+                             _form({0: bytes(5)}), 0, 4)
+        self.assertEqual(e.bgm, -0x7fff)
+
+    def test_apply_to_battle(self):
+        from ffd.battle import actor as A
+        rec = bytes([0]) + struct.pack('>h', 55) + bytes([1]) + struct.pack('>hhh', 4, 1, 2) + b'\x00\x00'
+        e = H.script_encount([0] * 640, bytes(0x40), 0, _op(0, 0, 0, 1, 9, 3, 1), _form({0: rec}), 0, 4)
+        bt = A.Battle(A.Rng([0]))
+        bt.drop_count = 5
+        H.apply_encounter(bt, e)
+        self.assertEqual((bt.formation, bt.formation_script, bt.start_flags, bt.battle_bgm, bt.drop_count),
+                         ([[4, 1, 2, 0]], 55, 1, 9, 0))
+
+
+class TestBattlePause(unittest.TestCase):
+    def test_round_trip(self):
+        """0x40000 → … → the reload of the same map with a battle_end trigger."""
+        p = H.Pause(mode=H.BP_INIT, efc_type=2, efc_frames=3, play=3, map_id=101, game_mode=3,
+                    efc_bytes={0x18: 1, 0x19: 9}, links={('mgr', 0): 'E', ('mgr', 1): 'E'})
+        seen = []
+        for _ in range(12):
+            H.mode_battle_pause(p)
+            if p.next_mode != p.mode:
+                seen.append(p.next_mode)
+                p.mode = p.next_mode
+            if p.mode == H.BP_MAIN and p.req_mode == 4 and p.game_mode == 3 and p.return_mode == 3:
+                p.game_mode = 4                              # the battle runs …
+            elif p.mode == H.BP_MAIN:
+                p.game_mode = 3                              # … and EndBattle's ModeChange(3)
+        self.assertEqual(seen[:4], [H.BP_INIT2, H.BP_FADE, H.BP_TO_BATTLE, H.BP_MAIN])
+        self.assertIn(H.BP_END, seen)
+        self.assertEqual(seen[-1], H.MODE_RELOAD)
+        self.assertEqual((p.return_mode, p.return_map, p.map_change, p.triggers),
+                         (3, 101, (101, -1, 0, 0, 0, 1), [8]))
+        self.assertEqual(p.links[('mgr', 2)], 'E')           # the effect went back to the pool
+
+
+class TestVectors(unittest.TestCase):
+    def test_replay(self):
+        import handover_oracle as HO
+        with open(VECTORS) as fh:
+            data = json.load(fh)
+        self.assertEqual(data['schema'], 'fforacle.field.handover/1')
+        fams = {v['family'] for v in data['vectors']}
+        self.assertEqual(fams, {'getref', 'encount', 'pause'})
+        bad = [(i, HO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not HO.replay(v)[0]]
+        self.assertEqual(bad, [])
+
+
+OBB = os.environ.get('FFD_PROPER_OBB') or os.path.join(os.path.dirname(os.path.dirname(HERE)),
+                                                       'Android', 'proper_obb')
+
+
+@unittest.skipUnless(os.path.isfile(os.path.join(OBB, 'field_constant.dat')),
+                     'needs your extracted OBB (Android/proper_obb)')
+class TestRetailCensus(unittest.TestCase):
+    """DATA tier: how retail starts battles (ffd.field.census, §8.20.1)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from ffd.android_export.ffsmith_bake import _FolderFiles
+        from ffd.field import census as C
+        cls.C, cls.files = C, _FolderFiles(OBB)
+
+    def test_one_launcher(self):
+        sites = self.C.op50_sites(self.files)
+        self.assertEqual([k[:3] for k in sites], [(10000, 257, 11)])
+        op = bytes.fromhex(next(iter(sites))[3])
+        self.assertEqual([(op[1 + 3 * k], op[2 + 3 * k] << 8 | op[3 + 3 * k]) for k in range(7)],
+                         [(1, k) for k in range(7)])          # bank-2 vars 0..6
+
+    def test_field_constant_battle_variables(self):
+        with open(os.path.join(OBB, 'field_constant.dat'), 'rb') as fh:
+            fc = fh.read()
+        self.assertEqual(list(fc[0x29:0x2f]), [10, 11, 12, 13, 14, 60])
+
+    def test_calls(self):
+        calls = self.C.battle_calls(self.files)
+        s = self.C.summarize(calls)
+        self.assertGreater(s['sites'], 300)
+        self.assertGreater(s['escape forbidden (flags bit0 clear)'], s['escape allowed'])
+
+
+if __name__ == '__main__':
+    unittest.main()

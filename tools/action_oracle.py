@@ -329,7 +329,7 @@ def r_free(bt):
 
 ACTION_KINDS = ('cmd', 'cmd', 'magic', 'magic', 'auto', 'script', 'react', 'solo', 'backup', 'stance')
 #: kinds run only on request (``--kind``), so the default mix / exported fixture keep their stream
-EXTRA_KINDS = ('ai', 'fusion', 'retail', 'win')
+EXTRA_KINDS = ('ai', 'fusion', 'retail', 'win', 'initbtl')
 ESCAPE_KINDS = ('escape', 'escape', 'escape', 'phase5', 'init')
 
 
@@ -341,6 +341,8 @@ def scenario(r, kind=None):
         return retail_scenario(r)
     if kind == 'win':
         return win_scenario(r)
+    if kind == 'initbtl':
+        return initbtl_scenario(r)
     if kind in ESCAPE_KINDS:
         return escape_scenario(r, kind)
     bt, actors = base_battle(r)
@@ -700,6 +702,97 @@ def ai_scenario(r, bt, actors, party, mons, allp):
     bt.ai = True
 
 
+def _rand_monster_struct(r, items):
+    """A random 0x50-byte monster struct (GetEnemyData) with in-range hand items."""
+    m = A.Monster(bytearray(r.getrandbits(8) for _ in range(A.MONSTER_SIZE)))
+    m.b[8] = r.randint(1, 99)
+    m.set32(0xc, pick(r, r.randint(1, 500), r.randint(1, 30000), 1))
+    m.set32(0x14, pick(r, 0, r.randint(1, 500)))
+    m.b[0x22] = r.randint(1, 60)
+    m.b[0x23] = pick(r, m.b[0x22], m.b[0x22] + r.randint(0, 10), max(0, m.b[0x22] - 3))
+    m.b[0x25] = pick(r, 0, 0, 1, 2, 4, 6, r.getrandbits(8))
+    m.set32(0x38, pick(r, 0, 0, 0, 1, 1 << r.randint(0, 17), rbits(r, 18, 0.1)))
+    m.put(0x46, pick(r, r.randint(1, 30), 0x42), 'i16')
+    m.b[0x48] = pick(r, 0, 0, 1, 2)
+    m.b[0x49] = pick(r, 0, 0, 0, 1, 2, 0xff)
+    for off in (0x4a, 0x4c):
+        m.put(off, pick(r, 0, 0, r.choice(sorted(items)) if items else 0), 'i16')
+    return m
+
+
+def initbtl_scenario(r):
+    """``InitBtl`` (driver ``initbtl``): a random formation (monster structs, positions,
+    reserve / model-42 flags, model sizes), a party table with MEMBER_STATUS records, the
+    speed settings, initiative bits, GameClass+8, an optional formation battle script (hook 0,
+    random ai_gen code) and an optional formation party-placement table."""
+    bt, actors = base_battle(r)
+    bt.ai = True
+    bt.needs_so_tables = True
+    for x in actors.values():                            # pre-state irrelevant: InitBtl inits all
+        object.__setattr__(x, 'member', None)
+    bt.party_count = pick(r, r.randint(1, 5), 4, 5, 1)
+    bt.party_ids = [pick(r, s, s, s, -1, r.randint(0, 7)) for s in range(8)]
+    if all(bt.party_ids[s] == -1 for s in range(bt.party_count)):
+        bt.party_ids[0] = 0
+    bt.roster = {}
+    for ch in sorted({c for c in bt.party_ids if c >= 0} | set(range(8))):
+        m = BO.rand_member(r)
+        m.b[0x30] = ch
+        m.set32(0x118, r.randint(0, 999))
+        m.set32(0x11c, r.randint(0, 99))
+        m.set32(0x1f0, r.randint(1, 999))
+        m.set32(0x1f4, r.randint(0, 99))
+        m.set32(0x120, pick(r, 0, 0, 1, 0x80, 0x400, rbits(r, 16, 0.1)))
+        m.set32(0x134, pick(r, 0, 1))
+        m.b[0x114] = r.randint(0, 98)
+        for k in range(5):                                # equipment in the item table
+            m.put(0x4e + 2 * k, pick(r, 0, r.randint(1, 20)), 'i16')
+        bt.roster[ch] = m
+    bt.monsters = {}
+    n = pick(r, r.randint(1, 5), r.randint(1, 8), 1, 0)
+    bt.formation = []
+    for _ in range(n):
+        mid = r.randint(0, 11)
+        if mid not in bt.monsters:
+            bt.monsters[mid] = _rand_monster_struct(r, bt.items)
+        bt.formation.append((mid, pick(r, r.randint(0, 250), r.randint(-20, 300)),
+                             pick(r, r.randint(40, 220), r.randint(-20, 300)),
+                             pick(r, 0, 0, 0, 1, 2, 3)))
+    bt.model_boxes = {}
+    for mid, mon in bt.monsters.items():
+        for key in ((mon.get(0x46, 'i16'), mon.get(0x48, 'i8')), (0x42, 0)):
+            bt.model_boxes[key] = (float(pick(r, 0, r.randint(16, 160))), float(pick(r, 0, r.randint(16, 160))))
+    bt.battle_speed = r.randint(0, 5)
+    bt.msg_speed = r.randint(0, 5)
+    bt.battle_bgm = r.randint(0, 40)
+    bt.start_flags = pick(r, 0, 0, 0, 1, 2, 4, 8, 0x10, 0x80, 0x84, rbits(r, 8, 0.2))
+    bt.game_mode = pick(r, 0, 0, 1, 2)
+    bt.obj_pool = pick(r, 16, 16, 16, r.randint(0, 12))
+    bt.formation_party = None
+    if r.random() < 0.15:
+        bt.formation_party = [[pick(r, -1, r.randint(0, 7)), r.randint(-1, 20)] for _ in range(bt.party_count)]
+    bt.formation_script = 0
+    if r.random() < 0.4:
+        sid = r.randint(1, 5)
+        ids = {'party': [0], 'mons': sorted(bt.monsters) or [0], 'items': sorted(bt.items)}
+        code = ai_gen.Gen(r, ids).script(r.randint(1, 8))
+        b0 = {s: (bt.bsc_hooks[s], _code_of(bt, 0, s)) for s in bt.bsc_offsets}
+        b0[sid] = hook_code(b'\x00', {0: code}) if r.random() < 0.8 else ((-1, -1, -1, -1), code)
+        b1 = {s: ((-1, -1, -1, -1), _code_of(bt, 1, s)) for s in bt.bsc_offsets1}
+        img, o0, o1 = bsc_image([b0, b1])
+        bt.bsc_image, bt.bsc_offsets, bt.bsc_offsets1 = img, o0, o1
+        bt.bsc_hooks = {s: b0[s][0] for s in b0}
+        bt.formation_script = sid
+    bt.script_top = -1
+    bt.frames = [None] * 32
+    bt.bsc_vars, bt.bsc_flags = {}, {}
+    bt.tsave = [0] * A.TSAVE_WORDS
+    bt.saved_targets = []
+    bt.ui_auto = 0
+    bt.driver, bt.inputs = 'initbtl', [0]
+    return bt, actors, 'initbtl'
+
+
 def win_scenario(r):
     """Battle phase 3 (``BattleScaduleWin``) from any of its states, run for a fixed number
     of BattleScadule frames (driver ``frames``): reward pools, member bonus percents,
@@ -983,6 +1076,8 @@ def install_action(o, bt, actors):
         _install_bsc(o, bt)
     o.retval['memmove'] = _memmove(o)
     _install_win(o, bt)
+    if getattr(bt, 'driver', None) == 'initbtl':
+        _install_start(o, bt)
     q = list(bt.move_results)
     pos = [0]
 
@@ -1033,6 +1128,56 @@ def _install_win(o, bt):
         o.retval[sym] = ans
 
 
+POOL = HEAP + 0x3c0000           # kind initbtl: the object manager's free list (0x200 per object)
+FORMPARTY = HEAP + 0x3d8000      # kind initbtl: BC+0x8bb8 party-placement table
+
+
+def _install_start(o, bt):
+    """InitBtl inputs: the object pool, the party table, the speed settings, the
+    formation list / script / party table, the BGM, and SetBtlEnemyModel sizing the
+    object from ``bt.model_boxes``."""
+    bc, gc = o.BC, o.GC
+    n = bt.obj_pool if bt.obj_pool is not None else 16
+    o.write(OBJMGR, bytes(0x300))
+    o.write(POOL, bytes(0x200 * max(n, 1)))
+    for i in range(n):
+        o.w64(POOL + 0x200 * i + 8, POOL + 0x200 * (i + 1) if i + 1 < n else 0)
+    o.w64(OBJMGR + 0x10, POOL if n else 0)
+    o.retval['_Z13GetObjManagerv'] = OBJMGR
+    o.w32(gc + 0x21424, 0)
+    for i, v in enumerate(bt.party_ids):
+        o.w32(gc + 0x21428 + 4 * i, v & 0xFFFFFFFF)
+    for k, m in bt.roster.items():
+        o.write(o.member(k), m.b)
+    o.w32(gc + 0x1a150, bt.battle_speed & 0xFFFFFFFF)
+    o.w32(gc + 0x1a154, bt.msg_speed & 0xFFFFFFFF)
+    o.w32(gc + 8, bt.game_mode & 0xFFFFFFFF)
+    o.w32(bc + 0x7dd0, bt.battle_bgm)
+    o.w32(bc + 0x6cec, len(bt.formation))
+    for i in range(8):
+        e = bt.formation[i] if i < len(bt.formation) else (-1, -1, -1, -1)
+        for k, v in enumerate(e):
+            o.w32(bc + 0x6cf0 + 0x10 * i + 4 * k, v & 0xFFFFFFFF)
+    o.w32(bc + 0x8bc0, bt.formation_script)
+    if bt.formation_party is not None:
+        for i, (ch, val) in enumerate(bt.formation_party):
+            o.w64(FORMPARTY + 8 * i, FORMPARTY + 0x100 + 8 * i)
+            o.w32(FORMPARTY + 0x100 + 8 * i, ch & 0xFFFFFFFF)
+            o.w32(FORMPARTY + 0x104 + 8 * i, val & 0xFFFFFFFF)
+        o.w64(bc + 0x8bb8, FORMPARTY)
+    else:
+        o.w64(bc + 0x8bb8, 0)
+    boxes = dict(bt.model_boxes)
+
+    def model(args):
+        obj = o.r64(args[1] + 0x648)
+        w, h = boxes.get((s32(args[2]), s32(args[3])), (0.0, 0.0))
+        if obj:
+            o.write(obj + 0xb0, struct.pack('<ff', w, h))
+        return 0
+    o.retval['_ZN11BattleClass16SetBtlEnemyModelER6BTLACTiib'] = model
+
+
 def win_calls(o, calls):
     out = []
     for nm, a in calls:
@@ -1045,6 +1190,22 @@ def win_calls(o, calls):
             args = [s32(v) for v in a[1:1 + k]]
         out.append([BO.demangle(nm)] + args)
     return out
+
+
+def read_start(o):
+    bc, gc = o.BC, o.GC
+    return {'enemy_count': o.r32(bc + 0x7e00, signed=True), 'party_joins': o.r32(bc + 0x7dfc, signed=True),
+            'time_unit': o.r32(bc + 0x7de0, signed=True), 'msg_unit': o.r32(bc + 0x7de4, signed=True),
+            'start_flags': o.r32(bc + 0x7de8), 'phase': o.r32(bc + 0x6dfc), 'main_state': o.r32(bc + 0x6dec),
+            'enemy_turns': o.r32(bc + 0x7e80, signed=True), 'escape_frames': o.r32(bc + 0x7e88, signed=True),
+            'pool_left': _pool_len(o)}
+
+
+def _pool_len(o):
+    n, p = 0, o.r64(OBJMGR + 0x10)
+    while p and n < 64:
+        n, p = n + 1, o.r64(p + 8)
+    return n
 
 
 def read_win(o, calls):
@@ -1210,6 +1371,10 @@ def run_case(o, r, kind=None):
         if driver == 'escape':
             install_ui(o, bt.escape_held)
             n, calls = run_escape_frames(o, bt.inputs)
+        elif driver == 'initbtl':
+            o.native = o.native + ('_ZN6BTLACT4InitEv',)
+            o.call(o.syms['_ZN11BattleClass7InitBtlEv'], o.BC, max_ins=40_000_000)
+            n, calls = 1, list(o.calls)
         elif driver == 'frames':
             sym = o.syms['_ZN11BattleClass13BattleScaduleEv']
             calls = []
@@ -1269,9 +1434,10 @@ def run_case(o, r, kind=None):
     while alt and alt[-1] is None:
         alt.pop()
     extra_after = BO.read_extra(o, actors)
-    extra_after['obj'] = {str(s): o.r8(_obj(o, s) + 0x8e) for s in actors}
+    has_obj = [s for s in actors if o.r64(o.actor(s) + 0x648) or driver != 'initbtl']
+    extra_after['obj'] = {str(s): o.r8(_obj(o, s) + 0x8e) for s in has_obj}
     extra_after['obj_size'] = {str(s): list(struct.unpack('<ff', o.read(_obj(o, s) + 0x64, 8)))
-                               for s in actors}
+                               for s in has_obj}
     extra_after['bsc_hooks'] = V._extra(bt0, ac0)['bsc_hooks']
     extra_after['bsc_offsets'] = V._extra(bt0, ac0)['bsc_offsets']
     top = o.r32(o.BC + 0x81c0, signed=True)
@@ -1288,7 +1454,10 @@ def run_case(o, r, kind=None):
         'aux': {'frames': read_frames(o, top),
                 'obj_pos': {str(s): list(struct.unpack('<ff', o.read(_obj(o, s) + 0x1c, 8))
                                          + struct.unpack('<ff', o.read(_obj(o, s) + 0x28, 8)))
-                            for s in actors},
+                            for s in has_obj},
+                **({'obj_box': {str(s): list(struct.unpack('<ff', o.read(_obj(o, s) + 0xb0, 8)))
+                                for s in has_obj}} if driver == 'initbtl' else {}),
+                **({'start': read_start(o)} if driver == 'initbtl' else {}),
                 'alt': alt,
                 'side': [[o.r32(o.BC + base + 0x18 * sd + 4 * k, signed=True) for k in range(6)]
                          for base in (0x11c, 0x160) for sd in (0, 1)],
@@ -1302,6 +1471,8 @@ def run_case(o, r, kind=None):
     }
     if getattr(bt, 'ai', False):
         expect['aux']['bsc'] = read_bsc(o, actors)
+    if driver == 'initbtl':
+        expect['hook_args'] = BO.hook_args(calls)
     vec = {'case': 'action', 'kind': kind, 'state': state, 'expect': expect}
     if getattr(bt, 'needs_so_tables', False):
         vec['needs_so_tables'] = True

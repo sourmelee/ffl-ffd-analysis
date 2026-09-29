@@ -6,6 +6,12 @@
 
 What is *sandbox*, not game (every item is visible in the session's ``notes``):
 
+* **Battle start**: monsters come from the ARM-verified ``SetBtlEnemyParam``
+  (:mod:`ffd.battle.start`: reserve monsters KO'd, start statuses); the rest of ``InitBtl``
+  is composed by hand — party actors from boot data, ``InitBtlStatus`` / ``SetStartATB``,
+  the start message and ``AppearBtlCharacter``'s entry poses / row flip / equipment start
+  statuses skipped (BattleScene starts in state 2).  The monsters' model boxes are 0 × 0
+  (positions = the formation's).
 * **Presentation**: sprite moves report "arrived at once" (``MovePos`` 0), effect / object
   managers idle; BattleMain's tail runs every frame (message timer, shakes — which draw RNG
   — and screen layers, :mod:`ffd.battle.screen`); every result window is tapped as soon as
@@ -152,17 +158,17 @@ class Encounter:
             a.party_slot = s
             actors[s] = a
         bt.actors = self.actors = actors
+        from ..battle import start as STT
         for k, e in enumerate(self.form['enemies'][:8]):
             a = actors[ENEMY_BASE + k]
             mid = e['enemy_id']
-            DV.enemy_to_btlact(bt, a, bt.monsters[mid], mid)
-            a.set32(0x63c, e['x'])
-            a.set32(0x640, e['y'])
+            # SetBtlEnemyParam (ARM): numbers, equipment, start statuses, a reserve monster
+            # (flags bit0) spawned KO'd, model 0x42 (bit1); the model box is 0 × 0 here
+            STT.set_btl_enemy_param(bt, a, mid, e['x'], e['y'], e.get('flags', 0))
             # bank-0 AI script = monster id; the 'attack' stand-in runs no scripts at all
             # (no turn / counter / death / init hooks)
-            a.set32(0x18, mid if ai == 'script' else 0xffffffff)
-            DV.btl_equip_param(bt, a, (bt.monsters[mid].get(0x4a, 'i16'), bt.monsters[mid].get(0x4c, 'i16')))
-            bt.enemy_count += 1
+            if ai != 'script':
+                a.set32(0x18, 0xffffffff)
         from ..jobs.derive import level_thresholds
         self._thresholds = level_thresholds(gd.boot)
         self.members = []

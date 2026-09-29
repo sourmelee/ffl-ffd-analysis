@@ -1523,16 +1523,8 @@ EXP, gil, AP, levels, job levels and learned abilities were already committed by
 (§8.17), the drops by state 3. An escape, a Teleport, a script end and a defeat reach
 `EndBattle` without the victory bit: the writeback still happens, the recovery does not.
 
-**Battle start, for completeness** (`BattleSceneInit` fx:61344 + `InitBtl` — decompile,
-MEDIUM; the parts are ARM): return mode ← GameClass+0x17608; `BTLACT::Init` ×13; target lists,
-the ambush debt and the flag words cleared; time unit / message unit from the battle-speed and
-message-speed settings (GameClass+0x1a150 / +0x1a154 through two 6-entry tables);
-`InitBtlPlayerParam` (the party: `SetBtlPlayerParam`, §4); `SetBtlEnemyParam` for the formation
-(BC+0x6cec entries of 0x10 bytes at +0x6cf0); `InitBtlStatus` (§8.10.2); preemptive / sneak
-attack → ambush debt = monster count; the battle background; the formation's battle script
-(BC+0x8bc0) started for every present actor and run once; `AppearBtlCharacter`,
-`CheckEnemyPosition`, `SetStartATB` (§8.5); the battle BGM; BattleScene state 1, phase =
-0 if a forced initiative is set (the start message, phase 0), else 1.
+**Battle start**: §8.19 (`InitBtl`, ARM); the field side (how a battle is requested and how
+the field comes back): §8.20.
 
 Verified: routine families `result` (BattleResult), `endbattle` (EndBattle) and `scene`
 (BattleScene states 3 / 4 with IsBtlWait native, with and without a tap) — 200 / 200 each,
@@ -1541,6 +1533,169 @@ the member bytes, the scene scalars (`expect.scene`) and the arguments of `AddIt
 `battle_oracle_vectors.json` (seed 20261004); a single-point mutation of the persistent-status
 mask is caught. The Battle Sandbox runs retail encounters through states 3 and 4 to
 `ModeChange` (§8.14; `Encounter.returned`).
+
+### 8.19 Battle start — `InitBtl` (**ARM** whole-action kind `initbtl`, 2026-09-29)
+
+`ffd/battle/start.py`. BattleScene state 0 runs `InitBtl` (fx:62786) once; the whole routine
+runs natively in the whole-action oracle (driver `initbtl`: `BTLACT::Init`,
+`InitBtlPlayerParam`, `SetBtlPlayerParam`, `SetBtlEnemyParam`, `InitBtlStatus`,
+`AppearBtlCharacter`, `CheckEnemyPosition`, `SetStartATB`, the formation script's
+`StartBattleScript` / `BattleScriptExec` all native; resource loading, palettes, models,
+`__vsprintf_chk` stubbed). In order:
+
+1. frame counters BC+0x7dbc / +0x7dc0 = 0; **`BTLACT::Init` ×13**;
+2. target list, alternate list, the ambush debt BC+0x7e80, escape counter / hold time, the
+   wait / control (**BC+0x7dec — the last battle's result bits are cleared only here**) /
+   BC+0x7df0 flag words = 0;
+3. **time unit** BC+0x7de0 = `(60, 76, 90, 100, 112, 124)[GameClass+0x1a150]`, **message
+   unit** BC+0x7de4 = `(16, 24, 32, 40, 48, 56)[GameClass+0x1a154]` (tables DAT_00418780 /
+   DAT_00418798; an index outside 0..5 reads neighbouring rodata — the model refuses);
+4. `InitBtlPlayerParam` (fx:78391): party slots 0..g_ActivePartyCount−1 get `BTLACT::Init`,
+   then `SetBtlPlayerParam(slot, GameClass::GetPartyMemberID(slot))` for every non-empty
+   slot (BC+0x7dfc counts them). With a formation **party-placement table** (BC+0x8bb8,
+   §8.20; no retail formation has one) each wanted character is placed in the slot the
+   party table already has it (actor +0x18 = the table's script word, start flags bit3), and
+   one that is not in the party takes the first absent slot through
+   `FieldClass::SetPartyMember(slot, chara)` + `SetBtlPlayerParam`;
+5. BC+0x7e00 = 0; **`SetBtlEnemyParam(actor 5+i, id, x, y, flags)`** (fx:79682) per
+   formation entry (≤ 8): `BTLACT::Init`, a fresh object, id / side 1 / script = id, the
+   monster's numbers (`enemy_to_btlact`, one speed draw); flags **bit1** → model 0x42 and
+   state bit16; +0x1c = body[0x49] − 1 (+0x628 = 1 when body[0x49] > 0); the model is loaded
+   and sized (presentation) and the **position = the formation's (x, y) + half the model's
+   box** — the model centre, which `CheckEnemyPosition` reads; flags **bit0 = a reserve
+   monster**: HP 0, result bit26, KO (hidden, or the death pose for an animated model) and not
+   counted in BC+0x7e00; otherwise BC+0x7e00 += 1; `SetBtlEquipParam`; `SetMagicStatus(k, 10)`
+   for each start-status bit k of +0x9c;
+6. `InitBtlStatus` (§8.10.2: the initiative roll, the escape hold time); a sneak or back
+   attack (start flags & 6) sets the ambush debt BC+0x7e80 = the monster count;
+7. the background (presentation); the field element BC+0x154..+0x15c = 0;
+8. the **formation battle script** (BC+0x8bc0 > 0, record hook 0 ≥ 0): for every present
+   actor in slot order `StartBattleScript(bank 0, actor, mode 0, script)` and at once
+   `BattleScriptExec` — the script's first frame runs inside `InitBtl`;
+9. **`AppearBtlCharacter`** (fx:78758): a **back attack flips every present party member's
+   row** (+0xa0 ^= 1); the action stack is popped; home x by GameClass+8 (mode 1: 0x1b8 front
+   / 0x1cc back + slot·8; mode 0: 400 / 0x19c + slot·12); a standing member walks in from
+   x + 0x110 unless an initiative bit or start flags bit7 is set (a Confused one aims at
+   slot·12 + 376 and gets result bit15); **every present actor then gets its start statuses
+   `SetMagicStatus(k, 10)` again** — monsters twice in total; wait ≥ 5, wait bits |= 6;
+10. `CheckEnemyPosition`, `SetStartATB` (§8.5), `ReserveBGM(BC+0x7dd0, false)`;
+11. BattleScene state 1 (fade-in), phase = 0 when start flags & 7 (the initiative message),
+    else 1.
+
+**`BTLACT::Init` is a partial reset** (ARM-extracted: an actor filled with 0xAA / 0x55, then
+Init): it writes only `derive.INIT_RANGES` — +0x1..+0x17 (slot, member pointer, member id,
+side), +0xc4, +0x15d..+0x15f, +0x174, +0x2b0, +0x444, +0x48c, +0x4c0..+0x4cf, +0x4d4,
++0x4e0..+0x4e7, +0x500, **+0x507**, +0x60c, **+0x633**, the two MtxAnmCtrl blocks
++0x650..+0x833 and +0x835..+0x837 / +0x83e are kept; inside the ranges the values are 0 except
+`INIT_DEFAULTS` (the 32-bit defaults at +0x504 and +0x630 do **not** reach +0x507 / +0x633).
+
+Verified: kind `initbtl` — 250 / 250 (seed 11), 200 / 200 (seed 31), 80 / 80 (seed 52)
+including the NULL-dereference cases (an exhausted object pool) and the arguments of
+`ReserveBGM` / `SetPartyMember` (`expect.hook_args`); 70 vectors in
+`tests/fixtures/action_oracle_initbtl_vectors.json` (seed 20261005: formation scripts,
+reserve and model-0x42 monsters, back attacks, party-placement tables, every speed index).
+The Battle Sandbox builds its monsters with `SetBtlEnemyParam`; the rest of its start is
+composed by hand (§8.14 notes).
+
+### 8.20 The field side — entering and leaving a battle (**ARM** `tools/handover_oracle.py`, 2026-09-29)
+
+`ffd/field/handover.py`; contract `docs/development/contract_battle_handover.md`.
+
+**Entry: event op 0x50 → `FieldClass::ScriptEncount`** (fx:107773). Seven operands, each
+(u8 indirect, BE word); the word goes through `GetBuffToWord`, which **sign-extends** (the
+high byte is a signed char: 0x8000..0xffff are negative); an indirect operand is **bank-2
+variable** *n* (FieldClass+0xe9ac + 4n, `GetReferenceIndex`). They land in the script work
+area (`GetScriptWorkParams`: FieldClass+0xf46c, 10 words zeroed first) as p0..p6:
+
+| effect | |
+|---|---|
+| `InitDropData` | BC+0x7e04..+0x7e0f, +0x7e2c..+0x7e7f = 0 |
+| BC+0x7dd4 = BC+0x7de8 = 0 | then the bits below |
+| BC+0x7dc4 = p0 | formation id (also BC+0x8bc4 by LoadFormation) |
+| BC+0x7dc8 / +0x7dcc = p1 / p2 | background id / variant |
+| BC+0x7dd0 = p4 | battle BGM; **p4 == p5 → BC+0x7dd4 bit2** (keep the BGM afterwards) |
+| p6 bit0 clear → BC+0x7de8 bit4 | escape forbidden |
+| p6 bit1 → BC+0x7dd4 bit1 | defeat allowed (no Game Over) |
+| `GetReferenceBattle(0, 0, 2) == 1` → BC+0x7de8 bit3 and BC+0x7dd4 bit3 | a lost battle returns to the field (§8.18 step 5) |
+| BC+0x7dd8 = BC+0x7ddc = 0 | |
+| p3 − 1 < 3 (unsigned) → BC+0x7de8 \|= (1, 2, 4)[p3 − 1] | forced preemptive / sneak / back attack |
+| `InitAppearEnemy`, `LoadFormation(p0)` | |
+
+**`BattleClass::LoadFormation(id)`** (fx:93160): BC+0x6cec = 0 and the 8 entries at
++0x6cf0 = −1; BC+0x8bc4 = id; `form.bin` section of bank **GameClass+0x19fe0** (= variable
+5:0) at LE u32 [4 + 4·bank]; record offset `GetBuffToWord(section, 2·id)`; **offset 0 → the
+formation list stays empty and BC+0x8bc0 (script) / +0x6e35 (Auto) keep their old values**;
+else record byte 0 ≠ 0 → Auto toggle BC+0x6e35 = 0; BC+0x8bc0 = s16 script; n × (s16 id,
+s16 x, s16 y, u8 flags), the first 8 kept; a party-table count m > 0 → BC+0x8bb8 =
+`createArray2D(4, party count, 2)` with column 0 = −1 per slot (column 1 **uninitialised**)
+and m × (u8 slot, u8 chara, s16 word) stored into row *slot* (a slot ≥ the party count writes
+through a wild pointer). Retail: `handover_oracle.py retail` runs it on every (bank, id) of
+the user's `form.bin` — 2 893 lookups, 1 887 records, all equal to the model.
+
+**Script references to battles — `GetReferenceBattle`** (reference target 8, fx:122393).
+Types 0–2 read **bank-0 variables** (FieldClass+0xe7ac) whose indices are bytes of
+**`field_constant.dat`** (loaded at boot into GameClass+0x4de88, copied by
+`FieldClass::LoadConstant` / `Initialize` to FieldClass+0xfbc0 = GameClass+0x44c90, since
+FieldClass sits at GameClass+0x350d0): type 0 index 0/1/2 → byte +0x2e / +0x2d / +0x2c; type 2
+(any index) → +0x2c; type 1 index 1/2/3 → +0x29 / +0x2a / +0x2b, index 0 → `v29 | v2a << 8 |
+v2b << 20`; type 3 = the outcome from BC+0x7dec: **2 escaped** (bit10), else **1 won** (bit9
+clear), else 0; anything else 0 with a debug print. The engine never writes those variables
+(only scripts do). **Retail** `field_constant.dat` bytes 0x29..0x2e = 10, 11, 12, 13, 14, 60:
+type 0 index 2 / type 2 → **var 13** ("a lost battle returns to the field"), index 1 → **var
+14** (the formation id), index 0 → **var 60** (an event reference), type 1 → vars 10 / 11 / 12
+(three party references, index 0 packs them) — all four are written by common event 257
+right before the battle (§8.20.1).
+
+**`FieldClass::ModeBattlePause`** (fx:100056), the field modes around a battle (FC+0xc18
+current, +0xc20 next, +0xc2c next param = 0 on every change):
+
+| mode | one frame |
+|---|---|
+| 0x40000 init | effect frame FC+0xfb90 = 0; next 0x40001; GameClass+0x169c8 = 1; when 0 < FC+0xfb94 and the effect type FC+0xfb8c is 2 / 3: `EffectPlay(6, 0x2c / 0x2d)` → the effect (+0x19 = 0) in FC+0xfba8, FC+0xfb94 = its frame count (+0x50) |
+| 0x40001 init2 | frame < frames → `ReserveSE2(8)` (`GetVariable(5, 1)` < 2 always holds) and next 0x40002 (fade); else next 0x40004 |
+| 0x40002 fade | frame += 1; the effect runs (`MtxEfcCtrl::Exec`); frame ≥ frames → next 0x40004 |
+| 0x40004 to_battle | the effect goes back to the manager's free list (unlinked from the live list when alive); FC+0xfba8 = 0; **`SetWipe(4, 3, 3)` = GameClass+0x17600 = 4, +0x17604 = 1** (the battle is requested at once, no wipe); **GameClass+0x17608 = 3** (BattleSceneInit's return mode); FC+0xdc14 = FC+0xdc10 (the map to come back to); next 0x40100 |
+| 0x40100 main | while GameClass mode (+0x175f8) is 4: nothing; otherwise next 0x41000 |
+| 0x41000 end | `SetMapChange(3, FC+0xdc14, −1, 0, 0, 0, reload = true, wipe = false)`: FC+0xc50.. = (map, −1, 0, 0, 0, 1), `ModeChange(3)` if the game mode is not 3, next **0x10003 = init_reload**; `AddTrigger(8 "battle_end")` (FC+0xf2cc < 0x20, else a debug print) |
+| 0x40003, others | nothing |
+
+The field mode survives the battle: `FieldSceneInit` / `FieldSceneEnd` only create and destroy
+UI widgets; after `EndBattle`'s `ModeChange(3)` the field resumes in 0x40100, leaves through
+0x41000 and **reloads the same map** (0x10003: `InitFlagAndVariableOfReload` + `LoadMap`,
+decompile; the change carries x = y = dir = 0 and layer −1 — how init_reload restores the
+player's position is not yet traced). Scripts see the result through `GetReferenceBattle(type 3)` and the `battle_end`
+trigger.
+
+#### 8.20.1 How retail starts battles (DATA, `python tools/handover_oracle.py census`)
+
+`ffd/field/census.py`. The whole Android build has **one** op 0x50: script 11 of **common
+event 257** (map 10000, all 15 group copies), with all seven operands indirect — bank-2
+variables 0..6. Every battle is a `CallEvent(0x101)` after the caller filled **bank-2
+variables 0..7** (op 0x6B `BulkSetVars` bank 2, or op 0x03): formation, background,
+variant, initiative, BGM, BGM compare, flags, and var 7 = "a lost battle returns to the
+field". Event 257 then: sets bank-0 flag 1; vars 10..12 ← party references (5; 1, 1..3); **var
+13 ← bank-2 var 7**; **var 14 ← bank-2 var 0** (formation); var 60 ← event reference (257, 0,
+5); var 7 ← bank-2 var 5; `PlaySE(8)` unless bank-0 flag 13; `CallEvent(0x107)` (event 263:
+clears bank-0 flags 0, 2, 4, 8, 10–14, 26, 27 and vars 15, 16); op 0x50.
+
+386 call sites (straight-line reading of the scripts before each call; branches ignored):
+
+| parameter | retail |
+|---|---|
+| all eight constant | 337 |
+| flags bit0 clear = **escape forbidden** | 364 (escape allowed: 21 — incl. the random encounter, common event 262; 1 symbolic) |
+| flags bit1 = **defeat allowed** (no Game Over) | 25 |
+| forced initiative | back attack 7, sneak attack 2, preemptive 1 |
+| keep BGM (BGM == compare) | 46 |
+| var 7 = 1 (lost → field) | 257 — **232 of them without "defeat allowed"**: the bit it sets (BC+0x7dd4 / +0x7de8 bit3) has no native reader besides EndBattle's return-mode clause, which also needs bit1, and no retail battle script reads start-flag bit3 (BSC flag bank 5 keys read: 2, 4, 6, 8) — so for those battles it has no effect |
+
+Not constant: the random encounter (event 262: `encount` / `map` references), event 259
+(re-issues a battle saved in bank-0 vars 50..57), and a few scripts that pick the formation
+from a variable or add 1 to the BGM on one branch.
+
+Verified (`python tools/handover_oracle.py diff --n 450`): families `getref`, `encount`,
+`pause` — 450 / 450; 180 vectors in `tests/fixtures/field_handover_vectors.json`
+(`fforacle.field.handover/1`, seed 20261006), `tests/test_handover.py`.
 
 ## 9. Decompiler errors and quirks found (all ARM-confirmed)
 
@@ -1639,7 +1794,9 @@ SetBtlPlayerAbility(actor) ─► BTLACT +0x2b0 count · +0x2b4 int[64] command 
 18. The end phases per §8.17 (`ffd/battle/victory.py`; kind `win`): the EXP split with its minimum of 1, the unsplit AP pool, the bonus sums, Game Over unless BC+0x7dd4 bit1.
 19. The item window and `EndBattle` per §8.18 (`victory.battle_result`, `end_battle`, `battle_scene`): drops into the bag at the window, the writeback with victory-only recovery and the 0x20ff persistent mask, the return mode → `ModeChange`.
 20. Screen layers and shakes per §8.16 (`ffd/battle/screen.py`; families `shake`, `scrfx`, `bgexec`): run `ShakeExec` every frame — it draws from the shared RNG.
-21. Port the functions of `ffd/battle/physical.py`, `magic.py`, `status.py`, `script_attack.py`, `scheduler.py`, `death.py`, `auto.py`, `action.py`, `escape.py`, `bsc_exec.py`, `fusion.py`, `screen.py`, `victory.py` literally; replay `tests/fixtures/battle_oracle_vectors.json` (`ffd.battle.vectors.replay` shows how each record is interpreted: `state` = inputs, `args` = call, `expect` = return value, RNG draws used, BattleClass fields, out-of-scope call sequence ("hooks") and the **changed** bytes of every actor).
+21. The battle start per §8.19 (`ffd/battle/start.py`; kind `initbtl`): `BTLACT::Init` is a partial reset, the speed tables, reserve monsters KO'd at spawn, the position = formation + half the model box, the back-attack row flip, start statuses applied twice to monsters.
+22. The field side per §8.20 (`ffd/field/handover.py`; `tests/fixtures/field_handover_vectors.json`): op 0x50's signed operands and bank-2 indirection, the encounter bits, LoadFormation's keep-old-script case, ModeBattlePause's states, the reload of the same map with trigger 8.
+23. Port the functions of `ffd/battle/physical.py`, `magic.py`, `status.py`, `script_attack.py`, `scheduler.py`, `death.py`, `auto.py`, `action.py`, `escape.py`, `bsc_exec.py`, `fusion.py`, `screen.py`, `victory.py`, `start.py` (and `ffd/field/handover.py`) literally; replay `tests/fixtures/battle_oracle_vectors.json` (`ffd.battle.vectors.replay` shows how each record is interpreted: `state` = inputs, `args` = call, `expect` = return value, RNG draws used, BattleClass fields, out-of-scope call sequence ("hooks") and the **changed** bytes of every actor).
 
 ## 12. Verification
 
@@ -1651,7 +1808,7 @@ SetBtlPlayerAbility(actor) ─► BTLACT +0x2b0 count · +0x2b4 int[64] command 
 * ~~The action bodies after the start~~ — §8.9 (**ARM**, whole-action oracle: the step machines, Cover / Reflect / Counter, the monster path and the death / transform / swap / explosion actions all run natively frame by frame). Residue: ~~Fusion~~ (§8.12, ARM), ~~chain explosion~~ (§8.9.8, ARM: soft-locks the battle).
 * ~~The encounter-start roll for preemptive / sneak / back attack~~ — §8.10.2 (**ARM**, `init` vectors).
 * ~~Screen-effect progression (`BtlBgExec` and the two inline layer updates in `BattleMain`)~~ — §8.16 (ARM; ShakeExec consumes RNG).
-* ~~`BattleScaduleWin` / `Lose` / `End` / `Telepo`~~ — §8.17 (ARM kind `win`; `AddExp` / `LevelUp` ARM in `job_oracle`). ~~The item window (BattleMain state 3), `EndBattle`~~ — §8.18 (ARM). Residue: `InitBtl` as a whole (its parts are ARM), the pause state 5, `BattleResultDraw` (presentation).
+* ~~`BattleScaduleWin` / `Lose` / `End` / `Telepo`~~ — §8.17 (ARM kind `win`; `AddExp` / `LevelUp` ARM in `job_oracle`). ~~The item window (BattleMain state 3), `EndBattle`~~ — §8.18 (ARM). ~~`InitBtl` as a whole~~ — §8.19 (ARM kind `initbtl`). ~~The field side of the hand-over~~ — §8.20 (ARM). Residue: the pause state 5, `BattleResultDraw` (presentation), the fade-in state 1, ~~the origin of the descriptor read by `GetReferenceBattle`~~ (`field_constant.dat`, §8.20), how field mode 0x10003 restores the player's position.
 * ~~**Auto-battle**~~ — §8.15 (SetAutoModeCommand ARM; the UI side — BattleMenuExec's gate, EndBattleMenu's record — decompile).
 * Status bit15, timed bits 14/15, state bits 10/11/20/23/24/28 names; act bit26. ~~result bit31 writer~~ — none natively; BSC flag 0x201F only (unused in retail).
 * ~~`CalcNormalMagicAttackDmg` (BSC ATTACK sub-ops 1/2)~~ — resolved in §7.7. ~~`CalcBattleFieldParam`~~ (§8.13, ARM), ~~Fusion~~ (§8.12), steal (`CalcSteal`). ~~`DeadBtlCharacter` / `ReturnBtlCharacter` internals~~ — §8.6 (ARM).

@@ -23,6 +23,7 @@
 
 2d. ~~(E) **BSC ATTACK sub-ops 1/2** (enemy/summon normal-magic path)~~ **RESOLVED 2026-09-22** (`battle_resolution.md` §7.7, ARM end-to-end). Residue: the leave-1-HP sign quirk of `CalcNormalMagicAttackDmg` has no known retail trigger; BSC_GetValue banks 4/6 and params outside the plain-field set are not modelled (retail ATK_FORMULA does not use them).
 2c. ~~(E) **Shops / purchase flow**~~ **RESOLVED 2026-09-22** (`formats/shops.md`, ARM-verified). ~~Steal's `param[275]`~~ **RESOLVED 2026-09-29**: modifier slot 25 (item / passive modifiers; retail only the Debug Sword) — `battle_scripts.md` §8. Residue: magic-shop cursor animation loop (UI), how type-0x19 key items are tracked outside the bag, title message ids → strings.
+1h. ~~(E) **Battle start / field hand-over**~~ **RESOLVED 2026-09-29 (ARM)** — `battle_resolution.md` §8.19 (`InitBtl`, kind `initbtl`) and §8.20 (`ScriptEncount`, `LoadFormation`, `GetReferenceBattle`, `ModeBattlePause`; `tools/handover_oracle.py`). Residue: ~~the source of the descriptor `*(GameClass+0x44c90)`~~ (`field_constant.dat`, §8.20; retail census §8.20.1); the meaning of the other reserved-index bytes of `field_constant.dat` (0x24 flag, 0x27 / 0x28 / 0x2f vars, 0x42.., 0x4a.., 0x87, 0x91.., 0x9c, 0x11e..); how field mode 0x10003 (`init_reload`: `InitFlagAndVariableOfReload` + `LoadMap`) restores the player's position and what it resets; `ChangeMainFunc`'s field re-init after `ModeChange(3)`; BattleScene state 1 (fade-in) and state 5 (pause).
 
 ## Medium
 

@@ -735,6 +735,15 @@ class Battle:
         self.win_learned = []                                # GameClass+0x17654 / +0x1806c kind / +0x1766c id
         self.gc_results = {}                                 # stubbed GameClass answers, in call order
         self.touch = 0                                       # UI: screen touched this frame (IsBtlWait result window)
+        # battle start (ffd.battle.start: InitBtl)
+        self.formation = []                                  # BC+0x6cec / +0x6cf0: (monster id, x, y, flags) ≤ 8
+        self.formation_party = None                          # BC+0x8bb8: None or per party slot [chara, script]
+        self.party_ids = [-1] * 8                            # GameClass+0x21428 + side·0x20: party slot → character
+        self.battle_speed = 2                                # GameClass+0x1a150 (0..5)
+        self.msg_speed = 0                                   # GameClass+0x1a154 (0..5)
+        self.battle_bgm = 0                                  # BC+0x7dd0
+        self.model_boxes = {}                                # (model, sub) → (w, h): SetBtlEnemyModel's object size
+        self.drop_x7e7c = 0                                  # BC+0x7e7c (zeroed by InitDropData)
         # BattleScene (ffd.battle.victory: the result window, EndBattle)
         self.scene_state = 0                                 # BC+0x6de8: the state BattleScene runs (follows main_state)
         self.scene_count = 0                                 # BC+0x6df0: state-1 fade counter

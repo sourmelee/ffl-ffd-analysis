@@ -533,7 +533,7 @@ def battle_script_exec(bt: Battle) -> int:
             fr['pc'] = pc + 2
             return 1
         elif op in (0x03, 0x04):                                # BGM
-            bt.hook('SoundCtrlClass::ReserveBGM')
+            bt.hook('SoundCtrlClass::ReserveBGM', code[pc + 1] if op == 0x03 else 0, 0)
             nxt = pc + 2 if op == 0x03 else pc + 1
         elif op in (0x05, 0x06):                                # SE
             bt.hook('SoundCtrlClass::ReserveSE2')
@@ -1008,7 +1008,7 @@ def _join_party(bt: Battle, chara: int) -> None:
         x = bt.actors.get(s)
         if x is None or x.present:
             continue
-        bt.hook('FieldClass::SetPartyMember')
+        bt.hook('FieldClass::SetPartyMember', x.party_slot, chara)
         call(bt, 'SetBtlPlayerParam', DV.set_btl_player_param, bt, x, chara)
         bt.party_joins = s32(bt.party_joins + 1)
         bt.hook('ResetChrAction')

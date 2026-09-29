@@ -252,7 +252,7 @@ def battle_scadule_win(bt: Battle) -> None:
             bt.phase_step = 1
             return
         if not bt.encounter_flags >> 2 & 1 and not bt.start_flags >> 8 & 1:
-            bt.hook('SoundCtrlClass::ReserveBGM', 0x25)
+            bt.hook('SoundCtrlClass::ReserveBGM', 0x25, 0)
         for x in _party(bt):
             if x is not None and x.present and not x.status & 0xc0 and not x.b[0xb9] & 0xc:
                 bx = AC.base_x(x)

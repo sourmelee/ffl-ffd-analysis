@@ -432,7 +432,8 @@ def read_scene(o, bt0):
 #: (``V.HOOK_ARGS``)
 HOOK_ARG_SYMS = {'_ZN9GameClass7AddItemEii': ('GameClass::AddItem', 2),
                  '_ZN9GameClass10ModeChangeEi': ('GameClass::ModeChange', 1),
-                 '_ZN14SoundCtrlClass10ReserveBGMEib': ('SoundCtrlClass::ReserveBGM', 2)}
+                 '_ZN14SoundCtrlClass10ReserveBGMEib': ('SoundCtrlClass::ReserveBGM', 2),
+                 '_ZN10FieldClass14SetPartyMemberEii': ('FieldClass::SetPartyMember', 2)}
 
 
 def hook_args(calls):

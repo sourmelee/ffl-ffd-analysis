@@ -188,8 +188,42 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   A, B, G, R), `efcimg%d_%d_%d.dat` binding, flip / DrawImageEx / blend semantics (mode 7 is a
   visual no-op), the screen-coordinate mapping.
 
+- **Battle start — `InitBtl`** (`ffd/battle/start.py`; `battle_resolution.md` §8.19):
+  `init_btl`, `init_btl_player_param` (incl. the formation party-placement table and
+  `FieldClass::SetPartyMember`), `set_btl_enemy_param` (reserve monsters, model 0x42, position
+  = formation + half the model box, start statuses), `appear_btl_character` (back-attack row
+  flip, home x by game mode, walk-in, start statuses again), the formation battle script's
+  first frame, `init_drop_data`, `init_appear_enemy`, the time / message unit tables.
+  `tools/action_oracle.py --kind initbtl` (driver `initbtl`, the whole routine native; object
+  pool, roster, model boxes, speed settings installed): 530 cases, 0 mismatches; 70 vectors in
+  `tests/fixtures/action_oracle_initbtl_vectors.json` (`TestInitBtl`).
+- **Field side of the battle hand-over** (`ffd/field/handover.py`; §8.20; contract
+  `docs/development/contract_battle_handover.md`): `get_reference_battle` (reference target 8,
+  every type), `script_encount` / `load_formation` / `apply_encounter` (event op 0x50 →
+  BattleClass, ready for `init_btl`), `mode_battle_pause` (field modes 0x40000..0x41000: the
+  encounter effect, `SetWipe(4, 3, 3)`, return mode 3, the wait, the reload of the same map
+  with trigger 8). New `tools/handover_oracle.py` (families `getref`, `encount`, `pause`:
+  450 / 450; `retail`: `LoadFormation` on every (bank, id) of the user's `form.bin`, 2 893 / 2 893);
+  180 vectors in `tests/fixtures/field_handover_vectors.json` (schema
+  `fforacle.field.handover/1`), `tests/test_handover.py`.
+- **Retail battle-call census** (`ffd/field/census.py`, `handover_oracle.py census`; §8.20.1):
+  the game's only op 0x50 is common event 257 (operands = bank-2 vars 0..6); 386 call sites
+  (`BulkSetVars` bank 2 + `CallEvent(0x101)`) with their formation / initiative / BGM / flags.
+  The `GetReferenceBattle` descriptor is `field_constant.dat` (FieldClass+0xfbc0; retail vars
+  10–14 / 60). `TestRetailCensus` (skips without the user's extracted OBB).
+
 ### Changed
 
+- `BTLACT::Init` (`derive.btlact_init`) is a **partial reset** now — only the ARM-extracted
+  `INIT_RANGES` are written (the member link, the MtxAnmCtrl blocks and a few bytes are kept);
+  its 32-bit defaults no longer spill into +0x507 / +0x633. Fresh actors are unchanged.
+- `ReserveBGM` hooks carry their arguments (battle-script BGM ops, the victory fanfare) and
+  JOIN_PARTY's `FieldClass::SetPartyMember` its (slot, chara), as the original passes them.
+- Battle Sandbox: monsters are built by the ARM-verified `SetBtlEnemyParam` — reserve monsters
+  (formation flags bit0, 11 retail formations) now start KO'd instead of fighting, and monsters
+  get their start statuses.
+- Event op 0x50 (`ffd/events/opcodes.py`, `events.md`): operands are sign-extended words; an
+  indirect operand is a bank-2 variable. `battles.md`: `GetReferenceBattle` types 0–2 mapped.
 - Action-layer model fixes found by the `ai` oracle: `CALC` op > 8 keeps the destination (was
   `= src`); `ChrActionPlayMagicEffect` / `ChrActionStart` 500 / `EneActionBossDead` write the
   screen-flash (BC+0x54..+0x68) and shake (BC+0xe4..+0xfc) scalars; Berserk / Confuse on an

@@ -59,6 +59,7 @@ ACTION_VECTORS = os.path.join(HERE, 'fixtures', 'action_oracle_vectors.json')
 AI_VECTORS = os.path.join(HERE, 'fixtures', 'action_oracle_ai_vectors.json')
 FUSION_VECTORS = os.path.join(HERE, 'fixtures', 'action_oracle_fusion_vectors.json')
 WIN_VECTORS = os.path.join(HERE, 'fixtures', 'action_oracle_win_vectors.json')
+INITBTL_VECTORS = os.path.join(HERE, 'fixtures', 'action_oracle_initbtl_vectors.json')
 
 
 def raw_for(r, n):
@@ -1504,6 +1505,52 @@ class TestArmOracle(unittest.TestCase):
                 body = bytes(r.getrandbits(8) for _ in range(n))
                 arm = self.o.run_loader(which, body, strs)
                 self.assertEqual(cls.from_body(body).bytes()[start:], arm[start:], which)
+
+
+class TestInitBtl(unittest.TestCase):
+    """BattleScene state 0 (battle_resolution.md §8.19): InitBtl, SetBtlEnemyParam,
+    InitBtlPlayerParam, AppearBtlCharacter — ARM whole-action kind ``initbtl``."""
+
+    def test_speed_tables(self):
+        from ffd.battle import start as STT
+        self.assertEqual(STT.TIME_UNIT, (60, 76, 90, 100, 112, 124))
+        self.assertEqual(STT.MSG_UNIT, (16, 24, 32, 40, 48, 56))
+
+    def test_btlact_init_is_a_partial_reset(self):
+        a = A.Btlact()
+        a.b[:] = bytes([0xAA]) * len(a.b)
+        DV.btlact_init(a)
+        kept = [0x10, 0xc4, 0x155, 0x15d, 0x174, 0x2b0, 0x444, 0x48c, 0x4c0, 0x4d4, 0x4e0,
+                0x500, 0x507, 0x60c, 0x633, 0x650, 0x835]
+        for off in kept:                                  # outside every reset range
+            self.assertEqual(a.b[off], 0xAA, hex(off))
+        for lo, hi in DV.INIT_RANGES:
+            for off in range(lo, hi):
+                if not any(o <= off < o + 4 for o, _ in DV.INIT_DEFAULTS):
+                    self.assertEqual(a.b[off], 0, hex(off))
+
+    def test_vectors(self):
+        with open(INITBTL_VECTORS) as fh:
+            data = json.load(fh)
+        vs = data['vectors']
+        self.assertEqual({v['kind'] for v in vs}, {'initbtl'})
+        st = [v['state']['aux']['start'] for v in vs]
+        # coverage: formation scripts, reserve / model-0x42 monsters, back attacks,
+        # formation party tables, every speed index
+        self.assertTrue(any(s['formation_script'] for s in st))
+        self.assertTrue(any(e[3] & 1 for s in st for e in s['formation']))
+        self.assertTrue(any(e[3] & 2 for s in st for e in s['formation']))
+        self.assertTrue(any(s['start_flags'] & 2 for s in st))
+        self.assertTrue(any(s['formation_party'] for s in st))
+        self.assertTrue(any(h[0] == 'FieldClass::SetPartyMember'
+                            for v in vs for h in v['expect']['hook_args']))
+        for v, s in zip(vs, st):
+            ex = v['expect']['aux']['start']
+            self.assertEqual(ex['main_state'], 1)
+            self.assertEqual(ex['time_unit'], (60, 76, 90, 100, 112, 124)[s['battle_speed']])
+        bad = [(i, V.replay_action(v)[1][:2]) for i, v in enumerate(vs)
+               if not V.replay_action(v)[0]]
+        self.assertEqual(bad, [])
 
 
 if __name__ == '__main__':

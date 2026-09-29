@@ -84,7 +84,8 @@ def unruns(rs, size) -> bytearray:
 
 #: out-of-scope calls whose arguments the scene / result / EndBattle vectors compare
 #: (``expect.hook_args``: [name, args…] in call order)
-HOOK_ARGS = ('GameClass::AddItem', 'GameClass::ModeChange', 'SoundCtrlClass::ReserveBGM')
+HOOK_ARGS = ('GameClass::AddItem', 'GameClass::ModeChange', 'SoundCtrlClass::ReserveBGM',
+             'FieldClass::SetPartyMember')
 
 
 def encode_state(bt: A.Battle, actors: dict) -> dict:
@@ -249,7 +250,7 @@ def result_state(bt, actors, ret, before):
         m0 = before['actors'][str(s)]['member']
         out[str(s)] = {'b': changed(b0, _noptr(a.b)),
                        'member': (changed(unruns(m0, A.MEMBER_SIZE), a.member.b)
-                                  if a.member is not None else None)}
+                                  if a.member is not None and m0 is not None else None)}
     return {'ret': s32(ret), 'rand_used': bt.rng.pos,
             'bc': [bt.flags_7df0 & 0xFFFFFFFF, bt.field_magic & 0xFFFFFFFF, bt.wait_count & 0xFFFFFFFF],
             'hooks': [h[0] for h in bt.hooks], 'actors': out,
@@ -648,6 +649,8 @@ ACTION_NATIVE = (
     'SetTargetNormalPhysicAttack', 'SetTargetNormalMagicAttack', 'SetActionMagicAttack',
     'CheckMagicStatusInterval',
     'SetBtlPlayerParam', 'SetMemberStatus',                 # BSC JOIN_PARTY
+    'InitBtlPlayerParam', 'SetBtlEnemyParam', 'AppearBtlCharacter', 'SetStartATB',  # InitBtl
+    'GameClass::GetPartyMemberID',
     'CalcBattleFieldParam',                                 # songs / dances (the side tables)
     'IsAbilityUse', 'GameClass::LearnMagic', 'GameClass::IsMagicLearn',  # Fusion
     'GameClass::IsUseMagic', 'GameClass::GetFusionData', 'GameClass::IsAbilityLearn',
@@ -702,7 +705,22 @@ def encode_aux(bt, actors) -> dict:
         'present_actors': sorted(int(s) for s in actors),
         'escape_held': bt.escape_held,
         **({'win': encode_win(bt)} if (bt.phase in (3, 4, 6, 7) or bt.win_learned or bt.gc_results) else {}),
+        **({'start': encode_start(bt)} if getattr(bt, 'driver', None) == 'initbtl' else {}),
     }
+
+
+def encode_start(bt) -> dict:
+    """InitBtl inputs (``ffd.battle.start``): the formation, its script and party table, the
+    GameClass party table and speed settings, the BGM, the model sizes, the object pool."""
+    return {'formation': [list(e) for e in bt.formation],
+            'formation_script': bt.formation_script,
+            'formation_party': None if bt.formation_party is None else [list(e) for e in bt.formation_party],
+            'party_ids': list(bt.party_ids), 'battle_speed': bt.battle_speed, 'msg_speed': bt.msg_speed,
+            'battle_bgm': bt.battle_bgm, 'game_mode': bt.game_mode, 'obj_pool': bt.obj_pool,
+            'model_boxes': [[k[0], k[1], v[0], v[1]] for k, v in sorted(bt.model_boxes.items())],
+            'start_flags': bt.start_flags,
+            'monsters': {str(k): runs(m.b) for k, m in sorted(bt.monsters.items())},
+            'roster': {str(k): runs(m.b) for k, m in sorted(bt.roster.items())}}
 
 
 #: GameClass calls of the victory phase compared with their arguments (aux ``win.gc_calls``)
@@ -764,6 +782,19 @@ def apply_aux(bt, actors, aux: dict) -> None:
         bt.bag_abilities = {int(k): bytes.fromhex(v) for k, v in f.get('bag_abilities', {}).items()}
         bt.magic_links = [tuple(x) for x in f['links']]
     bt.escape_held = aux.get('escape_held', 0)
+    st = aux.get('start')
+    if st:
+        bt.formation = [tuple(e) for e in st['formation']]
+        bt.formation_script = st['formation_script']
+        bt.formation_party = None if st['formation_party'] is None else [list(e) for e in st['formation_party']]
+        bt.party_ids = list(st['party_ids'])
+        bt.battle_speed, bt.msg_speed = st['battle_speed'], st['msg_speed']
+        bt.battle_bgm, bt.game_mode, bt.obj_pool = st['battle_bgm'], st['game_mode'], st['obj_pool']
+        bt.model_boxes = {(a, b): (w, h) for a, b, w, h in st['model_boxes']}
+        bt.start_flags = st['start_flags']
+        bt.monsters = {int(k): A.Monster(bytearray(unruns(v, A.MONSTER_SIZE))) for k, v in st['monsters'].items()}
+        bt.roster = {int(k): A.Member(bytearray(unruns(v, A.MEMBER_SIZE))) for k, v in st['roster'].items()}
+        bt._roster_linked = True
     w = aux.get('win')
     if w:
         bt.result_x3c = list(w['x3c'])
@@ -808,6 +839,13 @@ def action_result(bt, actors, before) -> dict:
         'escape_held': bt.escape_held & 0xff,
         'bsc': encode_bsc(bt),
         'win': _win_result(bt),
+        'obj_box': {str(s): [float(v) for v in a.obj_box] for s, a in actors.items() if a.obj_box is not None},
+        'start': {'enemy_count': s32(bt.enemy_count), 'party_joins': s32(bt.party_joins),
+                  'time_unit': s32(bt.time_unit), 'msg_unit': s32(bt.msg_unit),
+                  'start_flags': bt.start_flags & 0xFFFFFFFF, 'phase': bt.phase & 0xFFFFFFFF,
+                  'main_state': bt.main_state & 0xFFFFFFFF, 'enemy_turns': s32(bt.enemy_turns),
+                  'escape_frames': s32(bt.escape_frames),
+                  'pool_left': bt.obj_pool if bt.obj_pool is not None else -1},
     }
     return out
 
@@ -819,6 +857,10 @@ def run_action_model(bt, n_frames: int, driver: str = 'scadule', inputs=()) -> N
     from . import escape as ES
     if driver == 'init':
         ES.init_btl_status(bt)
+        return
+    if driver == 'initbtl':
+        from . import start as STT
+        STT.init_btl(bt)
         return
     if driver == 'frames':
         for _ in inputs:
@@ -868,6 +910,8 @@ def replay_action(vec: dict):
             probs.append(f'{k} {got[k]} != {exp[k]}')
     if 'bcw' in exp and got['bcw'] != exp['bcw']:
         probs.append(f"bcw {got['bcw']} != {exp['bcw']}")
+    if 'hook_args' in exp and got['hook_args'] != exp['hook_args']:
+        probs.append(f"hook_args {got['hook_args']} != {exp['hook_args']}")
     for s, v in exp['actors'].items():
         if got['actors'][s]['b'] != v['b']:
             probs.append(f'actor {s} bytes differ: {_run_diff(got["actors"][s]["b"], v["b"])}')

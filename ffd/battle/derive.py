@@ -329,13 +329,37 @@ INIT_DEFAULTS = (
        (0x504, 0x100), (0x620, 0xffffffff), (0x624, 0xffffffff), (0x62c, 0x10101), (0x630, 1)])
 
 
+#: The byte ranges BTLACT::Init writes (ARM-extracted: an actor filled with 0xAA / 0x55,
+#: then Init).  It does **not** touch +0x1..+0x17 (party slot, member pointer, member id,
+#: side), act2 +0xc4, +0x15d..+0x15f, +0x174, the menu count +0x2b0, +0x444, +0x48c,
+#: +0x4c0..+0x4cf, +0x4d4, +0x4e0..+0x4e7, +0x500, +0x507, +0x60c, +0x633, the two
+#: MtxAnmCtrl blocks +0x650..+0x833 (their own Initialize, presentation), +0x835..+0x837,
+#: +0x83e.  Within the ranges the values are 0 except INIT_DEFAULTS.
+INIT_RANGES = ((0x0, 0x1), (0x18, 0xc4), (0xc8, 0x155), (0x158, 0x15d), (0x160, 0x174),
+               (0x178, 0x2b0), (0x2b4, 0x444), (0x448, 0x48c), (0x490, 0x4c0), (0x4d0, 0x4d4),
+               (0x4d8, 0x4e0), (0x4e8, 0x500), (0x504, 0x507), (0x508, 0x60c), (0x610, 0x633),
+               (0x634, 0x650), (0x834, 0x835), (0x838, 0x83e))
+
+
 def btlact_init(a: Btlact = None) -> Btlact:
-    """BTLACT::Init on a fresh actor: the defaults every actor starts from."""
+    """BTLACT::Init: the ranges it writes are reset to the defaults every actor starts
+    from; the rest of the actor is kept (a fresh actor is all zero there anyway)."""
     a = a or Btlact()
-    a.b[:] = bytes(len(a.b))
-    for off, v in INIT_DEFAULTS:
-        a.set32(off, v)
+    for lo, hi in INIT_RANGES:
+        a.b[lo:hi] = _INIT_IMAGE[lo:hi]
     return a
+
+
+def _init_image() -> bytes:
+    """The bytes BTLACT::Init leaves inside INIT_RANGES (zero + INIT_DEFAULTS; the 32-bit
+    defaults at +0x504 / +0x630 are clipped by the ranges: +0x507 / +0x633 are kept)."""
+    img = bytearray(0x840)
+    for off, v in INIT_DEFAULTS:
+        img[off:off + 4] = (v & 0xFFFFFFFF).to_bytes(4, 'little')
+    return bytes(img)
+
+
+_INIT_IMAGE = _init_image()
 
 
 def set_btl_player_param(bt: Battle, a: Btlact, chara: int) -> None:
