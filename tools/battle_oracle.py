@@ -332,6 +332,7 @@ def readback_lists(o, actors):
     return cur, hit_by
 
 
+BOTTAB = HEAP + 0xF0000         # the bottom-message line table (BC+0x7d80) and its lines
 OBJ = HEAP + 0xC0000            # per-actor MtxObjCtrl stand-ins (only +0x8e is modelled)
 BSCBUF = HEAP + 0xD0000         # synthetic bsc.dat image (bank-0 record headers)
 CMDT = HEAP + 0xE0000           # COMMANDABILITY_DATA table (GameClass+0x343e8), 64 entries
@@ -365,6 +366,17 @@ def install_extra(o, bt, actors, addr):
     for slot, a in actors.items():
         if a.obj_visible is not None and a.obj_size is not None:
             o.write(OBJ + slot * 0x100 + 0x64, struct.pack('<ff', *a.obj_size))
+    for name, (off, size) in A.SCENE.items():         # BattleScene / result window / EndBattle
+        v = getattr(bt, name) & 0xFFFFFFFF
+        if size == 4:
+            o.w32(bc + off, v)
+        else:
+            o.write(bc + off, bytes([v & 0xff]))
+    if bt.bottom_table is not None:
+        o.write(BOTTAB, bytes(0x400))
+        for i, used in enumerate(bt.bottom_table):
+            o.w64(BOTTAB + 8 * i, BOTTAB + 0x200 + 0x10 * i if used else 0)
+        o.w64(bc + 0x7d80, BOTTAB)
     if bt.bsc_hooks:
         sec = 0x10
         top = max(bt.bsc_hooks) + 1
@@ -403,6 +415,33 @@ def read_extra(o, actors):
             'menu_actor': slot_of(o, o.r64(bc + 0x6e20)),
             'obj_size': {str(s_): list(struct.unpack('<ff', o.read(OBJ + s_ * 0x100 + 0x64, 8)))
                          for s_, a in actors.items() if a.obj_visible is not None and a.obj_size is not None}}
+
+
+def read_scene(o, bt0):
+    """BattleScene / result / EndBattle scalars and the bottom-message table after a call
+    (``bt0`` = the decoded input state: how long the installed table was)."""
+    bc = o.BC
+    d = {k: (o.r32(bc + off) if size == 4 else o.read(bc + off, 1)[0]) for k, (off, size) in A.SCENE.items()}
+    p = o.r64(bc + 0x7d80)
+    n = len(bt0.bottom_table) if bt0.bottom_table is not None else 0
+    d['bottom_table'] = None if p == 0 else [int(o.r64(p + 8 * i) != 0) for i in range(n)]
+    return d
+
+
+#: mangled → (name, argument count) of the out-of-scope calls compared with arguments
+#: (``V.HOOK_ARGS``)
+HOOK_ARG_SYMS = {'_ZN9GameClass7AddItemEii': ('GameClass::AddItem', 2),
+                 '_ZN9GameClass10ModeChangeEi': ('GameClass::ModeChange', 1),
+                 '_ZN14SoundCtrlClass10ReserveBGMEib': ('SoundCtrlClass::ReserveBGM', 2)}
+
+
+def hook_args(calls):
+    out = []
+    for nm, a in calls:
+        if nm in HOOK_ARG_SYMS:
+            name, n = HOOK_ARG_SYMS[nm]
+            out.append([name] + [s32(v) for v in a[1:1 + n]])
+    return out
 
 
 def read_bcw(o):
@@ -790,6 +829,9 @@ def run_case(o, name, r, built=None):
               'bcw': V._changed_dict(V._bcw(bt0), read_bcw(o)),
               'queues': q_after if q_after != V._queues(bt0) else None,
               'extra': V._changed_dict(V._extra(bt0, _ac0), extra_after)}
+    if meta.get('scene'):
+        expect['scene'] = V._changed_dict(V._scene(bt0), read_scene(o, bt0))
+        expect['hook_args'] = hook_args(o.calls)
     vec = {'case': name, 'routine': V.MODEL_CALLS[name][0], 'args': meta, 'state': state, 'expect': expect}
     ok, problems = V.replay(vec)
     return ok, problems, vec
@@ -1876,6 +1918,110 @@ def _c_bgexec(r):
     return bt, actors, a, t, {'native': native_names(nat)}, \
         lambda o, ad: call_with_native(o, nat, SYM['bgexec'], o.BC) * 0
 
+
+SYM['result'] = '_ZN11BattleClass12BattleResultEv'
+SYM['endbattle'] = '_ZN11BattleClass9EndBattleEv'
+SYM['scene'] = '_ZN11BattleClass11BattleSceneEv'
+TOUCH = HEAP + 0xF8000          # GetTouchInfo() result for the scene family
+
+
+def _end_party(r):
+    """A battle with a party in slots 0..n-1 (members with recovery percents, HP / MP
+    around their maxima, KO / Stone / Venom) and some monsters."""
+    bt = rand_battle(r, 4)
+    n = r.randint(1, 5)
+    actors = {}
+    for s in range(n):
+        x = rand_actor(r, 0, s, member_id=s)
+        x.present = pick(r, 1, 1, 1, 1, 0)
+        x.status = pick(r, 0, 0, 0x80, 0x40, 2, 3, 0x2000, rbits(r, 16, 0.15))
+        m = x.member
+        m.set32(0x1f0, pick(r, x.max_hp, x.max_hp, r.randint(1, 9999), x.hp - 1))
+        m.set32(0x1f4, pick(r, x.max_mp, x.max_mp, r.randint(1, 999)))
+        for off in (0x174, 0x178, 0x17c, 0x180):
+            m.set32(off, pick(r, 0, 0, 0, 10, 25, 50, 100, r.randint(-60, 150)))
+        m.b[0xb0] = pick(r, 0, 1, 0xff)
+        m.set32(0x118, r.randint(-5, 9999))
+        m.set32(0x11c, r.randint(-5, 999))
+        m.set32(0x120, rbits(r, 32, 0.2))
+        actors[s] = x
+    for s in range(5, 5 + r.randint(1, 3)):
+        actors[s] = rand_actor(r, 1, s)
+    bt.party_count = pick(r, n, n, n, max(0, n - 1))
+    bt.actors = actors
+    a = actors[0]
+    t = actors[max(actors)]
+    return bt, actors, a, t
+
+
+@case('result')
+def _c_result(r):
+    """BattleResult: the item window (drops → AddItem, the window, closing, state 4)."""
+    bt, actors, a, t = _end_party(r)
+    bt.drop_items = [pick(r, 0, 0, r.randint(1, 600), -r.randint(1, 5)) for _ in range(10)]
+    bt.drop_nums = [pick(r, 0, 1, 1, r.randint(1, 5), -1, 99) for _ in range(10)]
+    bt.drop_count = sum(1 for i, n in zip(bt.drop_items, bt.drop_nums) if i > 0 and n > 0)
+    bt.scene_step = pick(r, 0, 0, 2, 2, 100, r.randint(3, 99), 1)
+    bt.scene_timer = pick(r, 0, 0xd0, 0xe7, 0xe8, 0xff, r.randint(-10, 0x120))
+    bt.main_state = pick(r, 3, 3, 0)
+    bt.wait_flags = pick(r, 0, 0, 1, rbits(r, 11, 0.2))
+    return bt, actors, a, t, {'scene': True}, lambda o, ad: o.call(SYM['result'], o.BC) * 0
+
+
+@case('endbattle')
+def _c_endbattle(r):
+    """EndBattle: writeback, after-battle recovery on a victory, teardown, return mode."""
+    bt, actors, a, t = _end_party(r)
+    bt.control_flags = pick(r, 0x100, 0x100, 0x200, 0x400, 0, 0x300, rbits(r, 16, 0.2))
+    bt.encounter_flags = pick(r, 0, 0, 2, 4, 8, 0xa, 0xe, rbits(r, 8, 0.3))
+    bt.start_flags = pick(r, 0, 0, 0x100, rbits(r, 12, 0.2))
+    bt.return_mode = pick(r, 3, 3, 1, 0, r.randint(0, 6))
+    n = pick(r, 0, 0, 1, 2, 4)
+    bt.bottom_count = n
+    bt.bottom_line = pick(r, 0, n * 4, r.randint(0, 20))
+    bt.bottom_table = None if (n == 0 and r.random() < 0.5) else [pick(r, 1, 1, 0) for _ in range(n)]
+    bt.bottom_msg, bt.bottom_msg2 = pick(r, 0, 1), pick(r, 0, 1)
+    bt.scene_state, bt.main_state = 4, 4
+    return bt, actors, a, t, {'scene': True}, lambda o, ad: o.call(SYM['endbattle'], o.BC) * 0
+
+
+@case('scene')
+def _c_scene(r):
+    """BattleScene in states 3 / 4: the state switch, IsBtlWait (native, a touch or not),
+    BattleResult inlined, EndBattle."""
+    bt, actors, a, t = _end_party(r)
+    bt.main_state = pick(r, 3, 3, 3, 4)
+    bt.scene_state = pick(r, bt.main_state, bt.main_state, 2, 3, 4)
+    bt.scene_step = pick(r, 0, 2, 100, r.randint(0, 5))
+    bt.scene_timer = pick(r, 0, 0xe7, 0xe8, r.randint(0, 0x100))
+    bt.scene_count = r.randint(0, 5)
+    bt.scene_frames = r.randint(0, 1000)
+    bt.drop_items = [pick(r, 0, r.randint(1, 600)) for _ in range(10)]
+    bt.drop_nums = [pick(r, 0, 1, r.randint(1, 5)) for _ in range(10)]
+    bt.result_wait = pick(r, 0, 1, 1)
+    bt.result_wait_mode = pick(r, 0, 1)
+    bt.result_wait_timer = pick(r, 0, 0, 1, 6, -1)
+    bt.wait_flags = pick(r, 0, 1, 1, 0x21, 2, rbits(r, 6, 0.2))
+    bt.wait_time = pick(r, 0, 0, 2)
+    bt.screen_fx2 = pick(r, 0, 0, 0x11, 2)
+    bt.control_flags = pick(r, 0x100, 0x200, 0)
+    bt.encounter_flags = pick(r, 0, 4, 0xa)
+    bt.return_mode = 3
+    touch = pick(r, 0, 1, 1)
+    bt.touch = touch
+    nat = ('_ZN11BattleClass9IsBtlWaitEv', SYM['endbattle'])
+
+    def arm(o, ad):
+        o.write(TOUCH, bytes(0x40))
+        o.w8(TOUCH + 0x10, touch)
+        o.w8(TOUCH + 6, touch)
+        o.retval['_Z12GetTouchInfov'] = TOUCH
+        try:
+            return call_with_native(o, nat, SYM['scene'], o.BC) * 0
+        finally:
+            o.retval.pop('_Z12GetTouchInfov', None)
+    return bt, actors, a, t, {'scene': True, 'touch': touch, 'native': native_names(nat)}, arm
+
 _auto_native_case('tgtlist', N_TARGET, _tgtlist_arm, meta=lambda r, bt, ac, a, t: {
     'kind': pick(r, 4, 4, 5, 0, 1, 8, 9, 11, r.randint(0, 12)), 'flags': pick(r, 4, 0xc, rbits(r, 4, 0.5)),
     'who': pick(r, None, a.party_slot), 'idx': r.randint(0, 9)})
@@ -2241,7 +2387,7 @@ EXPORT_N = {'swing': 24, 'pdmg': 24, 'mdmg': 24, 'setmdmg': 24, 'apply': 16, 'mh
             # 0.10.0 lifecycle / automatic actions / frame driver
             'dead': 16, 'revive': 12, 'reflect': 16, 'dmgexec': 12, 'scadule': 16, 'schedauto': 16,
             'endaction': 8, 'btlend': 8, 'dropdata': 12, 'tgtbuf': 16, 'tgtlist': 12, 'autoplayer': 12,
-            'autoenemy': 12, 'setcmd': 12, 'automode': 16, 'shake': 12, 'scrfx': 16, 'bgexec': 12, 'startscript': 8, 'startaction': 8, 'actwait': 8}
+            'autoenemy': 12, 'setcmd': 12, 'automode': 16, 'shake': 12, 'scrfx': 16, 'bgexec': 12, 'result': 16, 'endbattle': 12, 'scene': 16, 'startscript': 8, 'startaction': 8, 'actwait': 8}
 
 
 def cmd_export(o, args):

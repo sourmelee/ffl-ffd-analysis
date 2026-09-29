@@ -591,7 +591,7 @@ Asleep, paralysed, stopped, confused, berserk, off-field (Jump) and Mini/Toad ac
 
 **Scripted results.** A BSC frame can set the result bits directly (flag bank 5: 0x1008 victory, 0x1009 defeat, 0x100A escaped; battle_scripts.md) and change the phase: `BATTLE_END` F0 → phase 6 (fade out, EndBattle), `SCENE_4` F1 → BC+0x6dec = 4 (EndBattle at once), `BATTLE_PHASE_5` F2 → phase 5 (escape). `GetBtlEndType` (**ARM** `endtype`; no caller in the binary) returns 0x200 (no living party), 0x100 (no living monster) or the escaped bit.
 
-**Defeat vs Game Over** (the phases themselves: §8.17). `EndBattle` sets the return mode BC+0x8bb0 from GameClass+0x17608; **BattleScaduleLose** sets it to 1 (Game Over) **unless the encounter was started with BC+0x7dd4 bit1** (ScriptEncount "defeat allowed" — story battles you are meant to lose), and to 3 when +0x7dd4 bit3 (from GetReferenceBattle(0,0,2) == 1) is also set with the defeat bit. `GameClass::ModeChange(+0x8bb0)` then leaves the battle. The event script reads the outcome with GetReferenceBattle type 3: 2 escaped, 1 not defeated, 0 defeated.
+**Defeat vs Game Over** (the phases themselves: §8.17, EndBattle §8.18). `BattleSceneInit` sets the return mode BC+0x8bb0 from GameClass+0x17608 (corrected 2026-09-29: not `EndBattle`); **BattleScaduleLose** sets it to 1 (Game Over) **unless the encounter was started with BC+0x7dd4 bit1** (ScriptEncount "defeat allowed" — story battles you are meant to lose), and `EndBattle` to 3 when +0x7dd4 bit3 (from GetReferenceBattle(0,0,2) == 1) is also set with the defeat bit. `GameClass::ModeChange(+0x8bb0)` then leaves the battle: mode 1 is the title screen (there is no separate Game Over scene), 3 the field. The event script reads the outcome with GetReferenceBattle type 3: 2 escaped, 1 not defeated, 0 defeated.
 
 #### 8.6.4 Retail census (bsc.dat + boot_data.dat; `ffd.bsc.census`)
 
@@ -1467,6 +1467,81 @@ unless BC+0x7dd4 bit1** ("defeat allowed"), BattleMain state 4. **Script end (ph
 fade (30 frames, no wait bit) → two black bars close 4 px per frame (BC+0x6e04 until > 0x77)
 → black screen, SE 0, state 4 — no rewards, like an escape.
 
+### 8.18 After the end phase — the item window, EndBattle, the return (**ARM** `result` / `endbattle` / `scene`, 2026-09-29)
+
+**The scene machine.** The game mode 4 (battle) runs `BattleScene` (fx:62634) once per frame.
+BC+0x6de8 is the state it runs, BC+0x6dec the state requested; when they differ the scene
+switches and zeroes BC+0x6df0 / +0x6df4 / +0x6df8. It counts frames in BC+0x7dbc (not while
+paused) and calls `GameClass::ReserveSoft`. States: **0** `InitBtl` (below) → **1** fade-in
+(10 frames, actor tint) → **2** `BattleMain` (the battle; the back key pauses: state 5, a tap
+resumes) → **3** the item window → **4** `EndBattle`. State 3 is requested by the victory's
+state 0xc9 / 300 when BC+0x7e2c (distinct drops) ≥ 1, state 4 by every other ending (victory
+without drops, `BattleScaduleLose`, `BattleScaduleEscape`, `BattleScaduleEnd`, Teleport, BSC F1).
+
+**State 3 — the item window** (`BattleScene` inlines `BattleResult` fx:63387 behind `IsBtlWait`;
+BattleMain — scheduler, screen tail, message timer — does **not** run in state 3):
+
+| step BC+0x6df4 | what happens |
+|---|---|
+| 0 (entry) | **the drops go into the bag now**: `AddItem(id, n)` for each of the ten drop slots (BC+0x7e30 ids, +0x7e58 counts) with id > 0 and n > 0, in slot order (the bag caps a stack at 99 and ignores type-0x19 items — `ffd.shops.add_item`, ARM); the result window: BC+0x38 = 1, bytes 0x3c..0x3f = 20 00 10 01, BC+0x40 = 6, wait bit0 → 2 |
+| 2 | waits while `IsBtlWait` holds (the window: a tap after its 6-frame counter has run out closes it — SE 1, BC+0x38 = 0, wait bit0 off); then BC+0x6df8 += 0x18 per frame until the old value > 0xe7 (11 frames) → 100, BC+0x6df8 = 0xff |
+| 100 | request state 4 |
+
+Nothing is mutated except the bag and those scalars; the item list shown is the drop arrays
+(`BattleResultDraw`, presentation). The level-up / job-level / learned-entry messages are all
+shown **before** this, inside BattleScaduleWin (§8.17), one window per message.
+
+**State 4 — `EndBattle`** (fx:63427; `ffd.battle.victory.end_battle`), one frame:
+
+1. start flags BC+0x7de8 = 0; bottom message off (+0x7d78 = 0, +0x7d79 = 1); its line table
+   (+0x7d80 / +0x7d88 / +0x7d8c) freed and zeroed;
+2. **after-battle recovery pool**: Σ member +0x17c (HP %) and Σ member +0x180 (MP %) over the
+   standing (present, not KO / Stone) party slots;
+3. per **present** party slot, the **writeback** to MEMBER_STATUS: +0x118 HP and +0x11c MP =
+   the actor's; **only on a victory** (BC+0x7dec bit8) and only for standing members, HP +=
+   max(1, actor max HP · (own +0x174 + ΣHP) / 100) when that percentage is > 0, MP likewise
+   (+0x178 + ΣMP, actor max MP); both then clamped **from above only** to the member's max
+   (+0x1f0 / +0x1f4 — a member whose max dropped keeps no excess); **Venom becomes Poison**
+   (status bit1 → bit0, written back to the actor too); member +0xb0 = 0; member +0x120 =
+   status & **0x20ff** (poison, venom→poison, blind, silence, mini, toad, stone, KO and bit13
+   persist; every other battle status is dropped). Absent slots are not touched;
+4. teardown: MtxAnmCtrl::Release ×2 per present actor, battle palettes 12..511 reset /
+   disposed (presentation seams);
+5. BattleScene state and requested state = 0; **return mode** BC+0x8bb0 — set at
+   `BattleSceneInit` from GameClass+0x17608 (the field stores 3) and to 1 by
+   `BattleScaduleLose` on a Game Over — becomes **3** when BC+0x7dd4 bit3 and bit1 are set and
+   the battle was lost (bit9); the battle BGM is stopped (`ReserveBGM(0)`) unless BC+0x7dd4
+   bit2 ("keep BGM"; the start-flag half of the test is dead — step 1 cleared it);
+6. `GameClass::ModeChange(return mode)`: **1 = the title screen (Game Over)**, **3 = the
+   field**. The next frame `GameClass::ChangeMainFunc` ends the battle scene
+   (`BattleSceneEnd`: frees the effect work / buffers / menus, and copies the UI's Auto
+   toggle back into BC+0x6e35) and initialises the requested mode. BC+0x7dec (the result
+   bits 8 won / 9 lost / 10 escaped) is **not** cleared: the field reads the outcome from it
+   (`GetReferenceBattle` type 3) — the next `InitBtl` clears it.
+
+EXP, gil, AP, levels, job levels and learned abilities were already committed by the end phase
+(§8.17), the drops by state 3. An escape, a Teleport, a script end and a defeat reach
+`EndBattle` without the victory bit: the writeback still happens, the recovery does not.
+
+**Battle start, for completeness** (`BattleSceneInit` fx:61344 + `InitBtl` — decompile,
+MEDIUM; the parts are ARM): return mode ← GameClass+0x17608; `BTLACT::Init` ×13; target lists,
+the ambush debt and the flag words cleared; time unit / message unit from the battle-speed and
+message-speed settings (GameClass+0x1a150 / +0x1a154 through two 6-entry tables);
+`InitBtlPlayerParam` (the party: `SetBtlPlayerParam`, §4); `SetBtlEnemyParam` for the formation
+(BC+0x6cec entries of 0x10 bytes at +0x6cf0); `InitBtlStatus` (§8.10.2); preemptive / sneak
+attack → ambush debt = monster count; the battle background; the formation's battle script
+(BC+0x8bc0) started for every present actor and run once; `AppearBtlCharacter`,
+`CheckEnemyPosition`, `SetStartATB` (§8.5); the battle BGM; BattleScene state 1, phase =
+0 if a forced initiative is set (the start message, phase 0), else 1.
+
+Verified: routine families `result` (BattleResult), `endbattle` (EndBattle) and `scene`
+(BattleScene states 3 / 4 with IsBtlWait native, with and without a tap) — 200 / 200 each,
+the member bytes, the scene scalars (`expect.scene`) and the arguments of `AddItem` /
+`ModeChange` / `ReserveBGM` (`expect.hook_args`) compared; 44 vectors appended to
+`battle_oracle_vectors.json` (seed 20261004); a single-point mutation of the persistent-status
+mask is caught. The Battle Sandbox runs retail encounters through states 3 and 4 to
+`ModeChange` (§8.14; `Encounter.returned`).
+
 ## 9. Decompiler errors and quirks found (all ARM-confirmed)
 
 * CheckClitical guard grouping (§6.3).
@@ -1562,8 +1637,9 @@ SetBtlPlayerAbility(actor) ─► BTLACT +0x2b0 count · +0x2b4 int[64] command 
 16. Songs per §8.13 (`status.calc_battle_field_param`, native in every whole-action vector; `aux.side`).
 17. Auto-battle per §8.15 (`auto.set_auto_mode_command`, `record_last_command`; family `automode`).
 18. The end phases per §8.17 (`ffd/battle/victory.py`; kind `win`): the EXP split with its minimum of 1, the unsplit AP pool, the bonus sums, Game Over unless BC+0x7dd4 bit1.
-19. Screen layers and shakes per §8.16 (`ffd/battle/screen.py`; families `shake`, `scrfx`, `bgexec`): run `ShakeExec` every frame — it draws from the shared RNG.
-20. Port the functions of `ffd/battle/physical.py`, `magic.py`, `status.py`, `script_attack.py`, `scheduler.py`, `death.py`, `auto.py`, `action.py`, `escape.py`, `bsc_exec.py`, `fusion.py`, `screen.py`, `victory.py` literally; replay `tests/fixtures/battle_oracle_vectors.json` (`ffd.battle.vectors.replay` shows how each record is interpreted: `state` = inputs, `args` = call, `expect` = return value, RNG draws used, BattleClass fields, out-of-scope call sequence ("hooks") and the **changed** bytes of every actor).
+19. The item window and `EndBattle` per §8.18 (`victory.battle_result`, `end_battle`, `battle_scene`): drops into the bag at the window, the writeback with victory-only recovery and the 0x20ff persistent mask, the return mode → `ModeChange`.
+20. Screen layers and shakes per §8.16 (`ffd/battle/screen.py`; families `shake`, `scrfx`, `bgexec`): run `ShakeExec` every frame — it draws from the shared RNG.
+21. Port the functions of `ffd/battle/physical.py`, `magic.py`, `status.py`, `script_attack.py`, `scheduler.py`, `death.py`, `auto.py`, `action.py`, `escape.py`, `bsc_exec.py`, `fusion.py`, `screen.py`, `victory.py` literally; replay `tests/fixtures/battle_oracle_vectors.json` (`ffd.battle.vectors.replay` shows how each record is interpreted: `state` = inputs, `args` = call, `expect` = return value, RNG draws used, BattleClass fields, out-of-scope call sequence ("hooks") and the **changed** bytes of every actor).
 
 ## 12. Verification
 
@@ -1575,7 +1651,7 @@ SetBtlPlayerAbility(actor) ─► BTLACT +0x2b0 count · +0x2b4 int[64] command 
 * ~~The action bodies after the start~~ — §8.9 (**ARM**, whole-action oracle: the step machines, Cover / Reflect / Counter, the monster path and the death / transform / swap / explosion actions all run natively frame by frame). Residue: ~~Fusion~~ (§8.12, ARM), ~~chain explosion~~ (§8.9.8, ARM: soft-locks the battle).
 * ~~The encounter-start roll for preemptive / sneak / back attack~~ — §8.10.2 (**ARM**, `init` vectors).
 * ~~Screen-effect progression (`BtlBgExec` and the two inline layer updates in `BattleMain`)~~ — §8.16 (ARM; ShakeExec consumes RNG).
-* ~~`BattleScaduleWin` / `Lose` / `End` / `Telepo`~~ — §8.17 (ARM kind `win`; `AddExp` / `LevelUp` ARM in `job_oracle`). Residue: the item window (BattleMain state 3), `EndBattle`.
+* ~~`BattleScaduleWin` / `Lose` / `End` / `Telepo`~~ — §8.17 (ARM kind `win`; `AddExp` / `LevelUp` ARM in `job_oracle`). ~~The item window (BattleMain state 3), `EndBattle`~~ — §8.18 (ARM). Residue: `InitBtl` as a whole (its parts are ARM), the pause state 5, `BattleResultDraw` (presentation).
 * ~~**Auto-battle**~~ — §8.15 (SetAutoModeCommand ARM; the UI side — BattleMenuExec's gate, EndBattleMenu's record — decompile).
 * Status bit15, timed bits 14/15, state bits 10/11/20/23/24/28 names; act bit26. ~~result bit31 writer~~ — none natively; BSC flag 0x201F only (unused in retail).
 * ~~`CalcNormalMagicAttackDmg` (BSC ATTACK sub-ops 1/2)~~ — resolved in §7.7. ~~`CalcBattleFieldParam`~~ (§8.13, ARM), ~~Fusion~~ (§8.12), steal (`CalcSteal`). ~~`DeadBtlCharacter` / `ReturnBtlCharacter` internals~~ — §8.6 (ARM).

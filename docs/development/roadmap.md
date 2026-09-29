@@ -52,8 +52,8 @@ evidence rather than from the old task list:
 ### Minor fidelity
 
 * ~~`BattleScaduleWin` / `Lose` / `End` internals~~ — **done 2026-09-29** (§8.17, ARM kind `win`;
-  Telepo too; `AddExp` / `LevelUp` ARM in `job_oracle`). Open: which story battles set
-  "defeat allowed"; the item window (BattleMain state 3) and `EndBattle`.
+  Telepo too; `AddExp` / `LevelUp` ARM in `job_oracle`; the item window and `EndBattle` §8.18).
+  Open: which story battles set "defeat allowed" (the StartBattle call sites' variables).
 * Display timing: damage-number hold, death animation lengths, message timers (all specified as
   *frames* in §8.9.9 — an engine that ignores them is visibly different but mechanically right).
 * Battle-speed default and the frame rate (the models count passes / frames).
@@ -84,11 +84,12 @@ FFSeraph can move the real opening past frame 659. ~~Fusion~~ (done 2026-09-29, 
 BSC op set in the action layer), ~~songs~~ (done 2026-09-29, §8.13), ~~Steal/Mug residue~~ (param[275] traced; retail commands
 diffed end to end, §8.14), ~~Auto-battle~~ (§8.15). Fresh gap analysis (2026-09-29):
 ~~chain explosion~~ (§8.9.8, soft-lock), ~~the presentation-gated waits `BtlBgExec` releases~~
-(§8.16 — shakes consume RNG), ~~BattleScaduleWin / Lose / End / Telepo~~ (§8.17). **Next Opus
-target: FFSeraph-facing hand-off** — the battle core is now specified end to end (turn loop,
-actions, scripts, reactions, escape, rewards); remaining battle items are minor (the item
-window and `EndBattle`, the retail "defeat allowed" call sites). The Battle Sandbox now plays a
-retail encounter through the end phase (rewards, level-ups, job levels) on the verified models.
+(§8.16 — shakes consume RNG), ~~BattleScaduleWin / Lose / End / Telepo~~ (§8.17), ~~the item
+window and EndBattle~~ (§8.18). **The battle core is closed as a contract**:
+`development/contract_ffseraph_battle_core.md` is the FFSeraph implementation hand-off (with the
+fresh battle gap analysis, §F). The Battle Sandbox plays a retail encounter to the return
+boundary on the verified models. **Next Opus target: to be chosen with Jack** from that gap
+analysis and FFSeraph's field boundary (Map 0 → Map 101) — see the hand-off §F / §G.
 
 *Previous note (kept for history):* **Superseded 2026-09-28 (0.11.0 release, after FFSeraph's pre-reset handoff):** the only precisely
 identified RE unknown that blocks FFSeraph's *real* opening is event opcode **0x25** (image effect

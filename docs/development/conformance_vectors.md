@@ -110,13 +110,14 @@ match exactly.
 | contract | vectors | status |
 |---|---|---|
 | BSC conformance | 2 137 | every opcode and sub-op the VM implements |
-| Battle formula conformance | 850 + 24 + 18 | 69 routine families, loaders, equip derivation |
+| Battle formula conformance | 894 + 24 + 18 | 72 routine families, loaders, equip derivation |
 | Command generation | 154 | menu build, Memorandom, Memory pool |
 | Job / AP progression | 540 | AddAp, job levels, ability lists, AddExp / LevelUp (EXP clamp, level scan, slot 8, the signed level byte) |
 | Shops / money / bag | 120 | buy, sell, quantities, caps |
 | Scheduler / status | in the battle file (`sched`, `csint`, `msint`, `atbwait`, `startatb`, `basetimer`, `queue`) | one full pass per vector |
 | **Action / reaction / escape** | 150 | whole actions frame by frame, 11 scenario kinds, all three drivers |
 | **Auto-battle** | 16 (routine file, case `automode`) | SetAutoModeCommand: the recorded command replayed, spell / item checks, Attack / Defend fallback, pseudo targets (actor-pointer handle = slot + 1, so ≤ 0 for the list pseudo entries −2 all party, −4 all monsters, −6 everyone, −1 none) |
+| **Item window / EndBattle** (see also `contract_ffseraph_battle_core.md` §E) | 44 (routine file, cases `result`, `endbattle`, `scene`) | BattleResult steps (drops → AddItem with arguments, the window, the close counter), EndBattle (writeback, victory-only recovery, Venom → Poison, persistent mask, return mode, `ModeChange` argument), BattleScene states 3 / 4 (state switch, IsBtlWait with / without a tap); new optional keys `expect.scene`, `expect.hook_args` |
 | **End phases** | 80 (`action_oracle_win_vectors.json`, kind `win`) | BattleScaduleWin from every sub-state (rewards with bonus sums and 32-bit wrap, the EXP split, the AP pool, level-up / job-level / learned-entry messages, fades, BattleMain state 3 / 4), BattleScaduleLose (Game Over rule), BattleScaduleEnd, BattleScaduelTelepo; `aux.win.gc_calls` = AddMoney / AddExp / LevelUp / AddAp / IsMemberAddApEnable / GetJobData / GetPassiveAbilityData with arguments |
 | **Screen layers / shakes** | 40 (routine file, cases `shake`, `scrfx`, `bgexec`) + `expect.bcw` in every whole-action vector | ShakeExec RNG draws and sign toggling, ScreenEffectExec flash repeats (incl. negative counts) and fade loops on layers A / C / B, BtlBgExec; whole actions compare BC+0x50..+0x118 (critical area flash, spell flashes, both shakes) |
 | **Songs** | (in every whole-action vector) | `aux.side`: both battlefield side tables after the run (CalcBattleFieldParam native) |

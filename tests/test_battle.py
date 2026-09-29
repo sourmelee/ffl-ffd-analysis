@@ -1280,6 +1280,69 @@ class TestVictory(unittest.TestCase):
         self.assertEqual(bad, [])
 
 
+class TestEndBattle(unittest.TestCase):
+    """BattleScene states 3 / 4 (battle_resolution.md §8.18): the item window and EndBattle,
+    and the ARM routine families result / endbattle / scene."""
+
+    def _bt(self, victory=True):
+        from ffd.battle import victory as VI
+        bt = A.Battle(A.Rng([0]))
+        a = party(0)
+        a.max_hp, a.hp, a.max_mp, a.mp = 100, 40, 50, 10
+        a.status = 0x2 | 0x4 | 0x100                            # Venom, Blind, a battle-only bit
+        a.member.set32(0x1f0, 90)
+        a.member.set32(0x1f4, 50)
+        a.member.set32(0x174, 1)                                 # 1 % of 100 → at least 1
+        bt.actors, bt.party_count = {0: a}, 1
+        bt.control_flags = 0x100 if victory else 0x400
+        bt.return_mode = 3
+        return VI, bt, a
+
+    def test_writeback_recovery_and_statuses(self):
+        VI, bt, a = self._bt()
+        VI.end_battle(bt)
+        m = a.member
+        self.assertEqual((m.i32(0x118), m.i32(0x11c)), (41, 10))  # +max(1, 100·1/100)
+        self.assertEqual(m.i32(0x120), 0x1 | 0x4)                # Venom → Poison; 0x100 dropped
+        self.assertEqual((bt.main_state, bt.scene_state, bt.start_flags), (0, 0, 0))
+        self.assertEqual(bt.hooks[-1], ('GameClass::ModeChange', 3))
+
+    def test_no_recovery_without_victory(self):
+        VI, bt, a = self._bt(victory=False)                      # escaped (bit10)
+        VI.end_battle(bt)
+        self.assertEqual(a.member.i32(0x118), 40)
+
+    def test_return_mode_after_allowed_defeat(self):
+        VI, bt, a = self._bt(victory=False)
+        bt.control_flags, bt.encounter_flags, bt.return_mode = 0x200, 0xa, 7
+        VI.end_battle(bt)
+        self.assertEqual(bt.hooks[-1], ('GameClass::ModeChange', 3))
+
+    def test_item_window_steps(self):
+        from ffd.battle import victory as VI
+        bt = A.Battle(A.Rng([0]))
+        bt.drop_items[:3], bt.drop_nums[:3] = [5, 0, 7], [2, 1, 0]
+        bt.main_state = 3
+        VI.battle_result(bt)
+        self.assertEqual([h for h in bt.hooks if h[0] == 'GameClass::AddItem'], [('GameClass::AddItem', 5, 2)])
+        self.assertEqual((bt.scene_step, bt.result_wait_timer, bt.wait_flags & 1), (2, 6, 1))
+        n = 0
+        while bt.scene_step == 2:
+            VI.battle_result(bt)
+            n += 1
+        self.assertEqual((n, bt.scene_timer), (11, 0xff))
+        VI.battle_result(bt)
+        self.assertEqual(bt.main_state, 4)
+
+    def test_fixture_families(self):
+        with open(VECTORS) as fh:
+            cases = [c for c in json.load(fh)['cases'] if c['case'] in ('result', 'endbattle', 'scene')]
+        self.assertEqual({c['case'] for c in cases}, {'result', 'endbattle', 'scene'})
+        for c in cases:
+            ok, probs = V.replay(c)
+            self.assertTrue(ok, (c['case'], probs))
+
+
 class TestOriginalNullDeref(unittest.TestCase):
     """contradictions #50: where the original goes through a NULL BTLACT pointer the model
     raises ``OriginalNullDeref`` instead of inventing a result (the whole-action oracle's

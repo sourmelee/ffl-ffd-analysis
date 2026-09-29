@@ -80,6 +80,26 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   `tests/fixtures/action_oracle_win_vectors.json` (80 vectors, seed 20261002). `Battle`
   gains `encounter_flags` (BC+0x7dd4), `return_mode` (BC+0x8bb0), `result_x3c`,
   `win_learned`, `gc_results`.
+- **`docs/development/contract_ffseraph_battle_core.md`** — the FFSeraph battle-core
+  implementation hand-off: lifecycle order from StartBattle to ModeChange, source-of-truth
+  map (module / spec / vectors / confidence / quirks per subsystem), implement-now vs
+  presentation seam vs sandbox-only classification, a dependency-ordered native plan, the
+  conformance map with FFSeraph's intake status, and a fresh battle gap analysis.
+- **The post-battle lifecycle** (`battle_resolution.md` §8.18): `victory.battle_result`
+  (BattleMain state 3, the item window: the drops enter the bag at entry, the window, the
+  11-frame close, state 4), `victory.end_battle` (the MEMBER_STATUS writeback, victory-only
+  after-battle recovery, Venom → Poison, the 0x20ff persistent-status mask, teardown, return
+  mode, `ModeChange`) and `victory.battle_scene` (the BattleScene state switch for states
+  3 / 4). New ARM routine families `result`, `endbattle`, `scene` (44 vectors appended at
+  seed 20261004) with two optional expectation keys — `expect.scene` (BattleScene / result /
+  EndBattle scalars, `A.SCENE`, and the bottom-message table) and `expect.hook_args`
+  (`AddItem` / `ModeChange` / `ReserveBGM` with arguments) — both ignored by older readers
+  (schema `fforacle.battle.routines/1` unchanged: additive keys).
+- **The Battle Sandbox reaches the return boundary**: BattleScene states 3 and 4 run on the
+  models until `GameClass::ModeChange` (`Encounter.returned`: 3 field, 1 title / Game Over);
+  gil and drops are committed to a session `economy` (`ffd.shops` AddMoney / AddItem, ARM);
+  SetJobStatus is composed from its ARM-verified parts (was a stat rebuild); job caps come
+  from `MemberSpec.job_cap` (new-game value 3, was 20); `Encounter(gil=, encounter_flags=)`.
 - **EXP and level** (`job_progression.md` §8.3): `progression.level_of_exp`, `add_exp`,
   `level_up`, `party_member_index`, `member_progress_from_bytes` / `write_member_progress`;
   `ffd.jobs.derive.level_thresholds` (boot §8). `tools/job_oracle.py` cases `AddExp` / `LevelUp`
@@ -180,6 +200,8 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   (slot 8 aliases `hooks_off` / `hook0_done`) and the no-clear LOAD (stale entries); battle-var
   indices ≥ 128 reach the TARGET_SAVE memory; `SetBtlEquipParam` with a hand item > 0x27f →
   `OriginalNullDeref`; `SetTargetMagicDamage` / DAMAGE_PHASE dereference NULL targets.
+- Corrected (contradictions #51): the return mode is copied from GameClass+0x17608 by
+  `BattleSceneInit`, not by `EndBattle`; mode 1 is the title screen.
 - Battle Sandbox: a party member's base values now come from the level-table row of its level
   byte (+0x114 = level − 1), as `SetJobStatus` does (was one row too high), and it starts with
   that row's EXP.

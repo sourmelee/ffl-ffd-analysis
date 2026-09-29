@@ -33,7 +33,7 @@ oracle kind ``win``).
 
 from __future__ import annotations
 
-from .actor import Battle, call, deref
+from .actor import Battle, call, deref, OriginalNullDeref as A_null
 from .cint import cdiv, s32
 from . import action as AC
 
@@ -378,3 +378,157 @@ def battle_scadule_telepo(bt: Battle) -> None:
         bt.hook('SpriteClass::BoxFSet')
         bt.hook('SoundCtrlClass::ReserveSE2', 0)
         bt.main_state = 4
+
+
+# ------------------------------------------------ result window and EndBattle ---
+
+def battle_result(bt: Battle) -> None:
+    """BattleClass::BattleResult fx:63387 (inlined in BattleScene state 3) — BattleMain
+    state 3, the item window after a victory with drops.  Step BC+0x6df4:
+
+    * 0: **the drops enter the bag here** — ``AddItem(id, n)`` for every one of the ten
+      drop slots (BC+0x7e30 ids / +0x7e58 counts) with id > 0 and n > 0 (the bag caps
+      stacks at 99, ``ffd.shops``); then the result window (BC+0x38, timer 6, wait bit0) → 2;
+    * 2: (after the window was acknowledged — BattleScene only calls this when IsBtlWait
+      is 0) the window closes over 11 frames: BC+0x6df8 += 0x18 until the old value > 0xe7,
+      then step 100 (BC+0x6df8 = 0xff);
+    * 100: BattleMain state 4 (EndBattle).
+
+    Nothing else changes.  HIGH (ARM routine family ``result``)."""
+    st = bt.scene_step
+    if st == 100:
+        bt.main_state = 4
+    elif st == 2:
+        t = bt.scene_timer
+        bt.scene_timer = s32(t + 0x18)
+        if t > 0xe7:
+            bt.scene_step, bt.scene_timer = 100, 0xff
+    elif st == 0:
+        for iid, n in zip(bt.drop_items, bt.drop_nums):
+            if iid > 0 and n > 0:
+                bt.hook('GameClass::AddItem', iid, n)
+                f = bt.overrides.get('GameClass::AddItem')
+                if f is not None:
+                    f(iid, n)
+        bt.result_wait = 1
+        bt.result_x3c = [0x20, 0, 0x10]
+        bt.result_wait_mode, bt.result_wait_timer = 1, 6
+        bt.wait_flags |= 1
+        bt.scene_step = 2
+
+
+#: member-status bits that survive a battle (status & 0x20ff → member +0x120): the
+#: statuses 0..7 (poison, venom → poison, blind, silence, mini, toad, stone, KO) and bit13
+PERSISTENT_STATUS = 0x20ff
+
+
+def end_battle(bt: Battle) -> None:
+    """BattleClass::EndBattle fx:63427 — BattleMain state 4, the last battle frame:
+
+    1. start flags BC+0x7de8 = 0; bottom message off (BC+0x7d78 = 0, +0x7d79 = 1); the
+       bottom-message line table is freed (BC+0x7d80 / +0x7d88 / +0x7d8c = 0);
+    2. **after-battle recovery sums** over the standing (present, not KO / Stone) party
+       slots: Σ member +0x17c (HP %) and Σ member +0x180 (MP %);
+    3. per present party slot, **writeback to MEMBER_STATUS**: +0x118 = the actor's HP,
+       +0x11c = its MP; **on a victory** (BC+0x7dec bit8) a standing member recovers
+       max(1, max HP (actor +0x2c) · (own +0x174 + ΣHP) / 100) HP when that percentage is
+       > 0, and likewise MP (+0x178 + ΣMP, actor +0x34); both are clamped to the member's
+       max HP / MP (+0x1f0 / +0x1f4); Venom becomes Poison (status bit1 → bit0) on the
+       actor; member +0xb0 = 0; member +0x120 = status & 0x20ff (the persistent statuses);
+    4. per present actor MtxAnmCtrl::Release ×2; the battle palettes 12..511 are reset /
+       disposed (presentation);
+    5. BattleScene state and main state = 0; **return mode BC+0x8bb0 = 3** (back to the
+       field) when BC+0x7dd4 bit3 and bit1 ("defeat allowed") are set and the battle was
+       lost (BC+0x7dec bit9); battle BGM stopped unless BC+0x7dd4 bit2 ("keep BGM" — the
+       start-flag test is dead: BC+0x7de8 was cleared in step 1);
+    6. ``GameClass::ModeChange(return mode)`` — 1 = title (Game Over), 3 = field (the mode
+       saved at BattleSceneInit from GameClass+0x17608), 4 would re-enter battle.
+
+    EXP / gil / AP / items were already committed (BattleScaduleWin, BattleResult).  An
+    escape, a Teleport or a script end has no victory bit → no recovery.  HIGH (ARM
+    routine family ``endbattle``)."""
+    bt.start_flags = 0
+    bt.bottom_msg, bt.bottom_msg2 = 0, 1
+    if bt.bottom_count > 0:
+        tab = bt.bottom_table
+        if tab is None:
+            raise A_null('EndBattle: bottom-message table NULL with lines')
+        for i in range(bt.bottom_count):
+            if i < len(tab) and tab[i]:
+                bt.hook('_FREE')
+                tab[i] = False
+    if bt.bottom_table is not None:
+        bt.hook('_FREE')
+    bt.bottom_table = None
+    bt.bottom_count = bt.bottom_line = 0
+    party = _party(bt)
+    hp_sum = mp_sum = 0
+    for x in party:
+        if _standing(x):
+            m = deref(x.member, 'EndBattle: party member without MEMBER_STATUS')
+            hp_sum = s32(hp_sum + m.i32(0x17c))
+            mp_sum = s32(mp_sum + m.i32(0x180))
+    for x in party:
+        if x is None or not x.present:
+            continue
+        m = deref(x.member, 'EndBattle: party member without MEMBER_STATUS')
+        hp, mp = x.hp, x.mp
+        mp_pct = m.i32(0x178)
+        if not x.status & 0xc0 and bt.control_flags >> 8 & 1:
+            r = s32(m.i32(0x174) + hp_sum)
+            if r > 0:
+                hp = s32(hp + max(1, cdiv(s32(x.i32(0x2c) * r), 100)))
+            r = s32(mp_pct + mp_sum)
+            if r > 0:
+                mp = s32(mp + max(1, cdiv(s32(x.i32(0x34) * r), 100)))
+        m.set32(0x118, min(m.i32(0x1f0), hp))
+        m.set32(0x11c, min(m.i32(0x1f4), mp))
+        st = x.status
+        if st >> 1 & 1:
+            st = (st & 0xfffffffc) | 1
+            x.status = st
+        m.b[0xb0] = 0
+        m.set32(0x120, st & PERSISTENT_STATUS)
+    for s in range(13):
+        x = bt.actors.get(s)
+        if x is not None and x.present:
+            bt.hook('MtxAnmCtrl::Release')
+            bt.hook('MtxAnmCtrl::Release')
+    for _ in range(0xc, 0x200):
+        bt.hook('PaletteCtrlClass::ResetPaletteEvent')
+        bt.hook('PaletteCtrlClass::DisposeImage')
+    ef = bt.encounter_flags
+    bt.scene_state = bt.main_state = 0
+    if ef >> 3 & 1 and bt.control_flags >> 9 & 1 and ef >> 1 & 1:
+        bt.return_mode = 3
+    if not ef >> 2 & 1 and not bt.start_flags >> 8 & 1:
+        bt.hook('SoundCtrlClass::ReserveBGM', 0, 0)
+    bt.hook('App::releaseMemoryList')
+    bt.hook('GameClass::ModeChange', bt.return_mode)
+
+
+def battle_scene(bt: Battle) -> None:
+    """BattleClass::BattleScene fx:62634 for the states after the battle proper: the
+    scene-frame counter BC+0x7dbc (+1 unless paused, state 5), ``ReserveSoft``, the state
+    switch (BC+0x6de8 follows BC+0x6dec; entering a state zeroes BC+0x6df0 / +0x6df4 /
+    +0x6df8), then state 3 = ``IsBtlWait`` → ``BattleResult`` (inlined), state 4 =
+    ``EndBattle``.  States 0–2 and 5 (InitBtl, the fade-in, BattleMain, pause) are not
+    modelled here (``escape.battle_frame`` + ``screen.battle_main_screen`` are state 2's
+    gameplay and screen parts)."""
+    from . import escape as ES
+    if bt.scene_state != 5:
+        bt.scene_frames = s32(bt.scene_frames + 1)
+    bt.hook('GameClass::ReserveSoft')
+    if bt.scene_state != bt.main_state:
+        bt.scene_state = bt.main_state
+        bt.scene_timer = bt.scene_count = bt.scene_step = 0
+    st = bt.scene_state
+    if st == 3:
+        if not call(bt, 'IsBtlWait', ES.is_btl_wait, bt) & 1:
+            battle_result(bt)
+    elif st == 4:
+        end_battle(bt)
+    elif st not in (5,) and not 0 <= st <= 2:
+        return
+    else:
+        raise NotImplementedError(f'BattleScene state {st} (InitBtl / fade-in / BattleMain / pause)')

@@ -103,7 +103,7 @@ def level_thresholds(boot: bytes) -> list[int]:
 
     t = [struct.unpack_from("<I", boot, i * 4)[0] for i in range(17)]
     s8 = boot[t[8] : t[9]]
-    n = (len(s8) - 2) // 9
+    n = min(struct.unpack_from(">H", s8, 0)[0], (len(s8) - 2) // 9)   # the BE16 row count (99)
     return [struct.unpack_from(">i", s8, 9 * k + 7)[0] for k in range(n)]
 
 

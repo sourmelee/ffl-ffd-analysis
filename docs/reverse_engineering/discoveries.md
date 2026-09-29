@@ -150,3 +150,7 @@
 - `LevelUp` is called once per member per victory and reports one level-up, so the "level up" message appears once however many levels were gained — 2026-09-29, ARM (state machine) + decompile (LevelUp).
 - Victory with dropped items goes to BattleMain state 3 (item window) and fades only to half black; without drops straight to state 4 — 2026-09-29, ARM.
 - `AddExp` accepts party slot 8 (its bound is `< 9`) and then credits the *next* side's slot 0; `LevelUp` treats the level byte +0x114 as signed, so a byte ≥ 0x80 always reports a level-up — 2026-09-29, ARM (`job_oracle`).
+- Battle drops enter the bag **at the item window's first frame** (BattleScene state 3), not at the kill or at EndBattle; a victory without drops never shows the window — 2026-09-29, ARM (`result`).
+- After-battle recovery (member +0x174/+0x178 personal, +0x17c/+0x180 party-wide) is **victory-only** and only for standing members; EndBattle keeps poison, venom (as poison), blind, silence, mini, toad, stone, KO and bit13 (mask 0x20ff) and drops every other battle status — 2026-09-29, ARM (`endbattle`).
+- A Game Over returns to the **title screen** (GameClass mode 1); the battle result bits BC+0x7dec survive EndBattle for the field script to read — 2026-09-29, ARM + decompile.
+

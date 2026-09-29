@@ -541,6 +541,16 @@ BCW_ATTR = {0x50: 'screen_fx1', 0x54: 'fx1_54', 0x58: 'fx1_58', 0x5c: 'fx1_5c', 
 BCW_OFFS = tuple(range(0x50, 0x11c, 4))
 #: lowest pseudo slot a target-list entry can name (−6 everyone)
 PSEUDO_MIN = -6
+#: BattleScene / result-window / EndBattle scalars (name -> (offset, size)), carried by the
+#: ``result`` / ``endbattle`` / ``scene`` routine vectors (``state.scene`` / ``expect.scene``).
+SCENE = {'scene_state': (0x6de8, 4), 'main_state': (0x6dec, 4), 'scene_count': (0x6df0, 4),
+         'scene_step': (0x6df4, 4), 'scene_timer': (0x6df8, 4), 'scene_frames': (0x7dbc, 4),
+         'bottom_msg': (0x7d78, 1), 'bottom_msg2': (0x7d79, 1), 'bottom_count': (0x7d88, 4),
+         'bottom_line': (0x7d8c, 4), 'result_wait': (0x38, 1), 'result_x3c0': (0x3c, 1),
+         'result_x3c1': (0x3d, 1), 'result_x3c2': (0x3e, 1), 'result_wait_mode': (0x3f, 1),
+         'result_wait_timer': (0x40, 4), 'return_mode': (0x8bb0, 4), 'encounter_flags': (0x7dd4, 4),
+         'start_flags': (0x7de8, 4), 'wait_flags': (0x7df4, 4), 'control_flags': (0x7dec, 4),
+         'msg_on': (0x7c6c, 1)}
 #: GameClass scalars carried the same way (name -> (offset, size)).
 GCX = {'cfg_active': (0x1a14c, 4), 'exp_rate': (0x169d4, 4), 'gil_rate': (0x169d8, 4), 'ap_rate': (0x169dc, 4)}
 
@@ -725,6 +735,15 @@ class Battle:
         self.win_learned = []                                # GameClass+0x17654 / +0x1806c kind / +0x1766c id
         self.gc_results = {}                                 # stubbed GameClass answers, in call order
         self.touch = 0                                       # UI: screen touched this frame (IsBtlWait result window)
+        # BattleScene (ffd.battle.victory: the result window, EndBattle)
+        self.scene_state = 0                                 # BC+0x6de8: the state BattleScene runs (follows main_state)
+        self.scene_count = 0                                 # BC+0x6df0: state-1 fade counter
+        self.scene_step = 0                                  # BC+0x6df4: result-window step (0 / 2 / 100)
+        self.scene_timer = 0                                 # BC+0x6df8: result-window close counter
+        self.scene_frames = 0                                # BC+0x7dbc: frames in the battle scene
+        self.bottom_count = 0                                # BC+0x7d88: bottom-message lines
+        self.bottom_line = 0                                 # BC+0x7d8c
+        self.bottom_table = None                             # BC+0x7d80: None, or [allocated?] per line
         self.gc_pos = {}                                     #   (LevelUp / AddAp / IsMemberAddApEnable)
         # battle-script state (ffd.battle.bsc_exec)
         self.bsc_vars = {}                                   # BC+0x87cc + 4k: battle variables
@@ -774,6 +793,30 @@ class Battle:
     def cur_targets(self, v):
         self._cur_targets = v
         self.cur_stale = False
+
+    @property
+    def result_x3c0(self):
+        return self.result_x3c[0]
+
+    @result_x3c0.setter
+    def result_x3c0(self, v):
+        self.result_x3c[0] = v & 0xff
+
+    @property
+    def result_x3c1(self):
+        return self.result_x3c[1]
+
+    @result_x3c1.setter
+    def result_x3c1(self, v):
+        self.result_x3c[1] = v & 0xff
+
+    @property
+    def result_x3c2(self):
+        return self.result_x3c[2]
+
+    @result_x3c2.setter
+    def result_x3c2(self, v):
+        self.result_x3c[2] = v & 0xff
 
     def bcw(self, off: int) -> int:
         """BattleClass word at ``off`` (screen layers / shakes, BC+0x50..+0x118)."""

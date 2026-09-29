@@ -48,25 +48,59 @@ class TestRetailEncounter(unittest.TestCase):
         # Goblin: EXP 10, gil 3, AP 1 each (monster body) — the pools at the victory
         self.assertEqual((e.result['exp'], e.result['gil'], e.result['ap']), (20, 6, 2))
         self.assertIsNone(e.stopped)
-        # BattleScaduleWin ran to EndBattle: 20 EXP split over 4, gil paid, no drops → state 4
-        self.assertEqual(e.bt.main_state, 4)
-        self.assertEqual(e.gil_gained, 6)
+        # the whole end: 20 EXP split over 4, gil committed to the bag side, no drops → no item
+        # window → EndBattle → ModeChange(3) (back to the field); HP written back
+        self.assertEqual(e.returned, 3)
+        self.assertEqual((e.bt.main_state, e.bt.scene_state), (0, 0))
+        self.assertEqual(e.gil, 6)
         self.assertEqual([m.i32(0x38) - x for m, x in zip(e.members, exp0)], [5] * 4)
+        self.assertEqual([m.i32(0x118) for m in e.members],
+                         [min(e.actors[s].hp, m.i32(0x1f0)) for s, m in enumerate(e.members)])
 
     def test_level_up_and_job_level(self):
         E = self.E
-        e = E.Encounter(self.gd, 0, 1, [E.MemberSpec(2, 1)] * 2, seed=2)
+        e = E.Encounter(self.gd, 0, 1, [E.MemberSpec(2, 1)] * 2, seed=2)   # job cap 3
         J = self.gd.jobs[2]
         for m in e.members:                                      # just below level 2 / job level 1
             m.set32(0x38, 40)
             m.put(0xec + 4, J.learn[0].threshold - 1, 'i16')
         e.run()
-        self.assertEqual(e.bt.main_state, 4)
+        self.assertEqual(e.returned, 3)
         self.assertEqual([m.get(0x114, 'i8') for m in e.members], [1, 1])      # level byte 1 = Lv 2
         self.assertEqual([m.b[0xc4 + 2] for m in e.members], [1, 1])           # job level 1
         msgs = [h[1] for h in e.bt.hooks if h[0] == 'GameClass::GetSystemMessage']
         self.assertIn(0x103, msgs)                               # level up
         self.assertIn(0x105, msgs)                               # job level up
+
+    def test_item_window_and_recovery(self):
+        """Drops enter the bag in BattleScene state 3; a victory recovers HP by member +0x174."""
+        E = self.E
+        e = E.Encounter(self.gd, 0, 2, [E.MemberSpec(1, 30)] * 4, seed=5)
+        for m in e.members:
+            m.set32(0x174, 50)                                   # "+50 % HP after battle"
+        e.run()
+        self.assertEqual((e.result['end'], e.returned), (3, 3))  # item window, then the field
+        items = [(i, n) for i, n in zip(e.bt.drop_items, e.bt.drop_nums) if i > 0 and n > 0]
+        self.assertTrue(items)
+        for i, n in items:
+            self.assertGreaterEqual(e.economy.counts.get(i, 0), min(n, 99))
+        for s, m in enumerate(e.members):
+            a = e.actors[s]
+            if a.status & 0xc0:
+                continue
+            want = min(m.i32(0x1f0), a.hp + max(1, a.max_hp * 50 // 100))
+            self.assertEqual(m.i32(0x118), want)
+
+    def test_defeat_game_over_or_allowed(self):
+        E = self.E
+        b, f, _rec = self.gd.formation_list()[1500]
+        e = E.Encounter(self.gd, b, f, [E.MemberSpec(1, 1)] * 2, seed=5)
+        e.run()
+        self.assertEqual((e.result['phase'], e.returned), (4, 1))           # Game Over → title
+        self.assertEqual([m.i32(0x120) & 0x80 for m in e.members], [0x80, 0x80])   # KO persists
+        e = E.Encounter(self.gd, b, f, [E.MemberSpec(1, 1)] * 2, seed=5, encounter_flags=2)
+        e.run()
+        self.assertEqual((e.result['phase'], e.returned), (4, 3))           # defeat allowed → field
 
     def test_manual_player_input(self):
         E = self.E

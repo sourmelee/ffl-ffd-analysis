@@ -86,7 +86,11 @@ same day**: the whole-action BSC executor models every op (`ffd/battle/bsc_exec.
 then the sandbox also runs BattleMain's screen tail (shakes draw RNG) and **the end phase**:
 rewards, level-ups, job levels and learned entries through the ARM-verified progression models
 (`Battle.overrides`), result windows tapped automatically; the status line shows "item window"
-/ "battle over" / "GAME OVER".
+/ "battle over" / "GAME OVER". **Since 2026-09-29 (later)** a retail encounter runs through
+BattleScene state 3 (the item window: drops into the session bag) and state 4 (`EndBattle`:
+writeback, victory-only recovery, return mode) to `ModeChange` (`Encounter.returned`: 3 field,
+1 title); gil and items are committed to `Encounter.economy` (ARM-verified shop models);
+SetJobStatus is composed from its ARM-verified parts; job caps default to the new-game 3.
 
 **Done (2026-09-29).** `ffd/battle/bsc_exec.py` models every op, verified by
 `tools/action_oracle.py --kind ai` (random scripts from `tools/ai_gen.py`; ≈ 15 000 cases,

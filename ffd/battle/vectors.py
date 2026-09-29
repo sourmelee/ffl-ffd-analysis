@@ -22,6 +22,7 @@ from . import scheduler as SC
 from . import death as DE
 from . import auto as AU
 from . import screen as SCR
+from . import victory as VI
 from .cint import s32
 
 
@@ -81,6 +82,11 @@ def unruns(rs, size) -> bytearray:
 
 # ------------------------------------------------------------------ state ---
 
+#: out-of-scope calls whose arguments the scene / result / EndBattle vectors compare
+#: (``expect.hook_args``: [name, args…] in call order)
+HOOK_ARGS = ('GameClass::AddItem', 'GameClass::ModeChange', 'SoundCtrlClass::ReserveBGM')
+
+
 def encode_state(bt: A.Battle, actors: dict) -> dict:
     return {
         'rand': list(bt.rng.raw),
@@ -105,7 +111,18 @@ def encode_state(bt: A.Battle, actors: dict) -> dict:
         **({'alt_targets': [_slot(x) for x in bt.alt_targets]} if bt.alt_targets else {}),
         **({'cur_targets': [_slot(x) for x in bt.cur_targets]} if bt.cur_targets else {}),
         **({'extra': _extra(bt, actors)} if _extra(bt, actors) != _EXTRA_DEFAULT else {}),
+        **({'scene': _scene(bt)} if _scene(bt) != _SCENE_DEFAULT else {}),
     }
+
+
+_SCENE_DEFAULT = {**{k: 0 for k in A.SCENE}, 'bottom_table': None}
+
+
+def _scene(bt):
+    """BattleScene / result window / EndBattle state (``A.SCENE`` + the bottom-message table)."""
+    d = {k: getattr(bt, k) & (0xff if size == 1 else 0xFFFFFFFF) for k, (_o, size) in A.SCENE.items()}
+    d['bottom_table'] = None if bt.bottom_table is None else [int(bool(x)) for x in bt.bottom_table]
+    return d
 
 
 _EXTRA_DEFAULT = {'bsc_hooks': {}, 'pending': [-1] * 13, 'drops': [0, [0] * 10, [0] * 10],
@@ -192,6 +209,11 @@ def decode_state(d: dict):
     for k, v in d.get('bcw', {}).items():
         bt.set_bcw(int(k, 16), v)
     bt.party_count = d.get('party_count', 0)
+    for k, v in d.get('scene', {}).items():
+        if k == 'bottom_table':
+            bt.bottom_table = None if v is None else [bool(x) for x in v]
+        else:
+            setattr(bt, k, s32(v) if A.SCENE[k][1] == 4 else v)
     bt.alt_targets = [actors[s] if s is not None else None for s in d.get('alt_targets', [])]
     bt.cur_targets = [actors[s] if s is not None else None for s in d.get('cur_targets', [])]
     ex = d.get('extra')
@@ -237,6 +259,8 @@ def result_state(bt, actors, ret, before):
             'loot': [s32(bt.stolen_gil), s32(bt.stolen_item)],
             'bcx': _changed_dict(_bcx_of_state(before), _bcx(bt)),
             'bcw': _changed_dict(_bcw(decode_state(before)[0]), _bcw(bt)),
+            'scene': _changed_dict(_scene(decode_state(before)[0]), _scene(bt)),
+            'hook_args': [list(h) for h in bt.hooks if h[0] in HOOK_ARGS],
             'extra': _changed_dict(_extra(*decode_state(before)), _extra(bt, actors)),
             'queues': _queues(bt) if _queues(bt) != _queues_of_state(before) else None}
 
@@ -341,6 +365,9 @@ MODEL_CALLS = {
     'shake': ('BattleClass::ShakeExec', lambda b, ac, m: SCR.shake_exec(b, m['base']) or 0),
     'scrfx': ('BattleClass::ScreenEffectExec', lambda b, ac, m: SCR.screen_effect_exec(b, m['base']) or 0),
     'bgexec': ('BattleClass::BtlBgExec', lambda b, ac, m: SCR.btl_bg_exec(b) or 0),
+    'result': ('BattleClass::BattleResult', lambda b, ac, m: VI.battle_result(b) or 0),
+    'endbattle': ('BattleClass::EndBattle', lambda b, ac, m: VI.end_battle(b) or 0),
+    'scene': ('BattleClass::BattleScene', lambda b, ac, m: _scene_call(b, m)),
     'tgtbuf': ('BattleClass::SetAtkTargetBuf', lambda b, ac, m: AU.set_atk_target_buf(
         b, m['mode'], ac[m.get('att', m['a'])], ac.get(m['chosen']) if m['chosen'] is not None else None,
         m['mask']) or 0),
@@ -386,6 +413,12 @@ def _startscript(b, ac, m):
     return pc if ok else -1
 
 
+def _scene_call(b, m):
+    b.touch = m.get('touch', 0)
+    VI.battle_scene(b)
+    return 0
+
+
 def _automode(b, ac, m):
     b.bag = {int(k): v for k, v in m.get('bag', {}).items()}
     AU.set_auto_mode_command(b, _t(ac, m))
@@ -415,7 +448,8 @@ def replay(vec: dict):
         probs.append(f"battleclass {got['bc']} != {exp['bc']}")
     if got['hooks'] != exp['hooks']:
         probs.append(f"hooks {got['hooks']} != {exp['hooks']}")
-    for k in ('cur_targets', 'targets', 'hit_by', 'loot', 'bcx', 'bcw', 'queues', 'extra'):  # newer vectors only
+    for k in ('cur_targets', 'targets', 'hit_by', 'loot', 'bcx', 'bcw', 'queues', 'extra', 'scene',
+              'hook_args'):  # newer vectors only
         if k in exp and got[k] != exp[k]:
             probs.append(f'{k} {got[k]} != {exp[k]}')
     for s, v in exp['actors'].items():
