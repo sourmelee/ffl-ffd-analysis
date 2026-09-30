@@ -334,6 +334,7 @@ class TestFieldPartyOps(unittest.TestCase):
 
 
 PARTY_VECTORS = os.path.join(HERE, 'fixtures', 'field_party_vectors.json')
+SIDE_VECTORS = os.path.join(HERE, 'fixtures', 'field_side_vectors.json')
 
 
 class TestFieldPartyTable(unittest.TestCase):
@@ -370,6 +371,30 @@ class TestFieldPartyTable(unittest.TestCase):
         with open(PARTY_VECTORS) as fh:
             data = json.load(fh)
         self.assertEqual({bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}, {0x14, 0x17, 0x18})
+        bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
+        self.assertEqual(bad, [])
+
+
+class TestFieldSideSwitch(unittest.TestCase):
+    """Event op 0x71: party side / item bag switch (ffd/field/party_ops.py; events.md)."""
+
+    def test_side_and_bag(self):
+        from ffd.field import party_ops as PO
+        ss = PO.SideState(0, [[0, 6, -1, 7] + [-1] * 4, [-1, 4] + [-1] * 6, [-1] * 8], 0)
+        PO.run_side_op(bytes([0x71, 3, 1, 1]), ss)
+        self.assertEqual((ss.side, ss.bag), (1, 1))
+        self.assertEqual(ss.hooks, [('FieldClass::SetControlMember', 1)])   # side 1's first member
+        self.assertEqual(ss.bag_ptrs, [PO.BAG_IDS + PO.BAG_STRIDE, PO.BAG_COUNTS + PO.BAG_STRIDE])
+        PO.run_side_op(bytes([0x71, 1, 2, 0]), ss)                          # empty side: slot 0
+        self.assertEqual((ss.side, ss.bag, ss.hooks[-1][1]), (2, 1, 0))
+        PO.run_side_op(bytes([0x71, 0xfc, 0, 0]), ss)                       # other flag bits: nothing
+        self.assertEqual((ss.side, ss.bag), (2, 1))
+
+    def test_vectors(self):
+        import field_oracle as FO
+        with open(SIDE_VECTORS) as fh:
+            data = json.load(fh)
+        self.assertEqual({bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}, {0x71})
         bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
         self.assertEqual(bad, [])
 

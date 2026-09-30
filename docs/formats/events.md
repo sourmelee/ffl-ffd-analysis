@@ -221,6 +221,36 @@ always repairs) — a lineup change revives a downed party.
 Retail: 0x18 × 691 (365 with automatic slots, the rest into slots 0–4 or a slot from var 0),
 0x17 and 0x14 in the story's party switches.
 
+### Op 0x71: party side / item bag (ARM 2026-09-30, HIGH)
+
+`PO.run_side_op` / `SideState`. Verified by ARM `tools/field_oracle.py` family `side`: `MoveScript`, `SetUsePartyNumber`, `SetUseItemBagNo`, `InitControlMember` and `GetControlMemberPos` run natively. That was 200 random cases plus the 8 distinct retail ops × 20 states, with 0 mismatches and 6 mutants caught. Vectors: 150 in `tests/fixtures/field_side_vectors.json`.
+
+**Bytes:** `[0x71, flags, side, bag]`, all unsigned and unchecked. Flag bits 2–7 are ignored.
+
+- **Flags bit 0 (side):**
+  1. The party side GC+0x21424 = *side*.
+  2. `InitControlMember` runs: `SetControlMember(GetControlMemberPos())` of the **new** side. That is its first occupied slot, 0 when empty, and it sets the player sprite.
+- **Flags bit 1 (bag):**
+  1. `SetUseItemBagNo(bag)` sets the item bag in use, GC+0x21730.
+  2. It also sets its two table pointers, GC+0x25338 / +0x25340 = GC+0x21734 / +0x23534 + bag·0xa00.
+
+  The bag carries its own gil and its magic / ability learned tables (`saves.md`), so switching the bag switches all of them.
+
+**Retail:** 32 sites. The operands are always sides 0..2 and bags 0..2:
+
+| bytes | uses |
+|---|---|
+| `71030000` | ×11 |
+| `71030101` | ×9 |
+| `71010000` | ×3 |
+| `71020002` | ×3 |
+| `71010100` | ×2 |
+| `71020000` | ×2 |
+| `71010200` | ×1 |
+| `71020001` | ×1 |
+
+A side outside 0..2 would read its table out of the gil words and learned tables that follow. The model refuses it.
+
 ## Hypotheses / open
 
 - Choice option *value* = message id of the choice line (works in practice; the real text source unconfirmed).

@@ -272,3 +272,51 @@ def run_party_op(m: FieldMem, op: bytes, ps: PartyState) -> None:
         party_member_away(ps)
         return
     raise NotImplementedError(f'party op 0x{code:02x}')
+
+
+# ----------------------------------------------------------- side / bag switch ----
+BAG_NO, BAG_IDS, BAG_COUNTS, BAG_STRIDE = 0x21730, 0x21734, 0x23534, 0xa00
+BAG_PTRS = (0x25338, 0x25340)                           # GameClass: the bag in use's two tables
+SIDES = 3
+
+
+class SideState:
+    """The three party tables, the party side GameClass+0x21424 and the item bag in use
+    GameClass+0x21730 (with its two table pointers, kept GameClass-relative)."""
+
+    def __init__(self, side, tables, bag, bag_ptrs=None):
+        self.side = _s32(side)
+        self.tables = [[_s32(v) for v in t] for t in tables]
+        self.bag = _s32(bag)
+        self.bag_ptrs = list(bag_ptrs) if bag_ptrs is not None else \
+            [BAG_IDS + self.bag * BAG_STRIDE, BAG_COUNTS + self.bag * BAG_STRIDE]
+        self.hooks = []
+
+    def control_pos(self):
+        """GameClass::GetControlMemberPos of the current side (0 when empty)."""
+        if not 0 <= self.side < SIDES:
+            raise NotImplementedError('party side outside 0..2: its table overlaps other GameClass data')
+        t = self.tables[self.side]
+        return next((s for s in range(PARTY_SLOTS) if t[s] != -1), 0)
+
+
+def set_use_item_bag_no(ss: SideState, bag: int) -> None:
+    """GameClass::SetUseItemBagNo: the bag number and both table pointers (no range check)."""
+    ss.bag = bag
+    ss.bag_ptrs = [BAG_IDS + bag * BAG_STRIDE, BAG_COUNTS + bag * BAG_STRIDE]
+
+
+def run_side_op(op: bytes, ss: SideState) -> None:
+    """Event op 0x71 ``[0x71, flags, side, bag]`` (``MoveScript`` fx:~126978): flags bit 0 →
+    ``GameClass::SetUsePartyNumber(side)`` then ``InitControlMember`` (= ``SetControlMember(
+    GetControlMemberPos())`` of the new side: the player sprite); bit 1 →
+    ``SetUseItemBagNo(bag)``.  Both operands are unsigned bytes, unchecked; the other flag
+    bits are ignored."""
+    if op[0] != 0x71:
+        raise NotImplementedError(f'side op 0x{op[0]:02x}')
+    fl = op[1]
+    if fl & 1:
+        ss.side = op[2]
+        ss.hooks.append(('FieldClass::SetControlMember', ss.control_pos()))
+    if fl >> 1 & 1:
+        set_use_item_bag_no(ss, op[3])

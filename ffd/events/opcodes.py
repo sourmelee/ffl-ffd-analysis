@@ -105,7 +105,7 @@ EVENT_SCRIPT_OPCODES = {
     0x6e: {"name": "SetTimer",            "fmt": "BW",     "desc": "Set timer/counter field"},
     0x6f: {"name": "MergePartyData",      "fmt": "B*",     "desc": "Merge/combine party data [Android]"},
     0x70: {"name": "SetAppFlags",         "fmt": "BB",     "desc": "Set/clear app-level flags"},
-    0x71: {"name": "SetPartyConfig",      "fmt": "BBB",    "desc": "Party side / item bag: [flags, side, bag]; flags bit0 → SetUsePartyNumber(side) + InitControlMember, bit1 → SetUseItemBagNo(bag) (MoveScript fx:~126978; decompile)"},
+    0x71: {"name": "SetPartyConfig",      "fmt": "BBB",    "desc": "Party side / item bag: [flags, side, bag]; flags bit0 → SetUsePartyNumber(side) + InitControlMember, bit1 → SetUseItemBagNo(bag) (MoveScript fx:~126978; ARM, events.md)"},
     0x72: {"name": "SetMapZoom",          "fmt": "BBBB",   "desc": "Set map zoom level"},
     0x73: {"name": "AddJP",               "fmt": "BBBB",   "desc": "Add Job Points to member(s)"},
     0x74: {"name": "SetEncountEffect",    "fmt": "B",      "desc": "Set encounter transition effect"},

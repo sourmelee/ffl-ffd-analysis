@@ -251,6 +251,13 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   distinct retail ops, 0 mismatches; three mutants caught); 200 vectors in
   `tests/fixtures/field_party_vectors.json`, `TestFieldPartyTable`.
 
+- **Event op 0x71, party side / item bag** (`ffd/field/party_ops.py` `SideState` /
+  `run_side_op`; `events.md` "Op 0x71"): flags bit 0 → `SetUsePartyNumber` +
+  `InitControlMember` (the new side's control slot), bit 1 → `SetUseItemBagNo` (bag number
+  and table pointers). `tools/field_oracle.py` family `side` (200 cases + the 8 distinct
+  retail ops × 20, 0 mismatches, 6 mutants caught); 150 vectors in
+  `tests/fixtures/field_side_vectors.json`, `TestFieldSideSwitch`.
+
 - **The original save record** (`ffd/formats/android_save.py`; `docs/formats/saves.md`,
   rewritten, HIGH): the whole 0x3b5c-byte `save.bin` slot record (header fields, three bags,
   party tables, 24 member records, the event VM's saved banks, config, save time, checksum),

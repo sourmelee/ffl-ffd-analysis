@@ -24,7 +24,9 @@ Families (each run natively in the user's own ``libjniproxy.so`` under Unicorn, 
 * ``party`` — ``MoveScript`` running the party-table ops 0x14 (entry list), 0x17 (whole lineup),
   0x18 (add / remove one member) with the GameClass party table, member records and every
   FieldClass / GameClass party routine native (only ``SetControlMember`` — the player sprite —
-  stubbed).
+  stubbed);
+* ``side`` — ``MoveScript`` running op 0x71 (party side / item bag) with ``SetUsePartyNumber`` /
+  ``SetUseItemBagNo`` / ``InitControlMember`` / ``GetControlMemberPos`` native.
 
 (the VM families are diffed against ``ffd/field/vm_vars.py``.)
 
@@ -60,8 +62,8 @@ from ffd.field import party_ops as PO  # noqa: E402
 
 SCHEMA = 'fforacle.field.hazards/1'
 VM_SCHEMA = 'fforacle.field.vm/1'
-FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party')
-VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party')
+FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side')
+VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side')
 NATIVE = ('_ZN10FieldClass15IsDamagedPoisonEv', '_ZN10FieldClass13DamagedPoisonEv',
           '_ZN10FieldClass14IsDamagedFloorEv', '_ZN10FieldClass12DamagedFloorEv',
           '_ZN10FieldClass11SetMemberHpEP13MEMBER_STATUSib', '_Z8MATH_MAXii', '_Z8MATH_MINii',
@@ -814,10 +816,65 @@ def pt_model(st):
             'hooks': [list(h) for h in ps.hooks], 'prints': ps.prints, 'null': 0}
 
 
+# --------------------------------------------------------------- side family ----
+SD_NATIVE = PT_NATIVE + ('_ZN9GameClass17SetUsePartyNumberEi', '_ZN9GameClass15SetUseItemBagNoEi',
+                         '_ZN10FieldClass17InitControlMemberEv')
+
+
+def sd_gen(r):
+    st = {'family': 'side', 'side': r.randint(0, 2), 'bag': r.randint(0, 2)}
+    ids = list(range(24))
+    r.shuffle(ids)
+    st['tables'] = [[_pick(r, -1, -1, ids.pop() if ids else -1) for _ in range(8)] for _ in range(3)]
+    if r.random() < 0.2:
+        st['tables'][r.randint(0, 2)] = [-1] * 8
+    fl = _pick(r, 1, 2, 3, 3, r.getrandbits(8))
+    side = _pick(r, 0, 1, 2, r.randint(0, 2))
+    if not fl & 1:
+        side = _pick(r, side, r.randint(0, 255))                  # ignored without bit 0
+    bag = _pick(r, 0, 1, 2, r.randint(0, 5))
+    st['op'] = bytes([0x71, fl, side, bag]).hex()
+    return st
+
+
+def sd_arm(o, st):
+    o.setup()
+    F, A = o.F, o.A
+    o.w32(A + PO.PARTY_SIDE, st['side'])
+    for sd, tab in enumerate(st['tables']):
+        for k, v in enumerate(tab):
+            o.w32(A + PO.PARTY_TABLE + 0x20 * sd + 4 * k, v)
+    o.w32(A + PO.BAG_NO, st['bag'])
+    o.w64(A + PO.BAG_PTRS[0], A + PO.BAG_IDS + st['bag'] * PO.BAG_STRIDE)
+    o.w64(A + PO.BAG_PTRS[1], A + PO.BAG_COUNTS + st['bag'] * PO.BAG_STRIDE)
+    pa = o.alloc(16); o.write(pa, bytes.fromhex(st['op']))
+    fr = o.alloc(0x40)
+    o.native = NATIVE + SD_NATIVE
+    try:
+        o.call('_ZN10FieldClass10MoveScriptEPcPi', F, pa, fr)
+    finally:
+        o.native = NATIVE
+    s32 = o.s32
+    return {'side': o.r32(A + PO.PARTY_SIDE, True), 'bag': o.r32(A + PO.BAG_NO, True),
+            'bag_ptrs': [o.r64(A + p) - A for p in PO.BAG_PTRS],
+            'tables': [[o.r32(A + PO.PARTY_TABLE + 0x20 * sd + 4 * k, True) for k in range(8)] for sd in range(3)],
+            'hooks': [['FieldClass::SetControlMember', s32(a[1])] for n, a in o.calls
+                      if n == '_ZN10FieldClass16SetControlMemberEi'],
+            'prints': sum(1 for n, _ in o.calls if '_sprintf' in n), 'null': len(o.null_hits)}
+
+
+def sd_model(st):
+    ss = PO.SideState(st['side'], st['tables'], st['bag'])
+    PO.run_side_op(bytes.fromhex(st['op']), ss)
+    return {'side': ss.side, 'bag': ss.bag, 'bag_ptrs': ss.bag_ptrs, 'tables': ss.tables,
+            'hooks': [list(h) for h in ss.hooks], 'prints': 0, 'null': 0}
+
+
 def replay(vec):
     st = vec['state']
     try:
-        got = (pt_model(st) if st['family'] == 'party' else
+        got = (sd_model(st) if st['family'] == 'side' else
+               pt_model(st) if st['family'] == 'party' else
                op_model(st) if st['family'] == 'op' else
                sub_model(st) if st['family'] == 'subref' else
                vm_model(st) if st['family'] in VM_FAMILIES else model(st))
@@ -850,7 +907,10 @@ def main(argv=None):
     stats, shown, vecs = {}, 0, []
     for i in range(args.n):
         fam = fams[i % len(fams)]
-        if fam == 'party':
+        if fam == 'side':
+            st = sd_gen(r)
+            vec = {'case': 'field', 'family': fam, 'state': st, 'expect': sd_arm(o, st)}
+        elif fam == 'party':
             st = pt_gen(r)
             vec = {'case': 'field', 'family': fam, 'state': st, 'expect': pt_arm(o, st)}
         elif fam == 'op':
