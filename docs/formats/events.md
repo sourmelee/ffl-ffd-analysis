@@ -140,8 +140,23 @@ index is bounds-checked. Invalid banks read 0 with a debug print and are not wri
 3 variable (bank k, index i), 8 battle (`battle_resolution.md` §8.20), 9 / 10 immediate i,
 0xf random `Rand((i − k)·10) / 10 + k` (`Rand(0)` = 0 without a draw), 0x10 packed
 `k | p2 << 20 | i << 8`, 0x12 encounter area word `areas[p2·6 + k]` (FC+0xac8), 4 / 5 / 6 / 7 /
-0xb / 0xe / 0x11 the chara / party / event / item / etc / map-position / map subsystems (not
-modelled yet), 0 reads a table of the `.so` (never used in retail), others 0 with two prints.
+0xb / 0xe / 0x11 the chara / party / event / item / etc / map-position / map subsystems (party,
+item, etc and map position below; chara, event and map not modelled yet), 0 reads a table of the `.so` (never used in retail), others 0 with two prints.
+
+**Subsystem references** (ARM 2026-09-30, `ffd/field/references.py`, family `subref`: 200
+vectors `tests/fixtures/field_subref_vectors.json`). Arguments (p2, type, index). A **position**
+is packed `x | y << 8 | layer << 20`.
+
+| target | type → value |
+|---|---|
+| 5 party | 0: p2 (index 0 only) · **1: the player** — index 0 packed position, 1 x (chara +0xc), 2 y (+0x10), 3 layer (+8), 4 chara +0x60, 5 the current map (FC+0xdc10) · 2: `GetPartyMemberID(index)` for 0..4, index 5 = the controlled member's (`GetControlMemberPos`), 6 `GetMemberNum` · 3 `GetMoney` · 4: GameClass+0x25348 word (index < 4) · 5 `IsLearnJob(index)` · 6 `IsLearnMagicGlobal(index)` · 7 `GetMemory(index)` |
+| 7 item (p2 = item id; `GetItemData(p2)` is always called) | 0: index 0 → the id itself, 1 → 0 · 1: record byte 0x10 · 2: index 0 byte 0x18, 1 word 0x14, 2 byte 0x31 · **3: the count held** — GameClass+0x25338 array word, 0 when the +0x25340 array word is −1 · 4: byte 0x28 + index (< 4) · 5: s16 at 0x38 + 2·index (0..8) · 6: word 0x5c |
+| 0xb etc | 0: the field frame counter FC+4 (index 0; 1 = /900, 2 = /15 % 60) and the **play time** GameClass+0x1a130 (s64, **15 per second**: index 3 hours = /54 000, 4 minutes, 5 seconds); other indices 0 · 1: 0 · 2: the story bank · 3: a table of the `.so` (not modelled) · 4: index 0..2 key states through the `.so`'s key tables (not modelled), 3 `GetSaveSceneResultCode`, 4 `GetSceneEffectActive`, 5 the menu widget's selection (FC+0xfbd8: +0x40 == 1 and +0x44 bit16 → +0x44 & 0xffff, else −1) |
+| 0xe map position (index = packed position) | 0 chip id, 1 the appearing event's id (−1 = none), 2 / 4 / 5 / 6 chip-attribute words +4 / +0x1c / +0x20 / +0x24, 3 floor attribute |
+
+Invalid types / indices return 0 with a debug print (item type 0 index 1 and etc type 0
+indices > 5 return 0 silently). Retail reads: party type 1 ≈ 1 200 (mostly the player's x / y /
+position), type 2 ≈ 320, item type 0 717 and type 3 91, etc type 4 ≈ 80, map position type 0 56.
 
 **`SetReferenceVariable`** (op 0x03): var[bank][idx] = var OP ref with OP 0 set, 1 +, 2 −, 3 ×,
 4 /, 5 %, 6 &, 7 |, 8 ^ on signed 32-bit words (C truncation); **/ or % by 0 and an invalid OP

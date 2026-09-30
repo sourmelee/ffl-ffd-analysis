@@ -62,7 +62,7 @@ so slot *k* at 0x0e + *k* is event 0x100 + *k*.
 | 0x25 | flag base (bank 0) | 20 | `CallItemEvent` | flag 20 + item parameter is set | READ |
 | 0x27 | var (bank 0) | 2 | `ModeInit` | ← the field init sub-mode (FC+0xc18, low 16 bits) | READ |
 | 0x28 | var (bank 0) | 8 | `InitMenuPause`, `UpdateMode` | ← the menu-pause sub-mode | READ |
-| 0x29–0x2b | var (bank 0) | 10, 11, 12 | `GetReferenceBattle` type 1 | party references written by event 257 | **ARM** |
+| 0x29–0x2b | var (bank 0) | 10, 11, 12 | `GetReferenceBattle` type 1 | **the player's x, y, layer at battle start** (event 257 ← party references (1, 1..3)); index 0 packs them as a position | **ARM** |
 | 0x2c | var (bank 0) | 13 | `GetReferenceBattle` (0, 0, 2) / type 2 | "a lost battle returns to the field" (event 257 ← bank-2 var 7) | **ARM** |
 | 0x2d | var (bank 0) | 14 | `GetReferenceBattle` (0, 0, 1) | the formation id of the battle | **ARM** |
 | 0x2e | var (bank 0) | 60 | `GetReferenceBattle` (0, 0, 0) | an event reference (257, 0, 5) | **ARM** |

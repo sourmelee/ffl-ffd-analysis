@@ -263,5 +263,35 @@ class TestFieldVM(unittest.TestCase):
         self.assertEqual(bad, [])
 
 
+SUBREF_VECTORS = os.path.join(HERE, 'fixtures', 'field_subref_vectors.json')
+
+
+class TestFieldSubrefs(unittest.TestCase):
+    """GetReferenceParty / Item / Etc / MapPosition (ffd/field/references.py; events.md)."""
+
+    def test_player_position_packing(self):
+        from ffd.field import references as RF
+        w = RF.World(player={0xc: 17, 0x10: 42, 8: 2}, map_id=101)
+        v = RF.get_reference_party(w, 0, 1, 0)
+        self.assertEqual(v, 17 | 42 << 8 | 2 << 20)
+        self.assertEqual(RF.unpack_position(v), (2, 17, 42))
+        self.assertEqual([RF.get_reference_party(w, 0, 1, i) for i in (1, 2, 3, 5)], [17, 42, 2, 101])
+
+    def test_play_time_at_15_per_second(self):
+        from ffd.field import references as RF
+        t = ((3 * 60 + 25) * 60 + 7) * 15            # 3 h 25 min 7 s
+        w = RF.World(play_time=t)
+        self.assertEqual([RF.get_reference_etc(w, 0, 0, i) for i in (3, 4, 5)], [3, 25, 7])
+
+    def test_vectors(self):
+        import field_oracle as FO
+        with open(SUBREF_VECTORS) as fh:
+            data = json.load(fh)
+        self.assertEqual(data['schema'], 'fforacle.field.vm/1')
+        self.assertEqual({v['state']['call'][0] for v in data['vectors']}, {5, 7, 0xb, 0xe})
+        bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
+        self.assertEqual(bad, [])
+
+
 if __name__ == '__main__':
     unittest.main()

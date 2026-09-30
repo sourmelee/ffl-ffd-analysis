@@ -14,7 +14,10 @@ Families (each run natively in the user's own ``libjniproxy.so`` under Unicorn, 
   0x10, 0x12, the subsystem targets stubbed, invalid targets);
 * ``calc`` — ``SetReferenceVariable`` (every op incl. / and % by 0, every bank, immediate / flag
   / variable / random right-hand sides);
-* ``if``   — ``ScriptIf`` (op 0x3d with random indirection masks, operators 0..9).
+* ``if``   — ``ScriptIf`` (op 0x3d with random indirection masks, operators 0..9);
+* ``subref`` — ``GetReferenceParty`` / ``Item`` / ``Etc`` / ``MapPosition`` with the GameClass
+  party / money / learning / Memory / item-data calls, the save / scene-effect state and the
+  map's chip / floor lookups stubbed from a synthetic world (``ffd/field/references.py``).
 
 (the VM families are diffed against ``ffd/field/vm_vars.py``.)
 
@@ -45,11 +48,12 @@ from arm_harness import ArmHarness, DEFAULT_SO  # noqa: E402
 from ffd.field import hazards as HZ  # noqa: E402
 from ffd.field import vm_vars as VM  # noqa: E402
 from ffd.field import handover as HO  # noqa: E402
+from ffd.field import references as RF  # noqa: E402
 
 SCHEMA = 'fforacle.field.hazards/1'
 VM_SCHEMA = 'fforacle.field.vm/1'
-FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if')
-VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if')
+FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref')
+VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref')
 NATIVE = ('_ZN10FieldClass15IsDamagedPoisonEv', '_ZN10FieldClass13DamagedPoisonEv',
           '_ZN10FieldClass14IsDamagedFloorEv', '_ZN10FieldClass12DamagedFloorEv',
           '_ZN10FieldClass11SetMemberHpEP13MEMBER_STATUSib', '_Z8MATH_MAXii', '_Z8MATH_MINii',
@@ -438,10 +442,180 @@ def vm_model(st):
             'prints': m.prints, 'hooks': [list(h) for h in m.hooks], 'rand_used': used[0], 'null': 0}
 
 
+# ------------------------------------------------------------- subref family ----
+SUB_SYM = {5: '_ZN10FieldClass17GetReferencePartyEiii', 7: '_ZN10FieldClass16GetReferenceItemEiii',
+           0xb: '_ZN10FieldClass15GetReferenceEtcEiii', 0xe: '_ZN10FieldClass23GetReferenceMapPositionEiii'}
+SUB_HOOKS = {'_ZN9GameClass16GetPartyMemberIDEi': ('GameClass::GetPartyMemberID', 1),
+             '_ZN9GameClass19GetControlMemberPosEv': ('GameClass::GetControlMemberPos', 0),
+             '_ZN9GameClass12GetMemberNumEv': ('GameClass::GetMemberNum', 0),
+             '_ZN9GameClass8GetMoneyEv': ('GameClass::GetMoney', 0),
+             '_ZN9GameClass10IsLearnJobEi': ('GameClass::IsLearnJob', 1),
+             '_ZN9GameClass18IsLearnMagicGlobalEi': ('GameClass::IsLearnMagicGlobal', 1),
+             '_ZN9GameClass9GetMemoryEi': ('GameClass::GetMemory', 1),
+             '_ZN9GameClass11GetItemDataEi': ('GameClass::GetItemData', 1),
+             '_ZN9GameClass22GetSaveSceneResultCodeEv': ('GameClass::GetSaveSceneResultCode', 0),
+             '_ZN10FieldClass20GetSceneEffectActiveEv': ('FieldClass::GetSceneEffectActive', 0),
+             '_ZN10FieldClass19GetChipIDOfPositionEiii': ('FieldClass::GetChipIDOfPosition', 3),
+             '_ZN10FieldClass28GetAppearEventDataOfPositionEiii': ('FieldClass::GetAppearEventDataOfPosition', 3),
+             '_ZN10FieldClass10GetEventIDEPc': ('FieldClass::GetEventID', 0),
+             '_ZN10FieldClass30GetChipAttributeInfoOfPositionEiii': ('FieldClass::GetChipAttributeInfoOfPosition', 3),
+             '_ZN10FieldClass27GetFloorAttributeOfPositionEiii': ('FieldClass::GetFloorAttributeOfPosition', 3)}
+N_ITEMS = 24
+
+
+def sub_gen(r):
+    st = {'family': 'subref'}
+    st['player'] = {'8': r.randint(0, 3), '12': r.randint(0, 255), '16': r.randint(0, 255),
+                    '96': _pick(r, 0, 1, r.getrandbits(32))}
+    st['map_id'] = r.randint(0, 3000)
+    st['party_ids'] = [_pick(r, -1, r.randint(0, 20)) for _ in range(8)]
+    st['control_pos'] = _pick(r, 0, 1, 4, r.randint(-2, 9))
+    st['member_num'] = r.randint(0, 8)
+    st['money'] = _pick(r, 0, r.randint(0, 9999999), r.getrandbits(32))
+    st['learned_jobs'] = sorted(r.sample(range(30), r.randint(0, 6)))
+    st['learned_magic'] = sorted(r.sample(range(300), r.randint(0, 20)))
+    st['memory'] = {str(k): r.getrandbits(16) for k in r.sample(range(40), 5)}
+    st['gc_25348'] = [r.getrandbits(32) for _ in range(4)]
+    st['items'] = {str(k): bytes(r.getrandbits(8) for _ in range(0x60)).hex() for k in range(N_ITEMS)}
+    st['bag_slot'] = [_pick(r, -1, -1, r.randint(0, 50)) for _ in range(N_ITEMS)]
+    st['bag_count'] = [r.randint(0, 99) for _ in range(N_ITEMS)]
+    st['field_frames'] = _pick(r, 0, r.randint(0, 10 ** 6), r.getrandbits(32))
+    st['play_time'] = _pick(r, 0, r.randint(0, 10 ** 9), r.getrandbits(40), r.getrandbits(63))
+    st['story_bank'] = r.randint(0, 15)
+    st['save_code'] = r.randint(-2, 5)
+    st['scene_effect'] = r.randint(0, 2)
+    st['menu'] = [_pick(r, 1, 1, 0, 2), _pick(r, 0x10005, 0x1ffff, 0x5, r.getrandbits(32))]
+    chips = {}
+    for _ in range(4):
+        pos = (r.randint(0, 3), r.randint(0, 255), r.randint(0, 255))
+        chips[pos] = {'id': r.getrandbits(16), 'event': _pick(r, None, r.randint(0, 300)),
+                      'floor': r.getrandbits(8), 'attr': [r.getrandbits(32) for _ in range(4)]}
+    st['chip'] = [[list(k), v] for k, v in chips.items()]
+    t = _pick(r, 5, 5, 7, 7, 0xb, 0xe)
+    if t == 5:
+        k = _pick(r, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, -1)
+        i = _pick(r, 0, 1, 2, 3, 4, 5, 6, 7, -1, r.randint(0, 40))
+        p2 = r.randint(-2, 300)
+    elif t == 7:
+        k = _pick(r, 0, 0, 1, 2, 3, 3, 4, 5, 6, 7, -1)
+        i = _pick(r, 0, 1, 2, 3, 4, 8, 9, -1)
+        p2 = r.randrange(N_ITEMS)
+    elif t == 0xb:
+        k = _pick(r, 0, 0, 1, 2, 3, 4, 4, 5, -1)
+        i = _pick(r, 0, 1, 2, 3, 4, 5, 6, 10, -1)
+        if (k == 3 and 0 <= i < 10) or (k == 4 and i in (0, 1, 2)):
+            i = 11 if k == 3 else 3
+        p2 = r.randint(0, 5)
+    else:
+        k = _pick(r, 0, 1, 2, 3, 4, 5, 6, 7, -1)
+        l, x, y = r.choice(list(chips)) if r.random() < 0.8 else (r.randint(0, 15), r.randint(0, 255), r.randint(0, 255))
+        i = x | y << 8 | l << 20 | (r.getrandbits(8) << 24 if r.random() < 0.3 else 0)
+        p2 = 0
+    st['call'] = [t, p2, k, i]
+    # only the queried item record is ever read (GetItemData(p2)); keep the vectors small
+    st['items'] = {str(p2): st['items'][str(p2)]} if t == 7 else {}
+    return st
+
+
+def _world(st):
+    w = RF.World()
+    w.player = {int(k): v for k, v in st['player'].items()}
+    w.map_id, w.party_ids, w.control_pos = st['map_id'], st['party_ids'], st['control_pos']
+    w.member_num, w.money = st['member_num'], st['money']
+    w.learned_jobs, w.learned_magic = set(st['learned_jobs']), set(st['learned_magic'])
+    w.memory = {int(k): v for k, v in st['memory'].items()}
+    w.gc_25348 = st['gc_25348']
+    w.items = {int(k): bytes.fromhex(v) for k, v in st['items'].items()}
+    w.bag_slot = dict(enumerate(st['bag_slot']))
+    w.bag_count = dict(enumerate(st['bag_count']))
+    w.field_frames, w.play_time, w.story_bank = st['field_frames'], st['play_time'], st['story_bank']
+    w.save_code, w.scene_effect, w.menu = st['save_code'], st['scene_effect'], tuple(st['menu'])
+    w.chip = {tuple(k): v for k, v in st['chip']}
+    return w
+
+
+def sub_arm(o, st):
+    o.setup()
+    F, A = o.F, o.A
+    pl = o.alloc(0x100)
+    for k, v in st['player'].items():
+        o.w32(pl + int(k), v)
+    o.w64(F + 0x9a68, pl)
+    o.w32(F + 0xdc10, st['map_id'])
+    o.w32(F + 4, st['field_frames'])
+    mn = o.alloc(0x80)
+    o.w32(mn + 0x40, st['menu'][0]); o.w32(mn + 0x44, st['menu'][1])
+    o.w64(F + 0xfbd8, mn)
+    for j, v in enumerate(st['gc_25348']):
+        o.w32(A + 0x25348 + 4 * j, v)
+    slot = o.alloc(4 * N_ITEMS); cnt = o.alloc(4 * N_ITEMS)
+    for j in range(N_ITEMS):
+        o.w32(slot + 4 * j, st['bag_slot'][j]); o.w32(cnt + 4 * j, st['bag_count'][j])
+    o.w64(A + 0x25340, slot); o.w64(A + 0x25338, cnt)
+    o.w64(A + 0x1a130, st['play_time'])
+    o.w32(A + 0x19fe0, st['story_bank'])
+    items = {}
+    for k, v in st['items'].items():
+        a = o.alloc(0x60); o.write(a, bytes.fromhex(v)); items[int(k)] = a
+    zero = o.alloc(0x60)
+    chips = {tuple(k): v for k, v in st['chip']}
+    evp = {}
+    for pos, c in chips.items():
+        if c['event'] is not None:
+            evp[pos] = o.alloc(16)
+    evid = {a: chips[p]['event'] for p, a in evp.items()}
+    attrs = {}
+    for pos, c in chips.items():
+        a = o.alloc(0x30)
+        for off, v in zip((4, 0x1c, 0x20, 0x24), c['attr']):
+            o.w32(a + off, v)
+        attrs[pos] = a
+    zattr = o.alloc(0x30)
+    s32 = o.s32
+    pos3 = lambda a: (s32(a[1]), s32(a[2]), s32(a[3]))  # noqa: E731
+    R = o.retval
+    R['_ZN9GameClass16GetPartyMemberIDEi'] = lambda a: st['party_ids'][s32(a[1])] if 0 <= s32(a[1]) < 8 else 0
+    R['_ZN9GameClass19GetControlMemberPosEv'] = st['control_pos']
+    R['_ZN9GameClass12GetMemberNumEv'] = st['member_num']
+    R['_ZN9GameClass8GetMoneyEv'] = st['money']
+    R['_ZN9GameClass10IsLearnJobEi'] = lambda a: int(s32(a[1]) in st['learned_jobs'])
+    R['_ZN9GameClass18IsLearnMagicGlobalEi'] = lambda a: int(s32(a[1]) in st['learned_magic'])
+    R['_ZN9GameClass9GetMemoryEi'] = lambda a: st['memory'].get(str(s32(a[1])), 0)
+    R['_ZN9GameClass11GetItemDataEi'] = lambda a: items.get(s32(a[1]), zero)
+    R['_ZN9GameClass22GetSaveSceneResultCodeEv'] = st['save_code']
+    R['_ZN10FieldClass20GetSceneEffectActiveEv'] = st['scene_effect']
+    R['_ZN10FieldClass19GetChipIDOfPositionEiii'] = lambda a: chips.get(pos3(a), {}).get('id', 0)
+    R['_ZN10FieldClass28GetAppearEventDataOfPositionEiii'] = lambda a: evp.get(pos3(a), 0)
+    R['_ZN10FieldClass10GetEventIDEPc'] = lambda a: evid.get(a[1], 0)
+    R['_ZN10FieldClass30GetChipAttributeInfoOfPositionEiii'] = lambda a: attrs.get(pos3(a), zattr)
+    R['_ZN10FieldClass27GetFloorAttributeOfPositionEiii'] = lambda a: chips.get(pos3(a), {}).get('floor', 0)
+    t, p2, k, i = st['call']
+    o.native = NATIVE + tuple(SUB_SYM.values())      # native only in this family
+    try:
+        ret = o.call(SUB_SYM[t], F, p2, k, i) & 0xFFFFFFFF
+    finally:
+        o.native = NATIVE
+    hooks = []
+    for n, a in o.calls:
+        if n in SUB_HOOKS:
+            name, na = SUB_HOOKS[n]
+            hooks.append([name] + [s32(x) for x in a[1:1 + na]])
+    return {'ret': ret, 'prints': sum(1 for n, _ in o.calls if '_sprintf' in n), 'hooks': hooks,
+            'null': len(o.null_hits)}
+
+
+def sub_model(st):
+    w = _world(st)
+    t, p2, k, i = st['call']
+    ret = RF.SUBREF[t](w, p2, k, i)
+    return {'ret': ret, 'prints': w.prints, 'hooks': [list(h) for h in w.hooks], 'null': 0}
+
+
 def replay(vec):
     st = vec['state']
     try:
-        got = vm_model(st) if st['family'] in VM_FAMILIES else model(st)
+        got = (sub_model(st) if st['family'] == 'subref' else
+               vm_model(st) if st['family'] in VM_FAMILIES else model(st))
     except NotImplementedError as e:
         return False, [f'model refused: {e}']
     exp = vec['expect']
@@ -471,7 +645,10 @@ def main(argv=None):
     stats, shown, vecs = {}, 0, []
     for i in range(args.n):
         fam = fams[i % len(fams)]
-        if fam in VM_FAMILIES:
+        if fam == 'subref':
+            st = sub_gen(r)
+            vec = {'case': 'field', 'family': fam, 'state': st, 'expect': sub_arm(o, st)}
+        elif fam in VM_FAMILIES:
             st = vm_gen(r, fam)
             vec = {'case': 'field', 'family': fam, 'state': st, 'expect': vm_arm(o, st)}
         else:

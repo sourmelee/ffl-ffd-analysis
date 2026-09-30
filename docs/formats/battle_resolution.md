@@ -1643,7 +1643,7 @@ clear), else 0; anything else 0 with a debug print. The engine never writes thos
 (only scripts do). **Retail** `field_constant.dat` bytes 0x29..0x2e = 10, 11, 12, 13, 14, 60:
 type 0 index 2 / type 2 → **var 13** ("a lost battle returns to the field"), index 1 → **var
 14** (the formation id), index 0 → **var 60** (an event reference), type 1 → vars 10 / 11 / 12
-(three party references, index 0 packs them) — all four are written by common event 257
+(**the player's x, y and layer** at the start of the battle — index 0 packs them as a position `x | y << 8 | layer << 20`) — all four are written by common event 257
 right before the battle (§8.20.1). The whole file is mapped in `formats/field_constant.md`.
 
 **`FieldClass::ModeBattlePause`** (fx:100056), the field modes around a battle (FC+0xc18
@@ -1673,7 +1673,7 @@ event 257** (map 10000, all 15 group copies), with all seven operands indirect �
 variables 0..6. Every battle is a `CallEvent(0x101)` after the caller filled **bank-2
 variables 0..7** (op 0x6B `BulkSetVars` bank 2, or op 0x03): formation, background,
 variant, initiative, BGM, BGM compare, flags, and var 7 = "a lost battle returns to the
-field". Event 257 then: sets bank-0 flag 1; vars 10..12 ← party references (5; 1, 1..3); **var
+field". Event 257 then: sets bank-0 flag 1; vars 10..12 ← the player's x, y, layer (party references (1, 1..3), `events.md` "Subsystem references"); **var
 13 ← bank-2 var 7**; **var 14 ← bank-2 var 0** (formation); var 60 ← event reference (257, 0,
 5); var 7 ← bank-2 var 5; `PlaySE(8)` unless bank-0 flag 13; `CallEvent(0x107)` (event 263:
 clears bank-0 flags 0, 2, 4, 8, 10–14, 26, 27 and vars 15, 16); op 0x50.

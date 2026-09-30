@@ -6,7 +6,7 @@ Callers fill bank-2 variables 0..7 (almost always with op 0x6B ``BulkSetVars`` b
 and ``CallEvent(0x101)``.  Event 257 copies bank-2 var 7 into bank-0 var 13 (the
 variable ``field_constant.dat`` byte 0x2c names, read by ``GetReferenceBattle(0, 0, 2)``),
 bank-2 var 0 into bank-0 var 14 (byte 0x2d), the event reference (257, 0, 5) into
-var 60 (byte 0x2e) and three party references into vars 10..12 (bytes 0x29..0x2b), plays
+var 60 (byte 0x2e) and the player's x, y, layer into vars 10..12 (bytes 0x29..0x2b), plays
 SE 8 unless bank-0 flag 13 is set, calls event 263 (clears the per-battle flags) and
 runs op 0x50.
 

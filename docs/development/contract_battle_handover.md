@@ -71,7 +71,7 @@ bookkeeping are pinned.
   0..7 = (formation, background, variant, initiative, BGM, BGM compare, flags, lost → field)
   followed by `CallEvent(0x101)`; the random encounter (common event 262) fills them from
   `encount` / `map` references.
-* Event 257 before op 0x50: flag 0:1 set; vars 10..12 = party references; **var 13 = bank-2
+* Event 257 before op 0x50: flag 0:1 set; vars 10..12 = **the player's x, y, layer** (party references (1, 1..3)); **var 13 = bank-2
   var 7**, **var 14 = the formation**, var 60 = event reference (257, 0, 5), var 7 = bank-2
   var 5; `PlaySE(8)` unless flag 0:13; event 263 clears the per-battle flags.
 * `field_constant.dat` (FieldClass+0xfbc0) names those variables for `GetReferenceBattle`:

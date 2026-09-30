@@ -230,8 +230,19 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   `flag`, `ref`, `calc`, `if` (≈ 1 300 cases, 0 mismatches); 250 vectors in
   `tests/fixtures/field_vm_vectors.json` (`fforacle.field.vm/1`), `TestFieldVM`.
 
+- **Event VM subsystem references** (`ffd/field/references.py`; `events.md` "Subsystem
+  references"): `GetReferenceParty` (the player's position, party ids, money, learning, Memory),
+  `GetReferenceItem` (item record fields, the count held), `GetReferenceEtc` (field frame and
+  play-time clocks — 15 per second — story bank, save / scene / menu state),
+  `GetReferenceMapPosition`. `tools/field_oracle.py` family `subref` (≈ 1 100 cases,
+  0 mismatches; three model mutants caught); 200 vectors in
+  `tests/fixtures/field_subref_vectors.json`, `TestFieldSubrefs`.
+
 ### Changed
 
+- Event 257's vars 10–12 are the player's x, y and layer at battle start (were described as
+  generic "party references"): `battle_resolution.md` §8.20, `field_constant.md`, the hand-over
+  contract.
 - Corrected (contradictions #52): 386 `CallEvent(0x101)` battle call sites, not 11; common
   event 0x101 is the battle launcher, not "chapter change → prologue battle".
 - `BTLACT::Init` (`derive.btlact_init`) is a **partial reset** now — only the ARM-extracted
