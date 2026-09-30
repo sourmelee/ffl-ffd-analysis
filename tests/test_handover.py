@@ -337,6 +337,7 @@ PARTY_VECTORS = os.path.join(HERE, 'fixtures', 'field_party_vectors.json')
 SIDE_VECTORS = os.path.join(HERE, 'fixtures', 'field_side_vectors.json')
 VMOP_VECTORS = os.path.join(HERE, 'fixtures', 'field_vmop_vectors.json')
 PROG_VECTORS = os.path.join(HERE, 'fixtures', 'field_prog_vectors.json')
+FLOW_VECTORS = os.path.join(HERE, 'fixtures', 'field_flow_vectors.json')
 
 
 class TestFieldPartyTable(unittest.TestCase):
@@ -492,6 +493,32 @@ class TestFieldProgOps(unittest.TestCase):
             data = json.load(fh)
         codes = {bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}
         self.assertEqual(codes, {0x09, 0x0b, 0x0d, 0x0e, 0x6d, 0x73, 0x7c})
+        bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
+        self.assertEqual(bad, [])
+
+
+class TestFieldFlowOps(unittest.TestCase):
+    """Flow / wait / audio ops (ffd/field/flow_ops.py; events.md)."""
+
+    def test_call_wait_and_bgm(self):
+        from ffd.field import flow_ops as FL, vm_vars as VM
+        m, hooks, fr = VM.FieldMem(), [], [0] * 17
+        FL.run_flow_op(m, bytes([0x66, 0, 0, 1, 1, 0, 3]), fr, hooks, lambda e: 7 if e == 257 else -1)
+        self.assertEqual(fr[7:11], [1, 7, 3, 0])
+        FL.run_flow_op(m, bytes([0x34, 1, 1, 0, 60]), fr, hooks)
+        self.assertEqual(fr[0xb:0x11], [1, 0xb, 60, 1, FL.NEXT_MODE, 0])
+        FL.run_flow_op(m, bytes([0x35, 0, 0, 100]), fr, hooks)            # id >= 100: nothing
+        FL.run_flow_op(m, bytes([0x35, 0, 0, 12]), fr, hooks)
+        self.assertEqual(m.r32(FL.BGM_NOW), 12)
+        self.assertEqual([h for h in hooks if h[0].endswith('ReserveBGM')], [('SoundCtrlClass::ReserveBGM', 12, 0)])
+        FL.run_flow_op(m, bytes([0x57]), fr, hooks)
+        self.assertEqual(fr[4:7], [4, 0, 0])
+
+    def test_vectors(self):
+        import field_oracle as FO
+        with open(FLOW_VECTORS) as fh:
+            data = json.load(fh)
+        self.assertGreaterEqual(len({bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}), 15)
         bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
         self.assertEqual(bad, [])
 

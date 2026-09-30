@@ -349,6 +349,51 @@ Model: `ffd/field/progression_ops.py` `run_prog_op`. Verified by `tools/field_or
 | 0x0d | 9 |
 | 0x0b | 3 |
 
+## Flow, wait and audio ops (ARM 2026-09-30, HIGH)
+
+Model: `ffd/field/flow_ops.py` `run_flow_op`. Verified by `tools/field_oracle.py` family `flow`, with `MoveScript` native. `SetFade`, `ScriptShake`, `EventIDToIndex` and the `SoundCtrlClass` requests are recorded as hooks.
+
+- 400 random cases, 0 mismatches, 9 mutants caught;
+- every distinct retail op of these codes (927, 2 states each), 0 mismatches;
+- 250 vectors in `tests/fixtures/field_flow_vectors.json`.
+
+**The script frame** is `MoveScript`'s second argument, an int array. Ops never jump or wait themselves: they write a request into the frame, and `MoveEventScript` acts on it. It has three parts:
+
+- **Words 4..6: jump or end.** (1, block, 0) is a jump (ops 0x3f / 0x40, "VM data ops"). (4, 0, 0) ends the script (op 0x57).
+- **Words 7..10: call.** (1, event index, script, 0), from op 0x66.
+- **Words 11..16: wait.** (1, *kind*, value, 1, next field mode, 0); the next field mode is always 0x20100 here. The kinds:
+
+| kind | set by | value |
+|---|---|---|
+| 1 | op 0x32 | a trigger |
+| 2 | op 0x67 | a value |
+| 3 | op 0x2a | fade |
+| 4 | op 0x3b | yes / no |
+| 5 | op 0x3c | choice |
+| 0xb | op 0x34 | BGM fade frames |
+| 0xc | op 0x2b | background colour |
+| 0xe | op 0x2c | shake |
+| 0x12 | op 0x69 | actor action |
+| 0x14 | ops 0x6c / 0xaa | name input, special menu |
+
+Kinds 4, 5, 0x12 and 0x14 are read from the decompile only; ops 0x3b / 0x3c / 0x69 / 0x6c / 0xaa are not modelled yet.
+
+| op | bytes | semantics |
+|---|---|---|
+| 0x57 ScriptEnd | — | frame words 4..6 = (4, 0, 0) |
+| 0x66 CallEvent | `_, mask, event s16, script s16` | mask bits 0 / 1 make the operands indirect (work area as `ReadScriptVariableParamsOfShort`); frame words 7..10 = (1, `EventIDToIndex(event)`, script, 0). An unknown event gives index −1 |
+| 0x67 WaitForEvent | `value s32` | wait kind 2 |
+| 0x32 WaitTrigger | `trigger s16` | wait kind 1 |
+| 0x2a SetFade | `a, b, r, g, b, a, frames s16, wait` | `FieldClass::SetFade(a, b, 0xRRGGBBAA, frames)`; *wait* ≠ 0 → wait kind 3 |
+| 0x2b SetBGColor | `r, g, b, frames s8` | FC+0x38 = 0xRRGGBBff, FC+0x3c = 2·frames; always waits (kind 0xc) |
+| 0x2c ScreenShake | shake parameters | `ScriptShake(op)`; waits (kind 0xe) when FC+0xdaa0 = 1 afterwards |
+| 0x34 BGMFade | `kind, wait, frames s16` | `BGMFadeSet(kind, frames)`; *wait* → wait kind 0xb with value *frames* |
+| 0x35 PlayBGM | `indirect, id s16` | id < 100: `ReserveBGM(id)` and FC+0xdc58 = id (the map's current BGM, `GetMapData(7)`); **ids ≥ 100 do nothing** |
+| 0x36 PlaySE / 0x75 PlayJingle | `indirect, id s16` | `ReserveSE(id)` / `ReserveJINGLE(id)` |
+| 0x37 StopBGM | — | FC+0xdc58 = 0, `ReserveBGM(0)` |
+| 0x38 PlaySEDefault | — | `ReserveSE(0)` |
+| 0x39 / 0x3a | `byte` | FC+0xae8 / +0xad0 = byte: map-header fields `GetMapData(8)` / `GetMapData(1)`. `LoadMap` restores both, and the BGM, from their +4 copies |
+
 ## Hypotheses / open
 
 - Choice option *value* = message id of the choice line (works in practice; the real text source unconfirmed).

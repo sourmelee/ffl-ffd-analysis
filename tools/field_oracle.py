@@ -31,6 +31,8 @@ Families (each run natively in the user's own ``libjniproxy.so`` under Unicorn, 
   (``ffd/field/progression_ops.py``) with the GameClass learn / job / JP / level routines native
   (``SetJobStatus`` / ``InitMemberAbilitySlot`` / ``ChangeJob`` / ``MenuClass::Equip`` /
   ``UnEquip`` / ``AddItem`` recorded);
+* ``flow`` — ``MoveScript`` running the flow / wait / screen / audio ops 0x2a, 0x2b, 0x2c, 0x32,
+  0x34–0x3a, 0x57, 0x66, 0x67, 0x75 (``ffd/field/flow_ops.py``; the script frame compared);
 * ``side`` — ``MoveScript`` running op 0x71 (party side / item bag) with ``SetUsePartyNumber`` /
   ``SetUseItemBagNo`` / ``InitControlMember`` / ``GetControlMemberPos`` native.
 
@@ -68,11 +70,12 @@ from ffd.field import references as RF  # noqa: E402
 from ffd.field import party_ops as PO  # noqa: E402
 from ffd.field import vm_ops as VO  # noqa: E402
 from ffd.field import progression_ops as PG  # noqa: E402
+from ffd.field import flow_ops as FL  # noqa: E402
 
 SCHEMA = 'fforacle.field.hazards/1'
 VM_SCHEMA = 'fforacle.field.vm/1'
-FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog')
-VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog')
+FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog', 'flow')
+VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog', 'flow')
 NATIVE = ('_ZN10FieldClass15IsDamagedPoisonEv', '_ZN10FieldClass13DamagedPoisonEv',
           '_ZN10FieldClass14IsDamagedFloorEv', '_ZN10FieldClass12DamagedFloorEv',
           '_ZN10FieldClass11SetMemberHpEP13MEMBER_STATUSib', '_Z8MATH_MAXii', '_Z8MATH_MINii',
@@ -1134,10 +1137,124 @@ def pg_model(st):
             'hooks': [list(h) for h in p.hooks], 'prints': p.prints, 'null': 0}
 
 
+# --------------------------------------------------------------- flow family ----
+FL_NATIVE = OP_NATIVE + ('_ZN9GameClass8GetColorEiiii',)
+FL_CODES = (0x57, 0x66, 0x66, 0x67, 0x32, 0x2a, 0x2a, 0x2b, 0x2c, 0x34, 0x35, 0x35, 0x36, 0x36,
+            0x37, 0x38, 0x39, 0x3a, 0x75)
+FL_HOOKS = {'_ZN10FieldClass7SetFadeEiiii': ('FieldClass::SetFade', 4),
+            '_ZN10FieldClass11ScriptShakeEPc': ('FieldClass::ScriptShake', 0),
+            '_ZN10FieldClass14EventIDToIndexEi': ('FieldClass::EventIDToIndex', 1),
+            '_ZN14SoundCtrlClass10BGMFadeSetEii': ('SoundCtrlClass::BGMFadeSet', 2),
+            '_ZN14SoundCtrlClass10ReserveBGMEib': ('SoundCtrlClass::ReserveBGM', 2),
+            '_ZN14SoundCtrlClass9ReserveSEEi': ('SoundCtrlClass::ReserveSE', 1),
+            '_ZN14SoundCtrlClass13ReserveJINGLEEi': ('SoundCtrlClass::ReserveJINGLE', 1)}
+
+
+def fl_gen(r):
+    st = {'family': 'flow',
+          'fcw': {hex(k): _pick(r, 0, 1, 2, r.getrandbits(32)) for k in FL.FC_WORDS},
+          'bank2': [_pick(r, 0, 1, r.randint(-5, 150), r.getrandbits(16)) for _ in range(32)],
+          'events': {str(r.randint(0, 300)): r.randint(0, 40) for _ in range(6)}}
+    code = r.choice(FL_CODES)
+    s16 = lambda v: (v & 0xffff).to_bytes(2, 'big')  # noqa: E731
+    if code == 0x66:
+        mask = _pick(r, 0, 0, r.getrandbits(2))
+        ev = r.choice([int(k) for k in st['events']] + [r.randint(0, 300)])
+        vals = [ev, r.randint(0, 30)]
+        ops = []
+        for j, v in enumerate(vals):
+            if mask >> j & 1:
+                k = r.randrange(16) + 16 * j
+                st['bank2'][k] = v
+                ops.append(k)
+            else:
+                ops.append(v)
+        op = bytes([0x66, r.getrandbits(8), mask]) + s16(ops[0]) + s16(ops[1])
+    elif code == 0x67:
+        op = bytes([0x67]) + r.getrandbits(32).to_bytes(4, 'big')
+    elif code == 0x32:
+        op = bytes([0x32]) + s16(_pick(r, 0, 8, 15, r.randint(-3, 400)))
+    elif code == 0x2a:
+        op = bytes([0x2a, r.getrandbits(8), r.getrandbits(8)] + [r.getrandbits(8) for _ in range(4)]) + \
+            s16(_pick(r, 0, 15, 30, r.randint(-2, 300))) + bytes([_pick(r, 0, 1, 2)])
+    elif code == 0x2b:
+        op = bytes([0x2b] + [r.getrandbits(8) for _ in range(3)] + [_pick(r, 0, 15, 0x80, r.getrandbits(8))])
+    elif code == 0x2c:
+        op = bytes([0x2c] + [r.getrandbits(8) for _ in range(6)])
+        st['fcw'][hex(FL.SHAKE_STATE)] = _pick(r, 0, 1, 1, 2)
+    elif code == 0x34:
+        op = bytes([0x34, r.getrandbits(8), _pick(r, 0, 1)]) + s16(_pick(r, 0, 30, 60, r.randint(-5, 500)))
+    elif code in (0x35, 0x36, 0x75):
+        ind = _pick(r, 0, 0, 1)
+        v = r.randrange(32) if ind else _pick(r, 0, 1, 24, 99, 100, 101, r.randint(-5, 300))
+        op = bytes([code, ind]) + s16(v)
+    elif code in (0x39, 0x3a):
+        op = bytes([code, r.getrandbits(8)])
+    else:
+        op = bytes([code])
+    st['op'] = op.hex()
+    return st
+
+
+def fl_arm(o, st):
+    o.setup()
+    F = o.F
+    for k, v in st['fcw'].items():
+        o.w32(F + int(k, 16), v)
+    for k, v in enumerate(st['bank2']):
+        o.w32(F + VM.VAR_BASE[2][0] + 4 * k, v)
+    for k in range(10):
+        o.w32(F + VM.WORK + 4 * k, 0x5a5a5a5a)
+    evs = {int(k): v for k, v in st['events'].items()}
+    o.retval['_ZN10FieldClass14EventIDToIndexEi'] = lambda a: evs.get(o.s32(a[1]), -1)
+    op = bytes.fromhex(st['op'])
+    pa = o.alloc(len(op) + 16); o.write(pa, op)
+    fr = o.alloc(0x60)
+    for i in range(0x11):
+        o.w32(fr + 4 * i, 0x5a5a5a5a)
+    o.native = NATIVE + FL_NATIVE
+    try:
+        o.call('_ZN10FieldClass10MoveScriptEPcPi', F, pa, fr)
+    finally:
+        o.native = NATIVE
+    hooks = []
+    for n, a in o.calls:
+        if n in FL_HOOKS:
+            label, k = FL_HOOKS[n]
+            args = [o.s32(x) for x in a[1:1 + k]]
+            if n.endswith('ReserveBGMEib'):
+                args[1] &= 1
+            if n.endswith('SetFadeEiiii'):
+                args[2] &= 0xFFFFFFFF
+            hooks.append([label] + args)
+    return {'frame': [o.r32(fr + 4 * i, True) for i in range(0x11)],
+            'fcw': {hex(k): o.r32(F + k) for k in FL.FC_WORDS},
+            'work': [o.r32(F + VM.WORK + 4 * k) for k in range(10)], 'hooks': hooks,
+            'prints': sum(1 for n, _ in o.calls if '_sprintf' in n), 'null': len(o.null_hits)}
+
+
+def fl_model(st):
+    m = VM.FieldMem()
+    for k, v in st['fcw'].items():
+        m.w32(int(k, 16), v)
+    for k, v in enumerate(st['bank2']):
+        m.w32(VM.VAR_BASE[2][0] + 4 * k, v)
+    for k in range(10):
+        m.w32(VM.WORK + 4 * k, 0x5a5a5a5a)
+    evs = {int(k): v for k, v in st['events'].items()}
+    frame = [0x5a5a5a5a] * 0x11
+    hooks = []
+    FL.run_flow_op(m, bytes.fromhex(st['op']), frame, hooks, lambda e: evs.get(e, -1))
+    return {'frame': [VM._s32(v) for v in frame], 'fcw': {hex(k): m.r32(k) for k in FL.FC_WORDS},
+            'work': [m.r32(VM.WORK + 4 * k) for k in range(10)],
+            'hooks': [list(h) for h in hooks], 'prints': 0, 'null': 0}
+
+
 def replay(vec):
     st = vec['state']
     try:
-        got = (pg_model(st) if st['family'] == 'prog' else
+        got = (fl_model(st) if st['family'] == 'flow' else
+               pg_model(st) if st['family'] == 'prog' else
                sd_model(st) if st['family'] == 'side' else
                pt_model(st) if st['family'] == 'party' else
                op_model(st) if st['family'] == 'op' else
@@ -1172,7 +1289,10 @@ def main(argv=None):
     stats, shown, vecs = {}, 0, []
     for i in range(args.n):
         fam = fams[i % len(fams)]
-        if fam == 'prog':
+        if fam == 'flow':
+            st = fl_gen(r)
+            vec = {'case': 'field', 'family': fam, 'state': st, 'expect': fl_arm(o, st)}
+        elif fam == 'prog':
             st = pg_gen(r)
             vec = {'case': 'field', 'family': fam, 'state': st, 'expect': pg_arm(o, st)}
         elif fam == 'vmop':

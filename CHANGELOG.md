@@ -272,6 +272,13 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   0 mismatches; 11 mutants caught); 200 vectors in `tests/fixtures/field_prog_vectors.json`,
   `TestFieldProgOps`.
 
+- **Flow, wait and audio ops through `MoveScript`** (`ffd/field/flow_ops.py`; `events.md`
+  "Flow, wait and audio ops"): the script frame's jump / call / wait requests (wait kinds
+  named), 0x57 ScriptEnd, 0x66 CallEvent, 0x67 / 0x32 waits, 0x2a–0x2c screen ops, 0x34–0x38 /
+  0x75 audio, 0x39 / 0x3a map-header bytes. `tools/field_oracle.py` family `flow` (400 cases +
+  the 927 distinct retail ops × 2, 0 mismatches; 9 mutants caught); 250 vectors in
+  `tests/fixtures/field_flow_vectors.json`, `TestFieldFlowOps`.
+
 - **The original save record** (`ffd/formats/android_save.py`; `docs/formats/saves.md`,
   rewritten, HIGH): the whole 0x3b5c-byte `save.bin` slot record (header fields, three bags,
   party tables, 24 member records, the event VM's saved banks, config, save time, checksum),
@@ -309,6 +316,9 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   `GetGameData`: 80 cases, 0 failures). `tests/test_save_edit.py` (+ a local-file tier).
 
 ### Changed
+- Event ops 0x2a–0x2c, 0x32, 0x34–0x3a, 0x57, 0x66, 0x67, 0x75: formats / descriptions from the
+  machine code; 0x39 / 0x3a renamed `SetAudioField1/2` → `SetMapData8` / `SetMapData1` (they
+  set map-header fields, not audio).
 - Event ops 0x09, 0x0b, 0x0d, 0x0e, 0x6d, 0x73, 0x7c: operand formats and descriptions from
   the machine code (`ffd/events/opcodes.py`); member +0x5c / +0x9c named (learned magic /
   abilities): `save_edit` member keys `block_5c` / `block_9c` → `magic_learned` /
