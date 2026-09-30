@@ -20,6 +20,31 @@ commit as the changelog entry.
 
 ### Added
 
+- **The field event scheduler** (`ffd/field/scheduler.py`, `ffd/field/scheduler_ops.py`;
+  `events.md` "Event scheduler"): `MoveEvent()` / `MoveEvent(i, sync)` / `MoveEventScript` /
+  `MoveWait` / `UpdateWait` / `CheckStartEvent` / `CheckEventAppear` / `CheckRangeEvent` /
+  `UpdateEventAppear` / `MoveTimer` — record stacks, the script-frame protocol, calls, waits,
+  the trigger queue, boot conditions (2 / 3 = active / passive hit), synchronous vs parallel
+  events and the engine-run commons. New **whole-event oracle** `tools/event_oracle.py`
+  family `sched` (N field frames, every scheduler routine and `MoveScript` native; 800 cases,
+  0 mismatches, 13 mutants caught); 217 vectors `tests/fixtures/field_sched_vectors.json`
+  (`fforacle.field.sched/1`).
+- **Chara, event and map references** (`ffd/field/event_refs.py`; `events.md`): GetReference
+  targets 4 (party member records), 6 (events / the player: scheduler lines, states,
+  positions with map wrap, image, pass flags) and 0x11 (map header). Family `evref` (1 300
+  cases, 16 mutants); 300 vectors `field_evref_vectors.json`.
+- **Map load and reload** (`ffd/field/map_load.py`; `events.md` "Map load and reload"):
+  `UpdateMode` → `InitInit`, `ModeInit` for the four init modes, `LoadMap` (what a reload keeps,
+  the event-system rebuild). Family `reload` (every FieldClass word compared; 11 of 12
+  mutants); 140 vectors `field_reload_vectors.json`. Closes step 9 of the battle hand-over.
+- **Retail whole-event validation**: `python tools/event_oracle.py retail` runs the user's map
+  + common events natively with per-command effect capture; the story corridor Map 0 → … →
+  Map 300, the prologue battle and its return, and 48 sampled maps (~99 000 commands) match
+  the model with 0 scheduler differences.
+- **FFSeraph contracts**: `docs/development/contract_ffseraph_event_vm.md` (the field-runtime
+  hand-off) and `docs/development/contract_ffseraph_saves.md` (the save-format note).
+  `tests/test_event_vm.py` (10 cases).
+
 - **Dialog and menu ops through `MoveScript`** (`ffd/field/dialog_ops.py`; `events.md` "Dialog
   and menu ops"): 0x00 SetMessage argument decoding, 0x01 ScriptSentence, 0x02 ShowMapName,
   0x30 / 0x31 message modes, 0x3b / 0x3c yes / no and choice setup, the menus 0x16 / 0x51 /
@@ -37,6 +62,11 @@ commit as the changelog entry.
 
 ### Changed
 
+- Event op 0x32 renamed `WaitTrigger` → `WaitFrames` (a frame countdown) and 0x67
+  `WaitForEvent` → `WaitKey` (a key wait storing the pressed keys in a variable).
+- `contract_battle_handover.md` steps 4 / 9 / 10: no script survives a battle — the reload
+  empties the stacks and the trigger queue (`battle_end` included); scripts see variable 0:2 = 3.
+- `saves.md`: play time is milliseconds (the record holds seconds).
 - Event ops 0x6f, 0x74, 0x7b, 0xab: formats / descriptions from the machine code; 0xab
   renamed `SetCharaParam` → `SetMemberField58` (it writes member +0x58).
 - Event ops 0x00–0x02, 0x16, 0x30, 0x31, 0x3b, 0x3c, 0x51, 0x54, 0x6c, 0x76–0x78, 0xa0, 0xa1,

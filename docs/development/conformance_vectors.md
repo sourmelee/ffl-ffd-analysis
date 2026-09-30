@@ -48,6 +48,9 @@ is used only for *corroboration* inside FFOracle (`corpus-attack`, `corpus-statu
 | `field_vmop_vectors.json` | `fforacle.field.vm/1` (family `vmop`) | **one VM data op** (`op`) run by `MoveScript` on the VM state of `field_vm_vectors.json` plus FieldClass bytes 0..11 (`fc0`), +0xf9d0 and GameClass +0x25348..+0x25354 / +0x3447c (`gcx`); expect as the VM families, with `ret` = the script frame's 16 words, `fc0`, `f9d0`, `gcx` after | `tools/field_oracle.py` `replay` (`TestFieldVMOps`) |
 | `field_side_vectors.json` | `fforacle.field.vm/1` (family `side`) | **one op 0x71** (`op` = 4 bytes) run by `MoveScript`: the side, the three 8-slot party tables, the bag in use; expect the side, the bag, the two bag-table pointers (GameClass-relative), the tables, the `SetControlMember` calls | `tools/field_oracle.py` `replay` (`TestFieldSideSwitch`) |
 | `field_party_vectors.json` | `fforacle.field.vm/1` (family `party`) | **one party-table op** (0x14 / 0x17 / 0x18 bytes) run by `MoveScript` with every party routine native: the current side, both sides' 8-slot tables, 24 members [HP, status, party value], the entry bits, bank-2 variables; expect the tables, members and entry bits after, the work area, `SetControlMember` calls, debug prints | `tools/field_oracle.py` `replay` (`TestFieldPartyTable`) |
+| `field_sched_vectors.json` | `fforacle.field.sched/1` (family `sched`) | **a whole-event run**: a synthetic map (`events`: header hex + command hex list, `n_map` map events then commons), charas [id, flags, action id, action state], pre-running records, FieldClass words (`fc`, `fc0`), byte +0xdc35, GameClass words, party / item lookups, timer maximum, GetRand draws; `frames` = per frame the injected triggers, player cell, move-end / select-key / palette / BGM / message-select inputs; expect per frame `counts`, `slots` (each stack cut after its last non-zero slot), `waits`, `trig` (the queue after MoveEvent), `fc` (non-zero words of 0..0xc, 0xc18..0xc38, 0xc50..0xc68, 0xdc10, 0xe460..0xf4a0, 0xfc20), `gc`, or `{"stop": next mode}` when the field leaves main modes; plus ordered hooks, prints, draws | `tools/event_oracle.py` `model` (`tests/test_event_vm.py`) |
+| `field_evref_vectors.json` | `fforacle.field.sched/1` (family `evref`) | **one GetReference** (`call` = [4 / 6 / 0x11, p2, type, index]) on a `sched` world plus chara dicts (id, flags, position, facing, image, step counters, move id, +0xac, +0x1c), the running command (`cur` = frame words 0 / 1), the trigger queue, map size and layer wrap flags, the synthetic direction table (`dirs`, 16 ints), the `GetPassFlags` result (`pass`), 24 member records as word dicts, party side / tables, bag in use, ability bytes, map header words and bytes, area words, image-info words; expect `value`, `prints`, the `GetPassFlags` calls | `tools/event_oracle.py` `model_ref` |
+| `field_reload_vectors.json` | `fforacle.field.sched/1` (family `reload`) | **one UpdateMode + ModeInit**: a `sched` world plus previous / next mode, the map-change words (`mc`), a synthetic map file (`file`, hex, or null), header / flag bytes, `field_constant.dat` (`const`, hex), GameClass story words, control position, triggers; expect every non-zero FieldClass word except pointers and the chara animation controllers (`fc`), the rebuilt tables (headers, script counts, stacks, waits) or null, the trigger queue, story words, ordered resource hooks, prints | `tools/event_oracle.py` `model_reload` |
 | `effect_lifecycle_vectors.json` | `fforacle.field.effect_lifecycle/1` | **a field event script using image effects** (0x25 / 0x26 / 0x32 / 0x57) with a synthetic effect / animation archive, pool sizes, busy actors and view state; per frame: event PC / wait, live records, the manager's controllers (clock, flags, objects), triggers, borrowed actors, pool free lists, object positions, texture references | `tools/effect_oracle.py` `replay` (`tests/test_effects.py`) |
 | `effect_keyframe_vectors.json` | `fforacle.effect.keyframe/1` | **one effect record evaluated over a list of frames**: view, base / target objects, captured positions, nested flag, draw bindings; per frame every layer's 0xb4-byte KeyFrameParam and the ordered `MtxEfcData::Draw` graphics calls. `needs_sine_table` vectors use polar offsets and need the SinToDeg table of your own `.so` (ELF 0x317480) | `tools/effect_oracle.py` `replay_kf` |
 
@@ -162,3 +165,30 @@ Gaps an engine should know about: chain explosion is not
 modelled (the model raises, so no vector covers them); states in which the original dereferences NULL (§8.9.6 "stale bit2")
 are excluded; `BattleScaduleWin/Lose/End` internals are out of scope, and the frame
 *rate* is not part of the contract — only frame counts.
+
+## Pinned checkpoint for FFSeraph (2026-09-30)
+
+The field / event vectors FFSeraph should consume, with their SHA-256 (the fixture file bytes).
+Pin the FFOracle commit that contains exactly these files; `contract_ffseraph_event_vm.md` §D
+says which are released (0.12.0) and which are [Unreleased].
+
+| file | schema / family | records | SHA-256 |
+|---|---|---|---|
+| `field_dialog_vectors.json` | `fforacle.field.vm/1` dialog | 250 | `c09a85bd183b3788e21feb45189d3e38499d595c16cd9b5b6e69bddcfe54cad5` |
+| `field_evref_vectors.json` | `fforacle.field.sched/1` evref | 300 | `bb8dec3d15933f345779518281ca5ef1a663b48384a2b8730e6f7a1d22cff495` |
+| `field_flow_vectors.json` | `fforacle.field.vm/1` flow | 250 | `d034731d73ee7563c7ec72c8c95378a412af8d8ecbdc3181a6eb73bc8aabe287` |
+| `field_handover_vectors.json` | `fforacle.field.handover/1` encount/getref/pause | 180 | `4dd0385510249275cc59ebd026cc0843241304ee8ef6818c57f4c233ab2f0586` |
+| `field_hazard_vectors.json` | `fforacle.field.hazards/1` floor/poison/sethp | 180 | `b9671600916409051aa35c8045d73995a7ec9656da8bbba5fc8a971fcf19f641` |
+| `field_op_vectors.json` | `fforacle.field.vm/1` op | 200 | `e400d35a5e2a6d925bc324f8f730a5d64ebdd57a13ad9faf0d4ca8f090be8206` |
+| `field_party_vectors.json` | `fforacle.field.vm/1` party | 200 | `654099e329a986cc07e43075f668a57c1833d3decc36934df5928e258c48c812` |
+| `field_pdata_vectors.json` | `fforacle.field.vm/1` pdata | 120 | `d390eb54cb4432957fcf50cb4665aa6f0c03f87dfe1d9134850260aa4c6116b5` |
+| `field_prog_vectors.json` | `fforacle.field.vm/1` prog | 200 | `a9b722c540d5a7ea0268bb36ccea074708b72dbe9c2c946bb68efd87fb1b5880` |
+| `field_reload_vectors.json` | `fforacle.field.sched/1` reload | 140 | `f3787ce9e362cf165eeadf361791a424b27c634b9d80be5ca7b9c841717c31df` |
+| `field_sched_vectors.json` | `fforacle.field.sched/1` sched | 217 | `b836515913ecfd679cd26680d202aae64bb5ae656957714a039be82134b08c7d` |
+| `field_side_vectors.json` | `fforacle.field.vm/1` side | 150 | `e7cc3d28b62f582ae55f8e0aaf7d1caa505d2e000b67f12095825bf02a5c91a6` |
+| `field_subref_vectors.json` | `fforacle.field.vm/1` subref | 200 | `d3312c4b04d702d1c4bccb114ad3b1d95853b6a0d184b5612752ca90b587feb0` |
+| `field_vm_vectors.json` | `fforacle.field.vm/1` calc/flag/if/ref/var | 250 | `533acfe0b61b3c2370088f05704e6921256966932da34e319d29f413c4d7d227` |
+| `field_vmop_vectors.json` | `fforacle.field.vm/1` vmop | 200 | `aa99b35a7db6dbf58bd8cf0077a6282c2fb7a79b60df53a5b133ce3a2a0e5227` |
+| `effect_lifecycle_vectors.json` | `fforacle.field.effect_lifecycle/1`  | 200 | `ada7d9a44f788020d1a4d8c2030f598a1d5087176950dc2274bb6dc305aa3284` |
+
+All verified against `libjniproxy.so` SHA-256 `4c6dec4cec9cb58dddcb85a7dd70e289356d55564902949da2a21844b38ef93e`.

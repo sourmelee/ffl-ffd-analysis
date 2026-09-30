@@ -90,8 +90,11 @@ window and EndBattle~~ (§8.18). **The battle core is closed as a contract**:
 fresh battle gap analysis, §F). The Battle Sandbox plays a retail encounter to the return
 boundary on the verified models. **Done 2026-09-29:** the battle start (`InitBtl`, §8.19) and
 the field side of the hand-over (op 0x50 / LoadFormation / GetReferenceBattle /
-ModeBattlePause, §8.20; `development/contract_battle_handover.md`). **Next Opus target: to be
-chosen with Jack** — candidates: the event VM's remaining references — `GetReferenceEvent` (2 536 retail
+ModeBattlePause, §8.20; `development/contract_battle_handover.md`). **Done 2026-09-30:** the event
+scheduler, triggers, boot conditions, commons, timer, references 4 / 6 / 0x11 and map load / reload
+(`init_reload`), retail whole-event validation — handed off as `development/contract_ffseraph_event_vm.md`
+(save note: `development/contract_ffseraph_saves.md`). Actor / map ops are Astra's; FFOracle takes one
+on a precise blocker. *Earlier candidate list (now done):* candidates: the event VM's remaining references — `GetReferenceEvent` (2 536 retail
 reads, mostly event positions), `GetReferenceChara`, `GetReferenceMap` (they read the live event
 table / chara structs and the map-wrap moves: coordinate with Astra's field work first; party /
 item / etc / map position are ARM since 2026-09-30), field mode 0x10003 `init_reload` (what the map reload keeps

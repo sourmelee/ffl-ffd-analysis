@@ -1,0 +1,1611 @@
+#!/usr/bin/env python3
+"""event_oracle.py — whole-event runs of the ORIGINAL field event scheduler under emulation.
+
+Family ``sched``: a synthetic map (map events + common events, each with a 0x40-byte header
+and its commands), synthetic VM state, charas and GameClass lookups, then N field frames.
+Each frame runs, natively in the user's own ``libjniproxy.so``:
+
+1. ``FieldClass::UpdateMode`` when a mode change is pending (the SceneMain head);
+2. the injected triggers of this frame (what MoveChara / MoveMessage / MoveFade / the pause
+   modes produced after the previous frame's MoveEvent) are appended to the queue;
+3. ``CheckRangeEvent`` → ``MoveEvent()`` → (queue snapshot) → ``MoveTrigger`` →
+   ``MoveTimer`` — the event part of ``MoveMainProcess``;
+4. ``ModeMain`` with ``MoveMainProcess`` / ``MovePlayer`` / ``MoveMessageSelect`` stubbed
+   (the main-mode transitions).
+
+Everything the scheduler calls runs natively: MoveEvent(int, bool), MoveEventScript,
+MoveWait, UpdateWait, CheckStartEvent, CheckEventAppear, Push/PopEventInfo, the triggers,
+EventIDToIndex, SetNextMode, MoveScript and the op handlers of the op families used (VM data,
+ScriptIf, flow / wait / audio, MapChange, MovePlayer).  Stubbed and recorded: the chara
+show / hide calls, SetFade / sound, SetCharaPosition, ModeChange, GetItemData,
+SetTriggerKeyPush; stubbed as inputs: IsPlayerMoveEnd, KeyTrigger, the party lookups,
+IsPaletteChange, IsPlayBGM, MoveMessageSelect.
+
+The Python side is ``ffd/field/scheduler.py`` driving the verified op models
+(``ffd/field/scheduler_ops.py``).  Compared after every frame: every record-stack slot
+(7 words × 10), the stack counts, the wait records, the trigger queue after MoveEvent, the
+FieldClass words 0x0..0xc (timer), 0xc18..0xc38 (modes), 0xc50..0xc68 (map change),
+0xe460..0xf4a0 (variables, flags, triggers, frame, work area), the GameClass words, the
+ordered hook calls, the print count and NULL accesses.  No game data: all synthetic.
+
+    python tools/event_oracle.py diff [--n N] [--seed S]
+    python tools/event_oracle.py export-vectors --seed 20261101 --n 300 \
+           --out tests/fixtures/field_sched_vectors.json
+    python tools/event_oracle.py retail [--maps 0,101,...]     # whole retail events
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import random
+import struct
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+
+from arm_harness import DEFAULT_SO, RET_SENTINEL  # noqa: E402
+try:                                          # the model side runs without Unicorn
+    from unicorn.arm64_const import UC_ARM64_REG_PC as UC_PC, UC_ARM64_REG_X1, UC_ARM64_REG_X30  # noqa: E402
+except ImportError:                           # pragma: no cover
+    UC_PC = UC_ARM64_REG_X1 = UC_ARM64_REG_X30 = None
+import field_oracle as FO  # noqa: E402
+from ffd.field import vm_vars as VM  # noqa: E402
+from ffd.field import scheduler as S  # noqa: E402
+from ffd.field import scheduler_ops as SO  # noqa: E402
+
+SCHEMA = 'fforacle.field.sched/1'
+FN = '_ZN10FieldClass'
+SCHED_NATIVE = tuple(FN + n for n in (
+    '9MoveEventEv', '9MoveEventEib', '15MoveEventScriptEPi', '13MoveEventWaitEPi', '8MoveWaitEPiS0_',
+    '10UpdateWaitEPi', '7SetWaitEPiii', '11GetWaitInfoEi', '15CheckStartEventEi',
+    '21GetEventBootConditionEi', '12GetEventDataEi', '10GetEventIDEi', '10GetEventIDEPc',
+    '19GetCommonEventCountEv', '13GetEventCountEv', '18GetTotalEventCountEv',
+    '13PushEventInfoEiiiii', '13PushEventInfoEPi', '13PushEventInfoEiii', '13PushEventInfoEiiii',
+    '12PopEventInfoEi', '12CheckTriggerEii', '10AddTriggerEii', '10AddTriggerEPi', '11MoveTriggerEv',
+    '16CheckEventAppearEPc', '16CheckEventAppearEi', '22CheckEventAppearMemberEi',
+    '15CheckRangeEventEv', '17UpdateEventAppearEv', '17UpdateEventAppearEib',
+    '17GetCharaOfEventIDEi', '12IsCharaFlagsEPii', '20IsUpdateNextMainModeEv',
+    '23IsUpdateNextSceneChangeEv', '11SetNextModeEii', '11SetNextModeEi', '19SetRegistryPositiveEPii',
+    '14EventIDToIndexEi', '9MoveTimerEv', '24IsEventActorActionActiveEi', '15IsRootEventWaitEi',
+    '10UpdateModeEv', '8ModeMainEv', '12SetMapChangeEiiiiiibb', '18SetMapChangeSelectEiiiii',
+    '10MoveScriptEPcPi', '8ScriptIfEPcPi', '31ReadScriptVariableParamsOfShortEPciiPi')) + (
+    '_Z13GetBuffToWordPci', '_Z13GetBuffToLongPci', '_ZN9GameClass8GetColorEiiii')
+NATIVE = FO.NATIVE + SCHED_NATIVE
+HOOKS = {FN + '12SetCharaHideEPi': 'FieldClass::SetCharaHide',
+         FN + '14SetCharaAppearEPi': 'FieldClass::SetCharaAppear',
+         FN + '16SetCharaPositionEPiiiii': 'FieldClass::SetCharaPosition',
+         FN + '17SetTriggerKeyPushEv': 'FieldClass::SetTriggerKeyPush',
+         '_ZN9GameClass11GetItemDataEi': 'GameClass::GetItemData',
+         '_ZN9GameClass10ModeChangeEi': 'GameClass::ModeChange',
+         '_ZN16PaletteCtrlClass15IsPaletteChangeEi': 'PaletteCtrlClass::IsPaletteChange',
+         '_ZN14SoundCtrlClass9IsPlayBGMEv': 'SoundCtrlClass::IsPlayBGM',
+         FN + '10MovePlayerEv': 'FieldClass::MovePlayer'}
+HOOKS.update({k: v[0] for k, v in FO.FL_HOOKS.items() if 'EventIDToIndex' not in k})
+HOOK_ARGS = {'FieldClass::SetCharaPosition': 4, 'GameClass::GetItemData': 1, 'GameClass::ModeChange': 1,
+             'PaletteCtrlClass::IsPaletteChange': 1, 'FieldClass::SetFade': 4,
+             'SoundCtrlClass::BGMFadeSet': 2, 'SoundCtrlClass::ReserveBGM': 2,
+             'SoundCtrlClass::ReserveSE': 1, 'SoundCtrlClass::ReserveJINGLE': 1}
+FC_RANGES = ((0x0, 0xc), (0xc18, 0xc38), (0xc50, 0xc68), (0xdc10, 0xdc14), (0xe460, 0xf4a0),
+             (0xfc20, 0xfc24))
+GC_WORDS = (VM.GC_FLAG5, VM.GC_BANK, VM.GC_LANG, SO.VO.APP_FLAGS, SO.VO.DUNGEON, SO.VO.DUNGEON + 4,
+            SO.VO.DUNGEON + 8, SO.VO.DUNGEON + 12, 0x169c8)
+FC_CONST_LEN = 0x140
+MAX_INS = 2_000_000
+BUDGET = 3000                      # model: commands per MoveEvent pass before calling it a runaway
+
+
+# ================================================================== generator ====
+def _s16b(v):
+    return (v & 0xffff).to_bytes(2, 'big')
+
+
+def _s32b(v):
+    return (v & 0xffffffff).to_bytes(4, 'big')
+
+
+def _appear(r, st):
+    """A 31-byte appear block: most events have none, some one or two slots."""
+    b = bytearray(31)
+    if r.random() < 0.55:
+        return bytes(b)
+    for k in r.sample(range(6), r.choice((1, 1, 2))):
+        off = (0, 5, 10, 19, 22, 25)[k]
+        b[off] = 1
+        if k in (0, 1):
+            bank = r.choice((0, 0, 1, 2, 3, 4, 5, 7))
+            b[off + 1] = bank
+            b[off + 2:off + 4] = _s16b(r.randrange(40))
+            b[off + 4] = r.choice((0, 1, 1, 2))
+        elif k == 2:
+            b[off + 1] = r.choice((0, 1, 2, 3, 4))
+            b[off + 2:off + 4] = _s16b(r.randrange(6))
+            b[off + 4:off + 8] = _s32b(r.choice((0, 1, 2, 5, -1)))
+            b[off + 8] = r.choice((0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9))
+        elif k == 3:
+            b[off + 1:off + 3] = _s16b(r.choice([int(k) for k in st['items']] + [99]))
+        elif k == 4:
+            b[off + 1:off + 3] = _s16b(r.choice(st['party_ids'] + [0, 0, 7, 30, st['member_num']]))
+        else:
+            b[off + 1:off + 5] = _s32b(r.choice((0, 15, 30, 100)))
+            b[off + 5] = r.randrange(7)
+    return bytes(b)
+
+
+def _ref(r, n_lines):
+    """(target, p2, k, i) of a cheap reference."""
+    t = r.choice((1, 2, 3, 3, 9, 9, 0xf))
+    if t == 1:
+        return t, 0, r.choice((0, 1, 2, 3, 4)), r.randrange(40)
+    if t == 3:
+        return t, 0, r.choice((0, 1, 2, 3, 4)), r.randrange(6)
+    if t == 0xf:
+        return t, 0, 0, r.choice((1, 2, 4))
+    return t, 0, 0, r.choice((0, 1, 2, 3))
+
+
+def _command(r, st, n_lines, ids):
+    c = r.choice((0x03, 0x03, 0x04, 0x6b, 0x3d, 0x3d, 0x3f, 0x40, 0x57, 0x66, 0x66, 0x67, 0x32,
+                  0x32, 0x2a, 0x2b, 0x34, 0x35, 0x36, 0x06, 0x41, 0x55))
+    line = lambda: r.choice((0, 1, r.randrange(n_lines + 1), n_lines + 2))  # noqa: E731
+    if c == 0x03:
+        t, p2, k, i = _ref(r, n_lines)
+        return bytes([3, t, 0]) + _s16b(r.choice((0, 1, 2, 3, 4))) + _s16b(r.randrange(6)) + \
+            _s16b(r.choice((0, 0, 1, 2, 5))) + _s16b(p2) + _s16b(k) + _s32b(i)
+    if c == 0x04:
+        return bytes([4, 0]) + _s16b(r.choice((0, 1, 2, 3, 4))) + _s16b(r.randrange(40)) + \
+            _s16b(r.choice((0, 1, 2)))
+    if c == 0x6b:
+        n = r.randint(1, 3)
+        return bytes([0x6b, r.choice((0, 1, 2, 3)), n]) + b''.join(
+            _s16b(r.randrange(6)) + _s32b(r.choice((0, 1, 2, 7))) for _ in range(n))
+    if c == 0x3d:
+        lt, lp2, lk, li = _ref(r, n_lines)
+        rt, rp2, rk, ri = 9, 0, 0, r.choice((0, 1, 2))
+        return bytes([0x3d, 0, 0, lt]) + _s16b(lp2) + _s16b(lk) + _s32b(li) + bytes([0, rt]) + \
+            _s16b(rp2) + _s16b(rk) + _s32b(ri) + _s16b(r.choice((0, 0, 1, 2, 3, 4, 5))) + _s16b(line())
+    if c == 0x3f:
+        return bytes([0x3f]) + _s16b(line())
+    if c == 0x40:
+        n = r.randint(1, 3)
+        return bytes([0x40, n]) + b''.join(_s16b(line()) for _ in range(n))
+    if c == 0x57:
+        return bytes([0x57])
+    if c == 0x66:
+        ev = r.choice(ids)
+        return bytes([0x66, 0, 0]) + _s16b(ev) + _s16b(r.choice((0, 0, 1, 2)))
+    if c == 0x67:
+        v = r.choice((0, 1, 2, 3)) << 24 | r.randrange(6) << 8 | r.choice((0x10, 0x20, 0x30, 0xff, 0))
+        return bytes([0x67]) + _s32b(v)
+    if c == 0x32:
+        return bytes([0x32]) + _s16b(r.choice((0, 1, 2, 3, -1, 5)))
+    if c == 0x2a:
+        return bytes([0x2a, r.randrange(2), r.randrange(4), 0, 0, 0, 255]) + _s16b(r.choice((4, 8))) + \
+            bytes([r.choice((0, 1, 1))])
+    if c == 0x2b:
+        return bytes([0x2b, 1, 2, 3, r.choice((1, 2))])
+    if c == 0x34:
+        return bytes([0x34, 0, r.choice((0, 1)), 0]) + bytes([r.choice((0, 1, 2, 3))])
+    if c in (0x35, 0x36):
+        return bytes([c, 0]) + _s16b(r.choice((1, 5, 20, 120)))
+    if c == 0x06:
+        return bytes([6, r.choice((0, 0, 1, 2)), r.choice((0, 1)), r.choice((0, 1)), 0]) + _s16b(0) + \
+            _s16b(r.choice((0, 1, 2)))
+    if c == 0x41:
+        return bytes([0x41, 0]) + b''.join(_s16b(v) for v in (r.randrange(5), 0, 3, 4, 1))
+    return bytes([0x55, 0]) + b''.join(_s16b(v) for v in (r.randrange(5), 0, 3, 4, 1))
+
+
+def gen(r):
+    st = {'family': 'sched', 'party_ids': [r.randrange(1, 12) if r.random() < 0.7 else r.randrange(12) for _ in range(5)],
+          'control_pos': r.randrange(5), 'member_num': r.randint(1, 5),
+          'items': {str(i): [r.choice((-1, 0, 1)), r.choice((0, 1, 3))] for i in r.sample(range(40), 4)}}
+    n_map, n_com = r.randint(1, 6), r.randint(0, 4)
+    ids = r.sample(range(1, 60), n_map) + [0x100 + k for k in range(n_com)]
+    if n_map > 1 and r.random() < 0.1:
+        ids[1] = ids[0]                                  # two events share an id
+    evs, charas = [], []
+    for j, eid in enumerate(ids):
+        h = bytearray(0x40)
+        h[0:2] = _s16b(eid)
+        h[2], h[3], h[4], h[5] = r.randrange(4), r.randrange(4), r.randint(1, 2), r.randint(1, 2)
+        h[7] = r.choice((0, 1, 1)) if j < n_map else 1
+        h[8] = r.choice((0, 0, 1, 2, 3, 4, 4, 5, 5, 6, 7, 8))
+        h[9:40] = _appear(r, st)
+        h[0x2e] = r.choice((0, 0, 1))
+        n_lines = r.randint(1, 8)
+        scripts = [_command(r, st, n_lines, ids) for _ in range(n_lines)]
+        evs.append({'header': h.hex(), 'scripts': [s.hex() for s in scripts]})
+        if h[7] == 0:
+            charas.append([eid, r.choice((0, 0x4000, 0x4800, 0x800, 0xc000)), r.choice((eid, 0)),
+                           r.choice((0, 4))])
+    st['n_map'], st['events'], st['charas'] = n_map, evs, charas
+    st['fc'] = {}
+    for bank, (base, stride) in VM.VAR_BASE.items():
+        for k in range(6):
+            st['fc'][hex(base + k * 4)] = r.choice((0, 0, 1, 2, 5, -1))
+    for bank, (base, stride) in VM.FLAG_BASE.items():
+        st['fc'][hex(base)] = r.getrandbits(32)
+        st['fc'][hex(base + 4)] = r.getrandbits(8)
+    st['fc'][hex(VM.PAGE_REG)] = 0
+    for k in range(8):
+        st['fc'][hex(S.SELECT_RESULTS + 8 * k)] = r.randrange(n_map + 3)
+    st['fc'][hex(S.OBSERVE)] = r.getrandbits(6)
+    st['fc'][hex(S.MODE)] = st['fc'][hex(S.NEXT_MODE)] = 0x20000
+    st['fc'][hex(S.MODE_PARAM)] = r.randrange(n_map + n_com)
+    st['fc0'] = bytes([r.choice((0, 2, 3, 7, 0xb)), 0, 0, 0]).hex() + _s32b(r.choice((0, 14, 16)))[::-1].hex() + \
+        _s32b(r.choice((0, 13)))[::-1].hex()
+    st['dc35'] = int(r.random() < 0.08)
+    st['gc'] = {hex(VM.GC_FLAG5): r.getrandbits(32)}
+    st['timer_max'] = r.choice((20, 100000))
+    st['rand'] = [r.getrandbits(31) for _ in range(40)]
+    st['pre'] = []                                        # records already running
+    for _ in range(r.choice((0, 0, 1, 2))):
+        i = r.randrange(n_map + n_com)
+        st['pre'].append([i, r.choice((0, 0, 3)), r.choice((0, 1)), i, r.randrange(3),
+                          r.choice((0, 1, 3, 0xb)), r.choice((0, 1, 2))])
+    trig_pool = lambda: r.choice([(1, r.randrange(n_map + n_com)), (2, r.choice((0x10, 0x20, 1, 0x31, 0x100, 0xff))),  # noqa: E731
+                                  (2, r.getrandbits(9)),
+                                  (4, 0), (7, r.randrange(4)), (0xc, 0), (0xd, 0), (0xe, 0),
+                                  (0x1e, r.choice(ids)), (0x19, r.choice(ids)), (0x1a, r.choice(ids)),
+                                  (0x1f, 0), (8, 0)])
+    st['frames'] = []
+    for _ in range(r.randint(2, 8)):
+        st['frames'].append({'inject': [list(trig_pool()) for _ in range(r.choice((0, 0, 1, 2, 3)))],
+                             'player': [r.choice((0, 0, 1)), r.randrange(5), r.randrange(5)],
+                             'move_end': r.random() < 0.5, 'key_select': r.random() < 0.3,
+                             'palette_busy': r.random() < 0.3, 'bgm_playing': r.random() < 0.3,
+                             'message_select': r.random() < 0.3})
+    return st
+
+
+# ================================================================== ARM side ====
+class EventOracle(FO.FieldOracle):
+    def __init__(self, so_path=DEFAULT_SO):
+        super().__init__(so_path)
+        self.native = NATIVE
+
+
+def _install(o, st):
+    o.setup()
+    F, A = o.F, o.A
+    o.write(F, bytes.fromhex(st['fc0']))
+    for k, v in st['fc'].items():
+        o.w32(F + int(k, 16), v)
+    o.w8(F + S.START_DISABLED, st['dc35'])
+    for k, v in st['gc'].items():
+        o.w32(A + int(k, 16), v)
+    const = bytearray(FC_CONST_LEN)
+    const[S.TIMER_MAX:S.TIMER_MAX + 4] = _s32b(st['timer_max'])
+    if st.get('family') == 'retail' and st.get('const'):
+        const = bytearray.fromhex(st['const'])
+    ca = o.alloc(FC_CONST_LEN); o.write(ca, const)
+    o.w64(F + 0xfbc0, ca); o.w64(A + 0x44c90, ca)
+    evs = st['events']
+    n = len(evs)
+    o.w32(F + 0xf3d8, st['n_map']); o.w32(F + 0xf3f8, n - st['n_map'])
+    hdr_tab, scr_tab, cnt_tab = o.alloc(8 * n), o.alloc(8 * n), o.alloc(4 * n)
+    wait_tab, stk_tab, stk_cnt = o.alloc(8 * n), o.alloc(8 * n), o.alloc(4 * n)
+    o.stacks = []
+    o.waits = []
+    for i, e in enumerate(evs):
+        h = o.alloc(0x40); o.write(h, bytes.fromhex(e['header'])); o.w64(hdr_tab + 8 * i, h)
+        ptrs = o.alloc(8 * max(1, len(e['scripts'])))
+        for j, s in enumerate(e['scripts']):
+            b = bytes.fromhex(s)
+            a = o.alloc(len(b) + 16); o.write(a, b); o.w64(ptrs + 8 * j, a)
+        o.w64(scr_tab + 8 * i, ptrs); o.w32(cnt_tab + 4 * i, len(e['scripts']))
+        wi = o.alloc(12); o.w32(wi, i); o.w64(wait_tab + 8 * i, wi); o.waits.append(wi)
+        slots = o.alloc(8 * S.STACK_DEPTH)
+        recs = []
+        for k in range(S.STACK_DEPTH):
+            rp = o.alloc(0x1c); o.w64(slots + 8 * k, rp); recs.append(rp)
+        o.w64(stk_tab + 8 * i, slots); o.stacks.append(recs)
+    o.w64(F + 0xf3e0, hdr_tab); o.w64(F + 0xf3f0, scr_tab); o.w64(F + 0xf3e8, cnt_tab)
+    o.w64(F + 0xf3d0, wait_tab); o.w64(F + 0xf418, stk_tab); o.w64(F + 0xf420, stk_cnt)
+    o.stk_cnt = stk_cnt
+    for rec in st['pre']:                                   # [root, state, par, ev, line, wkind, wval]
+        root = rec[0]
+        c = o.r32(stk_cnt + 4 * root)
+        if c < S.STACK_DEPTH:
+            rp = o.stacks[root][c]
+            for k, v in enumerate([1, root, int(st['n_map'] <= rec[3]), rec[1], rec[2], rec[3], rec[4]]):
+                o.w32(rp + 4 * k, v)
+            o.w32(stk_cnt + 4 * root, c + 1)
+            if rec[1] == 3:
+                o.w32(o.waits[root] + 4, rec[5]); o.w32(o.waits[root] + 8, rec[6])
+    for k, c in enumerate(st['charas']):
+        if isinstance(c, dict):
+            continue                                        # family evref writes them itself
+        eid, flags, act, ast = c
+        a = F + S.CHARAS + k * S.CHARA_SIZE
+        o.w32(a + S.CH_ID, eid); o.w32(a + S.CH_FLAGS, flags)
+        o.w32(a + S.CH_ACTION, act); o.w32(a + S.CH_ACTION_STATE, ast)
+    for k in range(len(st['charas']), S.N_CHARAS):
+        o.w32(F + S.CHARAS + k * S.CHARA_SIZE, -1)
+    pl = o.alloc(0x100); o.w64(F + 0x9a68, pl); o.player = pl
+    ic, ifl = o.alloc(4 * 128), o.alloc(4 * 128)
+    for i in range(128):
+        o.w32(ifl + 4 * i, -1)
+    for k, (fl, cnt) in st['items'].items():
+        o.w32(ifl + 4 * int(k), fl); o.w32(ic + 4 * int(k), cnt)
+    o.w64(A + 0x25340, ifl); o.w64(A + 0x25338, ic)
+    s32 = o.s32
+    o.retval['_ZN9GameClass16GetPartyMemberIDEi'] = \
+        lambda a: st['party_ids'][s32(a[1])] if 0 <= s32(a[1]) < 5 else -1
+    o.retval['_ZN9GameClass19GetControlMemberPosEv'] = st['control_pos']
+    o.retval['_ZN9GameClass12GetMemberNumEv'] = st['member_num']
+    o.rand_sequence(st['rand'])
+
+
+def _trim(slots):
+    """Record slots up to the last one that holds anything (the rest are all zero)."""
+    out = []
+    for stack in slots:
+        k = len(stack)
+        while k and not any(stack[k - 1]):
+            k -= 1
+        out.append(stack[:k])
+    return out
+
+
+def _snapshot(o, st, trig):
+    F = o.F
+    n = len(st['events'])
+    fc = {}
+    for lo, hi in FC_RANGES:
+        for off in range(lo, hi, 4):
+            v = o.r32(F + off)
+            if v:
+                fc[hex(off)] = v
+    for off in (0xf3d0, 0xf3e0, 0xf3e8, 0xf3f0, 0xf418, 0xf420, 0xf400, 0xf408, 0xf410):
+        fc.pop(hex(off), None); fc.pop(hex(off + 4), None)
+    return {'counts': [o.r32(o.stk_cnt + 4 * i) for i in range(n)],
+            'slots': _trim([[[o.r32(rp + 4 * k, True) for k in range(7)] for rp in o.stacks[i]] for i in range(n)]),
+            'waits': [[o.r32(o.waits[i] + 4 * k, True) for k in range(3)] for i in range(n)],
+            'trig': trig, 'fc': fc,
+            'gc': {hex(k): o.r32(o.A + k) for k in GC_WORDS}}
+
+
+def _hooks(o):
+    out = []
+    for name, a in o.calls:
+        if name in HOOKS:
+            label = HOOKS[name]
+            if label in ('FieldClass::SetCharaHide', 'FieldClass::SetCharaAppear'):
+                out.append([label, o.r32(a[1], True)])
+                continue
+            k = HOOK_ARGS.get(label, 0)
+            args = [o.s32(x) for x in a[1:1 + k]]
+            if label == 'FieldClass::SetCharaPosition':
+                args = [o.s32(x) for x in a[2:5]]         # layer, x, y (dir: x5, not captured)
+            if label == 'SoundCtrlClass::ReserveBGM':
+                args[1] &= 1
+            if label == 'FieldClass::SetFade':
+                args[2] &= 0xFFFFFFFF
+            out.append([label] + args)
+    return out
+
+
+def arm(o, st):
+    _install(o, st)
+    F = o.F
+    frames, hooks, prints, rands = [], [], 0, 0
+
+    def run(sym):
+        nonlocal prints, rands
+        o.call(sym, F, max_ins=MAX_INS)
+        if o.uc.reg_read(UC_PC) != RET_SENTINEL:
+            raise S.Runaway(sym)
+        hooks.extend(_hooks(o))
+        prints += sum(1 for n, _ in o.calls if '_sprintf' in n)
+        rands += sum(1 for n, _ in o.calls if n == '_Z7GetRandv')
+    for fr in st['frames']:
+        o.retval[FN + '15IsPlayerMoveEndEv'] = int(fr['move_end'])
+        o.retval['_ZN9GameClass10KeyTriggerEi'] = int(fr['key_select'])
+        o.retval['_ZN16PaletteCtrlClass15IsPaletteChangeEi'] = int(fr['palette_busy'])
+        o.retval['_ZN14SoundCtrlClass9IsPlayBGMEv'] = int(fr['bgm_playing'])
+        o.retval[FN + '17MoveMessageSelectEv'] = int(fr['message_select'])
+        layer, x, y = fr['player']
+        o.w32(o.player + 8, layer); o.w32(o.player + 0xc, x); o.w32(o.player + 0x10, y)
+        if o.r32(F + S.NEXT_MODE) >> 16 != 2:
+            frames.append({'stop': o.r32(F + S.NEXT_MODE)})
+            break
+        if o.r32(F + S.MODE) != o.r32(F + S.NEXT_MODE):
+            run(FN + '10UpdateModeEv')
+        for t, p in fr['inject']:
+            o.call(FN + '10AddTriggerEii', F, t, p)
+        run(FN + '15CheckRangeEventEv')
+        run(FN + '9MoveEventEv')
+        n = o.r32(F + S.TRIG_COUNT)
+        trig = [[o.r32(F + S.TRIG_BASE + 8 * k, True), o.r32(F + S.TRIG_BASE + 8 * k + 4, True)] for k in range(n)]
+        run(FN + '11MoveTriggerEv')
+        run(FN + '9MoveTimerEv')
+        run(FN + '8ModeMainEv')
+        frames.append(_snapshot(o, st, trig))
+    return {'frames': frames, 'hooks': hooks, 'prints': prints, 'null': len(o.null_hits),
+            'rand_used': rands}
+
+
+# ================================================================== model side ====
+def _events(st):
+    return [S.Event(bytes.fromhex(e['header']), [bytes.fromhex(s) for s in e['scripts']]) for e in st['events']]
+
+
+def build(st, run_op=None):
+    """Scheduler + op runner for a vector state."""
+    m = VM.FieldMem()
+    m.fc[0:12] = bytes.fromhex(st['fc0'])
+    for k, v in st['fc'].items():
+        m.w32(int(k, 16), v)
+    m.fc[S.START_DISABLED] = st['dc35']
+    m.w32(0xf3d8, st['n_map']); m.w32(0xf3f8, len(st['events']) - st['n_map'])
+    m.gc = {int(k, 16): v & 0xFFFFFFFF for k, v in st['gc'].items()}
+    world = S.World(party_ids=st['party_ids'], control_pos=st['control_pos'], member_num=st['member_num'],
+                    items=st['items'], timer_max=st['timer_max'])
+    seq, used = list(st['rand']), [0]
+
+    def rand(n):
+        n = VM._s32(n)
+        if n == 0:
+            return 0
+        x = seq[used[0]] & 0x7fffffff if used[0] < len(seq) else 0
+        used[0] += 1
+        return x - VM._cdiv(x, n) * n
+    gcw = m.gc
+
+    def op_runner(sched, op, frame):
+        SO.run_op(sched, op, frame, gcw, rand=rand)
+    sched = S.Scheduler(m, _events(st), st['n_map'], run_op or op_runner, world)
+    sched.budget = BUDGET
+    for rec in st['pre']:
+        root = rec[0]
+        c = sched.counts[root]
+        if c < S.STACK_DEPTH:
+            sched.slots[root][c][:] = [1, root, int(st['n_map'] <= rec[3]), rec[1], rec[2], rec[3], rec[4]]
+            sched.counts[root] = c + 1
+            if rec[1] == 3:
+                sched.waits[root][1], sched.waits[root][2] = rec[5], rec[6]
+    for k, c in enumerate(st['charas']):
+        if isinstance(c, dict):
+            continue
+        eid, flags, act, ast = c
+        a = S.CHARAS + k * S.CHARA_SIZE
+        m.w32(a + S.CH_ID, eid); m.w32(a + S.CH_FLAGS, flags)
+        m.w32(a + S.CH_ACTION, act); m.w32(a + S.CH_ACTION_STATE, ast)
+    for k in range(len(st['charas']), S.N_CHARAS):
+        m.w32(S.CHARAS + k * S.CHARA_SIZE, -1)
+    return sched, used
+
+
+def _msnap(sched, trig):
+    m = sched.m
+    fc = {}
+    for lo, hi in FC_RANGES:
+        for off in range(lo, hi, 4):
+            v = m.r32(off)
+            if v:
+                fc[hex(off)] = v
+    for t, p in []:
+        pass
+    return {'counts': list(sched.counts), 'slots': _trim([[list(r) for r in s] for s in sched.slots]),
+            'waits': [list(w) for w in sched.waits], 'trig': trig, 'fc': fc,
+            'gc': {hex(k): m.gc.get(k, 0) & 0xFFFFFFFF for k in GC_WORDS}}
+
+
+def _sync_trig_mem(sched):
+    """The queue lives in FieldClass memory in the original: mirror count + entries."""
+    m = sched.m
+    m.w32(S.TRIG_COUNT, len(sched.triggers))
+    for k, (t, p) in enumerate(sched.triggers):
+        m.w32(S.TRIG_BASE + 8 * k, t); m.w32(S.TRIG_BASE + 8 * k + 4, p)
+
+
+def model(st):
+    sched, used = build(st)
+    m = sched.m
+    frames = []
+    for fr in st['frames']:
+        w = sched.world
+        w.player = tuple(fr['player']); w.player_move_end = fr['move_end']; w.key_select = fr['key_select']
+        w.palette_busy = fr['palette_busy']; w.bgm_playing = fr['bgm_playing']
+        w.message_select = fr['message_select']
+        if m.r32(S.NEXT_MODE) >> 16 != 2:
+            frames.append({'stop': m.r32(S.NEXT_MODE)})
+            break
+        if m.r32(S.MODE) != m.r32(S.NEXT_MODE):
+            update_mode(sched)
+        for t, p in fr['inject']:
+            sched.add_trigger(t, p)
+        sched.check_range_event()
+        sched.move_events()
+        trig = [list(x) for x in sched.triggers]
+        _sync_trig_mem(sched)
+        sched.clear_triggers()
+        m.w32(S.TRIG_COUNT, 0)
+        sched.move_timer()
+        mode_main(sched)
+        frames.append(_msnap(sched, trig))
+    return {'frames': frames, 'hooks': [list(h) for h in sched.hooks], 'prints': m.prints, 'null': 0,
+            'rand_used': used[0]}
+
+
+def update_mode(sched):
+    """FieldClass::UpdateMode (the parts a main-family change touches)."""
+    m = sched.m
+    old, new = m.r32(S.MODE), m.r32(S.NEXT_MODE)
+    m.prints += 2
+    m.w32(S.MODE_COUNT, 0)
+    m.w32(S.PREV_MODE, old)
+    m.w32(S.MODE, new)
+    m.w32(S.MODE_PARAM, m.r32(S.NEXT_PARAM))
+    if (new ^ old) > 0xffff:
+        fam = ((new - 0x10000) & 0xFFFFFFFF) >> 16
+        m.w32(0xc38, 0); m.w32(0xc3c, 0)
+        if fam == 3:
+            pass                                   # FC+0xfba8 (8 bytes) = 0: outside the compared ranges
+        elif fam == 2:
+            VM.set_variable(m, 0, 0, new & 0xffff)  # field_constant byte 0x28 (synthetic 0)
+        elif fam == 0:
+            raise NotImplementedError('UpdateMode to init: InitInit')
+        if new >> 16 == 1:
+            m.w32(0xc30, 0); m.w32(0xc34, 0)
+
+
+def mode_main(sched):
+    """FieldClass::ModeMain after MoveMainProcess."""
+    m = sched.m
+    c = m.r32(S.MODE)
+    nxt = None
+    if c == 0x21000:
+        nxt = 0x100000
+    elif c == 0x20101:
+        if not sched.world.message_select:
+            nxt = 0x20000
+    elif c == 0x20000:
+        sched.hooks.append(('FieldClass::MovePlayer',))
+    elif (m.r32(S.NEXT_MODE) ^ c) >> 16 == 0:
+        if not sched.is_root_wait(VM._s32(m.r32(S.MODE_PARAM))):
+            nxt = 0x20000
+    if nxt is not None:
+        m.prints += 3
+        m.w32(S.NEXT_MODE, nxt)
+        m.w32(S.NEXT_PARAM, 0)
+    m.w32(0xc34, m.r32(0xc34) + 1)
+
+
+# ================================================================== driver ====
+def _diff(a, b, path=''):
+    if type(a) != type(b):
+        return [f'{path}: {a!r} != {b!r}']
+    if isinstance(a, dict):
+        out = []
+        for k in sorted(set(a) | set(b)):
+            if k not in a or k not in b:
+                out.append(f'{path}.{k}: {a.get(k)!r} != {b.get(k)!r}')
+            else:
+                out += _diff(a[k], b[k], f'{path}.{k}')
+        return out
+    if isinstance(a, list):
+        if len(a) != len(b):
+            return [f'{path}: len {len(a)} != {len(b)}: {a!r} vs {b!r}'[:400]]
+        out = []
+        for i, (x, y) in enumerate(zip(a, b)):
+            out += _diff(x, y, f'{path}[{i}]')
+        return out
+    return [] if a == b else [f'{path}: {a!r} != {b!r}']
+
+
+def compare(o, st, fam=None):
+    _gen, _arm, _model = fam or (gen, arm, model)
+    try:
+        e = _arm(o, st)
+    except S.Runaway:
+        return None, None, None
+    try:
+        g = _model(st)
+    except Exception as ex:  # noqa: BLE001
+        return e, None, [f'model raised {type(ex).__name__}: {ex}']
+    return e, g, _diff(e, g)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    d = sub.add_parser('diff'); d.add_argument('--n', type=int, default=200); d.add_argument('--seed', type=int, default=1)
+    d.add_argument('--show', type=int, default=3)
+    x = sub.add_parser('export-vectors'); x.add_argument('--n', type=int, default=300)
+    x.add_argument('--seed', type=int, default=20261101); x.add_argument('--out', required=True)
+    for q in (d, x):
+        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload'))
+    a = ap.parse_args(argv)
+    fam = {'sched': (gen, arm, model), 'evref': (gen_ref, arm_ref, model_ref),
+           'reload': (gen_reload, arm_reload, model_reload)}[a.family]
+    o = EventOracle()
+    r = random.Random(a.seed)
+    if a.cmd == 'diff':
+        bad = skipped = 0
+        for i in range(a.n):
+            st = fam[0](r)
+            e, g, d_ = compare(o, st, fam)
+            if d_ is None:
+                skipped += 1
+                continue
+            if d_:
+                bad += 1
+                if bad <= a.show:
+                    print(f'case {i}: {len(d_)} differences'); print('  ' + '\n  '.join(d_[:12]))
+        print(f'{a.n} cases, {skipped} runaways skipped, {bad} mismatches')
+        return 1 if bad else 0
+    vecs = []
+    for i in range(a.n):
+        st = fam[0](r)
+        e, g, d_ = compare(o, st, fam)
+        if d_ is None:
+            continue
+        if d_:
+            print(f'case {i} mismatches; not exported'); continue
+        vecs.append({'case': 'field', 'family': a.family, 'state': st, 'expect': e})
+    so = hashlib.sha256(open(DEFAULT_SO, 'rb').read()).hexdigest()
+    json.dump({'schema': SCHEMA, 'seed': a.seed, 'so_sha256': so, 'vectors': vecs},
+              open(a.out, 'w'), separators=(',', ':'))
+    print(f'wrote {len(vecs)} vectors to {a.out}')
+    return 0
+
+
+
+# ================================================================== family evref ====
+from ffd.field import event_refs as ER  # noqa: E402
+
+REF_NATIVE = NATIVE + tuple(FN + n for n in (
+    '12GetReferenceEiiii', '17GetReferenceCharaEiii', '17GetReferenceEventEiii', '15GetReferenceMapEiii',
+    '23GetCurrentEventInfoLineEi', '18GetPrevEventInfoIDEi', '20GetPrevEventInfoLineEi',
+    '18GetRootEventInfoIDEi', '20GetRootEventInfoLineEi', '19GetEventActiveStateEi',
+    '23EventOptionToCharaFlagsEi', '17GetCharaImageInfoEi', '11ToMoveCellXEiii', '11ToMoveCellYEiii',
+    '16CheckEventActiveEi')) + ('_ZN9GameClass11GetMemberNoEi', '_ZN9GameClass14IsAbilityLearnEii')
+PLAYER_ID = 125
+REF_COMBOS = {4: [(0, i) for i in (0, 1)] + [(1, i) for i in range(3)] + [(2, i) for i in range(17)] +
+              [(3, i) for i in range(4)] + [(4, i) for i in range(5)] + [(5, i) for i in (0, 5, 60, 127, 128)] +
+              [(6, 0), (6, 0), (6, 0), (6, 1)] + [(7, i) for i in range(5)],
+              6: [(0, i) for i in range(12)] + [(0, 4)] * 6 + [(1, i) for i in range(23)] + [(2, 0)] +
+              [(3, i) for i in range(4)] + [(4, i) for i in range(11)],
+              0x11: [(0, i) for i in range(12)] + [(1, 0), (1, 1)]}
+DIRS_SYM = FN + '16s_MoveDirToMovesE'
+PASS_SYM = FN + '12GetPassFlagsEPiiiii'
+
+
+def _chara_rec(r, eid):
+    return {'id': eid, 'flags': r.choice((0, 0x4000, 0xc0, r.getrandbits(16))), 'act': eid, 'ast': r.choice((0, 4)),
+            'x': r.randrange(-1, 9), 'y': r.randrange(-1, 9), 'layer': r.choice((0, 0, 1, 2, -1)),
+            'dir': r.randrange(4), 'image': r.randrange(4), 'step': r.randrange(3), 'steps': r.randrange(3),
+            'move_id': r.choice((eid, 0, 7)), 'ac': r.getrandbits(16), '1c': r.getrandbits(8)}
+
+
+CH_OFF = {'id': 0, 'flags': 0x48, 'act': 0x70, 'ast': 0x74, 'x': 0xc, 'y': 0x10, 'layer': 8, 'dir': 0x60,
+          'image': 4, 'step': 0x44, 'steps': 0x68, 'move_id': 0x50, 'ac': 0xac, '1c': 0x1c}
+
+
+def gen_ref(r):
+    st = gen(r)
+    st['family'] = 'evref'
+    for e in st['events']:
+        h = bytearray.fromhex(e['header'])
+        h[6], h[0x2f] = r.getrandbits(8), r.getrandbits(8)
+        e['header'] = h.hex()
+    ids = [S.buff_word(bytes.fromhex(e['header']), 0) for e in st['events']]
+    st['charas'] = [_chara_rec(r, S.buff_word(bytes.fromhex(e['header']), 0)) for e in st['events']
+                    if bytes.fromhex(e['header'])[7] == 0]
+    st['charas'].append(_chara_rec(r, PLAYER_ID))
+    n = len(st['events'])
+    st['pre'] = []
+    for _ in range(r.randint(0, 6)):
+        i = r.randrange(n)
+        st['pre'].append([i, r.choice((1, 3)), r.choice((0, 1)), r.randrange(n), r.randrange(6), 0, 0])
+    st['cur'] = r.choice(([-1, -1], [r.randrange(n), r.randrange(n)]))
+    st['trig'] = [[r.choice((0x13, 0x14, 1)), r.choice([0, 7] + ids)] for _ in range(r.randint(0, 3))]
+    st['map'] = {'w': r.choice((0, 5, 8)), 'h': r.choice((0, 6, 8)),
+                 'layers': [[r.choice((0, 1)), r.choice((0, 1))] for _ in range(r.randint(0, 3))]}
+    st['dirs'] = [r.choice((-1, 0, 1)) for _ in range(16)]
+    st['pass'] = r.choice((0, 0x1f, 0x3c, -5, r.getrandbits(8)))
+    st['members'] = {}
+    for mb in range(24):
+        if r.random() < 0.4:
+            continue
+        st['members'][str(mb)] = {hex(o): r.getrandbits(32) for o in
+                                  (0x30, 0x34, 0x4c, 0x50, 0x54, 0x58, 0x9c, 0xa0, 0xc4, 0xc8, 0xec, 0xf0,
+                                   0x114, 0x118, 0x11c, 0x120, 0x134, 0x1f0, 0x1f4, 0x1f8, 0x1fc, 0x200,
+                                   0x204, 0x208, 0x20c, 0x210, 0x214, 0x218, 0x21c, 0x220, 0x304, 0x308)}
+        st['members'][str(mb)]['0x34'] &= 3
+    st['side'] = r.randrange(3)
+    st['party'] = [[r.choice((-1, r.randrange(24))) for _ in range(8)] for _ in range(3)]
+    st['bag'] = r.randrange(3)
+    st['abil'] = [r.getrandbits(8) for _ in range(48)]
+    st['mapf'] = {hex(o): r.getrandbits(16) for o in (0xad0, 0xac0, 0xad8, 0xae0, 0xdc58, 0xae8, 0xadc, 0xae4,
+                                                      0xad4, 0xdc5c, 0xaec)}
+    st['mapf']['0xac0'] = r.randrange(5)
+    st['mapb'] = [r.getrandbits(8), r.getrandbits(8)]
+    st['areas'] = [r.getrandbits(8) for _ in range(30)]
+    st['images'] = [r.getrandbits(16) for _ in range(12)]
+    tgt = r.choice((4, 6, 6, 6, 0x11))
+    present = [int(k) for k in st['members']] or [0]
+    combos = REF_COMBOS[tgt]
+    k, i = r.choice(combos) if r.random() < 0.9 else (r.randrange(-1, 9), r.randrange(-1, 0x18))
+    if tgt == 4:
+        call = [4, r.choice(present) if r.random() < 0.85 else r.choice((24, -1, 30)), k, i]
+    elif tgt == 6:
+        cids = [c['id'] for c in st['charas']]
+        eid = r.choice(cids) if k in (1, 3, 4) and r.random() < 0.8 else r.choice(ids + [PLAYER_ID])
+        call = [6, eid, k, i]
+        if (k, i) == (0, 4) and eid != PLAYER_ID:
+            j = ids.index(eid)
+            if r.random() < 0.4:                             # a record runs it
+                root = r.randrange(n)
+                st['pre'].append([root, 1, 0, j, 0, 0, 0])
+            c = next((c for c in st['charas'] if c['id'] == eid), None)
+            if c and r.random() < 0.6:
+                c['step'] = c['steps'] = 1
+                if r.random() < 0.6:
+                    st['trig'].append([0x14, c['move_id']])
+        if eid == PLAYER_ID and (k, i) == (0, 4) and r.random() < 0.5:
+            st['trig'].append([0x13, 0])
+    else:
+        call = [0x11, r.randrange(5), k, i]
+    st['call'] = call
+    return st
+
+
+def _ref_install(o, st):
+    _install(o, st)
+    F, A = o.F, o.A
+    for k, c in enumerate(st['charas']):
+        a = F + S.CHARAS + k * S.CHARA_SIZE
+        for name, off in CH_OFF.items():
+            o.w32(a + off, c[name])
+        if c['id'] == PLAYER_ID:
+            o.w64(F + 0x9a68, a)
+    const = o.r64(F + 0xfbc0)
+    o.w8(const + 0xb, PLAYER_ID)
+    o.w32(F + S.FRAME, st['cur'][0]); o.w32(F + S.FRAME + 4, st['cur'][1])
+    for t, p in st['trig']:
+        o.call(FN + '10AddTriggerEii', F, t, p)
+    mp = st['map']
+    o.w32(F + ER.MAP_W, mp['w']); o.w32(F + ER.MAP_H, mp['h']); o.w32(F + ER.N_LAYERS, len(mp['layers']))
+    lt = o.alloc(0x28 * max(1, len(mp['layers'])))
+    for k, (wx, wy) in enumerate(mp['layers']):
+        o.w8(lt + 0x28 * k + 3, wx); o.w8(lt + 0x28 * k + 4, wy)
+    o.w64(F + 0xdc40, lt)
+    dirs = o.syms[DIRS_SYM]
+    for k, v in enumerate(st['dirs']):
+        o.w32(dirs + 4 * k, v)
+    o.retval[PASS_SYM] = st['pass']
+    for mb, words in st['members'].items():
+        base = A + ER.MEMBER_BASE + int(mb) * ER.MEMBER_SIZE
+        for off, v in words.items():
+            o.w32(base + int(off, 16), v)
+    o.w32(A + ER.PARTY_SIDE, st['side'])
+    for s, row in enumerate(st['party']):
+        for k, v in enumerate(row):
+            o.w32(A + ER.PARTY_TABLE + 0x20 * s + 4 * k, v)
+    o.w32(A + ER.BAG_IN_USE, st['bag'])
+    o.write(A + ER.ABILITY_BAGS, bytes(st['abil']))
+    for off, v in st['mapf'].items():
+        o.w32(F + int(off, 16), v)
+    o.w8(F + 0xdc30, st['mapb'][0]); o.w8(F + 0xdc31, st['mapb'][1])
+    ar = o.alloc(4 * len(st['areas']))
+    for k, v in enumerate(st['areas']):
+        o.w32(ar + 4 * k, v)
+    o.w64(F + 0xac8, ar)
+    for k, v in enumerate(st['images']):
+        o.w32(F + ER.IMAGE_INFO + 4 * k, v)
+
+
+def arm_ref(o, st):
+    o.native = REF_NATIVE
+    try:
+        _ref_install(o, st)
+        v = o.call(FN + '12GetReferenceEiiii', o.F, *st['call']) & 0xFFFFFFFF
+    finally:
+        o.native = NATIVE
+    hooks = [[a[2] & 0xFFFFFFFF, o.s32(a[3]), o.s32(a[4])] for n, a in o.calls if n == PASS_SYM]
+    return {'value': v, 'prints': sum(1 for n, _ in o.calls if '_sprintf' in n), 'pass': hooks,
+            'null': len(o.null_hits)}
+
+
+def model_ref(st):
+    sched, _ = build(st)
+    m = sched.m
+    for k, c in enumerate(st['charas']):
+        a = S.CHARAS + k * S.CHARA_SIZE
+        for name, off in CH_OFF.items():
+            m.w32(a + off, c[name])
+    m.w32(S.FRAME, st['cur'][0]); m.w32(S.FRAME + 4, st['cur'][1])
+    for t, p in st['trig']:
+        sched.add_trigger(t, p)
+    mp = st['map']
+    m.w32(ER.MAP_W, mp['w']); m.w32(ER.MAP_H, mp['h']); m.w32(ER.N_LAYERS, len(mp['layers']))
+    for off, v in st['mapf'].items():
+        m.w32(int(off, 16), v)
+    m.fc[0xdc30], m.fc[0xdc31] = st['mapb']
+    for k, v in enumerate(st['images']):
+        m.w32(ER.IMAGE_INFO + 4 * k, v)
+    g = ER.GameMem()
+    for mb, words in st['members'].items():
+        base = ER.MEMBER_BASE + int(mb) * ER.MEMBER_SIZE
+        for off, v in words.items():
+            struct.pack_into('<I', g.b, base + int(off, 16), v & 0xFFFFFFFF)
+    struct.pack_into('<i', g.b, ER.PARTY_SIDE, st['side'])
+    for s, row in enumerate(st['party']):
+        for k, v in enumerate(row):
+            struct.pack_into('<i', g.b, ER.PARTY_TABLE + 0x20 * s + 4 * k, v)
+    struct.pack_into('<i', g.b, ER.BAG_IN_USE, st['bag'])
+    g.b[ER.ABILITY_BAGS:ER.ABILITY_BAGS + len(st['abil'])] = bytes(st['abil'])
+    prints, passes = [], []
+    t, p2, k, i = st['call']
+
+    def pf(eid, layer, x, y):
+        passes.append([layer & 0xFFFFFFFF, x, y])
+        return st['pass']
+    if t == 4:
+        v = ER.get_reference_chara(g, p2, k, i, prints)
+    elif t == 6:
+        v = ER.get_reference_event(sched, p2, k, i, player_id=PLAYER_ID, dirs=st['dirs'],
+                                   layers=st['map']['layers'], pass_flags=pf, prints=prints)
+    else:
+        v = ER.get_reference_map(m, k, i, st['areas'], prints)
+    return {'value': v & 0xFFFFFFFF, 'prints': len(prints) + m.prints, 'pass': passes, 'null': 0}
+
+
+
+# ================================================================== family retail ====
+# Whole retail events: the user's own map + the common events, run frame by frame.  Every
+# command's effect is captured on the ARM side (FieldClass and GameClass before / after
+# MoveScript); the model replays the captured effect for the commands it has no op model for
+# and runs the op models for the others (checking them against the capture).  What is
+# compared is the *scheduler*: which command runs when, the record stacks, the waits, the
+# trigger queue, the modes and the variables.  Nothing is exported (the scripts are retail).
+
+MODEL_CODES = (0x3f, 0x40, 0x57, 0x66, 0x67, 0x32, 0x6b, 0x04)
+SIMPLE_TARGETS = (1, 2, 3, 9, 10, 0x10)       # (0xf draws GameClass::Rand: replayed, not re-drawn)
+PAUSE_END = {3: 0x20, 5: 0xb, 6: 0x22}
+FC_SIZE, GC_SIZE = 0x10000, 0x50000
+PTR_WORDS = (0xf3d0, 0xf3e0, 0xf3e8, 0xf3f0, 0xf418, 0xf420, 0x9a68, 0xfbc0, 0xac8, 0xdc40, 0xf400, 0xf408,
+             0xf410, 0xdaf0, 0xfbd8)
+
+
+def model_checked(op):
+    c = op[0]
+    if c in MODEL_CODES:
+        return True
+    if c == 0x03 and len(op) >= 17 and op[2] == 0:
+        return op[1] in SIMPLE_TARGETS
+    if c == 0x3d and len(op) >= 26 and op[1] == 0:
+        return op[3] in SIMPLE_TARGETS and op[0xd] in SIMPLE_TARGETS
+    return False
+
+
+#: the GameClass windows an event op can write (flags, story, members, party, bags, app flags)
+GC_WINDOWS = ((0x169c0, 0x169d0), (0x19fe0, 0x26000), (0x34470, 0x34480), (0x4de80, 0x4dee0))
+
+
+def _gc_read(o):
+    return [o.read(o.A + lo, hi - lo) for lo, hi in GC_WINDOWS]
+
+
+class RetailOracle(EventOracle):
+    MS = None
+
+    def __init__(self, so_path=DEFAULT_SO):
+        super().__init__(so_path)
+        self.MS = self.syms[FN + '10MoveScriptEPcPi']
+        self.effects = None
+        self._ret = None
+
+    def _hook(self, uc, addr, size, ud):
+        if self.effects is not None:
+            if addr == self.MS:
+                F = self.F
+                op_ptr = uc.reg_read(UC_ARM64_REG_X1)
+                n = 64
+                self._pre = (self.read(op_ptr, n), self.read(F, FC_SIZE), _gc_read(self),
+                             len(self.calls))
+                self._ret = uc.reg_read(UC_ARM64_REG_X30)
+            elif addr == self._ret:
+                op, fc0, gc0, ncalls = self._pre
+                self.effects.append({'fc0': fc0, 'fc1': self.read(self.F, FC_SIZE),
+                                     'gc0': gc0, 'gc1': _gc_read(self),
+                                     'op': op, 'calls': [c[0] for c in self.calls[ncalls:]]})
+                self._ret = None
+        return super()._hook(uc, addr, size, ud)
+
+
+def retail_state(files_events, commons, n_frames=40, player=(0, 1, 1), seed=0):
+    """A retail run's input: the map's events + the commons, a party, the player spot."""
+    r = random.Random(seed)
+    evs = [{'header': bytes(e['header']).hex(), 'scripts': [bytes(x).hex() for x in e['scripts']]}
+           for e in list(files_events) + list(commons)]
+    charas = []
+    for e in files_events:
+        h = bytes(e['header'])
+        if h[7] == 0:
+            charas.append([S.buff_word(h, 0), 0, 0, 0])
+    charas.append([PLAYER_ID, 0x4000, 0, 0])
+    st = {'family': 'retail', 'party_ids': [0, 1, 2, 3, -1], 'control_pos': 0, 'member_num': 4,
+          'items': {}, 'n_map': len(files_events), 'events': evs, 'charas': charas, 'fc': {},
+          'fc0': '00' * 12, 'dc35': 0, 'gc': {}, 'timer_max': 100000,
+          'rand': [r.getrandbits(31) for _ in range(400)], 'pre': [],
+          'player': list(player), 'n_frames': n_frames}
+    st['fc'][hex(S.MODE)] = st['fc'][hex(S.NEXT_MODE)] = 0x20000
+    c = bytearray(FC_CONST_LEN)
+    c[0x0b], c[0x27], c[0x28] = PLAYER_ID, 2, 8            # field_constant.md §2.1 / §2.3
+    c[0x89:0x8b] = _s16b(0); c[0x8b:0x8d] = _s16b(9999)
+    c[S.TIMER_MAX:S.TIMER_MAX + 4] = _s32b(st['timer_max'])
+    st['const'] = c.hex()
+    return st
+
+
+def _auto_inject(waits, pending):
+    """The environment's answer to the waits (both sides use the ARM-side list)."""
+    out = list(pending)
+    for i, (idx, k, v) in enumerate(waits):
+        if k in (0, 1, 0xb) or not 0 <= k < len(S.WAIT_TRIGGER):
+            continue
+        t = S.WAIT_TRIGGER[k]
+        p = v if k in (0xd, 0xf, 0x11, 0x12) else 0x10 if k == 2 else 0      # key 0x10: confirm
+        if [t, p] not in out:
+            out.append([t, p])
+    return out
+
+
+def arm_retail(o, st):
+    _install(o, st)
+    F = o.F
+    for k, c in enumerate(st['charas']):
+        if c[0] == PLAYER_ID:
+            o.w64(F + 0x9a68, F + S.CHARAS + k * S.CHARA_SIZE)
+    o.w8(o.r64(F + 0xfbc0) + 0xb, PLAYER_ID)
+    frames, log = [], []
+    pending = []
+    o.effects = []
+    try:
+        for f in range(st['n_frames']):
+            layer, x, y = st['player']
+            pl = o.r64(F + 0x9a68)
+            o.w32(pl + 8, layer); o.w32(pl + 0xc, x); o.w32(pl + 0x10, y)
+            o.retval[FN + '15IsPlayerMoveEndEv'] = 0
+            o.retval['_ZN9GameClass10KeyTriggerEi'] = 0
+            nm = o.r32(F + S.NEXT_MODE)
+            if nm >> 16 in PAUSE_END:                      # the pause runs and returns
+                pending = [[PAUSE_END[nm >> 16], 0]]
+                for off in (S.MODE, S.NEXT_MODE):
+                    o.w32(F + off, 0x20000)
+                o.w32(F + S.MODE_PARAM, 0); o.w32(F + S.NEXT_PARAM, 0)
+                log.append(['pause', nm])
+            elif nm == 0x40000 and st.get('after_battle') and not log_has(log, 'battle'):
+                _arm_battle_return(o, st)                   # ModeBattlePause end → init_reload
+                log.append(['battle', nm])
+                frames.append({'reload': _snapshot(o, st, [])})
+                continue
+            elif nm >> 16 != 2:
+                frames.append({'stop': nm})
+                break
+            if o.r32(F + S.MODE) != o.r32(F + S.NEXT_MODE):
+                o.call(FN + '10UpdateModeEv', F, max_ins=MAX_INS)
+            waits = [[o.r32(o.waits[i] + 4 * k, True) for k in range(3)] for i in range(len(st['events']))]
+            inject = _auto_inject(waits, pending)
+            pending = []
+            for t, p in inject:
+                o.call(FN + '10AddTriggerEii', F, t, p)
+            o.effects = []
+            for sym in ('15CheckRangeEventEv', '9MoveEventEv'):
+                o.call(FN + sym, F, max_ins=MAX_INS)
+                if o.uc.reg_read(UC_PC) != RET_SENTINEL:
+                    raise S.Runaway(sym)
+            n = o.r32(F + S.TRIG_COUNT)
+            trig = [[o.r32(F + S.TRIG_BASE + 8 * k, True), o.r32(F + S.TRIG_BASE + 8 * k + 4, True)] for k in range(n)]
+            eff = o.effects
+            o.effects = None
+            for sym in ('11MoveTriggerEv', '9MoveTimerEv', '8ModeMainEv'):
+                o.call(FN + sym, F, max_ins=MAX_INS)
+            o.effects = []
+            snap = _snapshot(o, st, trig)
+            snap['trace'] = [[S._s32(struct.unpack_from('<i', e['fc0'], S.FRAME)[0]),
+                              struct.unpack_from('<i', e['fc0'], S.FRAME + 12)[0], e['op'][0]] for e in eff]
+            frames.append({'inject': inject, 'snap': snap, 'effects': eff})
+    finally:
+        o.effects = None
+    vm = {hex(off): o.r32(F + off) for off in range(0xe460, S.TRIG_COUNT, 4) if o.r32(F + off)}
+    gcw = {hex(k): o.r32(o.A + k) for k in GC_WORDS if o.r32(o.A + k)}
+    target = [o.r32(F + 0xc50 + 4 * k, True) for k in range(5)]
+    return {'frames': frames, 'log': log, 'null': len(o.null_hits), 'vm': vm, 'gcw': gcw, 'target': target}
+
+
+def select_clear(vm):
+    """InitFlagAndVariableOfSelect on a word dict: flag bank 2, variable banks 2 and 3."""
+    out = dict(vm)
+    for base, n in ((VM.FLAG_BASE[2][0], 3), (VM.VAR_BASE[2][0], 32), (VM.VAR_BASE[3][0], 24)):
+        for k in range(n):
+            out.pop(hex(base + 4 * k), None)
+    return out
+
+
+def log_has(log, what):
+    return any(x[0] == what for x in log)
+
+
+def encode_map_file(events):
+    """A map file LoadMap can read back: EDO 0, then the event pack."""
+    out = bytearray(4) + bytes([len(events)])
+    for e in events:
+        h = bytes.fromhex(e['header'])[:0x3f].ljust(0x3f, b'\0')
+        sc = [bytes.fromhex(x) for x in e['scripts']]
+        out += h + len(sc).to_bytes(2, 'big') + b''.join(bytes([len(x)]) + x for x in sc)
+    return bytes(out)
+
+
+def _libc(o):
+    """_MALLOC / memcpy / memset for the natively run loaders."""
+    def memcpy(a):
+        if a[2] & 0xffffffff:
+            o.write(a[0], o.read(a[1], a[2] & 0xffffffff))
+        return a[0]
+
+    def memset(a):
+        if a[2] & 0xffffffff:
+            o.write(a[0], bytes([a[1] & 0xff]) * (a[2] & 0xffffffff))
+        return a[0]
+    o.retval['memcpy'] = memcpy
+    o.retval['memset'] = memset
+    o.retval['_Z7_MALLOCi'] = lambda a: o.alloc(max(16, a[0] & 0xffffffff), 16)
+
+
+def _arm_battle_return(o, st):
+    """What ModeBattlePause's end does, then the init_reload frame: SetMapChange(3, the
+    current map, −1, 0, 0, 0, reload) + battle_end, UpdateMode (→ InitInit), ModeInit
+    (→ InitFlagAndVariableOfReload, LoadMap reload), UpdateMode back to main."""
+    F = o.F
+    buf = encode_map_file(st['events'][:st['n_map']])
+    ba = o.alloc(len(buf) + 16); o.write(ba, buf)
+    o.retval['_ZN9GameClass24ReadBuffPackAndHeaderMapEi'] = ba
+    _libc(o)
+    o.retval['_Z12GetTouchInfov'] = o.alloc(0x800)
+    o.w64(F + 0xfbd8, 0)
+    anim = o.alloc(64); o.w32(anim, 2); o.w64(o.A + 0x4de70, anim)
+    commons = st['events'][st['n_map']:]
+    nc = len(commons)
+    hp, sp, cp = o.alloc(8 * max(nc, 1)), o.alloc(8 * max(nc, 1)), o.alloc(4 * max(nc, 1))
+    for i in range(nc):
+        o.w64(hp + 8 * i, o.r64(o.r64(F + 0xf3e0) + 8 * (st['n_map'] + i)))
+        o.w64(sp + 8 * i, o.r64(o.r64(F + 0xf3f0) + 8 * (st['n_map'] + i)))
+        o.w32(cp + 4 * i, len(commons[i]['scripts']))
+    o.w64(F + 0xf408, hp); o.w64(F + 0xf410, sp); o.w64(F + 0xf400, cp)
+    o.native = RELOAD_NATIVE + tuple(k for k in o.syms if k.startswith('_ZN11StringArray')) + \
+        (FN + '12SetMapChangeEiiiiiibb',)
+    try:
+        o.call(FN + '12SetMapChangeEiiiiiibb', F, 3, o.r32(F + ML.CUR_MAP), -1, 0, 0, 0, 1, max_ins=MAX_INS)
+        o.call(FN + '10AddTriggerEii', F, 8, 0)
+        for sym in ('10UpdateModeEv', '8ModeInitEv', '10UpdateModeEv'):
+            o.call(FN + sym, F, max_ins=MAX_INS)
+    finally:
+        o.native = NATIVE
+    # the harness's view of the rebuilt tables
+    n = o.r32(F + 0xf3d8) + o.r32(F + 0xf3f8)
+    wt, stk, sc = o.r64(F + 0xf3d0), o.r64(F + 0xf418), o.r64(F + 0xf420)
+    o.waits = [o.r64(wt + 8 * i) for i in range(n)]
+    o.stacks = [[o.r64(o.r64(stk + 8 * i) + 8 * j) for j in range(S.STACK_DEPTH)] for i in range(n)]
+    o.stk_cnt = sc
+
+
+def _model_battle_return(sched, st):
+    m = sched.m
+    for k, v in enumerate((m.r32(ML.CUR_MAP), -1, 0, 0, 0, 1)):
+        m.w32(ML.MAP_CHANGE + 4 * k, v)
+    sched.hooks.append(('GameClass::ModeChange', 3))
+    m.prints += 3
+    sched.set_next_mode(0x10003, 0)
+    sched.add_trigger(8, 0)
+    _sync_trig_mem(sched)
+    const = st['const_bytes']
+    from ffd.field import flow_ops as FLo
+    hooks = []
+    ML.update_mode(m, const, hooks, FLo.get_color)
+    commons = sched.events[st['n_map']:]
+    buf = encode_map_file(st['events'][:st['n_map']])
+    loaded = ML.mode_init(m, m.gc, const, read_map=lambda mid: buf, commons=commons, control_pos=0,
+                          player=sched.chara_of(PLAYER_ID), hooks=hooks)
+    ML.update_mode(m, const, hooks, FLo.get_color)
+    n = len(loaded.events)
+    sched.events = loaded.events
+    sched.slots = [[[0] * 7 for _ in range(S.STACK_DEPTH)] for _ in range(n)]
+    sched.counts = [0] * n
+    sched.waits = [[i, 0, 0] for i in range(n)]
+    tn = S._s32(m.r32(S.TRIG_COUNT))
+    sched.triggers = [(S._s32(m.r32(S.TRIG_BASE + 8 * k)), S._s32(m.r32(S.TRIG_BASE + 8 * k + 4))) for k in range(tn)]
+
+
+def _apply(m, fc1, gc1, gc0):
+    keep = {off: m.fc[off:off + 8] for off in PTR_WORDS}
+    m.fc[:] = fc1
+    for off, b in keep.items():
+        m.fc[off:off + 8] = b
+    for (lo, hi), b0, b1 in zip(GC_WINDOWS, gc0, gc1):
+        if b0 == b1:
+            continue
+        for k in range(0, hi - lo, 4):
+            if b1[k:k + 4] != b0[k:k + 4]:
+                m.gc[lo + k] = struct.unpack_from('<I', b1, k)[0]
+
+
+def _fc_diff(a, b):
+    out = []
+    for lo, hi in FC_RANGES:
+        for off in range(lo, hi, 4):
+            if off in PTR_WORDS or off - 4 in PTR_WORDS:
+                continue
+            if a[off:off + 4] != b[off:off + 4]:
+                out.append(hex(off))
+    return out
+
+
+def model_retail(st, exp):
+    """Replay: returns (list of scheduler differences, per-op check counts)."""
+    st = dict(st, const_bytes=bytes.fromhex(st['const']))
+    sched, used = build(st)
+    m = sched.m
+    stats = {'model_ops': 0, 'model_op_mismatch': [], 'replayed': 0, 'diverged': []}
+    queue = []
+
+    def op_runner(sc, op, frame):
+        if not queue:
+            stats['diverged'].append('extra command'); raise S.Runaway('extra command')
+        e = queue.pop(0)
+        if bytes(op[:8]) != e['op'][:min(8, len(op))][:len(op[:8])]:
+            stats['diverged'].append(f'op {op[:4].hex()} != {e["op"][:4].hex()}')
+        sc.set_frame(frame)
+        _sync_trig_mem(sc)
+        d = _fc_diff(m.fc, e['fc0'])
+        if d:
+            stats['diverged'].append(f'pre-state of op {op[0]:#x}: {d[:6]}')
+        if model_checked(op):
+            SO.run_op(sc, op, frame, m.gc, rand=lambda n: 0)
+            sc.set_frame(frame)
+            stats['model_ops'] += 1
+            dd = _fc_diff(m.fc, e['fc1'])
+            if dd:
+                stats['model_op_mismatch'].append((op.hex(), dd[:6]))
+        stats['replayed'] += 1
+        _apply(m, e['fc1'], e['gc1'], e['gc0'])
+        n = S._s32(m.r32(S.TRIG_COUNT))
+        sc.triggers[:] = [(S._s32(m.r32(S.TRIG_BASE + 8 * k)), S._s32(m.r32(S.TRIG_BASE + 8 * k + 4)))
+                          for k in range(max(0, min(n, S.TRIG_MAX)))]
+        frame[:] = sc.frame()
+    sched.run_op = op_runner
+    sched.budget = BUDGET
+    for k, c in enumerate(st['charas']):
+        pass
+    diffs = []
+    for fi, fr in enumerate(exp['frames']):
+        if 'reload' in fr:
+            _model_battle_return(sched, st)
+            snap = _msnap(sched, [])
+            for off in PTR_WORDS:
+                snap['fc'].pop(hex(off), None); snap['fc'].pop(hex(off + 4), None)
+            want = dict(fr['reload'])
+            want.pop('gc', None); snap.pop('gc', None)
+            d = _diff(want, snap, f'frame {fi} (battle return)')
+            if d:
+                diffs += d[:8]
+                break
+            continue
+        if 'stop' in fr:
+            if m.r32(S.NEXT_MODE) != fr['stop']:
+                diffs.append(f'frame {fi}: stop {fr["stop"]:#x} vs model next mode {m.r32(S.NEXT_MODE):#x}')
+            break
+        layer, x, y = st['player']
+        w = sched.world
+        w.player = (layer, x, y); w.player_move_end = False; w.key_select = False
+        w.message_select = False
+        nm = m.r32(S.NEXT_MODE)
+        if nm >> 16 in PAUSE_END:
+            for off in (S.MODE, S.NEXT_MODE):
+                m.w32(off, 0x20000)
+            m.w32(S.MODE_PARAM, 0); m.w32(S.NEXT_PARAM, 0)
+        if m.r32(S.MODE) != m.r32(S.NEXT_MODE):
+            update_mode(sched)
+        for t, p in fr['inject']:
+            sched.add_trigger(t, p)
+        queue[:] = list(fr['effects'])
+        trace = []
+        orig = sched.move_event_script
+
+        def mes(rec, _o=orig, _t=trace):
+            if len(sched.events[rec[S.R_EVENT]].scripts) > rec[S.R_LINE]:
+                _t.append([rec[S.R_EVENT], rec[S.R_LINE], sched.events[rec[S.R_EVENT]].scripts[rec[S.R_LINE]][0]])
+            return _o(rec)
+        sched.move_event_script = mes
+        try:
+            sched.check_range_event()
+            sched.move_events()
+        except S.Runaway as ex:
+            diffs.append(f'frame {fi}: {ex}')
+            break
+        finally:
+            sched.move_event_script = orig
+        trig = [list(x) for x in sched.triggers]
+        _sync_trig_mem(sched)
+        sched.clear_triggers(); m.w32(S.TRIG_COUNT, 0)
+        sched.move_timer()
+        mode_main(sched)
+        snap = _msnap(sched, trig)
+        snap['trace'] = trace
+        for off in PTR_WORDS:
+            snap['fc'].pop(hex(off), None); snap['fc'].pop(hex(off + 4), None)
+        want = dict(fr['snap'])
+        for k in ('gc',):
+            want.pop(k, None); snap.pop(k, None)
+        d = _diff(want, snap, f'frame {fi}')
+        if d:
+            diffs += d[:8]
+            break
+        if queue:
+            diffs.append(f'frame {fi}: {len(queue)} captured commands not run by the model')
+            break
+    return diffs, stats
+
+
+def retail_main(argv):
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--obb', default=None)
+    ap.add_argument('--maps', default='0,101')
+    ap.add_argument('--frames', type=int, default=40)
+    ap.add_argument('--group', type=int, default=None)
+    ap.add_argument('--follow', type=int, default=0, help='follow this many map changes')
+    ap.add_argument('--after-battle', action='store_true', help='return from the first battle (init_reload)')
+    a = ap.parse_args(argv)
+    import pickle
+    cache = os.path.expanduser('~/retail_events.pkl')
+    if os.path.exists(cache):
+        maps = pickle.load(open(cache, 'rb'))
+    else:
+        from ffd.android_export.ffsmith_bake import _FolderFiles, iter_android_maps
+        from ffd.events.android import parse_android_event_pack
+        import handover_oracle as HOR
+        maps = {}
+        for g, _p, mid, raw in iter_android_maps(_FolderFiles(a.obb or os.path.dirname(HOR.RETAIL_FORM))):
+            rr = parse_android_event_pack(raw)
+            if not rr['parse_error']:
+                maps.setdefault(mid, {})[g] = rr
+    commons = maps[10000][sorted(maps[10000])[0]]['events']
+    o = RetailOracle()
+    total = {'events_run': 0}
+    specs = []
+    for spec in a.maps.split(','):
+        chain = spec.split('>')
+        specs += [(c, k > 0) for k, c in enumerate(chain)]
+    carry = None
+    follow = a.follow
+    while specs:
+        spec, chained = specs.pop(0)
+        mid, *pos = spec.split(':')
+        mid = int(mid)
+        gs = maps[mid]
+        g = a.group if a.group in gs else sorted(gs)[0]
+        evs = gs[g]['events']
+        if pos:
+            player = tuple(int(v) for v in pos[0].split('/'))
+        else:
+            b7 = [e for e in evs if e['boot'] == 7]
+            h = bytes(b7[0]['header']) if b7 else bytes(evs[0]['header'])
+            player = (h[0x2e], h[2], h[3])
+        if chained:
+            if carry is None:
+                continue
+            player = (carry['target'][1], carry['target'][2], carry['target'][3])
+        st = retail_state(evs, commons, a.frames, player)
+        st['after_battle'] = a.after_battle
+        if chained:
+            st['fc'].update(select_clear(carry['vm']))
+            st['gc'].update(carry['gcw'])
+        carry = None
+        try:
+            exp = arm_retail(o, st)
+        except S.Runaway as ex:
+            print(f'map {mid}: ARM runaway {ex}')
+            continue
+        diffs, stats = model_retail(st, exp)
+        ran = sum(len(f['snap']['trace']) for f in exp['frames'] if 'snap' in f)
+        stop = next((f['stop'] for f in exp['frames'] if 'stop' in f), None)
+        evset = sorted({(t[0]) for f in exp['frames'] if 'snap' in f for t in f['snap']['trace']})
+        print(f'map {mid} group {g} player {player}: {len(exp["frames"])} frames, {ran} commands in '
+              f'{len(evset)} events, stop={stop and hex(stop)}, pauses={len(exp["log"])}, '
+              f'model-checked ops {stats["model_ops"]} ({len(stats["model_op_mismatch"])} op mismatches), '
+              f'scheduler diffs {len(diffs)}, divergences {len(stats["diverged"])}')
+        if stop == 0x10000:
+            carry = exp
+            if follow > 0 and not specs:
+                follow -= 1
+                specs.append((str(exp['target'][0]), True))
+        last = [f for f in exp['frames'] if 'snap' in f]
+        if stop == 0x10000 and last:
+            fcw = last[-1]['snap']['fc']
+            print('    map change to', [S._s32(fcw.get(hex(0xc50 + 4 * k), 0)) for k in range(5)])
+        for d in diffs[:6] + stats['diverged'][:4]:
+            print('   ', d)
+        for x in stats['model_op_mismatch'][:4]:
+            print('    op', x)
+    return 0
+
+
+_main0 = main
+
+
+def main(argv=None):  # noqa: F811
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == 'retail':
+        return retail_main(argv[1:])
+    return _main0(argv)
+
+
+
+# ================================================================== family reload ====
+# UpdateMode (→ InitInit) and ModeInit (→ LoadMap) for the four init modes, from a running
+# field: synthetic VM state on every page, running event stacks, waits, triggers, charas,
+# header overrides; a synthetic map file (ReadBuffPackAndHeaderMap stubbed) whose events
+# LoadEventData parses natively.  Compared: every FieldClass word outside the presentation
+# tables, the rebuilt event tables (headers, script counts, stacks, waits), the trigger
+# queue, the GameClass story words, the ordered resource hooks and the print count.
+from ffd.field import map_load as ML  # noqa: E402
+
+RELOAD_NATIVE = NATIVE + tuple(FN + n for n in (
+    '8ModeInitEv', '29InitFlagAndVariableOfContinueEv', '25InitFlagAndVariableOfLoadEv',
+    '27InitFlagAndVariableOfReloadEv', '27InitFlagAndVariableOfSelectEv', '11GetFlagSizeEi',
+    '15GetVariableSizeEi', '12SetFlagValueEiii', '7LoadMapEiiiiib', '13LoadEventDataEPciPS0_PS1_Pii',
+    '13InitEventDataEib', '13InitEventInfoEv', '22InitEventObserveTargetEv', '22InitEventObserveTargetEPc',
+    '12InitFadeInfoEv', '8InitInitEv', '20GetBootConditionNameEi')) + (
+    '_ZN9GameClass10SetRomReadEPci', '_ZN9GameClass13RomReadIntBigEv', '_Z13createArray2Diii')
+RELOAD_HOOKS = {FN + '14ReleaseProcessEv': 'FieldClass::ReleaseProcess',
+                FN + '19ReleaseScriptButtonEv': 'FieldClass::ReleaseScriptButton',
+                '_ZN9GameClass17LoadStoryGameDataEv': 'GameClass::LoadStoryGameData',
+                '_ZN9GameClass24ReadBuffPackAndHeaderMapEi': 'GameClass::ReadBuffPackAndHeaderMap',
+                FN + '11LoadMapInfoEPci': 'FieldClass::LoadMapInfo',
+                FN + '9InitCharaEv': 'FieldClass::InitChara',
+                FN + '10InitPlayerEiiii': 'FieldClass::InitPlayer',
+                FN + '10InitScrollEv': 'FieldClass::InitScroll',
+                '_ZN9GameClass16CreateDataBufferEPKc': 'GameClass::CreateDataBuffer',
+                FN + '17LoadChipAttributeEPcii': 'FieldClass::LoadChipAttribute',
+                FN + '14LoadCharaImageEPiii': 'FieldClass::LoadCharaImage',
+                FN + '20InitEventDataOfCharaEPc': 'FieldClass::InitEventDataOfChara',
+                FN + '16SetControlMemberEi': 'FieldClass::SetControlMember',
+                FN + '16SetPaletteChangeEiiiiiib': 'FieldClass::SetPaletteChange',
+                '_ZN14SoundCtrlClass11BGMFadeInitEv': 'SoundCtrlClass::BGMFadeInit',
+                FN + '26ResetSystemMenuButtonStateEib': 'FieldClass::ResetSystemMenuButtonState'}
+for _n in ('InitMiniMap', 'InitFar', 'InitBGLayerAnime', 'InitScrollInfo', 'InitScreenFilter', 'InitSelectInfo',
+           'InitSentence', 'InitSentenceInfo', 'InitEffect', 'InitShakeInfo', 'LoadShadow'):
+    RELOAD_HOOKS[FN + str(len(_n)) + _n + 'Ev'] = 'FieldClass::' + _n
+PRESENTATION = ((0x3e68, 0x3e68 + 64 * 0xf0),)   # the chara animation controllers (LoadMap sets speeds)
+RELOAD_PTRS = PTR_WORDS + (0xdaf0, 0xf408, 0xf410, 0xf400, 0xfbd8, 0x370, 0x378)
+
+
+def _map_file(r, n_events):
+    """A synthetic map file: [EDO be32][header bytes][count][events]."""
+    head = bytes(r.getrandbits(8) for _ in range(r.randint(8, 40)))
+    edo = len(head)
+    body = bytearray([n_events])
+    evs = []
+    for j in range(n_events):
+        h = bytearray(0x3f)
+        h[0:2] = _s16b(r.randint(1, 60) if r.random() < 0.9 else j)
+        h[2:6] = bytes([r.randrange(4), r.randrange(4), 1, 1])
+        h[7] = r.choice((0, 1, 1))
+        h[8] = r.choice((0, 1, 4, 5, 6, 7))
+        for off in (9, 0xe, 0x13, 0x1c, 0x1f, 0x22):
+            h[off] = int(r.random() < 0.15)
+        h[0x2b:0x2d] = _s16b(r.randrange(300)); h[0x2d] = r.randrange(4)
+        n = r.randint(0, 3)
+        scripts = [bytes([r.choice((0x57, 0x03, 0x32))] + [r.getrandbits(8) for _ in range(r.randint(0, 5))])
+                   for _ in range(n)]
+        body += h + n.to_bytes(2, 'big') + b''.join(bytes([len(x)]) + x for x in scripts)
+        evs.append((bytes(h), scripts))
+    return (edo.to_bytes(4, 'big') + head + bytes(body)).hex()
+
+
+def gen_reload(r):
+    st = gen(r)
+    st['family'] = 'reload'
+    mode = r.choice((0x10000, 0x10003, 0x10003, 0x10001, 0x10002))
+    st['prev_mode'] = r.choice((0x20000, 0x41000, 0x40100, mode))
+    st['mode'] = mode
+    st['mc'] = [r.choice((5, 101, 30000, -1)), r.choice((-1, 0, 1)), r.randrange(8), r.randrange(8), r.randrange(4),
+                int(mode == 0x10003) if r.random() < 0.8 else r.randrange(2)]
+    st['file'] = None if r.random() < 0.1 else _map_file(r, r.randint(0, 5))
+    words = {}
+    for off in range(0xe478, S.TRIG_COUNT, 4):
+        if r.random() < 0.08:
+            words[hex(off)] = r.getrandbits(32)
+    for off in (0x5b1, 0x5b2):
+        pass
+    st['fc'].update(words)
+    st['fc'][hex(VM.PAGE_REG)] = r.randrange(6)
+    for off in (0xdc58, 0xdc5c, 0xae8, 0xaec, 0xad0, 0xad4, 0xdc48, 0xdc4c, 0xdc50, 0xdc54, 0xe464, 0xdc10,
+                0xfbd0, 0xe468, 0xe46c, 0x9d78, 0xb24, 0xb34, 0xf9d0, 0xfa00, 0x34c, 0x344):
+        st['fc'][hex(off)] = r.choice((0, 1, 7, r.getrandbits(16)))
+    st['fc'][hex(0xdab0)] = r.choice((-1, 3)); st['fc'][hex(0xdac0)] = r.choice((-1, 4))
+    st['bytes'] = {hex(o): r.getrandbits(8) for o in (0x5b0, 0x5b1, 0x5b2, 0xfc21, 0xfc22, 0xfc23)}
+    st['gc'][hex(ML.GC_STORY)] = r.randrange(4); st['gc'][hex(ML.GC_STORY_LOADED)] = r.randrange(4)
+    st['gc'][hex(ML.GC_STORY_MAX)] = r.randrange(4)
+    st['control'] = r.randrange(5)
+    st['trig'] = [[r.randrange(0x20), r.randrange(40)] for _ in range(r.randint(0, 5))]
+    for i in range(r.randint(0, 3)):
+        root = r.randrange(len(st['events']))
+        st['pre'].append([root, 3, 0, root, 1, 1, 5])
+    st['const'] = bytes(r.getrandbits(8) for _ in range(FC_CONST_LEN)).hex()
+    c = bytearray.fromhex(st['const'])
+    c[0x89:0x8b] = _s16b(0); c[0x8b:0x8d] = _s16b(9999); c[0x27] = r.randrange(8); c[0x28] = r.randrange(8)
+    c[S.TIMER_MAX:S.TIMER_MAX + 4] = _s32b(st['timer_max'])
+    st['const'] = c.hex()
+    return st
+
+
+def _reload_install(o, st):
+    _install(o, st)
+    F, A = o.F, o.A
+    const = bytes.fromhex(st['const'])
+    ca = o.r64(F + 0xfbc0); o.write(ca, const)
+    for k, v in st['bytes'].items():
+        o.w8(F + int(k, 16), v)
+    o.w32(F + S.MODE, st['prev_mode']); o.w32(F + S.NEXT_MODE, st['mode'])
+    for k, v in enumerate(st['mc']):
+        o.w32(F + ML.MAP_CHANGE + 4 * k, v)
+    for t, p in st['trig']:
+        o.call(FN + '10AddTriggerEii', F, t, p)
+    n_map = st['n_map']
+    commons = st['events'][n_map:]
+    nc = len(commons)
+    o.w32(F + 0xf3f8, nc)
+    hp, sp, cp = o.alloc(8 * max(nc, 1)), o.alloc(8 * max(nc, 1)), o.alloc(4 * max(nc, 1))
+    for i in range(nc):
+        o.w64(hp + 8 * i, o.r64(o.r64(F + 0xf3e0) + 8 * (n_map + i)))
+        o.w64(sp + 8 * i, o.r64(o.r64(F + 0xf3f0) + 8 * (n_map + i)))
+        o.w32(cp + 4 * i, len(commons[i]['scripts']))
+    o.w64(F + 0xf408, hp); o.w64(F + 0xf410, sp); o.w64(F + 0xf400, cp)
+    pl = F + S.CHARAS + (len(st['charas'])) * S.CHARA_SIZE
+    o.w32(pl, PLAYER_ID); o.w32(pl + 0x50, 1)
+    o.w64(F + 0x9a68, pl)
+    buf = bytes.fromhex(st['file']) if st['file'] else None
+    ba = o.alloc(len(buf) + 16) if buf else 0
+    if buf:
+        o.write(ba, buf)
+    o.retval['_ZN9GameClass24ReadBuffPackAndHeaderMapEi'] = ba
+    o.retval['_ZN9GameClass19GetControlMemberPosEv'] = st['control']
+    touch = o.alloc(0x800)
+    o.retval['_Z12GetTouchInfov'] = touch
+    o.w64(F + 0xfbd8, 0)
+    anim = o.alloc(64)
+    o.w32(anim, 2)
+    o.w64(A + 0x4de70, anim)
+    _libc(o)
+    return pl
+
+
+def _read_tables(o, n_total):
+    F = o.F
+    hdr, scr, cnt = o.r64(F + 0xf3e0), o.r64(F + 0xf3f0), o.r64(F + 0xf3e8)
+    wt, stk, sc = o.r64(F + 0xf3d0), o.r64(F + 0xf418), o.r64(F + 0xf420)
+    out = {'headers': [], 'scripts': [], 'counts': [], 'waits': [], 'slots': []}
+    for i in range(n_total):
+        out['headers'].append(o.read(o.r64(hdr + 8 * i), 0x40).hex())
+        n = o.r32(cnt + 4 * i)
+        ptrs = o.r64(scr + 8 * i)
+        out['scripts'].append(n)
+        out['counts'].append(o.r32(sc + 4 * i))
+        w = o.r64(wt + 8 * i)
+        out['waits'].append([o.r32(w + 4 * k, True) for k in range(3)])
+        slots = o.r64(stk + 8 * i)
+        out['slots'].append([[o.r32(o.r64(slots + 8 * j) + 4 * k, True) for k in range(7)] for j in range(S.STACK_DEPTH)])
+    return out
+
+
+def _fc_words(buf, ptrs):
+    out = {}
+    skip = set()
+    for off in ptrs:
+        skip |= {off, off + 4}
+    for lo, hi in PRESENTATION:
+        skip |= set(range(lo, hi, 4))
+    for off in range(0, FC_SIZE, 4):
+        if off in skip:
+            continue
+        v = struct.unpack_from('<I', buf, off)[0]
+        if v:
+            out[hex(off)] = v
+    return out
+
+
+def arm_reload(o, st):
+    o.native = RELOAD_NATIVE + tuple(k for k in o.syms if k.startswith('_ZN11StringArray'))
+    try:
+        _reload_install(o, st)
+        F = o.F
+        calls, prints = [], 0
+        for sym in ('10UpdateModeEv', '8ModeInitEv'):
+            o.call(FN + sym, F, max_ins=MAX_INS)
+            calls += list(o.calls)
+            prints += sum(1 for n, _ in o.calls if '_sprintf' in n)
+    finally:
+        o.native = NATIVE
+    hooks = []
+    for name, a in calls:
+        if name not in RELOAD_HOOKS:
+            continue
+        label = RELOAD_HOOKS[name]
+        s32 = o.s32
+        if label == 'FieldClass::InitPlayer':
+            hooks.append([label, s32(a[1]), s32(a[2]), s32(a[3]), s32(a[4])])
+        elif label == 'FieldClass::LoadCharaImage':
+            hooks.append([label, o.r32(a[1], True) if a[1] else None, s32(a[2]), s32(a[3])])
+        elif label == 'FieldClass::InitEventDataOfChara':
+            hooks.append([label, S.buff_word(o.read(a[1], 2), 0)])
+        elif label in ('FieldClass::SetControlMember', 'GameClass::ReadBuffPackAndHeaderMap',
+                       'FieldClass::ResetSystemMenuButtonState'):
+            hooks.append([label, s32(a[1])])
+        elif label == 'FieldClass::LoadChipAttribute':
+            hooks.append([label, s32(a[2]), s32(a[3])])
+        elif label == 'FieldClass::SetPaletteChange':
+            hooks.append([label, s32(a[1]), s32(a[2]), s32(a[3]), s32(a[4])])
+        else:
+            hooks.append([label])
+    fc = o.read(F, FC_SIZE)
+    n_map = o.r32(F + 0xf3d8)
+    loaded = st['file'] is not None and o.r32(F + ML.CUR_MAP) == (st['mc'][0] & 0xFFFFFFFF) and \
+        any(h[0] == 'FieldClass::LoadMapInfo' for h in hooks)
+    tables = _read_tables(o, n_map + o.r32(F + 0xf3f8)) if loaded else None
+    n = o.r32(F + S.TRIG_COUNT)
+    return {'fc': _fc_words(fc, RELOAD_PTRS), 'tables': tables,
+            'trig': [[o.r32(F + S.TRIG_BASE + 8 * k, True), o.r32(F + S.TRIG_BASE + 8 * k + 4, True)] for k in range(min(n, 32))],
+            'gc': {hex(k): o.r32(o.A + k) for k in (ML.GC_STORY, ML.GC_STORY_LOADED, ML.GC_STORY_MAX)},
+            'hooks': hooks, 'prints': prints, 'null': len(o.null_hits)}
+
+
+def model_reload(st):
+    sched, _ = build(st)
+    m = sched.m
+    const = bytes.fromhex(st['const'])
+    for k, v in st['bytes'].items():
+        m.fc[int(k, 16)] = v
+    m.w32(S.MODE, st['prev_mode']); m.w32(S.NEXT_MODE, st['mode'])
+    for k, v in enumerate(st['mc']):
+        m.w32(ML.MAP_CHANGE + 4 * k, v)
+    for t, p in st['trig']:
+        sched.add_trigger(t, p)
+    _sync_trig_mem(sched)
+    pl = S.CHARAS + len(st['charas']) * S.CHARA_SIZE
+    m.w32(pl, PLAYER_ID); m.w32(pl + 0x50, 1)
+    buf = bytes.fromhex(st['file']) if st['file'] else None
+    hooks = []
+    from ffd.field import flow_ops as FLo
+    ML.update_mode(m, const, hooks, FLo.get_color)
+    commons = sched.events[st['n_map']:]
+    loaded = ML.mode_init(m, m.gc, const, read_map=lambda mid: buf, commons=commons,
+                          control_pos=st['control'], player=pl, hooks=hooks)
+    # the stale tables of the previous map stay in memory but are no longer reachable
+    for off in (0xf3d8,):
+        pass
+    tables = None
+    if loaded is not None:
+        n = len(loaded.events)
+        tables = {'headers': [e.header.hex() for e in loaded.events],
+                  'scripts': [len(e.scripts) for e in loaded.events], 'counts': [0] * n,
+                  'waits': [[i, 0, 0] for i in range(n)],
+                  'slots': [[[0] * 7 for _ in range(S.STACK_DEPTH)] for _ in range(n)]}
+    fc = _fc_words(bytes(m.fc), RELOAD_PTRS)
+    n = S._s32(m.r32(S.TRIG_COUNT))
+    return {'fc': fc, 'tables': tables,
+            'trig': [[S._s32(m.r32(S.TRIG_BASE + 8 * k)), S._s32(m.r32(S.TRIG_BASE + 8 * k + 4))] for k in range(min(max(n, 0), 32))],
+            'gc': {hex(k): m.gc.get(k, 0) & 0xFFFFFFFF for k in (ML.GC_STORY, ML.GC_STORY_LOADED, ML.GC_STORY_MAX)},
+            'hooks': [list(h) for h in hooks], 'prints': m.prints, 'null': 0}
+
+
+if __name__ == '__main__':
+    sys.exit(main())

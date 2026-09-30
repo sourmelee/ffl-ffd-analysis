@@ -365,8 +365,8 @@ Model: `ffd/field/flow_ops.py` `run_flow_op`. Verified by `tools/field_oracle.py
 
 | kind | set by | value |
 |---|---|---|
-| 1 | op 0x32 | a trigger |
-| 2 | op 0x67 | a value |
+| 1 | op 0x32 | frames to wait (the scheduler counts it down; "Event scheduler") |
+| 2 | op 0x67 | key wait: bank << 24 \| index << 8 \| key mask ("Event scheduler") |
 | 3 | op 0x2a | fade |
 | 4 | op 0x3b | yes / no |
 | 5 | op 0x3c | choice |
@@ -376,7 +376,7 @@ Model: `ffd/field/flow_ops.py` `run_flow_op`. Verified by `tools/field_oracle.py
 | 0x12 | op 0x69 | actor action |
 | 0x14 | ops 0x6c / 0xaa | name input, special menu |
 
-Kinds 4, 5, 8, 9, 0x14, 0x16 and 0x17 are verified with the dialog and menu ops below; their next field mode is 0x20101 for yes / no and choice, and 0x300xx for the menus. Kind 0x12 (op 0x69) is read from the decompile only.
+Kinds 4, 5, 8, 9, 0x14, 0x16 and 0x17 are verified with the dialog and menu ops below; their next field mode is 0x20101 for yes / no and choice, and 0x300xx for the menus. Kind 0x12 (op 0x69) is read from the decompile only. What ends each kind, and when, is in "Event scheduler" below (ARM).
 
 | op | bytes | semantics |
 |---|---|---|
@@ -459,6 +459,293 @@ Model: `ffd/field/party_data_ops.py` `run_pdata_op`. Verified by `tools/field_or
 3. The rest of the list is zeroed.
 
 `QuickSort` leaves its work stack in GameClass+0x199c0..+0x19ec3 (scratch). The key slots GameClass+0x185c0 + 8·i are left at 0x7fffffff by the last (empty) bag.
+
+## Event scheduler (ARM 2026-09-30, HIGH)
+
+Model: `ffd/field/scheduler.py` (+ `scheduler_ops.py` for the op dispatch of whole-event runs).
+Verified by `tools/event_oracle.py` family `sched`: synthetic maps of map + common events run
+for 2–8 field frames with **every** scheduler routine and `MoveScript` native — 800 cached
+cases + 217 vectors (`tests/fixtures/field_sched_vectors.json`, `fforacle.field.sched/1`), 0
+mismatches; 13 planted model mutants all caught. Retail whole-event runs: "Retail validation"
+below. Contract for FFSeraph: `docs/development/contract_ffseraph_event_vm.md`.
+
+### Data
+
+* **Events.** Map events are indices 0 .. n−1 (FC+0xf3d8 = n), the common events (map 10000,
+  FC+0xf3f8 of them) follow. Event *i* has its 0x40-byte header copy, its command list and:
+* **a record stack** of 10 slots (FC+0xf418 / count +0xf420); a record is 7 words: 0 *live*
+  (1 while on the stack, 0 once popped), 1 *root* (the owning event), 2 *common* (event ≥ n),
+  3 *state*, 4 *parallel*, 5 *event* (whose commands run — differs from the root inside a
+  call), 6 *line* (command index). Push beyond 10 is refused with a print;
+* **a wait record** (FC+0xf3d0): index, kind, value — one per root, so a wait inside a called
+  event suspends the whole call chain.
+* **The trigger queue** FC+0xf2cc: ≤ 32 (type, parameter) pairs, shared by everything.
+
+### One field frame
+
+`SceneMain` → (mode change pending: `UpdateMode`) → `ModeMain` → `MoveMainProcess`, whose
+event part is, in this order:
+
+1. `CheckRangeEvent` — for each **map** event with boot condition 6/7/8 whose header layer
+   (+0x2e) is the player's, which appears, and whose rect (+2..+5) holds the player's cell:
+   add `range_in_always` (0x1c, id); plus `range_in_trigger` (0x1b) when a player step just
+   ended; plus `range_in_select` (0x1d) when the select key was pressed this frame;
+2. **`MoveEvent()`** — `UpdateEventAppear` (show / hide every chara event's chara by its appear
+   block), then `MoveEvent(i, sync)` for every event i in index order, **map events first,
+   then commons**, stopping before the next event as soon as a field-mode change of another
+   family is pending. `sync` starts true and is passed from event to event;
+3. **the trigger queue is emptied** (the loop inlined after MoveEvent, same as `MoveTrigger`);
+4. `MoveChara`, message / sentence / shake / fade / effect / palette producers (they add the
+   triggers the *next* frame's MoveEvent sees), the bank-5 counters 5 and 7 (−1 each, DEC),
+   **`MoveTimer`**;
+5. `ModeMain`: in `main_wait` (0x20100) the field returns to `main_main` once
+   `IsRootEventWait(mode param)` is false; `main_select` (0x20101) returns when the message
+   selection ends; `main_main` runs `MovePlayer`.
+
+So a trigger produced after MoveEvent is visible to the next frame's MoveEvent only; one
+produced before it (range triggers, injected pause-end / battle-end / resume triggers) is
+visible in the same frame. **A trigger is never consumed by a match**: every waiter and every
+start check of that pass sees it; the whole queue is dropped after the pass.
+
+### MoveEvent(i, sync)
+
+1. **Start.** Unless byte FC+0xdc35 is set: `CheckStartEvent(i)` — false when the event's bottom
+   slot is live; boot 1 / 2 / 3 / 6 / 7 / 8 need the trigger (0x1e / 0x19 / 0x1a / 0x1b / 0x1c /
+   0x1d, the event's id) in the queue; boot 4 / 5 need the appear block of the **first event
+   with the same id** to hold (so two events sharing an id share one condition); boot 0 never
+   starts by itself. A start pushes (root i, state 0, parallel = boot 5, event i, line 0).
+2. **Pop** the top record (count − 1, live = 0). No record: return `sync` unchanged.
+3. A **synchronous** record (parallel 0) popped while `sync` is false is **dropped** (not pushed
+   back) and false is returned. Only one synchronous chain runs per pass: every later
+   synchronous event is skipped — and its fresh start or its pending record is lost.
+4. Loop on the record's state until it yields (also leaving when a scene change is pending —
+   a map change or battle: that record is simply gone, the load rebuilds everything):
+   * **0 new** → 1;
+   * **1 run** → `MoveEventScript`: one command; its return value is the new state (1 go on,
+     2 wait, 4 call, 5 end). So a script runs **any number of commands per frame** until it
+     waits, calls, ends or jumps past its end;
+   * **2 wait requested** → state 3, push the record back, return `sync && parallel`;
+   * **3 waiting** → `MoveWait(wait record)`: still waiting → push back, return
+     `sync && parallel`; done → (a selection sets the line) state 1, continue *in the same
+     frame*;
+   * **4 call** → state 1 on the caller's pushed copy, pop the callee (pushed on top) and run it;
+   * **5 end** → no record left on the root: return `sync` (an ended chain does not block the
+     events after it); else pop the next (the caller's return copy) and continue.
+
+### MoveEventScript (one command)
+
+The frame FC+0xf428 is cleared (words 0/1 = −1, registry = 3 "fall through"), filled with
+(event, root, event id, line) and the command runs through `MoveScript`. Then:
+
+* after ops 0x03 / 0x6b (appear bit 2), 0x04 (bits 0–1), 0x06 (bit 5), 0x08 (bit 3), 0x17 / 0x18
+  (bit 4), 0x6f / 0x71 (bits 3–4) — when **FC+0xf494** (the OR of the appear slots any loaded
+  event uses) has those bits, `UpdateEventAppear` runs at once;
+* line ← registry 0: word 6; 1: word 5; 3: line + 1; 4: the command count; 2: unchanged;
+* next field mode: when word 14 = 1 and (word 16 = 1 **or the record is synchronous**) →
+  `SetNextMode(word 15, word 11 = 1 ? root : 0)` — a parallel event's wait does not change the
+  mode unless the op sets the *extra* flag (menus, MovePlayer, battle);
+* call (word 7 = 1): push (the caller, now at its next line) then (callee event = word 8, line
+  word 9), both with the caller's root and parallel flag → 4. An unknown callee (index −1) is
+  not guarded;
+* else wait (word 11 = 1): wait record ← (kind word 12, value word 13) → 2;
+* else 5 when the line is past the end, else 1. A jump beyond the end ends the script.
+
+### Waits and the triggers that end them
+
+`MoveWait` first lets `UpdateWait` produce a trigger for the self-timed kinds, then scans the
+queue for the kind's trigger type; any match ends the wait (the wait record's kind / value are
+cleared). Matching by kind:
+
+| kind | set by | ends on trigger | match rule / producer |
+|---|---|---|---|
+| 1 | 0x32 | `wait_end` (1) | parameter = the root. UpdateWait counts the value down each frame and adds the trigger when it reaches 0: a wait of *n* ≥ 1 frames resumes **n frames after** the frame that set it; n ≤ 0 resumes the next frame |
+| 2 | 0x67 | `key_push` (2) | value = bank << 24 \| index << 8 \| key mask: pressed keys ∧ mask (low 8 bits) is **stored in variable (bank, index)**; the wait ends when it is non-zero. UpdateWait calls `SetTriggerKeyPush` (the key producer) |
+| 3 | 0x2a | `fade_end` (4) | any |
+| 4 / 5 / 6 | 0x3b / 0x3c / item select | `select_end` (7) | any; the frame's registry ← (1, the word FC+0x3ac + 8·parameter, 0): the chosen answer's line |
+| 7 | 0x50 | `battle_end` (8) | any (but see "Map load and reload": the battle return reloads the map first) |
+| 8 / 9 | messages | `message_end` (9) / `sentence_end` (10) | any |
+| 0xa | 0x61 | `connect_end` (0xb) | any |
+| 0xb | 0x34 | `bgm_fade_end` (0xc) | counted down like kind 1, then the trigger |
+| 0xc | 0x2b | `flash_end` (0xd) | any |
+| 0xd | 0x27 | `palette_end` (0xe) | parameter = value; produced by UpdateWait once `IsPaletteChange(value)` is false |
+| 0xe | 0x2c | `shake_end` (0xf) | any |
+| 0xf / 0x10 | effects | `effect_end` (0x10) / `over_effect_end` (0x11) | 0xf: parameter = value |
+| 0x11 | actor move | `actor_move_end` (0x14) | parameter = value |
+| 0x12 | 0x69 | `actor_action_all_end` (0x15) | parameter = value; produced by UpdateWait once no chara with id *value* has an active action (chara flag 0x800, action state 4) |
+| 0x13 | 0x43 | `oblique` (0x18) | any |
+| 0x14 | menus, 0x55 | `menu_pause_end` (0x20) | any |
+| 0x15 | 0x72 | `map_zoom_end` (0x21) | any |
+| 0x16 / 0x17 | text boxes | 0x23 (BGM stopped, from UpdateWait) / 0x22 (scene pause end) | any |
+
+(The mapping is the binary's `s_WaitTypeToTriggerTypes`; the names are its own trigger-name
+table.)
+
+### Boot conditions (the binary's names)
+
+| boot | name | starts when | retail events (first group) |
+|---|---|---|---|
+| 0 | call_only | never (CallEvent / engine calls) | 1 708 |
+| 1 | select | `event_select` (0x1e, id): the player confirms facing it (`SelectedEvent`) | 1 842 |
+| 2 | **active_hit** | `active_hit` (0x19, id): the **player** walks into this event's chara (`MoveCharaActiveHit`: the blocking chara is on the target cell, is not in state 1/2/4/7/8, and its step counter +0x44 is below +0x68) | **0** |
+| 3 | **passive_hit** | `passive_hit` (0x1a, id): this event's chara, moving, is blocked by the **player** (`MoveCharaPassiveHit`: the blocker is the player chara and its state +0x78 = 1) | 20 (all chara events) |
+| 4 | auto | its appear block holds (checked every frame; restarts after it ends while it still holds) | 704 |
+| 5 | parallel | same, and runs as a parallel record | 187 |
+| 6 | range_in_trigger | `range_in_trigger` (0x1b): a step ends inside its rect | 2 268 |
+| 7 | range_in_always | `range_in_always` (0x1c): **every frame** the player stands inside (fires on load) | 318 |
+| 8 | range_in_select | `range_in_select` (0x1d): select pressed inside | 23 |
+
+Boot 2 / 3 are engine capability; retail uses only 3. The trigger *consumption* is ARM (family
+`sched`, injected triggers); the two producers are read from the decompile (they are chara
+movement — Astra's actor code).
+
+### Common events that run by themselves
+
+In retail map 10000, **0x102** (boot 4, needs flag 0:7 set), **0x106** (boot 4, needs flag
+0:2 clear — the random-encounter roll), 0x109 (boot 4, flag 0:3), 0x10b (boot 4, flag 0:4
+clear), 0x112 (boot 4, flag 0:6) are **auto** (synchronous) commons; **0x105** (boot 5, flag
+0:0 clear), **0x110** and **0x118** (boot 5, always) are **parallel**. They are ordinary
+events with indices after the map's: created by the map load (their tables are shared, never
+reloaded), started by the same rules every frame, run *after* every map event in the pass (so
+a waiting synchronous map event blocks — and drops — the auto commons that frame), and wiped
+with everything else by a map load or reload. A parallel common keeps running beside a waiting
+synchronous event; its waits never change the field mode unless the op sets *extra*.
+
+### Timing
+
+One pass per field frame, only while the field is in a **main** mode (0x2xxxx): the pause
+modes (menu 0x3, battle 0x4, connect 0x5, scene 0x6) and GameClass dialogs / menus / saves
+run instead of the field and nothing of the above advances. Deterministic rules:
+
+* kind-1 / kind-0xb waits count **frames** (above);
+* **the script timer** (op 0x06, FC+4, flags FC byte 0) moves one tick per frame while bit 1
+  (shown) and bit 0 (running) are set: +1 when bit 2 is set, else −1, clamped to
+  [0, `field_constant.dat` long 0x5f]; reaching 0 or the maximum clears bit 0. Bit 3 (set when
+  op 0x06 starts a stopped timer) holds the start for 15 frames (sub-counter FC+8), then sets
+  bit 0. Op 0x06, the appear timer slot (a 15-tick window) and `GetReferenceEtc` count **15
+  ticks per second**;
+* the game loop runs at most one logic frame per 33.3 ms (`MainScene::Run`, a 30 Hz cap) with
+  one `MainFunc` per display frame — so on a device the 15-per-second constants run about
+  twice as fast as wall-clock seconds unless the device renders slower. That is presentation
+  timing, not event semantics; retail scripts never use op 0x06 or the timer appear slot.
+* play time (GameClass+0x1a130) accumulates **milliseconds** in `GameClass::run`, but
+  `GetReferenceEtc(0, 3..5)` divides it as 15 per second (no retail use; DEC).
+
+### Retail validation (whole events)
+
+`python tools/event_oracle.py retail --maps 0 --follow 12 --after-battle`: the retail events of a
+map plus the commons run natively for N frames; each command's effect is captured (FieldClass
+and GameClass before / after `MoveScript`) and the model runs the scheduler, replaying the
+captured effect of commands it has no op model for and running the op models for the rest
+(checking them against the capture). The environment answers each wait with its trigger one
+frame later, returns pause modes at once, and loads the next map's events at a map change
+(variables carried, select clears applied). Results 2026-09-30:
+
+* the story corridor **Map 0 → 101 → 100 → 101 → 200 → 1 → 300 → 1 → 300**, the prologue
+  battle, the battle return (`init_reload`, "Map load and reload") and 127 frames after it:
+  **~6 200 commands, 0 scheduler differences**;
+* 48 randomly sampled maps (fresh state, 40–60 frames each): **93 006 commands** in 2 448
+  frames, 74 113 of them through the op models, **0 scheduler differences**, 0 op mismatches.
+
+Opcode coverage (64 of 88 retail ops verified alone), execution-frequency coverage (68.2 % of
+retail op executions) and **whole-event behaviour** (the scheduler and its order, verified on
+~99 000 retail command executions) are tracked separately.
+
+## Chara, event and map references (ARM 2026-09-30, HIGH)
+
+Model: `ffd/field/event_refs.py`; `tools/event_oracle.py` family `evref` (`GetReference` native
+with targets 4 / 6 / 0x11): 1 300 cached cases + 300 vectors
+(`tests/fixtures/field_evref_vectors.json`), 0 mismatches, 16 mutants caught. Arguments
+(p2, type, index); invalid combinations return 0 with one print.
+
+**Target 4 "chara" = a party member record** (GameClass+0x1a180 + 0x4c4·p2, p2 < 24; else a
+print):
+
+| type | index → value |
+|---|---|
+| 0 | 0: s8 +0x30 (the member's id / presence byte) · 1: 0 |
+| 1 | 0: s8 +0xc4 + job · 1: job byte +0x34 · 2: s16 +0xec + 2·job |
+| 2 | 0: **level** = s8 +0x114 + 1 · 1 +0x1f0 · 2 +0x1f4 · 3 +0x118 · 4 +0x11c · 5 +0x20c · 6 +0x210 · 7 +0x214 · 8 +0x218 · 9 +0x21c · 10 +0x220 · 11 +0x1f8 · 12 +0x200 · 13 +0x208 · 14 +0x204 · 15 +0x1fc · 16 +0x120 (u32 words) |
+| 3 | s16 +0x304 + 2·index (index not checked) |
+| 4 | 0..4: equipment s16 +0x4e + 2·index |
+| 5 | `IsAbilityLearn(member, index)`: the bag-in-use ability table or the member's +0x9c bits (no member check) |
+| 6 | 0: `GetMemberNo` — the member's slot 0..7 in the active party side, −1 · 1: u32 +0x134 |
+| 7 | 0..4: bit *index* of +0x58 (the word op 0xab sets) |
+
+**Target 6 "event"** (p2 = an event id; the player's id — `field_constant.dat` byte 0x0b,
+retail 125 — reads the player chara; an unknown id is not guarded: the original reads the
+table at index −1):
+
+| type | index → value |
+|---|---|
+| 0 | 0 the id · 1 / 2 header +4 / +5 (rect w / h) · **3 the current line** · **5 / 6 the caller's event id / line** · **7 / 8 the root's event id / line** · **4 the event state**: 0 not appearing, 1 idle, 2 moving (chara +0x44 < +0x68), 3 a move just ended (`actor_move_end` with its move id, or `player_move_end` for the player, queued), 4 a live record runs it · 9 chara flags (+0x48; a non-chara event: (header +6 & 3) << 6) · 10 boot condition · 11 header +0x2f (the player: 1). Player: only 0, 4, 9, 11 (else a print) |
+| 1 | position of the chara (chara events, the player) or of the header (+2, +3, layer +0x2e, facing 0): 0 packed `x \| y << 8 \| layer << 20` · 1 x · 2 y · 3 layer · 4 facing (+0x60) · 5–8 the packed cell left / up / right / down (±1) · 9–0xc the packed cell one step in direction 0..3 · 0xd–0x10 its x · 0x11–0x14 its y · 0x15 layer = 0 · 0x16 facing ^ 1 (the opposite direction). Moves wrap by the map width / height on layers whose wrap flags (layer record bytes 3 / 4) are set (`ToMoveCellX/Y`) |
+| 2 | header +7 (0 = chara event); the player: 0 |
+| 3 | the chara's image: 0 chara +0xac · 1 / 2 the image-info words (FC+0x9a78 + 12·image) · 3 chara +0x1c |
+| 4 | pass flags: `GetPassFlags(chara, layer, x, y, 0xf)` (the actor side) for index 1 / 2 (layer 0 / 1), 3..10 (one step in direction (i−3) & 3, layer (i−3) >> 2) or else the chara's layer; the value returned is `v & ~(v >> 4) & 0xf` (C shift of v + 15 when negative) |
+
+The info lines (types 0.3/5/6/7/8) know the running command: when the queried event is the
+one whose command is executing (frame word 0), they read the running root's stack with the
+popped record included (current = the running line, caller = the record below, root = slot 0).
+
+**Target 0x11 "map"** (p2 unused): type 0 — 0 encounter ratio (FC+0xad0), 1 area count
+(+0xac0), 2 / 3 battle backgrounds (+0xad8 / +0xae0), 4 the current BGM (+0xdc58), 5 the battle
+BGM (+0xae8), **6 the sum of the areas' rate words** (area word 1, 6 words per area at +0xac8),
+7 / 8 +0xadc / +0xae4, **9 / 10 / 11 the header copies** of 0 / 4 / 5 (+0xad4 / +0xdc5c /
++0xaec — what `LoadMap` restores); type 1 — 0 byte +0xdc31, 1 byte +0xdc30.
+
+Retail use (op 0x03 / 0x3d operands): event references 2 536 — mostly the player's position
+(type 1 index 1 / 2 / 4) and event states (type 0 index 4); chara references ≈ 530 (member id,
+job, level, equipment, `GetMemberNo`); map references ≈ 395 (encounter ratio, area sums, BGM).
+
+## Map load and reload (ARM 2026-09-30, HIGH)
+
+Model: `ffd/field/map_load.py`; `tools/event_oracle.py` family `reload` (`UpdateMode` →
+`InitInit` and `ModeInit` → `LoadMap` native, the resource work stubbed and recorded): 160
+cached cases + 140 vectors (`tests/fixtures/field_reload_vectors.json`), every FieldClass word
+outside the chara animation controllers compared, 0 mismatches, 11 of 12 mutants caught (the
+12th needs a chara flag the generator now sets). Plus the retail battle return above.
+
+**Entering an init mode.** `SetMapChange(kind, map, layer, x, y, dir, reload, wipe)` stores
+the five words at FC+0xc50..+0xc60 and *reload* at +0xc64 and requests mode 0x10000 + kind.
+The next `UpdateMode` (family change into 0x1) runs **`InitInit`**: every image slot freed
+(image-info words −1, each chara's image index −1, chara flag 0x8000 cleared), the fog colour
+(`field_constant.dat` 0xa5..0xa7), oblique (0x9c), zoom (W 0xa3) defaults, select / sentence /
+effect / shake / far / BG-animation / screen-filter state, FC+0x340..+0x37f, skip mode.
+Charas' ids, positions and states are **not** touched.
+
+**ModeInit** by mode:
+
+| mode | name | clears (all 6 pages) | then |
+|---|---|---|---|
+| 0x10000 | init_select (a map change) | flags bank 2, variables banks 3 and 2 | LoadMap |
+| 0x10001 | init_load (a save) | flags bank 0, variables banks 0 and 2 | LoadMap |
+| 0x10002 | init_continue (the suspend save) | flags bank 0, variables banks 0 and 2 | LoadMap, then trigger `resume` (0x1f) |
+| 0x10003 | **init_reload** (the battle return) | **variables bank 2 only** | LoadMap |
+
+then byte FC+0xfc22 = 0, **variable 0:[`field_constant` 0x27] (retail var 2) = the mode's low
+16 bits** (0 select, 1 load, 2 continue, **3 reload** — how scripts know they came back from a
+battle), fade state cleared, `BGMFadeInit`, FC+0xdc14 = −1, next mode main_main (0x20000).
+
+**LoadMap(map, layer, x, y, dir, reload)** — only maps inside `field_constant` [W 0x89, W 0x8b]
+(retail 0..9999) load; outside, nothing at all happens (also no event reset). A story-bank
+change (FC+0xe464 ≠ GameClass+0x19fe8) reloads the story data first. Then:
+
+| | reload (+0xc64 = 1) | otherwise |
+|---|---|---|
+| map-name flag, current BGM, battle BGM, encounter ratio (FC+0x5b1, +0xdc58, +0xae8, +0xad0) | **kept** (script overrides survive) | reset from the header copies (+0x5b2, +0xdc5c, +0xaec, +0xad4) |
+| charas | **kept** (positions, facing, flags, states); each chara event only reloads its image (`LoadCharaImage`) | `InitChara`; each chara event rebuilt from its header (`InitEventDataOfChara`) |
+| player | **kept** where it stood | `InitPlayer(layer, x, y, dir)` — layer −1 = the header's default spot (+0xdc48..+0xdc54) |
+| scroll, chip attributes, animations, palette change | rebuilt | rebuilt |
+| **event system** | **rebuilt**: new event list (map events re-parsed, commons re-attached), every record stack empty, every wait clear, **the trigger queue emptied** | same |
+| FC+0xf494 appear-slot mask | OR-ed with the new events' slots (never cleared) | same |
+| bank-5 counters 5 / 7, FC+0xfbd0, byte +0xfc23 | 0 | 0 |
+
+So **a battle ends every running script**: `ModeBattlePause` 0x41000 requests
+`SetMapChange(3, current map, −1, …, reload)` and adds `battle_end` — and the reload empties
+the queue and the stacks. The event that started the battle (common 257 and its caller) does
+not resume; the story continues through events whose boot conditions hold afterwards (flags
+and variables set before the battle, variable 0:2 = 3, `GetReferenceBattle`). Flags bank 2 and
+variables bank 3 (the map-local state) survive a battle, not a map change.
 
 ## Hypotheses / open
 

@@ -20,7 +20,7 @@ Writer `GameClass::SetGameData` (fx:148733) with `SetMemberData` (fx:148537) and
 |---|---|---|
 | 0x0000 | 1 | version = **3** (the reader refuses anything else) |
 | 0x0001 | 2 | s16 GC+0x1a170 |
-| 0x0003 | 4 | play time GC+0x1a130 (s64, 15 ticks/s) **/ 1000**, truncated; the reader multiplies by 1000 (sign-extended), so a load loses up to ~67 s |
+| 0x0003 | 4 | play time GC+0x1a130 **/ 1000**, truncated; the reader multiplies by 1000 (sign-extended). GC+0x1a130 counts **milliseconds** (`GameClass::run` adds the wall-clock delta of each frame below 1 s, capped at 999 h 59 min; corrected 2026-09-30, DEC — it was read as 15 ticks per second), so the record holds seconds and a load loses under 1 s |
 | 0x0007 / 0x000b / 0x000f | 4 each | **gil of item bags 0 / 1 / 2** (GC+0x21488 + 4·bag; `GetMoney` / `SetMoney` / `AddMoney` use the bag in use) |
 | 0x0013 | 1 | story bank GC+0x19fe0 (low byte). **Read into FC+0xe464** (the scenario register), not into GC+0x19fe0: see LoadData below |
 | 0x0014 | 1 | s8 GC+0x19fe4 |

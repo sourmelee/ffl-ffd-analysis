@@ -1,0 +1,157 @@
+"""Field event scheduler, chara / event / map references and map load / reload.
+
+Models: ``ffd/field/scheduler.py``, ``ffd/field/scheduler_ops.py``, ``ffd/field/event_refs.py``,
+``ffd/field/map_load.py``.  The fixtures hold outputs of the ORIGINAL routines under emulation
+(``tools/event_oracle.py``) on synthetic states — no game data:
+
+* ``field_sched_vectors.json`` (``fforacle.field.sched/1``, family ``sched``): whole-event runs,
+  N field frames each (UpdateMode → CheckRangeEvent → MoveEvent → MoveTrigger → MoveTimer →
+  ModeMain);
+* ``field_evref_vectors.json`` (family ``evref``): GetReference targets 4 / 6 / 0x11;
+* ``field_reload_vectors.json`` (family ``reload``): UpdateMode → ModeInit → LoadMap for the
+  four init modes.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'tools'))
+
+from ffd.field import scheduler as S  # noqa: E402
+from ffd.field import vm_vars as VM  # noqa: E402
+from ffd.field import event_refs as ER  # noqa: E402
+from ffd.field import map_load as ML  # noqa: E402
+from ffd.field import scheduler_ops as SO  # noqa: E402
+
+FIX = os.path.join(HERE, 'fixtures')
+
+
+def _load(name):
+    with open(os.path.join(FIX, name)) as fh:
+        return json.load(fh)
+
+
+def _event(eid, boot, scripts, typ=1, appear=b''):
+    h = bytearray(0x40)
+    h[0:2] = (eid & 0xffff).to_bytes(2, 'big')
+    h[2:6] = bytes([0, 0, 1, 1])
+    h[7], h[8] = typ, boot
+    h[9:9 + len(appear)] = appear
+    return S.Event(bytes(h), scripts)
+
+
+def _sched(events, n_map=None):
+    m = VM.FieldMem()
+    m.w32(S.MODE, 0x20000); m.w32(S.NEXT_MODE, 0x20000)
+    sc = S.Scheduler(m, events, len(events) if n_map is None else n_map,
+                     lambda s, op, fr: SO.run_op(s, op, fr, m.gc))
+    for k in range(S.N_CHARAS):
+        m.w32(S.CHARAS + k * S.CHARA_SIZE, 0xffffffff)
+    return sc
+
+
+SET_VAR = lambda idx, v: bytes([0x6b, 0, 1]) + idx.to_bytes(2, 'big') + v.to_bytes(4, 'big')  # noqa: E731
+WAIT = lambda n: bytes([0x32]) + n.to_bytes(2, 'big')  # noqa: E731
+END = bytes([0x57])
+
+
+class TestScheduler(unittest.TestCase):
+    def test_runs_until_a_wait_then_counts_frames(self):
+        sc = _sched([_event(1, 4, [SET_VAR(0, 1), WAIT(3), SET_VAR(0, 2), END])])
+        sc.main_frame()                                   # starts, sets var 0 = 1, waits 3 frames
+        self.assertEqual(VM.get_variable(sc.m, 0, 0), 1)
+        for _ in range(2):
+            sc.main_frame()
+            self.assertEqual(VM.get_variable(sc.m, 0, 0), 1)
+        sc.main_frame()                                   # the 3rd frame after the wait resumes
+        self.assertEqual(VM.get_variable(sc.m, 0, 0), 2)
+
+    def test_waiting_sync_event_drops_a_later_sync_start(self):
+        a = _event(1, 4, [WAIT(5), END])
+        b = _event(2, 1, [SET_VAR(1, 7), END])            # select-started, synchronous
+        sc = _sched([a, b])
+        sc.main_frame()                                   # a waits (sync)
+        sc.main_frame([(0x1e, 2)])                        # b's trigger arrives while a waits
+        self.assertEqual(VM.get_variable(sc.m, 0, 1), 0)
+        self.assertEqual(sc.counts[1], 0)                 # pushed, popped, dropped
+
+    def test_parallel_runs_beside_a_waiting_sync_event(self):
+        a = _event(1, 4, [WAIT(5), END])
+        p = _event(2, 5, [SET_VAR(1, 7), END])
+        sc = _sched([a, p])
+        sc.main_frame()
+        self.assertEqual(VM.get_variable(sc.m, 0, 1), 7)
+
+    def test_call_returns_to_the_next_line(self):
+        caller = _event(1, 4, [bytes([0x66, 0, 0, 0, 2, 0, 1]), SET_VAR(0, 9), END])
+        callee = _event(2, 0, [SET_VAR(1, 1), SET_VAR(2, 5), END])
+        sc = _sched([caller, callee])
+        sc.main_frame()
+        self.assertEqual([VM.get_variable(sc.m, 0, k) for k in range(3)], [9, 0, 5])   # entered at line 1
+
+    def test_triggers_live_one_pass(self):
+        sc = _sched([_event(1, 1, [SET_VAR(0, 3), END])])
+        sc.add_trigger(0x1e, 1)
+        sc.clear_triggers()                               # MoveTrigger after the pass
+        sc.main_frame()
+        self.assertEqual(VM.get_variable(sc.m, 0, 0), 0)
+        sc.main_frame([(0x1e, 1)])
+        self.assertEqual(VM.get_variable(sc.m, 0, 0), 3)
+
+    def test_vectors(self):
+        import event_oracle as EO
+        doc = _load('field_sched_vectors.json')
+        self.assertEqual(doc['schema'], 'fforacle.field.sched/1')
+        self.assertGreaterEqual(len(doc['vectors']), 200)
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model(v['state'])), [])
+
+
+class TestEventRefs(unittest.TestCase):
+    def test_member_level_and_map_sum(self):
+        g = ER.GameMem()
+        g.b[ER.MEMBER_BASE + 3 * ER.MEMBER_SIZE + 0x114] = 41
+        self.assertEqual(ER.get_reference_chara(g, 3, 2, 0, []), 42)
+        prints = []
+        self.assertEqual(ER.get_reference_chara(g, 24, 2, 0, prints), 0)
+        self.assertEqual(len(prints), 1)
+        m = VM.FieldMem()
+        m.w32(0xac0, 2)
+        self.assertEqual(ER.get_reference_map(m, 0, 6, [0, 5, 0, 0, 0, 0, 0, 7], []), 12)
+
+    def test_vectors(self):
+        import event_oracle as EO
+        doc = _load('field_evref_vectors.json')
+        self.assertGreaterEqual(len(doc['vectors']), 300)
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model_ref(v['state'])), [])
+
+
+class TestMapLoad(unittest.TestCase):
+    def test_what_each_mode_clears(self):
+        for mode, cleared in ((ML.INIT_SELECT, {'f2', 'v2', 'v3'}), (ML.INIT_RELOAD, {'v2'}),
+                              (ML.INIT_LOAD, {'f0', 'v0', 'v2'})):
+            m = VM.FieldMem()
+            for bank in range(5):
+                VM.set_flag(m, bank, 1, True)
+                VM.set_variable(m, bank, 1, 5)
+            ML.init_flags_and_variables(m, mode)
+            got = {f'f{b}' for b in range(5) if not VM.is_flag_enabled(m, b, 1)} | \
+                  {f'v{b}' for b in range(5) if VM.get_variable(m, b, 1) == 0}
+            self.assertEqual(got, cleared, hex(mode))
+
+    def test_vectors(self):
+        import event_oracle as EO
+        doc = _load('field_reload_vectors.json')
+        self.assertGreaterEqual(len(doc['vectors']), 140)
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model_reload(v['state'])), [])
+
+
+if __name__ == '__main__':
+    unittest.main()
