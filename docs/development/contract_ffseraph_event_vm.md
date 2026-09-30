@@ -45,7 +45,12 @@ charas / message / fade / effect producers (their triggers are for the next fram
 main_select → main_main when the selection ends; main_main → `MovePlayer`).
 
 Pause modes (menu, battle, connect, scene) and GameClass-level dialogs / menus / saves do not
-run the field: no event, wait or timer advances.
+run the field: no event, wait or timer advances. `SceneMain` drives them (EV "Pause modes",
+`ffd/field/modes.py`, gate `field_scene`): menu = 7-frame wait → `MenuInit` / `StartSaveScene`
+→ 0x31000 end (flag 0:[const 0x24], trigger 0x20, `SetControlMember`); connect → trigger 0xb
+(title unless FC+0xfbb0 = 0xb); scene = message or BGM wait (≤ 150 frames) → trigger 0x22.
+**The pause-end trigger stays queued until the first main frame's `MoveEvent` sees it** — that
+is how the waiting script (kinds 0x14 / 0xa / 0x17) resumes.
 
 ### A.3 MoveEvent() and MoveEvent(i, sync)
 
@@ -110,8 +115,14 @@ condition holds — scripts guard themselves with flags.
 
 0x102, 0x106 (the random-encounter roll), 0x109, 0x10b, 0x112 are auto (synchronous);
 0x105, 0x110, 0x118 are parallel (EV "Common events that run by themselves"). The engine also
-runs commons synchronously from C++ (`GetResultCommonEvent` — result = bank-2 var 0):
-0x10e (pass flags), 0x10f (save enabled), 0x113 (field poison), 0x10a / 0x109 (items) — FC §2.2.
+runs commons synchronously from C++ (EV "Commons the engine calls", gate `field_calls`):
+push a fresh record (`CallCommonEvent`), `MoveEvent(i, sync = true)` at once, read bank-2
+var 0. A waiting run stays on the stack for the normal pass. Ids = `field_constant.dat` word
+0x0c | `field_constant.dat` byte: [0x1d] save enabled (`== 1`; from menu *and draw*
+code), [0x21] field poison (`== 1`; `MovePlayer` and draw), [0x1c] pass flags
+(`raw | (raw & ~R & 0xf) << 4`), [0x18] run + [0x17] push only (`CallItemEvent(item u16 +0x1a
+− 1)`, after setting flags 0:[0x23] and 0:([0x25] + n)). Retail: 0x10e, 0x10f, 0x113, 0x10a /
+0x109 (FC §2.2). Implement them as real runs with side effects, not queries.
 
 ### A.9 Timing (EV "Timing")
 
@@ -224,10 +235,13 @@ bank-2 variables. Invalid: 0 plus one debug print. Event state (type 0 index 4):
 | **`field_reload_vectors.json`** | `…sched/1` reload | 140 | UpdateMode → ModeInit → LoadMap, 4 init modes: FieldClass words (outside chara animation), rebuilt tables, triggers, story words, hooks | [Unreleased] |
 | **`field_mapinfo_vectors.json`** | `…sched/1` mapinfo | 200 | LoadMapInfo on a map header: every FieldClass byte it writes, layer records and planes, encounter areas, chip / far / BG hooks | [Unreleased] |
 | **`field_select_vectors.json`** | `…sched/1` select | 300 | SelectedEvent: the `event_select` trigger and the facing turn | [Unreleased] |
+| **`field_scene_vectors.json`** | `…sched/1` scene | 200 | SceneMain through the menu / connect / scene pauses: mode words, counters, flags / vars bank 0, trigger queue, hooks | [Unreleased] |
+| **`field_calls_vectors.json`** | `…sched/1` calls | 237 | engine-called commons (result / check / execute / call / save / poison / item / pass flags) before whole-event frames; `rets` per call | [Unreleased] |
 | `effect_lifecycle_vectors.json` | effect_lifecycle | 200 | 0x25 / 0x26 in event scripts | 0.11.1 |
 | retail-only | `tools/event_oracle.py retail`, `handover_oracle.py census` | — | whole retail events on the user's files; nothing exported | tool |
 
-Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload`; tests
+Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload` / `model_mapinfo` /
+`model_select` / `model_scene` / `model_calls`; tests
 `tests/test_event_vm.py`. States are synthetic; `field_constant.dat` and
 `s_MoveDirToMoves` are synthetic in the vectors.
 
@@ -247,7 +261,8 @@ Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload`; test
    select (`SelectedEvent`; gate `field_select`); then hits when actor collision exists.
    The map header side (`LoadMapInfo`, gate `field_mapinfo`) is needed for layers / wrap /
    encounter areas.
-6. **Commons**: load map 10000 once, append after map events (A.8); engine-called commons.
+6. **Commons**: load map 10000 once, append after map events (A.8); engine-called commons
+   (gate `field_calls`); pause modes and their end triggers (A.2, gate `field_scene`).
 7. **References 4 / 6 / 0x11** (C). Gate: `field_evref`.
 8. **Map load / reload** (A.10): clears per mode, reload keeps, event-system rebuild,
    var 0:2. Gate: `field_reload`; then the battle return (HO steps 8–10).

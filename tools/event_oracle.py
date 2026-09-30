@@ -49,9 +49,9 @@ sys.path.insert(0, HERE)
 
 from arm_harness import DEFAULT_SO, RET_SENTINEL  # noqa: E402
 try:                                          # the model side runs without Unicorn
-    from unicorn.arm64_const import UC_ARM64_REG_PC as UC_PC, UC_ARM64_REG_X1, UC_ARM64_REG_X30  # noqa: E402
+    from unicorn.arm64_const import UC_ARM64_REG_PC as UC_PC, UC_ARM64_REG_X1, UC_ARM64_REG_X5, UC_ARM64_REG_X30  # noqa: E402
 except ImportError:                           # pragma: no cover
-    UC_PC = UC_ARM64_REG_X1 = UC_ARM64_REG_X30 = None
+    UC_PC = UC_ARM64_REG_X1 = UC_ARM64_REG_X5 = UC_ARM64_REG_X30 = None
 import field_oracle as FO  # noqa: E402
 from ffd.field import vm_vars as VM  # noqa: E402
 from ffd.field import scheduler as S  # noqa: E402
@@ -620,12 +620,14 @@ def main(argv=None):
     x = sub.add_parser('export-vectors'); x.add_argument('--n', type=int, default=300)
     x.add_argument('--seed', type=int, default=20261101); x.add_argument('--out', required=True)
     for q in (d, x):
-        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select'))
+        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls'))
     a = ap.parse_args(argv)
     fam = {'sched': (gen, arm, model), 'evref': (gen_ref, arm_ref, model_ref),
            'reload': (gen_reload, arm_reload, model_reload),
            'mapinfo': (gen_mapinfo, arm_mapinfo, model_mapinfo),
-           'select': (gen_select, arm_select, model_select)}[a.family]
+           'select': (gen_select, arm_select, model_select),
+           'scene': (gen_scene, arm_scene, model_scene),
+           'calls': (gen_calls, arm_calls, model_calls)}[a.family]
     o = EventOracle()
     r = random.Random(a.seed)
     if a.cmd == 'diff':
@@ -1898,6 +1900,293 @@ def retail_headers(argv):
             ok += 1
     print(f'{ok + bad} retail map headers: {ok} match, {bad} differ')
     return 1 if bad else 0
+
+
+
+# ================================================================== family scene ====
+# SceneMain frames through the pause modes (menu / connect / scene) with ModeMenuPause,
+# ModeConnectPause, ModeScenePause, UpdateMode, SetFlag native; the menus, save scene,
+# message, sound, connect, mini-map and main / init / battle / end modes stubbed.
+from ffd.field import modes as MD  # noqa: E402
+
+SCENE_NATIVE = NATIVE + (FN + '9SceneMainEv', FN + '13ModeMenuPauseEv', FN + '16ModeConnectPauseEv',
+                         FN + '14ModeScenePauseEv', FN + '11SetNextModeEi', '_ZN10FieldClass7SetFlagEiib')
+SCENE_HOOKS = {'_ZN9MenuClass8MenuInitEib': ('MenuClass::MenuInit', 1),
+               '_ZN9MenuClass8MenuFuncEv': ('MenuClass::MenuFunc', 0),
+               '_ZN9GameClass14StartSaveSceneEi': ('GameClass::StartSaveScene', 1),
+               FN + '16SetControlMemberEi': ('FieldClass::SetControlMember', 1),
+               FN + '11MoveConnectEv': ('FieldClass::MoveConnect', 0),
+               FN + '11MoveMessageEv': ('FieldClass::MoveMessage', 0),
+               '_ZN14SoundCtrlClass9IsPlayBGMEv': ('SoundCtrlClass::IsPlayBGM', 0),
+               FN + '13UpdateSoftkeyEv': ('FieldClass::UpdateSoftkey', 0),
+               FN + '14ReleaseMiniMapEv': ('FieldClass::ReleaseMiniMap', 0),
+               FN + '11LoadMiniMapEv': ('FieldClass::LoadMiniMap', 0),
+               FN + '10MovePlayerEv': ('FieldClass::MovePlayer', 0)}
+MENU_TABLE = 0x318d04
+
+
+def gen_scene(r):
+    st = {'family': 'scene'}
+    start = r.choice((0x30000, 0x30001, 0x30002, 0x30003, 0x30004, 0x30005, 0x30006, 0x30007, 0x30100,
+                      0x50000, 0x60000, 0x60001, 0x60100, 0x61000, 0x31000, 0x51000))
+    st['mode'] = 0x20000                                    # (main_wait would read the event stacks)
+    st['next'] = start
+    if r.random() < 0.3:                                   # already inside the pause
+        st['mode'] = start
+        st['prev'] = r.choice((0x60000, 0x60001, 0x20000, 0x30000))
+        if start in (0x60100, 0x61000) and r.random() < 0.7:
+            st['prev'] = r.choice((0x60000, 0x60001))
+    else:
+        st['prev'] = 0
+    st['fc'] = {hex(0xc38): r.choice((0, 1, 2)), hex(0xc3c): r.choice((0, 5, 6, 7, 9)),
+                hex(0xc44): r.choice((0, 1, 3)), hex(0xaf0): r.choice((0, 1, 2)), hex(0xaf4): r.choice((0, 1, 2)),
+                hex(0xfbb0): r.choice((0xb, 0xb, 3)), hex(0xfca8): r.choice((0, 0x93, 0x94, 0x95, 200)),
+                hex(0xc24): r.randrange(50), hex(0xc30): r.randrange(50), hex(0xc4c): r.randrange(9),
+                hex(0xfba8): r.getrandbits(16)}
+    st['c40'] = r.choice((0, 1))
+    st['trig'] = [[r.randrange(0x20), r.randrange(9)] for _ in range(r.choice((0, 0, 2, 31, 32)))]
+    st['const'] = [r.randrange(64) for _ in range(0x30)]
+    st['menu_table'] = [r.randrange(20) for _ in range(5)]
+    st['control'] = r.randrange(5)
+    st['frames'] = [{'menu_done': r.random() < 0.4, 'message_active': r.random() < 0.5,
+                     'bgm_playing': r.random() < 0.5, 'connect_busy': r.random() < 0.5}
+                    for _ in range(r.randint(3, 14))]
+    return st
+
+
+def arm_scene(o, st):
+    o.setup()
+    F, A = o.F, o.A
+    for k, v in st['fc'].items():
+        o.w32(F + int(k, 16), v)
+    o.w8(F + 0xc40, st['c40'])
+    o.w32(F + S.MODE, st['mode']); o.w32(F + S.NEXT_MODE, st['next']); o.w32(F + S.PREV_MODE, st['prev'])
+    const = bytearray(FC_CONST_LEN); const[:len(st['const'])] = bytes(st['const'])
+    ca = o.alloc(FC_CONST_LEN); o.write(ca, bytes(const)); o.w64(F + 0xfbc0, ca); o.w64(A + 0x44c90, ca)
+    for t, p in st['trig']:
+        n = o.r32(F + S.TRIG_COUNT)
+        o.w32(F + S.TRIG_BASE + 8 * n, t); o.w32(F + S.TRIG_BASE + 8 * n + 4, p); o.w32(F + S.TRIG_COUNT, n + 1)
+    for k, v in enumerate(st['menu_table']):
+        o.w32(MENU_TABLE + 4 * k, v)
+    o.w64(F + 0xfbd8, 0)
+    o.retval['_ZN9GameClass19GetControlMemberPosEv'] = st['control']
+    o.native = SCENE_NATIVE
+    frames, hooks, prints = [], [], 0
+    try:
+        for fr in st['frames']:
+            o.retval['_ZN9MenuClass8MenuFuncEv'] = int(fr['menu_done'])
+            o.retval[FN + '15IsMessageActiveEv'] = int(fr['message_active'])
+            o.retval['_ZN14SoundCtrlClass9IsPlayBGMEv'] = int(fr['bgm_playing'])
+            o.retval[FN + '11MoveConnectEv'] = int(fr['connect_busy'])
+            o.call(FN + '9SceneMainEv', F, max_ins=MAX_INS)
+            for nm, a in o.calls:
+                if nm in SCENE_HOOKS:
+                    label, k = SCENE_HOOKS[nm]
+                    hooks.append([label] + [o.s32(x) for x in a[1:1 + k]])
+            prints += sum(1 for nm, _ in o.calls if '_sprintf' in nm)
+            frames.append(_scene_snap(lambda off: o.r32(F + off), lambda off: o.r8(F + off)))
+    finally:
+        o.native = NATIVE
+    return {'frames': frames, 'hooks': hooks, 'prints': prints, 'null': len(o.null_hits)}
+
+
+SCENE_WORDS = (S.MODE, S.PREV_MODE, S.NEXT_MODE, S.MODE_COUNT, S.MODE_PARAM, S.NEXT_PARAM, 0xc30, 0xc34, 0xc38,
+               0xc3c, 0xc44, 0xc48, 0xc4c, 0xaf0, 0xfca8, 0xfba8, 0xfbac)
+
+
+def _scene_snap(r32, r8):
+    n = r32(S.TRIG_COUNT)
+    return {'w': {hex(off): r32(off) for off in SCENE_WORDS}, 'c40': r8(0xc40),
+            'flags0': [r32(VM.FLAG_BASE[0][0] + 4 * k) for k in range(4)],
+            'vars0': [r32(VM.VAR_BASE[0][0] + 4 * k) for k in range(64)],
+            'trig': [[S._s32(r32(S.TRIG_BASE + 8 * k)), S._s32(r32(S.TRIG_BASE + 8 * k + 4))] for k in range(min(n, 32))]}
+
+
+def model_scene(st):
+    m = VM.FieldMem()
+    for k, v in st['fc'].items():
+        m.w32(int(k, 16), v)
+    m.fc[0xc40] = st['c40']
+    m.w32(S.MODE, st['mode']); m.w32(S.NEXT_MODE, st['next']); m.w32(S.PREV_MODE, st['prev'])
+    for t, p in st['trig']:
+        n = m.r32(S.TRIG_COUNT)
+        m.w32(S.TRIG_BASE + 8 * n, t); m.w32(S.TRIG_BASE + 8 * n + 4, p); m.w32(S.TRIG_COUNT, n + 1)
+    sched = S.Scheduler(m, [], 0, None)
+    const = bytes(st['const']) + bytes(FC_CONST_LEN - len(st['const']))
+    hooks, frames = [], []
+    for fr in st['frames']:
+        env = MD.Env(control_pos=st['control'], menu_table=st['menu_table'], **fr)
+        sched.hooks = hooks
+        sched.world.message_select = False
+        MD.scene_main(sched, const, env, hooks, main=lambda: mode_main(sched))
+        frames.append(_scene_snap(lambda off: m.r32(off), lambda off: m.fc[off]))
+    return {'frames': frames, 'hooks': [list(h) for h in hooks], 'prints': m.prints, 'null': 0}
+
+
+# ================================================================== family calls ====
+# Engine-called commons on top of the sched family: before a frame's pass the engine calls
+# GetResultCommonEvent / CheckResultCommonEvent / ExecuteCommonEvent / CallCommonEvent /
+# IsSaveEnabled / IsDiseaseDamageEnabled / CallItemEvent / GetPassFlagsOfControl. The two
+# pointers to field_constant.dat (FC+0xfbc0, GameClass+0x44c90 — one buffer in the game) get
+# separate synthetic buffers so each read is pinned to the pointer it goes through.
+CALL_KINDS = ('result', 'check', 'execute', 'call', 'save', 'disease', 'item', 'pass', None)
+CALL_SYM = {'result': FN + '20GetResultCommonEventEi', 'check': FN + '22CheckResultCommonEventEi',
+            'execute': FN + '18ExecuteCommonEventEi', 'call': FN + '15CallCommonEventEi',
+            'save': FN + '13IsSaveEnabledEv', 'disease': FN + '22IsDiseaseDamageEnabledEv',
+            'item': FN + '13CallItemEventEi', 'pass': FN + '21GetPassFlagsOfControlEPii'}
+PASS_KEYS = (0x20004, 0x80100, 0x10010, 0x40040)
+CALLS_NATIVE = NATIVE + tuple(CALL_SYM.values())
+
+
+def gen_calls(r):
+    while True:
+        st = gen(r)
+        n_com = len(st['events']) - st['n_map']
+        if n_com:
+            break
+    st['family'] = 'calls'
+    st['k'] = {str(k): r.randrange(n_com) for k in (0x17, 0x18, 0x1d, 0x21)}
+    st['k']['35'] = r.randrange(64)                        # 0x23: the "item used" flag
+    st['k']['37'] = r.randrange(64)                        # 0x25: first per-item flag
+    for fr in st['frames']:
+        kind = r.choice(CALL_KINDS)
+        fr['call'] = None if kind is None else [kind, 0x100 + r.randrange(n_com) if kind in
+                                                ('result', 'check', 'execute', 'call') else r.randrange(64)]
+        if kind == 'pass':                                 # dir, held keys, GetPassFlags result, chara l/x/y
+            fr['call'][1] = r.choice((0, 0, 1, 2, 4, 8))
+            fr['call'] += [r.sample(PASS_KEYS, r.choice((0, 1, 1, 2, 4))), r.getrandbits(8),
+                           [r.randrange(4), r.randrange(64), r.randrange(64)]]
+    return st
+
+
+def _call_tables(st):
+    fc = bytearray(FC_CONST_LEN)
+    fc[S.TIMER_MAX:S.TIMER_MAX + 4] = _s32b(st['timer_max'])
+    fc[0xc:0xe] = _s16b(0x100)
+    const = bytearray(FC_CONST_LEN)
+    for k, v in st['k'].items():
+        const[int(k)] = v
+    return bytes(fc), bytes(const)
+
+
+def arm_calls(o, st):
+    _install(o, st)
+    F, A = o.F, o.A
+    fc, const = _call_tables(st)
+    fa = o.alloc(FC_CONST_LEN); o.write(fa, fc); o.w64(F + 0xfbc0, fa)
+    ca = o.alloc(FC_CONST_LEN); o.write(ca, const); o.w64(A + 0x44c90, ca)
+    frames, hooks, prints, rands, rets = [], [], 0, 0, []
+    o.native = CALLS_NATIVE
+    try:
+        return _arm_calls_frames(o, st, frames, hooks, rets)
+    finally:
+        o.native = NATIVE
+
+
+def _arm_calls_frames(o, st, frames, hooks, rets):
+    F = o.F
+    prints = rands = 0
+
+    def run(sym, *args):
+        nonlocal prints, rands
+        v = o.call(sym, F, *args, max_ins=MAX_INS)
+        if o.uc.reg_read(UC_PC) != RET_SENTINEL:
+            raise S.Runaway(sym)
+        hooks.extend(_hooks(o))
+        prints += sum(1 for n, _ in o.calls if '_sprintf' in n)
+        rands += sum(1 for n, _ in o.calls if n == '_Z7GetRandv')
+        return v
+    for fr in st['frames']:
+        o.retval[FN + '15IsPlayerMoveEndEv'] = int(fr['move_end'])
+        o.retval['_ZN9GameClass10KeyTriggerEi'] = int(fr['key_select'])
+        o.retval['_ZN16PaletteCtrlClass15IsPaletteChangeEi'] = int(fr['palette_busy'])
+        o.retval['_ZN14SoundCtrlClass9IsPlayBGMEv'] = int(fr['bgm_playing'])
+        o.retval[FN + '17MoveMessageSelectEv'] = int(fr['message_select'])
+        layer, x, y = fr['player']
+        o.w32(o.player + 8, layer); o.w32(o.player + 0xc, x); o.w32(o.player + 0x10, y)
+        if o.r32(F + S.NEXT_MODE) >> 16 != 2:
+            frames.append({'stop': o.r32(F + S.NEXT_MODE)})
+            break
+        if fr['call']:
+            kind, arg = fr['call'][:2]
+            if kind == 'pass':
+                held, raw, pos = fr['call'][2:]
+                ch = o.alloc(0x40)
+                for k, x in enumerate(pos):
+                    o.w32(ch + 8 + 4 * k, x)
+                o.retval['_ZN9GameClass8KeyStateEi'] = lambda a, held=held: int(a[1] in held)
+                o.retval[FN + '12GetPassFlagsEPiiiii'] = \
+                    lambda a, raw=raw: (hooks.append(['FieldClass::GetPassFlags'] + [o.s32(x) for x in a[2:5]] +
+                                                     [o.s32(o.uc.reg_read(UC_ARM64_REG_X5))]), raw)[1]
+                v = run(CALL_SYM[kind], ch, arg)
+                o.retval.pop('_ZN9GameClass8KeyStateEi'); o.retval.pop(FN + '12GetPassFlagsEPiiiii')
+            else:
+                v = run(CALL_SYM[kind], arg) if kind not in ('save', 'disease') else run(CALL_SYM[kind])
+            rets.append(v & 0xffffffff if kind == 'pass' else None if kind in ('execute', 'call', 'item') else
+                        (v & 1 if kind in ('check', 'save', 'disease') else S._s32(v)))
+            if o.r32(F + S.NEXT_MODE) >> 16 != 2:         # the call itself left the field
+                frames.append({'stop': o.r32(F + S.NEXT_MODE), 'after_call': _snapshot(o, st, [])})
+                break
+        if o.r32(F + S.MODE) != o.r32(F + S.NEXT_MODE):
+            run(FN + '10UpdateModeEv')
+        for t, p in fr['inject']:
+            o.call(FN + '10AddTriggerEii', F, t, p)
+        run(FN + '15CheckRangeEventEv')
+        run(FN + '9MoveEventEv')
+        n = o.r32(F + S.TRIG_COUNT)
+        trig = [[o.r32(F + S.TRIG_BASE + 8 * k, True), o.r32(F + S.TRIG_BASE + 8 * k + 4, True)] for k in range(n)]
+        run(FN + '11MoveTriggerEv')
+        run(FN + '9MoveTimerEv')
+        run(FN + '8ModeMainEv')
+        frames.append(_snapshot(o, st, trig))
+    return {'frames': frames, 'hooks': hooks, 'prints': prints, 'null': len(o.null_hits),
+            'rand_used': rands, 'rets': rets}
+
+
+def model_calls(st):
+    sched, used = build(st)
+    m = sched.m
+    fc, const = _call_tables(st)
+    frames, rets = [], []
+    for fr in st['frames']:
+        w = sched.world
+        w.player = tuple(fr['player']); w.player_move_end = fr['move_end']; w.key_select = fr['key_select']
+        w.palette_busy = fr['palette_busy']; w.bgm_playing = fr['bgm_playing']
+        w.message_select = fr['message_select']
+        if m.r32(S.NEXT_MODE) >> 16 != 2:
+            frames.append({'stop': m.r32(S.NEXT_MODE)})
+            break
+        if fr['call']:
+            kind, arg = fr['call'][:2]
+            if kind == 'pass':
+                held, raw, pos = fr['call'][2:]
+                sched.hooks.append(['FieldClass::GetPassFlags'] + list(pos) + [arg or S.control_direction(held)])
+            ret = {'pass': lambda: sched.pass_flags_of_control(raw, fc, const),'result': lambda: sched.run_common(arg), 'check': lambda: int(sched.check_result_common(arg)),
+                   'execute': lambda: (sched.run_common(arg), None)[1],
+                   'call': lambda: (sched.call_common(arg), None)[1],
+                   'save': lambda: int(sched.is_save_enabled(fc, const)),
+                   'disease': lambda: int(sched.is_disease_damage_enabled(fc, const)),
+                   'item': lambda: sched.call_item_event(arg, fc, const)}[kind]()
+            rets.append(ret)
+            _sync_trig_mem(sched)
+            if m.r32(S.NEXT_MODE) >> 16 != 2:
+                frames.append({'stop': m.r32(S.NEXT_MODE), 'after_call': _msnap(sched, [])})
+                break
+        if m.r32(S.MODE) != m.r32(S.NEXT_MODE):
+            update_mode(sched)
+        for t, p in fr['inject']:
+            sched.add_trigger(t, p)
+        sched.check_range_event()
+        sched.move_events()
+        trig = [list(x) for x in sched.triggers]
+        _sync_trig_mem(sched)
+        sched.clear_triggers()
+        m.w32(S.TRIG_COUNT, 0)
+        sched.move_timer()
+        mode_main(sched)
+        frames.append(_msnap(sched, trig))
+    return {'frames': frames, 'hooks': [list(h) for h in sched.hooks], 'prints': m.prints, 'null': 0,
+            'rand_used': used[0], 'rets': rets}
 
 
 if __name__ == '__main__':

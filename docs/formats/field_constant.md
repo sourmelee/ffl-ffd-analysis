@@ -45,23 +45,23 @@ so slot *k* at 0x0e + *k* is event 0x100 + *k*.
 | 0x0f | 257 (0x101) | — (scripts: `CallEvent`) | the **battle launcher** (the game's only op 0x50; `battle_resolution.md` §8.20.1) | ARM + DATA |
 | 0x14 | 262 (0x106) | — (boot condition 4) | the random-encounter roll | DATA |
 | 0x15 | 263 (0x107) | — (called by 257) | per-battle flag reset | DATA |
-| 0x17 | 265 (0x109) | `CallItemEvent` (end) | after an item event | READ |
-| 0x18 | 266 (0x10a) | `CallItemEvent` | the item event | READ |
-| 0x1c | 270 (0x10e) | `GetPassFlagsOfControl` | its result masks the player's pass flags (`flags \| (flags & ~r & 0xf) << 4`) | READ |
-| 0x1d | 271 (0x10f) | `IsSaveEnabled` | runs the event; saving is enabled iff bank-2 var 0 == 1 afterwards | READ |
-| 0x21 | 275 (0x113) | `IsDiseaseDamageEnabled` | same pattern: field poison damage enabled iff bank-2 var 0 == 1 | READ |
+| 0x17 | 265 (0x109) | `CallItemEvent` (end) | after an item event: only *pushed*, the next pass runs it | **ARM** |
+| 0x18 | 266 (0x10a) | `CallItemEvent` (`MenuClass::UseItem`, item u16 +0x1a − 1) | the item event, run at once | **ARM** |
+| 0x1c | 270 (0x10e) | `GetPassFlagsOfControl` | its result masks the player's pass flags (`flags \| (flags & ~r & 0xf) << 4`) | **ARM** |
+| 0x1d | 271 (0x10f) | `IsSaveEnabled` | runs the event; saving is enabled iff bank-2 var 0 == 1 afterwards | **ARM** |
+| 0x21 | 275 (0x113) | `IsDiseaseDamageEnabled` | same pattern: field poison damage enabled iff bank-2 var 0 == 1 | **ARM** |
 
-(The other slots are called by scripts only, as far as the engine is concerned.)
+(The other slots are called by scripts only, as far as the engine is concerned. How the engine runs these — a synchronous `MoveEvent` inside the call, the answer in bank-2 var 0 — is `events.md` "Commons the engine calls", ARM family `calls`.)
 
 ### 2.3 Reserved flag and variable indices (0x22–0x30)
 
 | off | kind | retail | consumer | meaning | conf. |
 |---|---|---|---|---|---|
-| 0x23 | flag (bank 0) | 3 | `CallItemEvent` | set when an item event starts | READ |
-| 0x24 | flag (bank 0) | 5 | `ModeMenuPause` | set when the menu pause triggers its event | READ |
-| 0x25 | flag base (bank 0) | 20 | `CallItemEvent` | flag 20 + item parameter is set | READ |
+| 0x23 | flag (bank 0) | 3 | `CallItemEvent` | set when an item event starts | **ARM** |
+| 0x24 | flag (bank 0) | 5 | `ModeMenuPause` | set when the menu pause triggers its event | **ARM** |
+| 0x25 | flag base (bank 0) | 20 | `CallItemEvent` | flag 20 + item parameter is set | **ARM** |
 | 0x27 | var (bank 0) | 2 | `ModeInit` | ← the field init sub-mode (FC+0xc18, low 16 bits) | READ |
-| 0x28 | var (bank 0) | 8 | `InitMenuPause`, `UpdateMode` | ← the menu-pause sub-mode | READ |
+| 0x28 | var (bank 0) | 8 | `InitMenuPause`, `UpdateMode` | ← the menu-pause sub-mode | **ARM** |
 | 0x29–0x2b | var (bank 0) | 10, 11, 12 | `GetReferenceBattle` type 1 | **the player's x, y, layer at battle start** (event 257 ← party references (1, 1..3)); index 0 packs them as a position | **ARM** |
 | 0x2c | var (bank 0) | 13 | `GetReferenceBattle` (0, 0, 2) / type 2 | "a lost battle returns to the field" (event 257 ← bank-2 var 7) | **ARM** |
 | 0x2d | var (bank 0) | 14 | `GetReferenceBattle` (0, 0, 1) | the formation id of the battle | **ARM** |

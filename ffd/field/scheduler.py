@@ -14,6 +14,10 @@ Reference model of the original Android routines (``fx:N`` = line of the decompi
 * ``FieldClass::CheckStartEvent`` fx:124623, ``CheckEventAppear`` fx:123598,
   ``CheckRangeEvent`` fx:101221, ``UpdateEventAppear`` fx:123900, ``MoveTimer`` fx:118497,
   ``PushEventInfo`` / ``PopEventInfo`` fx:124529 / 124601, ``AddTrigger`` fx:100506.
+* the engine-called commons (``events.md`` "Commons the engine calls"): ``CallCommonEvent``
+  fx:124820, ``GetResultCommonEvent`` fx:124861, ``CheckResultCommonEvent`` fx:123117,
+  ``ExecuteCommonEvent`` fx:124790, ``IsSaveEnabled`` fx:123083, ``IsDiseaseDamageEnabled``
+  fx:123147, ``CallItemEvent`` fx:124737, ``GetPassFlagsOfControl`` fx:103788.
 
 Every event (map or common) owns a **record stack** of 10 slots of 7 words
 (``R_*`` below), a **wait record** (index, kind, value) and shares one **trigger queue** of 32
@@ -87,6 +91,18 @@ def buff_word(b, o):
 
 def buff_long(b, o):
     return struct.unpack_from('>i', b, o)[0]
+
+
+# GetPassFlagsOfControl(chara, 0): the direction asked when the caller passes none —
+# the first held key of these (GameClass::KeyState masks), else 0.
+CONTROL_KEYS = ((0x20004, 1), (0x80100, 2), (0x10010, 4), (0x40040, 8))
+
+
+def control_direction(held):
+    for key, d in CONTROL_KEYS:
+        if key in held:
+            return d
+    return 0
 
 
 class Event:
@@ -363,6 +379,59 @@ class Scheduler:
     def start(self, i):
         """StartEvent / CallCommonEvent: push a fresh record (parallel iff boot 5)."""
         self.push(i, ST_NEW, int(self.events[i].boot == 5), i, 0)
+
+    # ------------------------------------------------------------ engine calls ----
+    def call_common(self, eid):
+        """CallCommonEvent(id): push a fresh record on that event's own stack — on top of
+        whatever it is already running (no active check)."""
+        i = self.event_index(eid)
+        if i < 0:
+            raise RuntimeError('unknown common event: the original pushes on stack -1')
+        self.start(i)
+        return i
+
+    def run_common(self, eid):
+        """GetResultCommonEvent / CheckResultCommonEvent / ExecuteCommonEvent: CallCommonEvent,
+        then MoveEvent(i, sync=true) at once — the event runs inside the engine call until it
+        waits or ends (a waiting record stays on its stack and the normal pass resumes it; an
+        auto / parallel common whose conditions hold is pushed a second time by that
+        MoveEvent).  Returns bank-2 variable 0, which the callers read as the result
+        (CheckResult / IsSaveEnabled / IsDiseaseDamageEnabled: ``== 1``)."""
+        i = self.call_common(eid)
+        self.move_event(i, True)
+        return _s32(self.m.r32(VM.VAR_BASE[2][0]))
+
+    def check_result_common(self, eid):
+        return self.run_common(eid) == 1
+
+    @staticmethod
+    def engine_common_id(fc, const, k):
+        """The engine's own commons: field_constant.dat word 0x0c (through FC+0xfbc0) | byte k
+        (through GameClass+0x44c90 — the same file in the game): 0x1c pass flags, 0x1d save,
+        0x21 poison damage, 0x18 / 0x17 item use."""
+        return buff_word(fc, 0xc) | const[k]
+
+    def is_save_enabled(self, fc, const):
+        return self.check_result_common(self.engine_common_id(fc, const, 0x1d))
+
+    def is_disease_damage_enabled(self, fc, const):
+        return self.check_result_common(self.engine_common_id(fc, const, 0x21))
+
+    def pass_flags_of_control(self, raw, fc, const):
+        """GetPassFlagsOfControl, after GetPassFlags(chara, layer, x, y, dir) returned ``raw``:
+        the common [0x1c] runs (GetResultCommonEvent) and its result R masks the low four
+        pass bits into the high nibble: ``raw | (raw & ~R & 0xf) << 4``."""
+        r = self.run_common(self.engine_common_id(fc, const, 0x1c))
+        return _u32(raw | (raw & ~r & 0xf) << 4)
+
+    def call_item_event(self, item, fc, const):
+        """CallItemEvent(item): flag 0:[const 0x23] and flag 0:([const 0x25] + item) set; the
+        common [0x18] runs at once; then the common [0x17] is only *pushed* (the normal pass
+        runs it)."""
+        VM.set_flag(self.m, 0, const[0x23], True)
+        VM.set_flag(self.m, 0, const[0x25] + item, True)
+        self.run_common(self.engine_common_id(fc, const, 0x18))
+        self.call_common(self.engine_common_id(fc, const, 0x17))
 
     # ------------------------------------------------------------ waits ----
     def update_wait(self, wi):

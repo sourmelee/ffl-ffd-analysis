@@ -620,6 +620,32 @@ a waiting synchronous map event blocks — and drops — the auto commons that f
 with everything else by a map load or reload. A parallel common keeps running beside a waiting
 synchronous event; its waits never change the field mode unless the op sets *extra*.
 
+### Commons the engine calls
+
+Besides the per-frame pass, engine code runs commons **synchronously, from inside its own
+call**: `CallCommonEvent(id)` pushes a fresh record on that common's stack (on top of whatever
+it already runs — no active check; parallel iff boot 5), then `MoveEvent(i, sync = true)`
+runs it at once (its own start check first, so an auto / parallel common whose conditions hold
+is pushed a second time). The event runs until it waits or ends; **a waiting record stays on
+its stack** and the normal pass resumes it later. The caller then reads **bank-2 variable 0**
+(FC+0xe9ac) as the result. Ids are `field_constant.dat` word 0x0c (0x100 in retail, read
+through FC+0xfbc0) OR a byte of `field_constant.dat` (read through GameClass+0x44c90 — the same
+buffer; `field_constant.md` §2.2):
+
+| engine call | common | caller (ARM) | result used as |
+|---|---|---|---|
+| `IsSaveEnabled` | [0x1d] | `IsSaveMenuEnabled` / `IsSaveMenuVisible` (disabled outright when bytes FC+0xdc36 and +0xdc31 are both set), `MenuClass::DrawMainMenu`, `DrawMenuItem`, `IsSelect`, `IsItemSelect`, `MenuSelectFunc` | `== 1` → the save entry is enabled |
+| `IsDiseaseDamageEnabled` | [0x21] | `MovePlayer` (after a step: poison damage), `MovePlayerOfTrigger`, `DrawMainProcess`, `DrawMoveTriggerDamage` (the red flash) | `== 1` → poison hurts on the field |
+| `GetPassFlagsOfControl(chara, dir)` | [0x1c] | player movement | `raw | (raw & ~R & 0xf) << 4`, `raw` = `GetPassFlags(chara, layer, x, y, dir)`; `dir` 0 = the first held of keys 0x20004 → 1, 0x80100 → 2, 0x10010 → 4, 0x40040 → 8 |
+| `CallItemEvent(n)` | [0x18] run, then [0x17] **pushed only** | `MenuClass::UseItem`: `n` = item data u16 +0x1a − 1 (when non-zero) | flag 0:[0x23] and flag 0:([0x25] + n) are set first |
+| `GetResultCommonEvent(id)` / `CheckResultCommonEvent(id)` (`== 1`) / `ExecuteCommonEvent(id)` | any | only `GetPassFlagsOfControl`; the other two have no caller in the binary | |
+
+A port must keep these as **real event runs with side effects**, not as pure queries: the save
+and poison checks run from draw and menu code (so several times per frame), each run pushes a
+record, runs commands and may leave the common waiting. Verified: `tools/event_oracle.py`
+family `calls` (every engine call above before a frame's pass; the two pointers get separate
+synthetic buffers so each read is pinned to the pointer it goes through) — 0 mismatches, 12 / 12 mutants caught; `tests/fixtures/field_calls_vectors.json`.
+
 ### Timing
 
 One pass per field frame, only while the field is in a **main** mode (0x2xxxx): the pause
@@ -757,6 +783,38 @@ the queue and the stacks. The event that started the battle (common 257 and its 
 not resume; the story continues through events whose boot conditions hold afterwards (flags
 and variables set before the battle, variable 0:2 = 3, `GetReferenceBattle`). Flags bank 2 and
 variables bank 3 (the map-local state) survive a battle, not a map change.
+
+## Pause modes (ARM 2026-09-30, HIGH)
+
+`FieldClass::SceneMain` runs one field frame: a pending mode → `UpdateMode`; `UpdateSoftkey`;
+the current family's routine (main 0x2xxxx → `ModeMain`, menu 0x3xxxx, connect 0x5xxxx,
+scene 0x6xxxx; init / battle / end elsewhere); the mini-map switch (+0xaf0 ← +0xaf4:
+0 → `ReleaseMiniMap`, 1 → `LoadMiniMap`); counters +0xc24, +0xc30, +0xc3c += 1; while byte
++0xc40 is set, +0xc44 counts down and clears it on reaching 0 (or when already ≤ 0).
+`UpdateMode` on a family change clears +0xc38 / +0xc3c; entering the **menu** family sets
+variable 0:[const 0x28] (retail var 8) = the menu sub-mode (mode & 0xffff); entering
+**battle** clears +0xfba8 / +0xfbac.
+
+* **Menu pause** (+0xc38 sub-state, +0xc3c frames since the family change): wait **7
+  frames**, then open what the mode names — 0x30000..4 `MenuInit(table[mode & 0xffff])` (a
+  `.so` table; an oracle input), 0x30005 / 0x30006 `StartSaveScene(0 / 5)`, 0x30007
+  `MenuInit(0x10)` — and go to 0x31000 (0x30100 instead polls `MenuFunc` until it reports
+  done). The GameClass menu / save scene runs instead of the field until it closes. **0x31000
+  ends it**: flag 0:[const 0x24] (retail flag 5) set, trigger **`menu_pause_end` (0x20)**,
+  `SetControlMember(control position)`, +0xc4c = 0, byte +0xc40 = 1, +0xc44 = 0, +0xc48 = 7,
+  next mode main_main.
+* **Connect pause**: 0x50000 → 0x50001 (`MoveConnect` until it reports done) → 0x51000:
+  trigger **`connect_end` (0xb)**; next main_main when FC+0xfbb0 = 0xb, else 0x100000 (title).
+* **Scene pause**: 0x60000 / 0x60001 → 0x60100. After 0x60001 it runs `MoveMessage` until the
+  message closes; after 0x60000 it waits while the BGM plays, **at most 150 frames** (+0xfca8
+  counts); then 0x61000: trigger **0x22**, next main_main.
+
+A pause-end trigger is queued while the field is paused and nothing empties the queue before
+the next main frame, so **that frame's `MoveEvent` sees it** — this is how a script waiting on
+wait kind 0x14 (menu), 0xa (connect) or 0x17 (scene) resumes. Model `ffd/field/modes.py`; oracle
+family `scene` (SceneMain with the pause routines native, menus / sound / message / connect
+stubbed with per-frame answers): 0 mismatches, 8 / 8 mutants caught;
+`tests/fixtures/field_scene_vectors.json`.
 
 ## Hypotheses / open
 

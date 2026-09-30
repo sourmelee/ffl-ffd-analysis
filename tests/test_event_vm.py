@@ -189,5 +189,74 @@ class TestSelectedEvent(unittest.TestCase):
         self.assertGreater(picked, 50)
 
 
+class TestPauseModes(unittest.TestCase):
+    """SceneMain through the menu / connect / scene pauses (ffd/field/modes.py)."""
+
+    def test_menu_pause_returns_with_its_trigger(self):
+        from ffd.field import modes as MD
+        m = VM.FieldMem()
+        m.w32(S.MODE, 0x20000); m.w32(S.NEXT_MODE, 0x30001)
+        sc = S.Scheduler(m, [], 0, None)
+        const = bytearray(0x140); const[0x24], const[0x28] = 5, 8
+        hooks = []
+        for _ in range(12):
+            MD.scene_main(sc, bytes(const), MD.Env(), hooks, main=lambda: None)
+        self.assertEqual(m.r32(S.MODE), 0x20000)
+        self.assertEqual(VM.get_variable(m, 0, 8), 1)                   # the menu sub-mode
+        self.assertTrue(VM.is_flag_enabled(m, 0, 5))
+        self.assertEqual((m.r32(S.TRIG_COUNT), m.r32(S.TRIG_BASE)), (1, 0x20))
+
+    def test_vectors(self):
+        import event_oracle as EO
+        doc = _load('field_scene_vectors.json')
+        self.assertGreaterEqual(len(doc['vectors']), 200)
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model_scene(v['state'])), [])
+
+
+class TestEngineCommons(unittest.TestCase):
+    """Engine-called commons: CallCommonEvent + an immediate MoveEvent(i, sync=true)."""
+
+    RESULT = lambda v: bytes([0x6b, 2, 1, 0, 0]) + v.to_bytes(4, 'big')  # noqa: E731
+
+    def test_check_result_runs_inside_the_call(self):
+        com = _event(0x101, 0, [TestEngineCommons.RESULT(1), SET_VAR(3, 4), END])
+        sc = _sched([_event(1, 0, [END]), com], n_map=1)
+        self.assertTrue(sc.check_result_common(0x101))
+        self.assertEqual(VM.get_variable(sc.m, 0, 3), 4)
+        self.assertEqual(sc.counts[1], 0)
+
+    def test_a_waiting_common_is_left_for_the_pass(self):
+        com = _event(0x100, 0, [WAIT(1), TestEngineCommons.RESULT(1), END])
+        sc = _sched([_event(1, 0, [END]), com], n_map=1)
+        self.assertEqual(sc.run_common(0x100), 0)       # the result is read before the wait ends
+        self.assertEqual(sc.counts[1], 1)
+
+    def test_item_event_runs_one_and_queues_the_other(self):
+        use = _event(0x100, 0, [SET_VAR(0, 1), END])
+        after = _event(0x101, 0, [SET_VAR(1, 1), END])
+        sc = _sched([_event(1, 0, [END]), use, after], n_map=1)
+        fc = bytearray(0x140); fc[0xc:0xe] = b'\x01\x00'
+        const = bytearray(0x140); const[0x17], const[0x18], const[0x23], const[0x25] = 1, 0, 3, 10
+        sc.call_item_event(2, bytes(fc), bytes(const))
+        self.assertEqual([VM.get_variable(sc.m, 0, k) for k in (0, 1)], [1, 0])
+        self.assertEqual(sc.counts[2], 1)
+        self.assertTrue(VM.is_flag_enabled(sc.m, 0, 3) and VM.is_flag_enabled(sc.m, 0, 12))
+
+    def test_pass_flags_of_control_masks_by_the_common(self):
+        com = _event(0x100, 0, [TestEngineCommons.RESULT(0b0101), END])
+        sc = _sched([_event(1, 0, [END]), com], n_map=1)
+        fc = bytearray(0x140); fc[0xc:0xe] = b'\x01\x00'
+        self.assertEqual(sc.pass_flags_of_control(0b1011, bytes(fc), bytes(0x140)), 0b1010_1011)
+        self.assertEqual(S.control_direction({0x10010, 0x80100}), 2)
+
+    def test_vectors(self):
+        import event_oracle as EO
+        doc = _load('field_calls_vectors.json')
+        self.assertGreaterEqual(len(doc['vectors']), 190)
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model_calls(v['state'])), [])
+
+
 if __name__ == '__main__':
     unittest.main()

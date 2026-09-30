@@ -48,6 +48,17 @@ commit as the changelog entry.
   the chara turning to the player). Families `mapinfo` (whole FieldClass compared; every one
   of the 1 679 retail map headers matches — `event_oracle.py retail-headers`) and `select`;
   200 + 300 vectors `field_mapinfo_vectors.json`, `field_select_vectors.json`.
+- **Pause modes** (`ffd/field/modes.py`; `events.md` "Pause modes"): `SceneMain` through the
+  menu (7-frame wait, menu / save-scene dispatch, the 0x31000 end: flag, `menu_pause_end`,
+  control member), connect and scene pauses (message / BGM wait ≤ 150 frames), `UpdateMode`'s
+  family side effects; the pause-end triggers reach the next main frame's `MoveEvent`. Family
+  `scene` (0 mismatches, 8 mutants caught); 200 vectors `field_scene_vectors.json`.
+- **Engine-called commons** (`Scheduler.run_common` / `is_save_enabled` /
+  `is_disease_damage_enabled` / `call_item_event` / `pass_flags_of_control`; `events.md`
+  "Commons the engine calls"): `CallCommonEvent` + an immediate `MoveEvent(i, sync)`, result =
+  bank-2 var 0; the ids from `field_constant.dat` (word 0x0c | a slot byte);
+  every caller in the binary listed. Family `calls` (0 mismatches, 12 mutants caught); 237
+  vectors `field_calls_vectors.json`.
 - **FFSeraph contracts**: `docs/development/contract_ffseraph_event_vm.md` (the field-runtime
   hand-off) and `docs/development/contract_ffseraph_saves.md` (the save-format note).
   `tests/test_event_vm.py` (10 cases).
