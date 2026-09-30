@@ -37,7 +37,7 @@ Writer `GameClass::SetGameData` (fx:148733) with `SetMemberData` (fx:148537) and
 | 0x1728 + 0x10·b | 16 | bag *b*'s **ability-learned table** (128 bits; GC+0x214f4 + b·0x10, `IsAbilityLearn`) |
 | 0x1758 | 3 | learned-jobs mask GC+0x21524..6 (raw) |
 | 0x1761 + 0xd1·i | 0xd1 | member *i* (0..23), table below |
-| 0x2af9 | 2 | GC+0x35684 (the id the load prints as "MapName"). **The reader takes it from 0x2afb**, which nothing writes, so it always loads 0 |
+| 0x2af9 | 2 | GC+0x35684 = FC+0x5b4, the **map-name id** (event op 0x02; the id the load prints as "MapName"). **The reader takes it from 0x2afb**, which nothing writes, so it always loads 0 |
 | 0x2bfa | 2 | s16 map id GC+0x42ce0 (= FC+0xdc10) |
 | 0x2c0a / 0x2c12 / 0x2c1a / 0x2c22 | 1 each | u8 GC+0x35d40 / +0x35d44 / +0x35d48 / +0x35d50 |
 | 0x2c2a | 0xbc9 | the event VM block (below) |

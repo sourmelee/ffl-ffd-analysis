@@ -338,6 +338,7 @@ SIDE_VECTORS = os.path.join(HERE, 'fixtures', 'field_side_vectors.json')
 VMOP_VECTORS = os.path.join(HERE, 'fixtures', 'field_vmop_vectors.json')
 PROG_VECTORS = os.path.join(HERE, 'fixtures', 'field_prog_vectors.json')
 FLOW_VECTORS = os.path.join(HERE, 'fixtures', 'field_flow_vectors.json')
+DIALOG_VECTORS = os.path.join(HERE, 'fixtures', 'field_dialog_vectors.json')
 
 
 class TestFieldPartyTable(unittest.TestCase):
@@ -519,6 +520,30 @@ class TestFieldFlowOps(unittest.TestCase):
         with open(FLOW_VECTORS) as fh:
             data = json.load(fh)
         self.assertGreaterEqual(len({bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}), 15)
+        bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
+        self.assertEqual(bad, [])
+
+
+class TestFieldDialogOps(unittest.TestCase):
+    """Dialog and menu ops (ffd/field/dialog_ops.py; events.md)."""
+
+    def test_choice_and_map_name(self):
+        from ffd.field import dialog_ops as DG, vm_vars as VM
+        m, fr, d = VM.FieldMem(), [0] * 17, DG.Dialog()
+        fr[3] = 6
+        DG.run_dialog_op(m, bytes([0x3c, 0, 2, 0, 1, 0, 10, 0, 2, 0, 20]), fr, d)
+        params = [h[1:] for h in d.hooks if h[0] == 'FieldClass::SetDivergeParam']
+        self.assertEqual(params, [(0, 1, 10), (1, 2, 20), (2, -1, 7)])          # cancel → next block
+        self.assertEqual(fr[0xb:0x11], [1, 5, 0, 1, 0x20101, 1])
+        DG.run_dialog_op(m, bytes([0x02, 1, 0, 42]), fr, d)
+        self.assertEqual((m.r32(DG.MAP_NAME_ID), m.fc[DG.MAP_NAME_SHOWN]), (42, 1))
+        self.assertEqual(DG.message_arg6(7), (1 << 2) | (0x10 << 1))
+
+    def test_vectors(self):
+        import field_oracle as FO
+        with open(DIALOG_VECTORS) as fh:
+            data = json.load(fh)
+        self.assertGreaterEqual(len({bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}), 17)
         bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
         self.assertEqual(bad, [])
 

@@ -376,7 +376,7 @@ Model: `ffd/field/flow_ops.py` `run_flow_op`. Verified by `tools/field_oracle.py
 | 0x12 | op 0x69 | actor action |
 | 0x14 | ops 0x6c / 0xaa | name input, special menu |
 
-Kinds 4, 5, 0x12 and 0x14 are read from the decompile only; ops 0x3b / 0x3c / 0x69 / 0x6c / 0xaa are not modelled yet.
+Kinds 4, 5, 8, 9, 0x14, 0x16 and 0x17 are verified with the dialog and menu ops below; their next field mode is 0x20101 for yes / no and choice, and 0x300xx for the menus. Kind 0x12 (op 0x69) is read from the decompile only.
 
 | op | bytes | semantics |
 |---|---|---|
@@ -393,6 +393,36 @@ Kinds 4, 5, 0x12 and 0x14 are read from the decompile only; ops 0x3b / 0x3c / 0x
 | 0x37 StopBGM | — | FC+0xdc58 = 0, `ReserveBGM(0)` |
 | 0x38 PlaySEDefault | — | `ReserveSE(0)` |
 | 0x39 / 0x3a | `byte` | FC+0xae8 / +0xad0 = byte: map-header fields `GetMapData(8)` / `GetMapData(1)`. `LoadMap` restores both, and the BGM, from their +4 copies |
+
+## Dialog and menu ops (ARM 2026-09-30, HIGH)
+
+Model: `ffd/field/dialog_ops.py` `run_dialog_op`. Verified by `tools/field_oracle.py` family `dialog`, with `MoveScript` native. The message and menu machinery is recorded as hooks with their arguments, including the stack arguments. That machinery is `SetMessage`, `ScriptSentence`, `SetMessageYesNo` / `SetMessageDiverge` / `SetDivergeInfo` / `SetDivergeParam` / `StartMessageSelect`, `DelTrigger`, the menus and the script buttons.
+
+- 400 random cases, 0 mismatches, 9 mutants caught;
+- **every distinct retail op of these codes (2 587)**, 0 mismatches;
+- 250 vectors in `tests/fixtures/field_dialog_vectors.json`.
+
+Waits use the script frame's words 11..16 ("Flow, wait and audio ops"). Unlike the flow ops, these set word 16 to 1, except `ScriptSentence`'s wait.
+
+| op | bytes | semantics |
+|---|---|---|
+| 0x00 SetMessage | `msg s16, b3, arg s16, b6, b7` | `SetMessage(~b6>>4 & 1, msg, ~b6>>3 & 1, arg, b3>>1, 1<<(b7/3) \| 0x10<<(b7%3), (b6>>3 & 4) \| (b6 & 3), b3 == 0, b6>>2 & 1)`; b6 bit 6 → wait kind 8 (mode 0x20100) |
+| 0x01 ScriptSentence | sentence data | `ScriptSentence(op)`; if it returns a sentence whose byte +0x44 has bit 0 set → wait kind 9 |
+| 0x02 ShowMapName | `set, id s16` | *set* ≠ 0 → the **map-name id** FC+0x5b4 = id (saved at record 0x2af9, `saves.md`); FC byte 0x5b1 (show the map name) = 1. Formerly "SetScrollMode" |
+| 0x30 SetSkipMode | `on` | FC byte 0x5b0 (message skip mode) = on ≠ 0 |
+| 0x31 ResetMessageMode | — | FC bytes 0x5b0 and 0x5b1 = 0; `SetMessageNextMode(0)` |
+| 0x3b YesNoDialog | `msg s16, flags, no s16` | `SetMessageYesNo(f & 1, msg, f>>2 & 1)`, `SetDivergeInfo(0, f>>1 & 1, 2, f>>3 & 1)`, `SetDivergeParam` (0, 0, next block), (1, 0, *no*), (2, 0, *no*), `StartMessageSelect`, `DelTrigger(−1)`; wait kind 4, **mode 0x20101** |
+| 0x3c MultiChoiceDialog | `flags, n, n × (value s16, block s16)` | `SetMessageDiverge(f & 1)`, `SetDivergeInfo(1, 0, n, f>>1 & 1)`, one `SetDivergeParam(i, value, block)` per choice, then (n, −1, next block) as the cancel entry, `StartMessageSelect`, `DelTrigger(−1)`; wait kind 5, mode 0x20101 |
+| 0x16 / 0x51 / 0xaa | — | party menu / item bag / special menu: wait kind 0x14 with mode 0x30001 / 0x30005 / 0x30007 |
+| 0x6c NameInput | `a s16, b s16, c, d` | `SetMenuNameInput(a, b, c, d)`; wait kind 0x14, mode 0x30003 |
+| 0x76 ShowHelpDialog | `flag, a, b` | `MenuClass::SetHelpDialog(a, b, flag ≠ 0)`; wait kind 0x14, mode 0x30004 |
+| 0x54 WaitBattle | — | frame words 14..16 = (1, 0x100000, 1): mode 0x100000, **no wait kind** |
+| 0x77 OpenTextBox | `alt` | FC+0xfca8 = 0; wait kind 0x16 (mode 0x20100), or kind 0x17 (mode 0x60000) when *alt* ≠ 0 |
+| 0x78 WaitMessage | `alt` | only while `IsMessageActive`: wait kind 8 (mode 0x20100), or 0x17 (mode 0x60001) when *alt* ≠ 0 |
+| 0xa0 AddButton | `id, bank, msg s16, x, y, w, h s16, b13, b14` | `AddScriptButton(id, GetMessageData(bank, msg), x, y, w, h, b13 ≠ 0, b14 ≠ 0)` |
+| 0xa1 RemoveButton | `id` | `RemoveScriptButton(id)` |
+
+Retail: 0x00 × 7 577 (1 523 distinct), 0x01 × 763, 0x3b × 414, 0x3c × 86, the menus a few times each.
 
 ## Hypotheses / open
 

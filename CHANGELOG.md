@@ -18,6 +18,22 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+### Added
+
+- **Dialog and menu ops through `MoveScript`** (`ffd/field/dialog_ops.py`; `events.md` "Dialog
+  and menu ops"): 0x00 SetMessage argument decoding, 0x01 ScriptSentence, 0x02 ShowMapName,
+  0x30 / 0x31 message modes, 0x3b / 0x3c yes / no and choice setup, the menus 0x16 / 0x51 /
+  0xaa / 0x6c / 0x76, 0x54, 0x77 / 0x78 message waits, 0xa0 / 0xa1 script buttons.
+  `tools/field_oracle.py` family `dialog` (hooks record register and stack arguments; 400
+  cases + all 2 587 distinct retail ops, 0 mismatches; 9 mutants caught); 250 vectors in
+  `tests/fixtures/field_dialog_vectors.json`, `TestFieldDialogOps`.
+
+### Changed
+
+- Event ops 0x00–0x02, 0x16, 0x30, 0x31, 0x3b, 0x3c, 0x51, 0x54, 0x6c, 0x76–0x78, 0xa0, 0xa1,
+  0xaa: formats / descriptions from the machine code; 0x02 renamed `SetScrollMode` →
+  `ShowMapName` (it sets the map-name id, saved at record 0x2af9).
+
 ## [0.12.0] - 2026-09-30
 
 Three things arrive together.

@@ -71,11 +71,12 @@ from ffd.field import party_ops as PO  # noqa: E402
 from ffd.field import vm_ops as VO  # noqa: E402
 from ffd.field import progression_ops as PG  # noqa: E402
 from ffd.field import flow_ops as FL  # noqa: E402
+from ffd.field import dialog_ops as DG  # noqa: E402
 
 SCHEMA = 'fforacle.field.hazards/1'
 VM_SCHEMA = 'fforacle.field.vm/1'
-FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog', 'flow')
-VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog', 'flow')
+FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog', 'flow', 'dialog')
+VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog', 'flow', 'dialog')
 NATIVE = ('_ZN10FieldClass15IsDamagedPoisonEv', '_ZN10FieldClass13DamagedPoisonEv',
           '_ZN10FieldClass14IsDamagedFloorEv', '_ZN10FieldClass12DamagedFloorEv',
           '_ZN10FieldClass11SetMemberHpEP13MEMBER_STATUSib', '_Z8MATH_MAXii', '_Z8MATH_MINii',
@@ -1250,10 +1251,140 @@ def fl_model(st):
             'hooks': [list(h) for h in hooks], 'prints': 0, 'null': 0}
 
 
+# ------------------------------------------------------------- dialog family ----
+DG_CODES = (0x00, 0x00, 0x00, 0x01, 0x01, 0x02, 0x02, 0x30, 0x31, 0x3b, 0x3b, 0x3c, 0x3c, 0x76, 0x6c,
+            0x16, 0x51, 0xaa, 0x54, 0x77, 0x78, 0x78, 0xa0, 0xa1)
+#: hook name → (label, integer args after ``this`` in registers, bool args on the stack)
+DG_HOOKS = {'_ZN10FieldClass10SetMessageEiiiiiiibb': ('FieldClass::SetMessage', 7, 2),
+            '_ZN10FieldClass14ScriptSentenceEPc': ('FieldClass::ScriptSentence', 0, 0),
+            '_ZN10FieldClass18SetMessageNextModeEi': ('FieldClass::SetMessageNextMode', 1, 0),
+            '_ZN10FieldClass15SetMessageYesNoEiii': ('FieldClass::SetMessageYesNo', 3, 0),
+            '_ZN10FieldClass14SetDivergeInfoEiiii': ('FieldClass::SetDivergeInfo', 4, 0),
+            '_ZN10FieldClass15SetDivergeParamEiii': ('FieldClass::SetDivergeParam', 3, 0),
+            '_ZN10FieldClass18StartMessageSelectEv': ('FieldClass::StartMessageSelect', 0, 0),
+            '_ZN9GameClass10DelTriggerEi': ('GameClass::DelTrigger', 1, 0),
+            '_ZN10FieldClass17SetMessageDivergeEi': ('FieldClass::SetMessageDiverge', 1, 0),
+            '_ZN9MenuClass13SetHelpDialogEiib': ('MenuClass::SetHelpDialog', 3, 0),
+            '_ZN10FieldClass16SetMenuNameInputEiiii': ('FieldClass::SetMenuNameInput', 4, 0),
+            '_ZN10FieldClass14GetMessageDataEii': ('FieldClass::GetMessageData', 2, 0),
+            '_ZN10FieldClass15AddScriptButtonEiPKciiiibb': ('FieldClass::AddScriptButton', 7, 1),
+            '_ZN10FieldClass18RemoveScriptButtonEi': ('FieldClass::RemoveScriptButton', 1, 0)}
+MSG_TOKEN = 0x7000_0000
+
+
+def dg_gen(r):
+    st = {'family': 'dialog', 'fc': {hex(k): _pick(r, 0, 1, r.getrandbits(32)) for k in (0x5b0, 0x5b4, 0xfca8)},
+          'frame3': _pick(r, 0, 5, r.randint(-2, 60)), 'sentence': _pick(r, None, 0, 1, 3, r.getrandbits(8)),
+          'active': _pick(r, 0, 1)}
+    code = r.choice(DG_CODES)
+    s16 = lambda v: (v & 0xffff).to_bytes(2, 'big')  # noqa: E731
+    w = lambda: s16(_pick(r, 0, 1, r.randint(-3, 2000)))  # noqa: E731
+    b = lambda: r.getrandbits(8)  # noqa: E731
+    if code == 0x00:
+        op = bytes([0]) + w() + bytes([_pick(r, 0, 0, 1, 2, b())]) + w() + bytes([b(), _pick(r, 0, 1, 2, 3, 4, 5, r.getrandbits(8))])
+    elif code == 0x01:
+        op = bytes([1]) + r.randbytes(r.randint(2, 20))
+    elif code == 0x02:
+        op = bytes([2, _pick(r, 0, 1, b())]) + w()
+    elif code in (0x30, 0x77, 0x78, 0xa1):
+        op = bytes([code, _pick(r, 0, 1, b())])
+    elif code == 0x3b:
+        op = bytes([0x3b]) + w() + bytes([r.getrandbits(4)]) + w()
+    elif code == 0x3c:
+        n = _pick(r, 0, 1, 2, 3, 4)
+        op = bytes([0x3c, r.getrandbits(2), n]) + b''.join(w() + w() for _ in range(n))
+    elif code == 0x76:
+        op = bytes([0x76, _pick(r, 0, 1, b()), b(), b()])
+    elif code == 0x6c:
+        op = bytes([0x6c]) + w() + w() + bytes([b(), b()])
+    elif code == 0xa0:
+        op = bytes([0xa0, b(), _pick(r, 0, 1, 2)]) + w() + w() + w() + w() + w() + bytes([_pick(r, 0, 1, b()), _pick(r, 0, 1)])
+    else:
+        op = bytes([code])
+    st['op'] = op.hex()
+    return st
+
+
+def dg_arm(o, st):
+    from unicorn.arm64_const import UC_ARM64_REG_SP
+    from arm_harness import ARG_REGS
+    o.setup()
+    F = o.F
+    for k, v in st['fc'].items():
+        o.w32(F + int(k, 16), v)
+    for k in range(10):
+        o.w32(F + VM.WORK + 4 * k, 0x5a5a5a5a)
+    hooks = []
+
+    def rec(name):
+        label, nreg, nstk = DG_HOOKS[name]
+
+        def fn(_a):
+            regs = [o.uc.reg_read(rg) for rg in ARG_REGS[1:1 + nreg]]
+            sp = o.uc.reg_read(UC_ARM64_REG_SP)
+            args = [o.s32(v) for v in regs] + [o.r8(sp + 8 * k) & 1 for k in range(nstk)]
+            if name.endswith('SetMessageEiiiiiiibb'):      # this + 7 ints in x0..x7, 2 bools on the stack
+                args[5] &= 0xFFFFFFFF
+            if name.endswith('AddScriptButtonEiPKciiiibb'):
+                t = regs[1]
+                args[1] = ['msg', (t >> 16) & 0xff, o.s32(t & 0xffff) if t & 0x8000 == 0 else (t & 0xffff) - 0x10000]
+                args[6] &= 1                               # bool in w7, the second on the stack
+            if name.endswith('SetHelpDialogEiib'):
+                args[2] &= 1
+            hooks.append([label] + args)
+            if name.endswith('ScriptSentenceEPc'):
+                if st['sentence'] is None:
+                    return 0
+                p = o.alloc(0x50); o.w8(p + 0x44, st['sentence']); return p
+            if name.endswith('GetMessageDataEii'):
+                return MSG_TOKEN | (o.s32(regs[0]) & 0xff) << 16 | (o.s32(regs[1]) & 0xffff)
+            return 0
+        return fn
+    for n in DG_HOOKS:
+        o.retval[n] = rec(n)
+    o.retval['_ZN10FieldClass15IsMessageActiveEv'] = lambda a: st['active']
+    op = bytes.fromhex(st['op'])
+    pa = o.alloc(len(op) + 16); o.write(pa, op)
+    fr = o.alloc(0x60)
+    for i in range(0x11):
+        o.w32(fr + 4 * i, 0x5a5a5a5a)
+    o.w32(fr + 12, st['frame3'])
+    o.native = NATIVE + OP_NATIVE
+    try:
+        o.call('_ZN10FieldClass10MoveScriptEPcPi', F, pa, fr)
+    finally:
+        o.native = NATIVE
+    return {'frame': [o.r32(fr + 4 * i, True) for i in range(0x11)],
+            'fc': {hex(k): o.r32(F + k) for k in (0x5b0, 0x5b4, 0xfca8)},
+            'work': [o.r32(F + VM.WORK + 4 * k) for k in range(10)], 'hooks': hooks,
+            'prints': sum(1 for n, _ in o.calls if '_sprintf' in n), 'null': len(o.null_hits)}
+
+
+def dg_model(st):
+    m = VM.FieldMem()
+    for k, v in st['fc'].items():
+        m.w32(int(k, 16), v)
+    for k in range(10):
+        m.w32(VM.WORK + 4 * k, 0x5a5a5a5a)
+    frame = [0x5a5a5a5a] * 0x11
+    frame[3] = st['frame3']
+    d = DG.Dialog(st['sentence'], bool(st['active']))
+    DG.run_dialog_op(m, bytes.fromhex(st['op']), frame, d)
+    hooks = []
+    for h in d.hooks:
+        h = list(h)
+        if h[0] == 'FieldClass::AddScriptButton':
+            h[2] = list(h[2])
+        hooks.append(h)
+    return {'frame': [VM._s32(v) for v in frame], 'fc': {hex(k): m.r32(k) for k in (0x5b0, 0x5b4, 0xfca8)},
+            'work': [m.r32(VM.WORK + 4 * k) for k in range(10)], 'hooks': hooks, 'prints': 0, 'null': 0}
+
+
 def replay(vec):
     st = vec['state']
     try:
-        got = (fl_model(st) if st['family'] == 'flow' else
+        got = (dg_model(st) if st['family'] == 'dialog' else
+               fl_model(st) if st['family'] == 'flow' else
                pg_model(st) if st['family'] == 'prog' else
                sd_model(st) if st['family'] == 'side' else
                pt_model(st) if st['family'] == 'party' else
@@ -1289,7 +1420,10 @@ def main(argv=None):
     stats, shown, vecs = {}, 0, []
     for i in range(args.n):
         fam = fams[i % len(fams)]
-        if fam == 'flow':
+        if fam == 'dialog':
+            st = dg_gen(r)
+            vec = {'case': 'field', 'family': fam, 'state': st, 'expect': dg_arm(o, st)}
+        elif fam == 'flow':
             st = fl_gen(r)
             vec = {'case': 'field', 'family': fam, 'state': st, 'expect': fl_arm(o, st)}
         elif fam == 'prog':
