@@ -46,6 +46,11 @@ words 13 / 14 / 37 sign-extended), 64 command lists (low bytes), FC+0x9d78. Byte
 sum of bytes 1..0x5a9b (never checked on load). Loading it = `init_continue` (0x10002:
 flags bank 0, vars banks 0 and 2 cleared, map load, trigger `resume`).
 
+**Autosave timing:** the game writes this slot by itself on the first field frame after every
+map load (incl. a battle return) on which the player can move and menus are enabled — once
+per load, not in story bank 0xe (ARM; saves.md "Suspend record", `field_frame_vectors.json`);
+also from the menu's Suspend command.
+
 ## 5. Slot summaries (the load menu)
 
 `LoadSaveSlotInfo`: returns 1 for a summary or an empty slot, 0 for a bad version; **never

@@ -236,6 +236,15 @@ class Scheduler:
         """MoveTrigger (and the same loop inlined in MoveMainProcess): empties the queue."""
         self.triggers.clear()
 
+    def mirror_triggers(self):
+        """Write the queue into FieldClass memory (count FC+0xf2cc, pairs from TRIG_BASE).
+        The original removes entries from the end, so emptying the queue only drops the
+        count: the entries stay in memory until overwritten."""
+        self.m.w32(TRIG_COUNT, len(self.triggers))
+        for k, (t, p) in enumerate(self.triggers):
+            self.m.w32(TRIG_BASE + 8 * k, t)
+            self.m.w32(TRIG_BASE + 8 * k + 4, p)
+
     # ------------------------------------------------------------ record stacks ----
     def push(self, root, state, parallel, event, line):
         n = self.counts[root]

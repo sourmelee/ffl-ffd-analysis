@@ -59,6 +59,14 @@ commit as the changelog entry.
   bank-2 var 0; the ids from `field_constant.dat` (word 0x0c | a slot byte);
   every caller in the binary listed. Family `calls` (0 mismatches, 12 mutants caught); 237
   vectors `field_calls_vectors.json`.
+- **Whole field frames** (`ffd/field/frame.py`; `events.md` "One field frame"): `ModeMain` →
+  `MoveMainProcess` in full — the step-end trigger from last frame's `MoveChara`, the queue
+  clear, the bank-5 countdowns, the map-name close on the step counter, the system-menu
+  buttons (the save common run every movable frame), **the suspend autosave once per map
+  load** (`saves.md`), `MovePlayer` / `MoveMessageSelect`. Family `frame` (`SceneMain` native
+  through every main and pause mode; 0 mismatches, 12 mutants caught, 1 equivalent); 231
+  vectors `field_frame_vectors.json`. `Scheduler.mirror_triggers` (the queue's memory keeps
+  its entries when emptied); the pause modes now queue through the scheduler.
 - **FFSeraph contracts**: `docs/development/contract_ffseraph_event_vm.md` (the field-runtime
   hand-off) and `docs/development/contract_ffseraph_saves.md` (the save-format note).
   `tests/test_event_vm.py` (10 cases).

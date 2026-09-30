@@ -39,10 +39,15 @@ of it is the actor side; **DEC** = decompile only; **DATA** = retail census.
 
 ### A.2 One field frame (only in main modes 0x2xxxx)
 
-`[UpdateMode]` → `CheckRangeEvent` → **`MoveEvent()`** → *empty the trigger queue* →
-charas / message / fade / effect producers (their triggers are for the next frame) →
-`MoveTimer` → `ModeMain` (main_wait → main_main once `IsRootEventWait(param)` is false;
-main_select → main_main when the selection ends; main_main → `MovePlayer`).
+`SceneMain` → `[UpdateMode]` → `ModeMain` → `MoveMainProcess`: `CheckRangeEvent` (a step
+ended = last frame's `player_move_end` 0x13 is queued) → **`MoveEvent()`** → *empty the
+trigger queue* → `MoveChara` (queues 0x13 when the player's step ends) → bank-5 specials 5 / 7
+−1 → message / sentence → map-name close → shake → **`MoveTimer`** → scroll / far / BG / fade /
+effect / palette (their triggers are for the next frame) → system-menu buttons (**the save
+common runs every frame the player can move**) → **suspend autosave once per map load** →
+then `ModeMain`: main_main → `MovePlayer`; main_wait → main_main once `IsRootEventWait(param)`
+is false; main_select → main_main when the selection ends. EV "One field frame",
+`ffd/field/frame.py`, gate `field_frame` (whole frames, every main and pause mode).
 
 Pause modes (menu, battle, connect, scene) and GameClass-level dialogs / menus / saves do not
 run the field: no event, wait or timer advances. `SceneMain` drives them (EV "Pause modes",
@@ -236,12 +241,13 @@ bank-2 variables. Invalid: 0 plus one debug print. Event state (type 0 index 4):
 | **`field_mapinfo_vectors.json`** | `…sched/1` mapinfo | 200 | LoadMapInfo on a map header: every FieldClass byte it writes, layer records and planes, encounter areas, chip / far / BG hooks | [Unreleased] |
 | **`field_select_vectors.json`** | `…sched/1` select | 300 | SelectedEvent: the `event_select` trigger and the facing turn | [Unreleased] |
 | **`field_scene_vectors.json`** | `…sched/1` scene | 200 | SceneMain through the menu / connect / scene pauses: mode words, counters, flags / vars bank 0, trigger queue, hooks | [Unreleased] |
+| **`field_frame_vectors.json`** | `…sched/1` frame | 231 | **whole field frames** (`SceneMain` → `ModeMain` → `MoveMainProcess` natively, every main and pause mode): the `sched` snapshot plus frame words (countdowns, frame counter, menu wait, projection), bytes (map name, suspend-saved, queue-cleared), the two system-menu buttons | [Unreleased] |
 | **`field_calls_vectors.json`** | `…sched/1` calls | 237 | engine-called commons (result / check / execute / call / save / poison / item / pass flags) before whole-event frames; `rets` per call | [Unreleased] |
 | `effect_lifecycle_vectors.json` | effect_lifecycle | 200 | 0x25 / 0x26 in event scripts | 0.11.1 |
 | retail-only | `tools/event_oracle.py retail`, `handover_oracle.py census` | — | whole retail events on the user's files; nothing exported | tool |
 
 Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload` / `model_mapinfo` /
-`model_select` / `model_scene` / `model_calls`; tests
+`model_select` / `model_scene` / `model_calls` / `model_frame`; tests
 `tests/test_event_vm.py`. States are synthetic; `field_constant.dat` and
 `s_MoveDirToMoves` are synthetic in the vectors.
 
@@ -254,7 +260,8 @@ Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload` / `mo
 2. **Event list + record stacks + frame protocol + MoveEventScript** (A.1, A.4) with ops
    0x3f/0x40/0x57/0x66/0x03/0x04/0x6b.
 3. **Scheduler pass** (A.3) and the **frame order** (A.2), incl. the sync permission, the
-   drop rule and the mode-change stop. Gate: `field_sched` vectors without waits.
+   drop rule and the mode-change stop. Gate: `field_sched` vectors without waits; the whole
+   frame (A.2, suspend autosave, map name, countdowns) gate `field_frame`.
 4. **Triggers + waits** (A.5, A.6): queue, producers you already have, MoveWait / UpdateWait
    kinds 1/2/3/0xb/0xc/0xe first. Gate: all `field_sched` vectors.
 5. **Boot conditions + appear blocks + UpdateEventAppear** (A.7): auto / parallel / range /
@@ -276,8 +283,8 @@ Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload` / `mo
    are implementation work (Astra), not research; FFOracle takes any one on request.
 2. **Fidelity:** chara movement internals feeding triggers (active / passive hit conditions
    DEC; step counters +0x44 / +0x68); `GetAfterPosition` (actor side); the 15-per-second
-   constants vs the 30 Hz frame cap; `GetPassFlags` (collision); the bank-5 counters' decrement
-   (DEC, in MoveMainProcess).
+   constants vs the 30 Hz frame cap; `GetPassFlags` (collision). (~~The bank-5 counters'
+   decrement~~: ARM 2026-09-30, A.2.)
 3. **Presentation:** palette / oblique / zoom / tile animation / AnimConfig drawing; message
    rendering and control codes; encounter-effect and wipe drawing; chara animation speeds set
    by LoadMap.

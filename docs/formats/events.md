@@ -483,29 +483,62 @@ below. Contract for FFSeraph: `docs/development/contract_ffseraph_event_vm.md`.
 
 ### One field frame
 
-`SceneMain` → (mode change pending: `UpdateMode`) → `ModeMain` → `MoveMainProcess`, whose
-event part is, in this order:
+`SceneMain` → (mode change pending: `UpdateMode`) → the family's routine (pause modes: see
+"Pause modes") → in a **main** mode `ModeMain`, which runs **`MoveMainProcess`** first and then
+the main sub-mode. `MoveMainProcess`, in this order (ARM, family `frame`):
 
 1. `CheckRangeEvent` — for each **map** event with boot condition 6/7/8 whose header layer
    (+0x2e) is the player's, which appears, and whose rect (+2..+5) holds the player's cell:
    add `range_in_always` (0x1c, id); plus `range_in_trigger` (0x1b) when a player step just
-   ended; plus `range_in_select` (0x1d) when the select key was pressed this frame;
+   ended; plus `range_in_select` (0x1d) when the select key (`KeyTrigger(0x100020)`) was
+   pressed this frame. "A step just ended" is `IsPlayerMoveEnd` = `CheckTrigger(player_move_end
+   0x13, 0)`: the trigger `MoveChara` queued **in the previous frame**;
 2. **`MoveEvent()`** — `UpdateEventAppear` (show / hide every chara event's chara by its appear
    block), then `MoveEvent(i, sync)` for every event i in index order, **map events first,
    then commons**, stopping before the next event as soon as a field-mode change of another
    family is pending. `sync` starts true and is passed from event to event;
-3. **the trigger queue is emptied** (the loop inlined after MoveEvent, same as `MoveTrigger`);
-4. `MoveChara`, message / sentence / shake / fade / effect / palette producers (they add the
-   triggers the *next* frame's MoveEvent sees), the bank-5 counters 5 and 7 (−1 each, DEC),
-   **`MoveTimer`**;
-5. `ModeMain`: in `main_wait` (0x20100) the field returns to `main_main` once
-   `IsRootEventWait(mode param)` is false; `main_select` (0x20101) returns when the message
-   selection ends; `main_main` runs `MovePlayer`.
+3. **the trigger queue is emptied** (entries removed from the end: only the count drops, the
+   pairs stay in memory); byte FC+0xfc21 = 0;
+4. `MoveChara` — the chara producers; it queues `player_move_end` (0x13) when the player's step
+   ends, which `MovePlayer` sees this frame and `CheckRangeEvent` / `MoveEvent` the next;
+5. the bank-5 countdowns: special 5 (FC+0xe468) −1 and special 7 (FC+0xe46c) −1 every frame;
+   while special 7 is still running (it was > 0 and is not 0 now) the frame counter FC+0xfbd0
+   is reset to 0;
+6. `MoveMessage`, `MoveSentence`; the **map name** (byte FC+0x5b1) closes on the map-name key
+   (`KeyTrigger(0xdf0174)`) or, on a frame whose step ended, when variable 0:[field_constant
+   0x2f] (the step counter, retail var 16) equals field_constant byte 0x87;
+7. `MoveShake`, **`MoveTimer`**, `MoveScroll`, `MoveFar`, `MoveBGLayerAnime`, the projection
+   (3D mode when FC+0xaf0 = 1), `MoveFade`, `MoveEffect`, `PaletteExec`; in 3D mode also
+   `MoveOblique` / `MoveMapZoom` / `MoveMiniMap` (FC+0xf8c4 ← the current layer's word);
+   `MenuWidget::Update`, `SyncScriptButton` — their triggers are for the next frame;
+8. the soft **system-menu buttons** (menu FC+0xfbe8, save FC+0xfbf0): hidden while a
+   synchronous event runs (`CheckSyncEventActive`: some event's bottom record is live and
+   synchronous) or a mode change is pending, or while the player cannot move
+   (`IsMovePlayerActive`: the player chara has no action running (word 0x11 < word 0x1a), is
+   not in state 4, and none of the above). Otherwise the menu button shows once FC+0xfbd0 > 15
+   and the countdown FC+0xfc10 has run out (reset to 5 while menus are disabled), and **the
+   save button shows when `IsSaveMenuEnabled`** — which **runs the save common event every such
+   frame** (not while the map name is up; not at all when bytes FC+0xdc36 and +0xdc31 are both
+   set); a shown button fades in by 0x20 per frame up to 200;
+9. **the suspend save**: on the first frame the player can move with menus enabled
+   (GameClass+0x3447c bit 0) after a map load (`LoadMap` clears byte FC+0xfc23),
+   `GameClass::SaveSuspendData` writes the suspend slot — not in story bank 0xe, not in E3
+   mode — and the byte is set (`saves.md` "Suspend record");
+10. FC+0xfbd0 += 1.
+
+Then `ModeMain`: 0x21000 → next 0x100000 (title); `main_select` (0x20101) runs
+`MoveMessageSelect` and returns to `main_main` when the selection ends; **`main_main`
+(0x20000) runs `MovePlayer`**; `main_wait` (0x20100) returns to `main_main` once
+`IsRootEventWait(mode param)` is false (unless a mode of another family is pending);
+FC+0xc34 += 1. `SceneMain` finishes the frame (mini-map switch, counters; "Pause modes").
 
 So a trigger produced after MoveEvent is visible to the next frame's MoveEvent only; one
-produced before it (range triggers, injected pause-end / battle-end / resume triggers) is
-visible in the same frame. **A trigger is never consumed by a match**: every waiter and every
-start check of that pass sees it; the whole queue is dropped after the pass.
+produced before it (range triggers, the previous frame's `player_move_end`, injected
+pause-end / battle-end / resume triggers) is visible in the same frame. **A trigger is never
+consumed by a match**: every waiter and every start check of that pass sees it; the whole
+queue is dropped after the pass. Model `ffd/field/frame.py`; verified whole frames
+(`SceneMain` native through every main and pause mode, drawing / widgets / charas stubbed):
+0 mismatches, 12 mutants caught; `tests/fixtures/field_frame_vectors.json`.
 
 ### MoveEvent(i, sync)
 

@@ -370,10 +370,13 @@ def _snapshot(o, st, trig):
             'gc': {hex(k): o.r32(o.A + k) for k in GC_WORDS}}
 
 
-def _hooks(o):
+def _hooks(o, extra=None):
     out = []
     for name, a in o.calls:
-        if name in HOOKS:
+        if extra and name in extra:
+            label, k = extra[name]
+            out.append([label] + [o.s32(x) for x in a[1:1 + k]])
+        elif name in HOOKS:
             label = HOOKS[name]
             if label in ('FieldClass::SetCharaHide', 'FieldClass::SetCharaAppear'):
                 out.append([label, o.r32(a[1], True)])
@@ -620,14 +623,15 @@ def main(argv=None):
     x = sub.add_parser('export-vectors'); x.add_argument('--n', type=int, default=300)
     x.add_argument('--seed', type=int, default=20261101); x.add_argument('--out', required=True)
     for q in (d, x):
-        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls'))
+        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame'))
     a = ap.parse_args(argv)
     fam = {'sched': (gen, arm, model), 'evref': (gen_ref, arm_ref, model_ref),
            'reload': (gen_reload, arm_reload, model_reload),
            'mapinfo': (gen_mapinfo, arm_mapinfo, model_mapinfo),
            'select': (gen_select, arm_select, model_select),
            'scene': (gen_scene, arm_scene, model_scene),
-           'calls': (gen_calls, arm_calls, model_calls)}[a.family]
+           'calls': (gen_calls, arm_calls, model_calls),
+           'frame': (gen_frame, arm_frame, model_frame)}[a.family]
     o = EventOracle()
     r = random.Random(a.seed)
     if a.cmd == 'diff':
@@ -2012,6 +2016,7 @@ def model_scene(st):
         n = m.r32(S.TRIG_COUNT)
         m.w32(S.TRIG_BASE + 8 * n, t); m.w32(S.TRIG_BASE + 8 * n + 4, p); m.w32(S.TRIG_COUNT, n + 1)
     sched = S.Scheduler(m, [], 0, None)
+    sched.triggers.extend((t, p) for t, p in st['trig'][:S.TRIG_MAX])
     const = bytes(st['const']) + bytes(FC_CONST_LEN - len(st['const']))
     hooks, frames = [], []
     for fr in st['frames']:
@@ -2187,6 +2192,200 @@ def model_calls(st):
         frames.append(_msnap(sched, trig))
     return {'frames': frames, 'hooks': [list(h) for h in sched.hooks], 'prints': m.prints, 'null': 0,
             'rand_used': used[0], 'rets': rets}
+
+
+# ================================================================== family frame ====
+# Whole field frames: SceneMain → ModeMain → MoveMainProcess native (the event pass, the queue
+# clear, the bank-5 countdowns, the map-name close, MoveTimer, the system-menu buttons with the
+# save common run, the suspend save) on a sched world; charas / message / scroll / fade /
+# effects / palette / widgets / drawing stubbed (MoveChara queues player_move_end on a
+# frame whose step ends); touch and slide-pad input kept inert.
+from ffd.field import frame as FR  # noqa: E402
+
+FRAME_NATIVE = SCENE_NATIVE + CALLS_NATIVE + (
+    FN + '15MoveMainProcessEv', FN + '18IsMovePlayerActiveEv', FN + '20CheckSyncEventActiveEv',
+    FN + '19IsCharaActionActiveEPi', FN + '17IsCharaStateEventEPi', FN + '19IsMenuChangeEnabledEv',
+    FN + '15IsPlayerMoveEndEv', FN + '20GetReferenceVariableEiii', FN + '17IsSaveMenuEnabledEv',
+    FN + '26ResetSystemMenuButtonStateEib', FN + '12IsUpdateModeEv')
+FRAME_HOOKS = dict(SCENE_HOOKS)
+FRAME_HOOKS.update({FN + n: ('FieldClass::' + lab, 0) for n, lab in (
+    ('9MoveCharaEv', 'MoveChara'), ('11MoveMessageEv', 'MoveMessage'), ('12MoveSentenceEv', 'MoveSentence'),
+    ('9MoveShakeEv', 'MoveShake'), ('10MoveScrollEv', 'MoveScroll'), ('7MoveFarEv', 'MoveFar'),
+    ('16MoveBGLayerAnimeEv', 'MoveBGLayerAnime'), ('9Set3DModeEP13MtxGraphics3D', 'Set3DMode'),
+    ('8MoveFadeEv', 'MoveFade'), ('10MoveEffectEv', 'MoveEffect'), ('11MoveObliqueEv', 'MoveOblique'),
+    ('11MoveMapZoomEv', 'MoveMapZoom'), ('11MoveMiniMapEv', 'MoveMiniMap'),
+    ('16SyncScriptButtonEv', 'SyncScriptButton'), ('17MoveMessageSelectEv', 'MoveMessageSelect'))})
+FRAME_HOOKS.update({'_ZN16PaletteCtrlClass11PaletteExecEv': ('PaletteCtrlClass::PaletteExec', 0),
+                    '_ZN10MenuWidget6UpdateEv': ('MenuWidget::Update', 0),
+                    '_ZN10MenuWidget16ResetSelectStateEv': ('MenuWidget::ResetSelectState', 0),
+                    '_ZN9GameClass15SaveSuspendDataEv': ('GameClass::SaveSuspendData', 0)})
+MAP_KEY, SELECT_KEY = 0xdf0174, 0x100020
+FRAME_WORDS = (0xc38, 0xc3c, 0xc40, 0xc44, 0xc48, 0xc4c, 0xaf0, 0xaf4, 0x5b0, 0xdbb8, 0xdbbc, 0xdbc0,
+               0xf8c4, 0xfbd0, 0xfbf8, 0xfc10, 0xfc14, 0xfc18, 0xfc1c, 0xdc30, 0xdc34, 0xfca8, 0xfbb0)
+
+
+def gen_frame(r):
+    while True:                                            # the save check needs its common
+        st = gen(r)
+        if len(st['events']) > st['n_map']:
+            break
+    st['family'] = 'frame'
+    st['fc'][hex(S.MODE)] = r.choice((0x20000, 0x20000, 0x20000, 0x20100, 0x20101, 0x21000))
+    st['fc'][hex(S.NEXT_MODE)] = r.choice((st['fc'][hex(S.MODE)],) * 4 + (0x30000, 0x60000, 0x20000))
+    w = st['fw'] = {}
+    for off, vals in ((FR.CNT5, (0, 1, 3, -1)), (FR.CNT7, (0, 0, 1, 2, 5, -1)), (FR.FRAMES, (0, 5, 15, 16, 30)),
+                      (FR.MENU_WAIT, (-2, -1, 0, 1, 5)), (0xaf0, (0, 0, 1)), (0xaf4, (0, 1)),
+                      (0x9d78, (0, 1, 2)), (0xc40 - 0, (0,))):
+        w[hex(off)] = r.choice(vals)
+    w[hex(0x14)] = r.getrandbits(32)
+    for k in range(3):
+        w[hex(0xc7c + 200 * k)] = r.getrandbits(32)
+    w['fsize'] = [r.choice((640.0, 480.0, 320.0)), r.choice((384.0, 320.0, 240.0))]
+    st['fb'] = {hex(FR.MAP_NAME): r.choice((0, 0, 1)), hex(FR.SUSPEND_SAVED): r.choice((0, 1)),
+                hex(FR.TRIG_CLEARED): r.choice((0, 1)), hex(FR.MENU_TOUCH): r.choice((0, 1)),
+                hex(0xdc36): r.choice((0, 1)), hex(0xdc31): r.choice((0, 0, 1))}
+    st['gc'][hex(FR.GC_MENU_ENABLE)] = r.choice((0, 1, 1, 3))
+    st['gc'][hex(VM.GC_BANK)] = r.choice((0, 3, 0xe))
+    st['e3'] = int(r.random() < 0.15)
+    n_com = len(st['events']) - st['n_map']
+    st['k'] = {str(k): r.randrange(max(1, n_com)) for k in (0x1d,)}
+    st['k'].update({'47': r.randrange(8), '135': r.choice((0, 1, 2, 5))})      # 0x2f step var, 0x87 steps
+    st['buttons'] = [[r.choice((0, 0, 0x101, 0x100, 1)), r.choice((0, 64, 190, 200)), r.getrandbits(32)]
+                     for _ in range(2)]
+    st['active'] = r.choice((None, None, 'menu', 'save'))
+    st['menu_table'] = [r.randrange(20) for _ in range(5)]
+    for fr in st['frames']:
+        fr.update({'step': r.random() < 0.4, 'map_key': r.random() < 0.2,
+                   'player_action': r.random() < 0.2, 'player_state_event': r.random() < 0.1,
+                   'menu_done': r.random() < 0.4, 'bgm_playing': r.random() < 0.5,
+                   'message_active': r.random() < 0.5, 'connect_busy': r.random() < 0.5})
+    return st
+
+
+def _frame_const(st):
+    const = bytearray(FC_CONST_LEN)
+    const[S.TIMER_MAX:S.TIMER_MAX + 4] = _s32b(st['timer_max'])
+    const[0xc:0xe] = _s16b(0x100)
+    for k, v in st['k'].items():
+        const[int(k)] = v
+    return bytes(const)
+
+
+def _frame_snap(r32, r8, snap, buttons):
+    out = dict(snap)
+    out['fw'] = {hex(off): r32(off) for off in FRAME_WORDS}
+    out['fb'] = {hex(off): r8(off) for off in (FR.MAP_NAME, FR.SUSPEND_SAVED, FR.TRIG_CLEARED, FR.MENU_TOUCH)}
+    out['buttons'] = buttons
+    return out
+
+
+def arm_frame(o, st):
+    _install(o, st)
+    F, A = o.F, o.A
+    const = _frame_const(st)
+    ca = o.alloc(FC_CONST_LEN); o.write(ca, const); o.w64(F + 0xfbc0, ca); o.w64(A + 0x44c90, ca)
+    for k, v in st['fw'].items():
+        if k == 'fsize':
+            o.write(F + 0xc, struct.pack('<ff', *v))
+        else:
+            o.w32(F + int(k, 16), v)
+    for k, v in st['fb'].items():
+        o.w8(F + int(k, 16), v)
+    o.w8(o.syms['g_IsE3Mode'], st['e3'])
+    btn = [o.alloc(0x100) for _ in range(2)]
+    for b, (shown, alpha, rgba) in zip(btn, st['buttons']):
+        o.write(b + 0xc, struct.pack('<H', shown)); o.w32(b + 0xb0, alpha); o.w32(b + 0x74, rgba)
+    o.w64(F + 0xfbe8, btn[0]); o.w64(F + 0xfbf0, btn[1])
+    widget = o.alloc(0x100); o.w64(F + 0xfbd8, widget)
+    o.w64(widget, {'menu': btn[0], 'save': btn[1]}.get(st['active'], 0))
+    o.w64(F + 0xfbe0, o.alloc(0x100))
+    touch = o.alloc(0x40)
+    o.retval['_Z12GetTouchInfov'] = touch
+    for k, v in enumerate(st['menu_table']):
+        o.w32(MENU_TABLE + 4 * k, v)
+    o.retval['_ZN9GameClass19GetControlMemberPosEv'] = st['control_pos']
+    o.native = FRAME_NATIVE
+    frames, hooks, prints, rands = [], [], 0, 0
+    try:
+        for fr in st['frames']:
+            nm = o.r32(F + S.NEXT_MODE)
+            if nm >> 16 not in (2, 3, 5, 6):
+                frames.append({'stop': nm})
+                break
+            o.retval['_ZN9GameClass10KeyTriggerEi'] = \
+                lambda a, fr=fr: int(fr['map_key'] if a[1] == MAP_KEY else fr['key_select'])
+            o.retval['_ZN16PaletteCtrlClass15IsPaletteChangeEi'] = int(fr['palette_busy'])
+            o.retval['_ZN14SoundCtrlClass9IsPlayBGMEv'] = int(fr['bgm_playing'])
+            o.retval[FN + '17MoveMessageSelectEv'] = int(fr['message_select'])
+            o.retval['_ZN9MenuClass8MenuFuncEv'] = int(fr['menu_done'])
+            o.retval[FN + '15IsMessageActiveEv'] = int(fr['message_active'])
+            o.retval[FN + '11MoveConnectEv'] = int(fr['connect_busy'])
+
+            def move_chara(_a, fr=fr):
+                n = o.r32(F + S.TRIG_COUNT)
+                if fr['step'] and n < S.TRIG_MAX:
+                    o.w32(F + S.TRIG_BASE + 8 * n, FR.STEP_END); o.w32(F + S.TRIG_BASE + 8 * n + 4, 0)
+                    o.w32(F + S.TRIG_COUNT, n + 1)
+                return 0
+            o.retval[FN + '9MoveCharaEv'] = move_chara
+            layer, x, y = fr['player']
+            o.w32(o.player + 8, layer); o.w32(o.player + 0xc, x); o.w32(o.player + 0x10, y)
+            o.w32(o.player + 0x44, 0); o.w32(o.player + 0x68, int(fr['player_action']))
+            o.w32(o.player + 0x74, 4 if fr['player_state_event'] else 1)
+            o.call(FN + '9SceneMainEv', F, max_ins=MAX_INS)
+            if o.uc.reg_read(UC_PC) != RET_SENTINEL:
+                raise S.Runaway('SceneMain')
+            hooks.extend(_hooks(o, FRAME_HOOKS))
+            prints += sum(1 for n, _ in o.calls if '_sprintf' in n)
+            rands += sum(1 for n, _ in o.calls if n == '_Z7GetRandv')
+            n = o.r32(F + S.TRIG_COUNT)
+            trig = [[o.r32(F + S.TRIG_BASE + 8 * k, True), o.r32(F + S.TRIG_BASE + 8 * k + 4, True)]
+                    for k in range(min(n, 32))]
+            buttons = [[struct.unpack('<H', o.read(b + 0xc, 2))[0], o.r32(b + 0xb0), o.r32(b + 0x74)] for b in btn]
+            frames.append(_frame_snap(lambda off: o.r32(F + off), lambda off: o.r8(F + off),
+                                      _snapshot(o, st, trig), buttons))
+    finally:
+        o.native = NATIVE
+    return {'frames': frames, 'hooks': hooks, 'prints': prints, 'null': len(o.null_hits), 'rand_used': rands}
+
+
+def model_frame(st):
+    sched, used = build(st)
+    m = sched.m
+    const = _frame_const(st)
+    for k, v in st['fw'].items():
+        if k == 'fsize':
+            struct.pack_into('<ff', m.fc, 0xc, *v)
+        else:
+            m.w32(int(k, 16), v)
+    for k, v in st['fb'].items():
+        m.fc[int(k, 16)] = v
+    menu, save = (FR.Button(*b) for b in st['buttons'])
+    hooks = []
+    sched.hooks = hooks
+    frames = []
+    for fr in st['frames']:
+        nm = m.r32(S.NEXT_MODE)
+        if nm >> 16 not in (2, 3, 5, 6):
+            frames.append({'stop': nm})
+            break
+        w = sched.world
+        w.player = tuple(fr['player'])
+        w.palette_busy = fr['palette_busy']; w.bgm_playing = fr['bgm_playing']
+        w.message_select = fr['message_select']
+        env = FR.Env(step=fr['step'], map_key=fr['map_key'], key_select=fr['key_select'],
+                     player_action=fr['player_action'], player_state_event=fr['player_state_event'],
+                     message_select=fr['message_select'], e3=bool(st['e3']), active_item=st['active'],
+                     menu_done=fr['menu_done'], message_active=fr['message_active'],
+                     bgm_playing=fr['bgm_playing'], connect_busy=fr['connect_busy'],
+                     control_pos=st['control_pos'], menu_table=st['menu_table'])
+        FR.field_frame(sched, const, env, hooks, menu, save)
+        _sync_trig_mem(sched)
+        trig = [list(x) for x in sched.triggers]
+        buttons = [[b.shown, b.alpha, b.rgba & 0xFFFFFFFF] for b in (menu, save)]
+        frames.append(_frame_snap(lambda off: m.r32(off), lambda off: m.fc[off], _msnap(sched, trig), buttons))
+    return {'frames': frames, 'hooks': [list(h) for h in hooks], 'prints': m.prints, 'null': 0,
+            'rand_used': used[0]}
 
 
 if __name__ == '__main__':

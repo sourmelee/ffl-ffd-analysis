@@ -258,5 +258,42 @@ class TestEngineCommons(unittest.TestCase):
             self.assertEqual(EO._diff(v['expect'], EO.model_calls(v['state'])), [])
 
 
+class TestFieldFrame(unittest.TestCase):
+    """SceneMain → ModeMain → MoveMainProcess (ffd/field/frame.py)."""
+
+    def _world(self):
+        from ffd.field import frame as FR
+        save_common = _event(0x100, 0, [TestEngineCommons.RESULT(1), END])
+        sc = _sched([_event(1, 0, [END]), save_common], n_map=1)
+        sc.m.gc[FR.GC_MENU_ENABLE] = 1
+        const = bytearray(0x140); const[0xc:0xe] = b'\x01\x00'; const[0x1d] = 0
+        const[0x2f], const[0x87] = 16, 2
+        return FR, sc, bytes(const), FR.Button(), FR.Button()
+
+    def test_suspend_save_once_per_map_load(self):
+        FR, sc, const, menu, save = self._world()
+        hooks = []
+        for _ in range(3):
+            FR.field_frame(sc, const, FR.Env(), hooks, menu, save)
+        self.assertEqual(sum(h[0] == 'GameClass::SaveSuspendData' for h in hooks), 1)
+        self.assertEqual(save.shown, 0x101)                       # the save common said 1
+        self.assertEqual(save.alpha, 3 * 0x20)
+
+    def test_map_name_closes_on_the_step_counter(self):
+        FR, sc, const, menu, save = self._world()
+        sc.m.fc[FR.MAP_NAME] = 1
+        VM.set_variable(sc.m, 0, 16, 2)
+        FR.field_frame(sc, const, FR.Env(step=True), [], menu, save)   # MoveChara queues 0x13
+        self.assertEqual(sc.m.fc[FR.MAP_NAME], 0)
+        self.assertEqual(sc.triggers, [(0x13, 0)])                 # left for the next pass
+
+    def test_vectors(self):
+        import event_oracle as EO
+        doc = _load('field_frame_vectors.json')
+        self.assertGreaterEqual(len(doc['vectors']), 200)
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model_frame(v['state'])), [])
+
+
 if __name__ == '__main__':
     unittest.main()

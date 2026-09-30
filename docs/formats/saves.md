@@ -158,6 +158,8 @@ Both the bag index and the side byte are signed. A negative one reads before the
 
 **Loading:** `LoadSuspendData` runs `GetGameData`. Only when that accepts the record does it run `LoadResumeData`. Bytes 0x535d..0x5a9b are never written.
 
+**When the game writes it** (ARM, `events.md` "One field frame", family `frame`): automatically, from `FieldClass::MoveMainProcess`, on the **first field frame after every map load** (`LoadMap` clears byte FC+0xfc23, so also after a battle return) on which the player can move (no synchronous event, no pending mode change, no player action, player state ≠ 4) and menus are enabled (GameClass+0x3447c bit 0) — unless the story bank is 0xe or the build is in E3 mode; the byte is then set, so once per load. The only other writer is the menu's Suspend command (`MenuClass::SuspendFunc`).
+
 **Resume block** (0x1801 bytes):
 
 | Offset (from 0x3b5c) | Size | Content |

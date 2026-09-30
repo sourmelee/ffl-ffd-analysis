@@ -55,13 +55,9 @@ def _next(m, mode):
 
 
 def _trigger(sched, t):
-    n = _s32(sched.m.r32(S.TRIG_COUNT))
-    if n < S.TRIG_MAX:
-        sched.m.w32(S.TRIG_COUNT, n + 1)
-        sched.m.w32(S.TRIG_BASE + 8 * n, t)
-        sched.m.w32(S.TRIG_BASE + 8 * n + 4, 0)
-    else:
-        sched.m.prints += 1
+    """AddTrigger(t, 0) — into the scheduler's queue, mirrored in FieldClass memory."""
+    sched.add_trigger(t, 0)
+    sched.mirror_triggers()
 
 
 def update_mode(m, const):
