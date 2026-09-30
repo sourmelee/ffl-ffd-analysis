@@ -270,8 +270,17 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   caught); `export-vectors --kind suspend` → `tests/fixtures/save_suspend_vectors.json`
   (`fforacle.save.suspend/1`, 8 vectors); `TestSuspend`. The retail suspend record re-saves
   byte-identically (0x5a9d bytes) through the model and the original.
+- **Save-slot summaries** (`android_save.load_save_slot_info`; `saves.md` "Slot summaries"):
+  `GameClass::LoadSaveSlotInfo` — the load / save menu's summary (the saved bag's gil, the
+  chapter scan, play time, the saved side's party and member copies). `tools/save_oracle.py`
+  family `slotinfo` (300 cases, 7 mutants caught); `export-vectors --kind slotinfo` →
+  `tests/fixtures/save_slotinfo_vectors.json` (`fforacle.save.slotinfo/1`, 10 vectors);
+  `TestSlotInfo`. Record fields named from the decompile: gil per item bag, the bag in use,
+  per-bag magic / ability learned tables, `DegeonReset` arguments, the mini-map option.
 
 ### Changed
+- Event op 0x71 described correctly in `ffd/events/opcodes.py`: `[flags, side, bag]`, bit 0
+  switches the party side (`SetUsePartyNumber` + `InitControlMember`), bit 1 the item bag.
 
 - Corrected (contradictions #53): event ops 0x08 / 0x10 / 0x11 / 0x12 operand formats in
   `ffd/events/opcodes.py` (count and masks are 16-bit words; 0x08 = 6 bytes, 0x10–0x12 = 5).

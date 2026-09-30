@@ -205,6 +205,49 @@ class TestSuspend(unittest.TestCase):
                 self.assertEqual(_runs(gc, img), v['gameclass_after'])
 
 
+class TestSlotInfo(unittest.TestCase):
+    def test_summary(self):
+        gc = bytearray(0x75000)
+        struct.pack_into('<i', gc, AS.STORY_BANK_COUNT, 16)
+        rec = bytearray(AS.SAVE_SIZE)
+        rec[0] = 3
+        struct.pack_into('>III', rec, 7, 10, 20, 30)          # gil of bags 0, 1, 2
+        rec[0x20] = 2                                            # bag 2 in use
+        rec[0x13], rec[0x14] = 5, 9
+        rec[0x16a1] = 1                                          # party side 1
+        rec[0x16a2 + 8:0x16aa + 8] = bytes([4, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff])
+        flags = {3: 0x10, 7: 0x10}
+        self.assertEqual(AS.load_save_slot_info(gc, 2, rec, lambda i: flags.get(i, 0)), 1)
+        base = AS.SLOT_INFO + 2 * AS.SLOT_INFO_SIZE
+        self.assertEqual(struct.unpack_from('<I', gc, base)[0], 1)
+        self.assertEqual(struct.unpack_from('<I', gc, base + 8)[0], 30)           # bag 2's gil
+        self.assertEqual(struct.unpack_from('<i', gc, base + 0x14)[0], 7)         # chapter
+        self.assertEqual(struct.unpack_from('<i', gc, AS.SLOT_PARTY_IDS + 0x40)[0], 4)
+        self.assertEqual(gc[AS.SLOT_MEMBERS + 2 * AS.SLOT_MEMBERS_SIZE + 0x30], 4)
+        rec[0] = 0                                               # an empty slot: 1, not valid
+        self.assertEqual(AS.load_save_slot_info(gc, 2, rec), 1)
+        self.assertEqual(struct.unpack_from('<I', gc, base)[0], 0)
+        rec[0] = 2
+        self.assertEqual(AS.load_save_slot_info(gc, 2, rec), 0)
+
+    def test_vectors(self):
+        with open(os.path.join(HERE, 'fixtures', 'save_slotinfo_vectors.json')) as fh:
+            doc = json.load(fh)
+        self.assertEqual(doc['schema'], 'fforacle.save.slotinfo/1')
+        self.assertEqual({v['ret'] for v in doc['vectors']}, {0, 1})
+        for n, v in enumerate(doc['vectors']):
+            with self.subTest(n=n):
+                img = _apply(v['gameclass'], doc['gameclass_size'])
+                gc, hooks, story = bytearray(img), [], v['story_flags']
+                rec = _apply(v['record'], AS.SAVE_SIZE)
+                ret = AS.load_save_slot_info(gc, v['slot'], rec,
+                                             lambda i: story[i] if 0 <= i < len(story) else 0,
+                                             lambda a: v['ability_size'], hooks)
+                self.assertEqual(ret, v['ret'])
+                self.assertEqual([list(h) for h in hooks], v['hooks'])
+                self.assertEqual(_runs(gc, img), v['gameclass_after'])
+
+
 RETAIL = os.environ.get('FFD_SAVE_BIN') or os.path.join(os.path.dirname(os.path.dirname(HERE)),
                                                       'Android', 'save.bin')
 

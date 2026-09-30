@@ -21,28 +21,28 @@ Writer `GameClass::SetGameData` (fx:148733) with `SetMemberData` (fx:148537) and
 | 0x0000 | 1 | version = **3** (the reader refuses anything else) |
 | 0x0001 | 2 | s16 GC+0x1a170 |
 | 0x0003 | 4 | play time GC+0x1a130 (s64, 15 ticks/s) **/ 1000**, truncated; the reader multiplies by 1000 (sign-extended), so a load loses up to ~67 s |
-| 0x0007 / 0x000b / 0x000f | 4 each | GC+0x21488 / +0x2148c / +0x21490 |
+| 0x0007 / 0x000b / 0x000f | 4 each | **gil of item bags 0 / 1 / 2** (GC+0x21488 + 4·bag; `GetMoney` / `SetMoney` / `AddMoney` use the bag in use) |
 | 0x0013 | 1 | story bank GC+0x19fe0 (low byte). **Read into FC+0xe464** (the scenario register), not into GC+0x19fe0: see LoadData below |
 | 0x0014 | 1 | s8 GC+0x19fe4 |
 | 0x0015 / 0x0017 | 2 each | s16 GC+0x1a178, s16 GC+0x1a174 (flag bank 5: only its low 16 flags survive a save) |
-| 0x0019..0x001d | 5 × 1 | s8 GC+0x1a14c, +0x1a150, +0x1a154, +0x1a158, +0x1a15c |
-| 0x001e / 0x001f / 0x0020 | 1 each | s8 GC+0x42d28, s8 GC+0x35bb8, s8 active bag GC+0x21730. The reader also points GC+0x25338 / +0x25340 at bag *n*'s two tables |
+| 0x0019..0x001d | 5 × 1 | s8 GC+0x1a14c, +0x1a150, +0x1a154, +0x1a158, +0x1a15c (the mini-map option: `FieldClass::IsMiniMapVisible`). `InitGameData` sets them to 0, 2, 2, 0, 1 |
+| 0x001e / 0x001f / 0x0020 | 1 each | s8 GC+0x42d28, s8 GC+0x35bb8, s8 **item bag in use** GC+0x21730 (`SetUseItemBagNo`, called by event op 0x71 bit 1 independently of the party side, bit 0; the new game starts on boot bag GC+0x1a0e0 and side GC+0x1a0dc; `MargeItem` merges the bags into bag 0). The reader also points GC+0x25338 / +0x25340 at bag *n*'s two tables, as `SetUseItemBagNo` does |
 | 0x0021 + 0x780·b | 640 | bag *b* (0..2) table A, u8 per slot (GC+0x21734 + b·0xa00, int per slot) |
 | 0x02a1 + 0x780·b | 640 × 2 | bag *b* table B, s16 per slot (GC+0x23534 + b·0xa00; −1 survives) |
 | 0x16a1 | 1 | s8 party side GC+0x21424 |
 | 0x16a2 + 8·s | 8 | s8 party *s* (0..2) member ids (GC+0x21428 + s·0x20; −1 = empty) |
 | 0x16c0 | 3 | party entry bits GC+0x2172c..e (raw bytes) |
 | 0x16c3 | 5 | u8 Recollect's five memory counters GC+0x4deb4 + 4k |
-| 0x16c8 + 0x20·s | 32 | raw GC+0x21494 + s·0x20 (per party side) |
-| 0x1728 + 0x10·s | 16 | raw GC+0x214f4 + s·0x10 (per party side) |
+| 0x16c8 + 0x20·b | 32 | bag *b*'s **magic-learned table** (256 bits; GC+0x21494 + b·0x20, `GetGlobalMagicLearnTable` / `IsMagicLearn` use the bag in use) |
+| 0x1728 + 0x10·b | 16 | bag *b*'s **ability-learned table** (128 bits; GC+0x214f4 + b·0x10, `IsAbilityLearn`) |
 | 0x1758 | 3 | learned-jobs mask GC+0x21524..6 (raw) |
 | 0x1761 + 0xd1·i | 0xd1 | member *i* (0..23), table below |
 | 0x2af9 | 2 | GC+0x35684 (the id the load prints as "MapName"). **The reader takes it from 0x2afb**, which nothing writes, so it always loads 0 |
 | 0x2bfa | 2 | s16 map id GC+0x42ce0 (= FC+0xdc10) |
 | 0x2c0a / 0x2c12 / 0x2c1a / 0x2c22 | 1 each | u8 GC+0x35d40 / +0x35d44 / +0x35d48 / +0x35d50 |
 | 0x2c2a | 0xbc9 | the event VM block (below) |
-| 0x3ad4 | 2 | s16 GC+0x25348 |
-| 0x3ad6 / 0x3ad7 / 0x3ad8 / 0x3ad9 | 1 each | u8 GC+0x25354 / +0x2534c / +0x25350 / +0x35ba0 |
+| 0x3ad4 | 2 | s16 GC+0x25348: first argument of `GameClass::DegeonReset(a, b, c, d)` (−1 = none; `InitGameData` / `InitFieldGameData` reset it) |
+| 0x3ad6 / 0x3ad7 / 0x3ad8 / 0x3ad9 | 1 each | u8 `DegeonReset` d / b / c (GC+0x25354 / +0x2534c / +0x25350), u8 GC+0x35ba0 |
 | 0x3ada | 1 | = 1: the config bytes follow (only then does the reader apply them) |
 | 0x3adb..0x3adf | 5 | u8 BGM volume GC+0x1a138, SE volume +0x1a13c, +0x1a140, fixed-screen +0x1a148, +0x1a144. The reader calls `SetBGMVolume`, `SetSEVolume` and `SetFixScreen(≠0)` |
 | 0x3ae0..0x3ae5 | 6 | save time, `gmtime(time())`: tm_year (from 1900; low byte), tm_mon (0-based), tm_mday, tm_hour, tm_min, tm_sec. The reader ignores it |
@@ -89,6 +89,37 @@ The reader calls `SetJobStatus(M, true)` before the equipment, then `InitMemberA
 That is 201 + 552 words + 5 bytes = 0xbc9. Banks 0 and 2 of the variables and flag bank 0 are **not saved** (scratch). Flag bank 5 goes in the header (0x17). Saving *and* loading leave the page register FC+0xe474 at the **default page** FC+0xe470, whatever it was.
 
 Before the banks, `LoadData` handles the story bank. If FC+0xe464 (just loaded from byte 0x13) ≠ GC+0x19fe8, it becomes the story bank GC+0x19fe0 and `LoadStoryGameData` runs. Then GC+0x19fe4 = max(GC+0x19fe4, GC+0x19fe0, GC+0x19fe8) (signed).
+
+### Slot summaries (the load / save menu): HIGH (ARM, 2026-09-30)
+
+At boot (system-header byte 5 = 3) and after each save, `GameClass::LoadSaveSlotInfo(slot, record)` (fx:149356) summarises a slot. Model: `android_save.load_save_slot_info`. It is verified by `tools/save_oracle.py` family `slotinfo` (300 cases, 7 mutants caught). Vectors: `tests/fixtures/save_slotinfo_vectors.json` (`fforacle.save.slotinfo/1`).
+
+**Return value and checks:**
+- It returns 1 for a summary, and also for an **empty slot** (version byte 0; `valid` stays 0).
+- It returns 0 for any other version byte, or when there is no buffer.
+- **It never checks the checksum.**
+- It first zeroes summary words +0, +0x14, +0x1c and +0x24 only.
+
+Summary at GC+0x4e104 + slot·0x28:
+
+| +off | Content |
+|---|---|
+| 0x00 | valid |
+| 0x04 | play time / 1000 (record 0x03) |
+| 0x08 | gil of the saved item bag: record word 7 + 4·(record 0x20) |
+| 0x10 | s16 record 0x2af9. This reader uses the offset the writer uses; `GetGameData` does not |
+| 0x14 | chapter: the highest story bank *i* ≤ min(max(record 0x13, record 0x14), bank count GC+0x19fdc − 1) whose flag word *(GC+0x1a108)[i] has bit 4 set. If none has it, the capped value |
+| 0x18 | u8 record 0x14 |
+| 0x1c / 0x20 / 0x24 | s16 record 0x01 / 0x15 / 0x17 |
+
+**Party of the saved side** (record 0x16a1):
+- Its 8 ids go to GC+0x4e384 + slot·0x20.
+- 8 MEMBER_STATUS copies go to GC+0x4e584 + slot·0x2620 + j·0x4c4. Byte +0x30 of each copy = the id byte.
+- For each id ≠ −1:
+  1. The copy takes the live member's +0x40..+0x4d and +0xbc.
+  2. `ReadMemberData` fills it from the record's member *id*.
+
+Both the bag index and the side byte are signed. A negative one reads before the record.
 
 ### Suspend record (slot 15, 0x5a9d bytes): HIGH (ARM, 2026-09-30)
 

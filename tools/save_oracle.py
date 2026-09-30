@@ -16,7 +16,9 @@ Families (run natively in the user's own ``libjniproxy.so`` under Unicorn, diffe
   command lists, one byte) at random offsets;
 * ``suspend`` — ``GameClass::SaveSuspendData`` / ``LoadSuspendData`` end to end
   (``bytearray::new_byte`` / ``saveData`` / ``loadSaveFile`` implemented over a synthetic
-  260 000-byte file): the record handed to ``saveData``, its file offset, the GameClass image.
+  260 000-byte file): the record handed to ``saveData``, its file offset, the GameClass image;
+* ``slotinfo`` — ``GameClass::LoadSaveSlotInfo(slot, record)`` (the load / save menu's slot
+  summaries and member copies; ``ReadMemberData`` native) on a 0x75000-byte GameClass image.
 
 The GameClass image is random bytes (member names NUL-terminated inside their 0x30 bytes, the
 map-name table count zeroed); the ability table GameClass+0x34410 points to is synthetic.
@@ -26,6 +28,7 @@ returns a synthetic ``struct tm``.  No game data.
     python tools/save_oracle.py diff [--n N] [--seed S] [--family set,get]
     python tools/save_oracle.py export-vectors --seed 20261010 --n 6        # save_record_vectors.json
     python tools/save_oracle.py export-vectors --kind suspend --seed 20261011 --n 4
+    python tools/save_oracle.py export-vectors --kind slotinfo --seed 20261012 --n 10
     python tools/save_oracle.py retail PATH/save.bin [--arm]   # check the user's own file (prints only)
 """
 from __future__ import annotations
@@ -46,6 +49,8 @@ from arm_harness import ArmHarness, DEFAULT_SO  # noqa: E402
 from ffd.formats import android_save as AS  # noqa: E402
 
 GC_SIZE = 0x4e000
+SLOT_GC_SIZE = 0x75000          # the slot summaries reach GameClass+0x74784
+SLOT_SYM = '_ZN9GameClass16LoadSaveSlotInfoEiPc'
 SET_SYM = '_ZN9GameClass11SetGameDataEPc'
 GET_SYM = '_ZN9GameClass11GetGameDataEPc'
 NATIVE = ('GameClass11SetGameData', 'GameClass13SetMemberData', 'FieldClass8SaveData',
@@ -55,7 +60,7 @@ NATIVE = ('GameClass11SetGameData', 'GameClass13SetMemberData', 'FieldClass8Save
           'FieldClass8LoadData', 'GameClass11GetGameData', 'GameClass14ReadMemberData',
           '_Z8MATH_MINii', '_Z8MATH_MAXii', 'FieldClass14SaveResumeData',
           'FieldClass14LoadResumeData', 'SetWordToBuff', 'GetBuffToWord',
-          'GameClass15SaveSuspendData', 'GameClass15LoadSuspendData')
+          'GameClass15SaveSuspendData', 'GameClass15LoadSuspendData', 'GameClass16LoadSaveSlotInfoEiPc')
 SAVE_RESUME = '_ZN10FieldClass14SaveResumeDataEPci'
 LOAD_RESUME = '_ZN10FieldClass14LoadResumeDataEPci'
 SAVE_SUSPEND = '_ZN9GameClass15SaveSuspendDataEv'
@@ -129,9 +134,9 @@ class Oracle(ArmHarness):
         self.write(a[0], self.read(a[1], n + 1))
         return a[0]
 
-    def setup(self, gc_img, buf, now=None, abil=None):
+    def setup(self, gc_img, buf, now=None, abil=None, story=None):
         self.clear_heap()
-        self.gc = self.alloc(GC_SIZE, 0x1000)
+        self.gc = self.alloc(len(gc_img), 0x1000)
         self.buf = self.alloc(AS.SUSPEND_SIZE)
         self.tm_ptr = self.alloc(64)
         self.file = 0
@@ -142,6 +147,11 @@ class Oracle(ArmHarness):
             for aid, sz in abil.items():
                 self.w8(tab + aid * 0x30 + 0x10, sz)
             struct.pack_into('<Q', gc_img, AS.ABILITY_TABLE, tab)
+        if story is not None:
+            tab = self.alloc(4 * max(1, len(story)))
+            for i, v in enumerate(story):
+                self.w32(tab + 4 * i, v)
+            struct.pack_into('<Q', gc_img, AS.STORY_BANK_FLAGS, tab)
         self.write(self.gc, gc_img)
         self.write(self.buf, buf)
         if now is not None:
@@ -274,6 +284,32 @@ def model_load_suspend(img, rec, abil, gc_addr):
     return bytes(gc), hooks
 
 
+def rand_slot_record(rng):
+    rec = rand_record(rng)
+    rec[0] = rng.choice([0, 3, 3, 3, 3, rng.randrange(256)])
+    rec[0x20] = rng.choice([0, 1, 2, rng.randrange(0, 120)])        # a signed index: keep >= 0
+    rec[0x16a1] = rng.choice([0, 1, 2, rng.randrange(0, 120)])
+    side = AS._s8(rec[0x16a1])
+    for j in range(8):
+        rec[0x16a2 + 8 * side + j] = rng.choice([0xff, 0xff, rng.randrange(24), rng.randrange(8)])
+    return rec
+
+
+def run_slot(o, gc_img, slot, rec, abil, story):
+    img = bytearray(gc_img)
+    o.setup(img, rec if rec is not None else b'', abil=abil, story=story)
+    ret = o.call(SLOT_SYM, o.gc, slot, o.buf if rec is not None else 0) & 1
+    return ret, o.read(o.gc, len(img)), _hook_list(o.calls), bytes(img)
+
+
+def model_slot(img, slot, rec, abil, story):
+    gc, hooks = bytearray(img), []
+    ret = AS.load_save_slot_info(gc, slot, None if rec is None else bytearray(rec),
+                                 lambda i: story[i] if 0 <= i < len(story) else 0,
+                                 lambda a: abil.get(a, 0), hooks)
+    return ret, bytes(gc), hooks
+
+
 def rand_suspend(rng):
     rec = rand_record(rng)
     for i in range(AS.CHARAS):
@@ -291,7 +327,26 @@ def diff(n, seed, families):
     cov = {'loaded': 0, 'rejected': 0, 'story_reload': 0, 'volumes': 0}
     for case in range(n):
         for fam in families:
-            if fam == 'resume':
+            if fam == 'slotinfo':
+                img = rand_image(rng) + bytearray(rng.randbytes(SLOT_GC_SIZE - GC_SIZE))
+                struct.pack_into('<i', img, AS.STORY_BANK_COUNT, rng.choice([16, 16, rng.randrange(-2, 20)]))
+                n = max(0, AS._s32(img, AS.STORY_BANK_COUNT))
+                story = [rng.choice([0, 0x10, rng.randrange(1 << 32)]) for _ in range(n)]
+                rec = None if rng.random() < 0.05 else rand_slot_record(rng)
+                abil = rand_abil(rng)
+                slot = rng.randrange(16)
+                ret, gca, hooks, img2 = run_slot(o, img, slot, rec, abil, story)
+                mret, gcm, mh = model_slot(img2, slot, rec, abil, story)
+                err = None if ret == mret else f'ret arm {ret} model {mret}'
+                err = err or _first_diff(gca, gcm, 'gameclass')
+                if not err and hooks != mh:
+                    err = f'hooks arm {hooks[:6]} model {mh[:6]}'
+                kind = 'none' if rec is None else ('empty' if rec[0] == 0 else
+                                                   ('summary' if rec[0] == 3 else 'refused'))
+                cov['slot_' + kind] = cov.get('slot_' + kind, 0) + 1
+                cov['slot_members'] = cov.get('slot_members', 0) + \
+                    sum(1 for h in hooks if h[0] == 'GameClass::InitMemberAbilitySlot')
+            elif fam == 'resume':
                 img = rand_image(rng)
                 load = rng.random() < 0.5
                 buf = rand_suspend(rng) if load else bytearray(rng.randbytes(AS.SUSPEND_SIZE))
@@ -550,6 +605,58 @@ def export_suspend_vectors(n, seed, out):
     print(f'wrote {len(vecs)} vectors to {out} ({os.path.getsize(out)} bytes)')
 
 
+def export_slotinfo_vectors(n, seed, out):
+    o = Oracle()
+    rng = random.Random(seed)
+    vecs = []
+    for case in range(n):
+        src = sparse_image(rng)
+        rec = bytearray(AS.SUSPEND_SIZE)
+        AS.set_game_data(bytearray(src), rec, (126, 0, 1, 0, 0, 0))
+        rec[0x20] = rng.randrange(3)
+        rec[0x16a1] = rng.randrange(3)
+        side = rec[0x16a1]
+        for j in range(8):
+            rec[0x16a2 + 8 * side + j] = rng.choice([0xff, rng.randrange(24)])
+        rec[0] = [3, 3, 3, 0, 7][case % 5]
+        img = bytearray(SLOT_GC_SIZE)
+        for i in range(AS.MEMBERS):
+            m = AS.MEMBER_BASE + i * AS.MEMBER_SIZE
+            img[m + 0x40:m + 0x4e] = rng.randbytes(14)
+            img[m + 0xbc:m + 0xc0] = rng.randbytes(4)
+        struct.pack_into('<i', img, AS.STORY_BANK_COUNT, 16)
+        story = [rng.choice([0, 0x10, 0x11]) for _ in range(16)]
+        slot = rng.randrange(16)
+        for j in range(8):
+            c = AS.SLOT_MEMBERS + AS.SLOT_MEMBERS_SIZE * slot + AS.MEMBER_SIZE * j
+            struct.pack_into('<h', img, c + 0x302, 6)
+            struct.pack_into('<ii', img, c + 0x1f0, 9999, 999)
+        abil = {a: 1 for a in range(1, 256)}
+        ret, gca, hooks, img2 = run_slot(o, img, slot, rec, abil, story)
+        mret, gcm, mh = model_slot(img2, slot, rec, abil, story)
+        assert (ret, gca, hooks) == (mret, gcm, mh), 'model disagrees with ARM (LoadSaveSlotInfo)'
+        base = bytearray(img2)
+        after = bytearray(gca)
+        for b in (base, after):
+            struct.pack_into('<Q', b, AS.ABILITY_TABLE, 0)
+            struct.pack_into('<Q', b, AS.STORY_BANK_FLAGS, 0)
+        vecs.append({'family': 'slotinfo', 'slot': slot, 'gameclass': _runs(base),
+                     'story_flags': story, 'ability_size': 1,
+                     'record': _runs(rec[:AS.SAVE_SIZE]), 'ret': ret,
+                     'hooks': [list(h) for h in hooks], 'gameclass_after': _runs(after, base)})
+    doc = {'schema': 'fforacle.save.slotinfo/1',
+           'source': 'tools/save_oracle.py export-vectors --kind slotinfo (ARM libjniproxy.so, synthetic state)',
+           'seed': seed, 'gameclass_size': SLOT_GC_SIZE,
+           'notes': 'GameClass::LoadSaveSlotInfo(slot, record): story_flags = the words the table '
+                    'at GameClass+0x1a108 holds (pointer zeroed, as is +0x34410); every ability '
+                    'one cell; expect ret, hooks and every changed GameClass byte.',
+           'vectors': vecs}
+    with open(out, 'w') as fh:
+        json.dump(doc, fh, separators=(',', ':'))
+        fh.write('\n')
+    print(f'wrote {len(vecs)} vectors to {out} ({os.path.getsize(out)} bytes)')
+
+
 def retail(path, arm=False):
     """Check the user's own save.bin (prints only; nothing is written): the header, every
     slot's version / checksum, and for each valid slot a load → re-save round trip through the
@@ -574,6 +681,13 @@ def retail(path, arm=False):
             again = bytearray(AS.SAVE_SIZE)
             AS.set_game_data(gc, again, now)
             nd = sum(1 for i in range(AS.SAVE_SIZE) if again[i] != rec[i])
+            info = bytearray(SLOT_GC_SIZE)
+            struct.pack_into('<i', info, AS.STORY_BANK_COUNT, 16)
+            AS.load_save_slot_info(info, slot, bytearray(rec), lambda i: 0, lambda a: 1)
+            sb = AS.SLOT_INFO + AS.SLOT_INFO_SIZE * slot
+            ids = struct.unpack_from('<8i', info, AS.SLOT_PARTY_IDS + 0x20 * slot)
+            line += (f"  [summary: gil {struct.unpack_from('<I', info, sb + 8)[0]}, bank "
+                     f"{struct.unpack_from('<i', info, sb + 0x14)[0]}, party {[i for i in ids if i >= 0]}]")
             line += (f"  play {struct.unpack_from('>i', rec, 3)[0]} (x1000 ticks); "
                      f'model load+re-save: {nd} differing bytes')
             if arm:
@@ -612,11 +726,11 @@ def main(argv=None):
     d = sub.add_parser('diff')
     d.add_argument('--n', type=int, default=40)
     d.add_argument('--seed', type=int, default=1)
-    d.add_argument('--family', default='set,get,resume,suspend')
+    d.add_argument('--family', default='set,get,resume,suspend,slotinfo')
     e = sub.add_parser('export-vectors')
     e.add_argument('--n', type=int, default=6)
     e.add_argument('--seed', type=int, default=20261010)
-    e.add_argument('--kind', choices=('record', 'suspend'), default='record')
+    e.add_argument('--kind', choices=('record', 'suspend', 'slotinfo'), default='record')
     e.add_argument('--out', default=None)
     r = sub.add_parser('retail')
     r.add_argument('path')
@@ -626,7 +740,9 @@ def main(argv=None):
         return 1 if diff(a.n, a.seed, a.family.split(',')) else 0
     if a.cmd == 'export-vectors':
         fx = os.path.join(os.path.dirname(HERE), 'tests', 'fixtures')
-        if a.kind == 'suspend':
+        if a.kind == 'slotinfo':
+            export_slotinfo_vectors(a.n, a.seed, a.out or os.path.join(fx, 'save_slotinfo_vectors.json'))
+        elif a.kind == 'suspend':
             export_suspend_vectors(a.n, a.seed, a.out or os.path.join(fx, 'save_suspend_vectors.json'))
         else:
             export_vectors(a.n, a.seed, a.out or os.path.join(fx, 'save_record_vectors.json'))

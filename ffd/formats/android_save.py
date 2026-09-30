@@ -506,3 +506,71 @@ def get_suspend_data(gc, buf, gc_addr: int = 0, ability_size=lambda aid: 0, hook
         return 0
     load_resume_data(gc, buf, SAVE_SIZE)
     return 1
+
+
+# ------------------------------------------------------------------ slot summaries ----
+#: GameClass::LoadSaveSlotInfo(slot, record) fills, per slot (0..15), a 0x28-byte summary at
+#: GameClass+0x4e104 + slot·0x28, the active party's 8 ids at +0x4e384 + slot·0x20 and 8
+#: MEMBER_STATUS copies at +0x4e584 + slot·0x2620 (what the load / save menu shows).
+SLOT_INFO, SLOT_INFO_SIZE = 0x4e104, 0x28
+SLOT_PARTY_IDS, SLOT_MEMBERS, SLOT_MEMBERS_SIZE = 0x4e384, 0x4e584, 0x2620
+STORY_BANK_COUNT, STORY_BANK_FLAGS = 0x19fdc, 0x1a108     # count; pointer to u32 flags each
+SLOT_INFO_FIELDS = {0x00: 'valid', 0x04: 'play time / 1000', 0x08: 'gil of the active party',
+                    0x10: 'map-name id (record 0x2af9)', 0x14: 'chapter (story bank shown)',
+                    0x18: 'highest story bank (record 0x14)', 0x1c: 'GameClass+0x1a170',
+                    0x20: 'GameClass+0x1a178', 0x24: 'flag bank 5 (GameClass+0x1a174)'}
+
+
+def load_save_slot_info(gc, slot: int, buf, story_flags=lambda i: 0, ability_size=lambda a: 0,
+                        hooks=None) -> int:
+    """GameClass::LoadSaveSlotInfo(slot, buf) (fx:149356) → 1 (a summary, or an empty slot:
+    version byte 0) / 0 (no buffer, or a version byte other than 0 / 3).  The record checksum is
+    **not** checked.  ``story_flags(i)`` = word *i* of the table GameClass+0x1a108 points to.
+
+    The three gil words at 0x07 / 0x0b / 0x0f and the three bags belong to the three party
+    sides: the summary shows word ``7 + 4·(record 0x20)``, the gil of the saved side's bag.
+    The chapter is the highest story bank ≤ max(record 0x13, record 0x14) — capped at the bank
+    count − 1 — whose flag bit 4 is set (else that capped value).  The member copies get the
+    saved side's 8 ids; for each id ≠ −1 the copy first takes the live member's +0x40 (8 bytes),
+    +0x48 / +0x4a / +0x4c and +0xbc, then ``ReadMemberData`` of the record's member *id*."""
+    hooks = hooks if hooks is not None else []
+    base = SLOT_INFO + SLOT_INFO_SIZE * slot
+    for k in (0, 0x14, 0x1c, 0x24):
+        _w32(gc, base + k, 0)
+    if buf is None:
+        return 0
+    if buf[0] == 0:
+        return 1
+    if buf[0] != VERSION:
+        return 0
+    bag = _s8(buf[0x20])
+    side = _s8(buf[0x16a1])
+    _w32(gc, base, 1)
+    b13, b14 = buf[0x13], buf[0x14]
+    _w32(gc, base + 0x14, b13)
+    _w32(gc, base + 0x18, b14)
+    n = _s32(gc, STORY_BANK_COUNT)
+    v = min(max(b13, b14), n - 1)
+    for i in range(n - 1, -1, -1):
+        if i <= v and story_flags(i) >> 4 & 1:
+            v = i
+            break
+    _w32(gc, base + 0x14, v)
+    _w32(gc, base + 0x1c, _be16s(buf, 1))
+    _w32(gc, base + 0x20, _be16s(buf, 0x15))
+    _w32(gc, base + 0x24, _be16s(buf, 0x17))
+    _w32(gc, base + 4, _be32(buf, 3))
+    _w32(gc, base + 8, _be32(buf, 7 + 4 * bag))
+    _w32(gc, base + 0x10, _be16s(buf, 0x2af9))
+    for j in range(8):
+        b = buf[0x16a2 + 8 * side + j]
+        mid = _s8(b)
+        _w32(gc, SLOT_PARTY_IDS + 0x20 * slot + 4 * j, mid)
+        copy = SLOT_MEMBERS + SLOT_MEMBERS_SIZE * slot + MEMBER_SIZE * j
+        gc[copy + 0x30] = b
+        if mid != -1:
+            src = MEMBER_BASE + MEMBER_SIZE * mid
+            gc[copy + 0xbc:copy + 0xc0] = gc[src + 0xbc:src + 0xc0]
+            gc[copy + 0x40:copy + 0x4e] = gc[src + 0x40:src + 0x4e]
+            read_member_data(gc, copy, buf, mid * MEMBER_REC, ability_size, hooks)
+    return 1
