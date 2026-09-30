@@ -18,9 +18,15 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
-Workbench overhaul, phases 1–4 (`docs/development/gui_overhaul.md`): new shell, Effect Player,
-Data Browser, Script Tools, Battle Sandbox. **Battle scripts run inside the action layer**,
-ARM-verified op by op, so retail monster AI plays in the sandbox.
+## [0.12.0] - 2026-09-30
+
+Three things arrive together.
+
+- **Workbench:** the overhaul, phases 1–4 (`docs/development/gui_overhaul.md`): a new shell, the Effect Player, Data Browser, Script Tools and Battle Sandbox, plus a **Save Editor**.
+- **Battle:** scripts run inside the action layer, ARM-verified op by op, so retail monster AI plays in the sandbox. The battle start and its end phases are specified as well.
+- **Field and saves:** the field side of the hand-over, the field hazards, **the event VM's data machine and most of its ops** (variables / flags / references / conditions, party, side / bag, VM data, progression, flow / wait / audio) and **the original `save.bin` format end to end** (slot record, suspend record, slot summaries; a retail file round-trips byte-identically).
+
+Every new model is verified against the original `libjniproxy.so` under emulation, with portable vectors under `tests/fixtures/`.
 
 ### Added
 
