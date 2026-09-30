@@ -1,0 +1,154 @@
+"""The original game's save record (``ffd/formats/android_save.py``; docs/formats/saves.md).
+
+The fixture ``tests/fixtures/save_record_vectors.json`` (schema ``fforacle.save.record/1``)
+holds outputs of the ORIGINAL ``GameClass::SetGameData`` / ``GetGameData`` on synthetic
+GameClass images (``tools/save_oracle.py``), replayed through the model.  No game data.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import struct
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+from ffd.formats import android_save as AS  # noqa: E402
+
+VECTORS = os.path.join(HERE, 'fixtures', 'save_record_vectors.json')
+GC_SIZE = 0x4e000
+
+
+def _apply(runs, size, base=None):
+    b = bytearray(base if base is not None else bytes(size))
+    for off, hx in runs:
+        b[off:off + len(hx) // 2] = bytes.fromhex(hx)
+    return b
+
+
+def _runs(b, base=None):
+    out, i, n = [], 0, len(b)
+    ref = base if base is not None else bytes(n)
+    while i < n:
+        if b[i] != ref[i]:
+            j = i
+            while j < n and (b[j] != ref[j] or (j + 1 < n and b[j + 1] != ref[j + 1])):
+                j += 1
+            out.append([i, bytes(b[i:j]).hex()])
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def _image():
+    gc = bytearray(GC_SIZE)
+    for i in range(AS.MEMBERS):
+        m = AS.MEMBER_BASE + i * AS.MEMBER_SIZE
+        gc[m + 0x30] = i
+        struct.pack_into('<h', gc, m + 0x302, 6)
+        struct.pack_into('<ii', gc, m + 0x1f0, 9999, 999)
+    return gc
+
+
+class TestLayout(unittest.TestCase):
+    def test_constants(self):
+        self.assertEqual(AS.SAVE_SIZE, 0x3b5c)
+        self.assertEqual(AS.FIELD_BLOCK_SIZE, 0xbc9)           # 201 flag + 552 variable words
+        self.assertEqual(AS.slot_offset(15), 0x37ae4)           # the suspend record
+        self.assertEqual(0x1761 + AS.MEMBERS * AS.MEMBER_REC, 0x2af9)
+
+    def test_checksum_and_rejection(self):
+        gc, buf = _image(), bytearray(AS.SAVE_SIZE)
+        AS.set_game_data(gc, buf)
+        self.assertEqual(buf[AS.CHECKSUM], sum(buf[:AS.CHECKSUM]) & 0xff)
+        for mutate in (lambda b: b.__setitem__(0x100, b[0x100] ^ 1),
+                       lambda b: b.__setitem__(0, 2)):
+            bad = bytearray(buf)
+            mutate(bad)
+            tgt = _image()
+            before = bytes(tgt)
+            self.assertEqual(AS.get_game_data(tgt, bad), 0)
+            self.assertEqual(bytes(tgt), before)                # nothing changes
+
+    def test_round_trip_and_quirks(self):
+        gc = _image()
+        struct.pack_into('<q', gc, 0x1a130, 123456)              # play time, 15 ticks / s
+        struct.pack_into('<I', gc, 0x21488, 0xdeadbeef)
+        gc[0x19fe0] = 3                                          # story bank
+        m1 = AS.MEMBER_BASE + AS.MEMBER_SIZE
+        gc[AS.MEMBER_BASE:AS.MEMBER_BASE + 4] = b'Aki\0'
+        struct.pack_into('<HH', gc, AS.MEMBER_BASE + 0x3c, 11, 12)   # member 0 bonuses
+        struct.pack_into('<HH', gc, m1 + 0x3c, 50, 60)                # member 1 bonuses
+        struct.pack_into('<I', gc, m1 + 0x120, 0x2000 | 0x81)         # bit13 + KO + poison
+        struct.pack_into('<ii', gc, m1 + 0x118, 500, 40)
+        struct.pack_into('<H', gc, 0x35684, 77)
+        struct.pack_into('<i', gc, AS.FC + AS.PAGE_REG, 4)
+        struct.pack_into('<i', gc, AS.FC + AS.PAGE_DEFAULT, 1)
+        struct.pack_into('<I', gc, AS.FC + 0xea2c + 3 * 0x140 + 8, 0x1234)  # var 1.2, page 3
+        buf = bytearray(AS.SAVE_SIZE)
+        AS.set_game_data(gc, buf, (126, 8, 30, 12, 0, 5))
+        self.assertEqual(struct.unpack_from('<i', gc, AS.FC + AS.PAGE_REG)[0], 1)  # → default
+        tgt = _image()
+        self.assertEqual(AS.get_game_data(tgt, buf), 1)
+        self.assertEqual(struct.unpack_from('<q', tgt, 0x1a130)[0], 123000)  # whole thousands
+        self.assertEqual(struct.unpack_from('<I', tgt, 0x21488)[0], 0xdeadbeef)
+        self.assertEqual(bytes(tgt[AS.MEMBER_BASE:AS.MEMBER_BASE + 4]), b'Aki\0')
+        self.assertEqual(struct.unpack_from('<i', tgt, AS.FC + 0xe464)[0], 3)   # → scenario
+        self.assertEqual(struct.unpack_from('<I', tgt, m1 + 0x120)[0], 0x2081)
+        self.assertEqual(struct.unpack_from('<I', tgt, AS.FC + 0xea2c + 3 * 0x140 + 8)[0], 0x1234)
+        # quirk: every member loads member 0's permanent HP / MP bonus
+        self.assertEqual(struct.unpack_from('<HH', tgt, m1 + 0x3c), (11, 12))
+        # quirk: the map id is written at 0x2af9 but read from 0x2afb (never written)
+        self.assertEqual(struct.unpack_from('<i', tgt, 0x35684)[0], 0)
+
+    def test_ability_reinsertion(self):
+        gc, m = _image(), AS.MEMBER_BASE
+        struct.pack_into('<6h', gc, m + 0x304, 9, -1, -2, 0, 0, 0)   # a 3-cell ability at 0
+        AS._insert_ability(gc, m, 1, 40, 2)                          # overlaps it: cleared whole
+        self.assertEqual(struct.unpack_from('<6h', gc, m + 0x304), (0, 40, -1, 0, 0, 0))
+        AS._insert_ability(gc, m, 5, 41, 2)                          # would not fit: ignored
+        self.assertEqual(struct.unpack_from('<6h', gc, m + 0x304), (0, 40, -1, 0, 0, 0))
+
+
+class TestVectors(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open(VECTORS) as fh:
+            cls.doc = json.load(fh)
+
+    def test_schema(self):
+        self.assertEqual(self.doc['schema'], 'fforacle.save.record/1')
+        fams = {v['family'] for v in self.doc['vectors']}
+        self.assertEqual(fams, {'set', 'get'})
+        self.assertIn(0, [v['ret'] for v in self.doc['vectors'] if v['family'] == 'get'])
+
+    def test_replay(self):
+        vecs = self.doc['vectors']
+        for n, v in enumerate(vecs):
+            with self.subTest(n=n, family=v['family']):
+                img = _apply(v['gameclass'], GC_SIZE)
+                if v['family'] == 'set':
+                    buf = bytearray(AS.SAVE_SIZE)
+                    gc = bytearray(img)
+                    AS.set_game_data(gc, buf, tuple(v['now']))
+                    self.assertEqual(_runs(buf), v['record'])
+                    self.assertEqual(hashlib.sha256(buf).hexdigest(), v['record_sha256'])
+                    self.assertEqual(_runs(gc, img), v['gameclass_after'])
+                else:
+                    rec = _apply(vecs[v['record_from']]['record'], AS.SAVE_SIZE)
+                    for off, x in v['record_xor']:
+                        rec[off] ^= x
+                    sizes = {int(k): s for k, s in v['ability_size'].items()}
+                    gc, hooks = bytearray(img), []
+                    ret = AS.get_game_data(gc, rec, 0, lambda a: sizes.get(a, 0), hooks)
+                    self.assertEqual(ret, v['ret'])
+                    self.assertEqual([list(h) for h in hooks], v['hooks'])
+                    self.assertEqual(_runs(gc, img), v['gameclass_after'])
+
+
+if __name__ == '__main__':
+    unittest.main()

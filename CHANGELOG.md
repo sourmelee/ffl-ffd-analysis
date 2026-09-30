@@ -251,6 +251,18 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   distinct retail ops, 0 mismatches; three mutants caught); 200 vectors in
   `tests/fixtures/field_party_vectors.json`, `TestFieldPartyTable`.
 
+- **The original save record** (`ffd/formats/android_save.py`; `docs/formats/saves.md`,
+  rewritten, HIGH): the whole 0x3b5c-byte `save.bin` slot record (header fields, three bags,
+  party tables, 24 member records, the event VM's saved banks, config, save time, checksum),
+  both directions: `SetGameData` / `SetMemberData` / `FieldClass::SaveData` and `GetGameData` /
+  `ReadMemberData` (with the equipped-ability re-insertion) / `FieldClass::LoadData`. New
+  `tools/save_oracle.py` (families `set` / `get`, whole-record and whole-GameClass comparison,
+  800 cases, 0 mismatches, 12 mutants caught; `retail PATH` decodes the user's own file);
+  12 vectors in `tests/fixtures/save_record_vectors.json` (`fforacle.save.record/1`);
+  `tests/test_saves.py`. The original's own writer/reader mismatches are documented:
+  every member loads member 0's permanent HP/MP bonus, and the id at GameClass+0x35684 is
+  read from an unwritten offset (contradictions #54).
+
 ### Changed
 
 - Corrected (contradictions #53): event ops 0x08 / 0x10 / 0x11 / 0x12 operand formats in

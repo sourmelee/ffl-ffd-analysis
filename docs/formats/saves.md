@@ -1,12 +1,92 @@
 # Format: Saves
 
-*Audit 2026-06-10; member job fields 2026-09-21.*
+*Audit 2026-06-10; member job fields 2026-09-21; original record fully decoded, ARM-verified 2026-09-30.*
 
-## Original game save (`save.bin`) — UNDECODED
+## Original game save (`save.bin`): HIGH (ARM, 2026-09-30)
 
-Known surface only (MEDIUM, from function reading): `GameClass::SaveGameData`/`SetGameData` write ~15 KB per slot containing full party `MEMBER_STATUS` (records at `GameClass + idx*0x4c4 + 0x1a180`), inventory, gil, position, flags. No byte-level layout has been recovered; no parser exists. **This is the canonical RE gap if save-compat with the real game ever matters.**
+Writer `GameClass::SetGameData` (fx:148733) with `SetMemberData` (fx:148537) and `FieldClass::SaveData` (fx:98117); reader `GameClass::GetGameData` (fx:148985) with `ReadMemberData` (fx:148221) and `FieldClass::LoadData` (fx:98321). Reference model: `ffd/formats/android_save.py`. Every write of both directions was checked against the original under emulation (`tools/save_oracle.py` families `set` / `get`, 800 random cases with whole-object comparison, 12 planted mutants all caught). Vectors: `tests/fixtures/save_record_vectors.json` (`fforacle.save.record/1`, synthetic). No retail `save.bin` has been checked yet: `python tools/save_oracle.py retail PATH` decodes the user's own file (prints only).
 
-*Partial (2026-09-21, MEDIUM — offsets read from `GameClass::ReadMemberData` fx:148219, not yet checked against a real save):* member records are 0xd1 bytes apart (`SetGameData` loop); relative to a member's save base, `+0x1761` name (pstr), `+0x1791` job, `+0x1792` byte → `+0x134`, `+0x1793` BE32 EXP, `+0x1797`/`+0x1799` BE16 current HP/MP, `+0x179b`/`+0x179d` BE16 permanent HP/MP bonus (`+0x3c`/`+0x3e`; the decompile reads these two *without* the member offset — verify against the machine code before relying on it), `+0x179f` status byte, `+0x17a0..+0x17a9` 5 × BE16 equipment, `+0x17aa` byte → `+0x58`, `+0x17ab..` equipped ability cells (u8 ids, re-inserted with slot semantics after `SetJobStatus(m,true)`); for members 0–7 only: `+0x17e1` **JP**, `+0x17e2` **20 job levels**, `+0x17f6` **20 job-level caps**, `+0x180a` **20 × BE16 job AP**. Learned-jobs mask `GameClass+0x21524..+0x21526` ↔ save `+0x1758..+0x175a` (3 bytes); Recollect's five memory counters `GameClass+0x4deb4..` ↔ save `+0x16c3..+0x16c7` (`SetGameData` fx:~148904 / `GetGameData` fx:~149189). See `job_progression.md` §2.
+### File container
+
+`save.bin` has a 0x80-byte header (not decoded; `LoadSaveSlotInfo` reads it), then **slot n at 0x80 + n·0x3b5c** for n = 0..14. Slot 15 (offset 0x37ae4) is the suspend record: 0x5a9d bytes, made of this record followed by `FieldClass::SaveResumeData` (not decoded). Before writing, `SaveGameData` clears bit 0 of GameClass+0x1a170 and sets bit *story bank* in GameClass+0x1a178. The record buffer starts zeroed (`bytearray::new_byte`); bytes the writer never touches stay 0.
+
+### Record (0x3b5c bytes; multi-byte values big-endian)
+
+"s8" / "s16" = the reader sign-extends. "u8" = it zero-extends. GC = GameClass offset, FC = FieldClass = GC+0x350d0.
+
+| Offset | Size | Field (GC offset) |
+|---|---|---|
+| 0x0000 | 1 | version = **3** (the reader refuses anything else) |
+| 0x0001 | 2 | s16 GC+0x1a170 |
+| 0x0003 | 4 | play time GC+0x1a130 (s64, 15 ticks/s) **/ 1000**, truncated; the reader multiplies by 1000 (sign-extended), so a load loses up to ~67 s |
+| 0x0007 / 0x000b / 0x000f | 4 each | GC+0x21488 / +0x2148c / +0x21490 |
+| 0x0013 | 1 | story bank GC+0x19fe0 (low byte). **Read into FC+0xe464** (the scenario register), not into GC+0x19fe0: see LoadData below |
+| 0x0014 | 1 | s8 GC+0x19fe4 |
+| 0x0015 / 0x0017 | 2 each | s16 GC+0x1a178, s16 GC+0x1a174 (flag bank 5: only its low 16 flags survive a save) |
+| 0x0019..0x001d | 5 × 1 | s8 GC+0x1a14c, +0x1a150, +0x1a154, +0x1a158, +0x1a15c |
+| 0x001e / 0x001f / 0x0020 | 1 each | s8 GC+0x42d28, s8 GC+0x35bb8, s8 active bag GC+0x21730. The reader also points GC+0x25338 / +0x25340 at bag *n*'s two tables |
+| 0x0021 + 0x780·b | 640 | bag *b* (0..2) table A, u8 per slot (GC+0x21734 + b·0xa00, int per slot) |
+| 0x02a1 + 0x780·b | 640 × 2 | bag *b* table B, s16 per slot (GC+0x23534 + b·0xa00; −1 survives) |
+| 0x16a1 | 1 | s8 party side GC+0x21424 |
+| 0x16a2 + 8·s | 8 | s8 party *s* (0..2) member ids (GC+0x21428 + s·0x20; −1 = empty) |
+| 0x16c0 | 3 | party entry bits GC+0x2172c..e (raw bytes) |
+| 0x16c3 | 5 | u8 Recollect's five memory counters GC+0x4deb4 + 4k |
+| 0x16c8 + 0x20·s | 32 | raw GC+0x21494 + s·0x20 (per party side) |
+| 0x1728 + 0x10·s | 16 | raw GC+0x214f4 + s·0x10 (per party side) |
+| 0x1758 | 3 | learned-jobs mask GC+0x21524..6 (raw) |
+| 0x1761 + 0xd1·i | 0xd1 | member *i* (0..23), table below |
+| 0x2af9 | 2 | GC+0x35684 (the id the load prints as "MapName"). **The reader takes it from 0x2afb**, which nothing writes, so it always loads 0 |
+| 0x2bfa | 2 | s16 map id GC+0x42ce0 (= FC+0xdc10) |
+| 0x2c0a / 0x2c12 / 0x2c1a / 0x2c22 | 1 each | u8 GC+0x35d40 / +0x35d44 / +0x35d48 / +0x35d50 |
+| 0x2c2a | 0xbc9 | the event VM block (below) |
+| 0x3ad4 | 2 | s16 GC+0x25348 |
+| 0x3ad6 / 0x3ad7 / 0x3ad8 / 0x3ad9 | 1 each | u8 GC+0x25354 / +0x2534c / +0x25350 / +0x35ba0 |
+| 0x3ada | 1 | = 1: the config bytes follow (only then does the reader apply them) |
+| 0x3adb..0x3adf | 5 | u8 BGM volume GC+0x1a138, SE volume +0x1a13c, +0x1a140, fixed-screen +0x1a148, +0x1a144. The reader calls `SetBGMVolume`, `SetSEVolume` and `SetFixScreen(≠0)` |
+| 0x3ae0..0x3ae5 | 6 | save time, `gmtime(time())`: tm_year (from 1900; low byte), tm_mon (0-based), tm_mday, tm_hour, tm_min, tm_sec. The reader ignores it |
+| 0x3b5b | 1 | **checksum** = sum of bytes 0x0000..0x3b5a, mod 256. The reader refuses a mismatch and then changes nothing |
+
+Gaps (0x2afb..0x2bf9, 0x2bfc..0x2c09, between the 0x2c0a.. bytes, 0x37f3..0x3ad3, 0x3ae6..0x3b5a) are never written.
+
+**Member record** (base *o* = 0x1761 + 0xd1·i; M = MEMBER_STATUS at GC+0x1a180 + i·0x4c4):
+
+| +o | Field |
+|---|---|
+| 0x1761 / 0x1762 | name length (`strlen`), then the name without NUL (M+0, max 0x2f). The reader `strcpy`s it back, stopping at an embedded NUL |
+| 0x1791 | job M+0x34 |
+| 0x1792 | u8 M+0x134 (party value) |
+| 0x1793 | BE32 EXP M+0x38 |
+| 0x1797 / 0x1799 | s16 current HP / MP (M+0x118 / +0x11c). After `SetJobStatus` the reader caps them at max HP / MP (M+0x1f0 / +0x1f4) |
+| 0x179b / 0x179d | BE16 permanent HP / MP bonus M+0x3c / +0x3e. **The reader reads these two at the fixed offsets 0x179b / 0x179d**, without the member base, so on load **every member gets member 0's bonuses** (ARM-confirmed; the mutant "with member offset" is caught) |
+| 0x179f | status: low byte of M+0x120 with bit 13 OR-ed into bit 1. The reader turns bit 1 into bit 13 (0x2000). So bits 8–31 other than 13 are lost, and a **Venom (bit 1) loads as bit 13** |
+| 0x17a0..0x17a9 | 5 × BE16 equipment M+0x4e..+0x56 |
+| 0x17aa | u8 M+0x58 |
+| 0x17ab..0x17b0 | 6 equipped-ability cells M+0x304 (s16; saved as a byte, negative continuation cells as 0). The reader re-inserts each id *a* ≠ 0 at cell k when k + size(a) ≤ the cell count M+0x302 (size = byte +0x10 of ability record *a*, table *(GC+0x34410)). Any ability it overlaps is cleared whole (a cell −n points back n cells to its head), then the cells become *a*, −1, −2, …. The count is re-read at every step: clearing "cell −1" hits the count itself |
+| 0x17b1 | 32 raw bytes M+0x5c..+0x7b |
+| 0x17d1 | 16 raw bytes M+0x9c..+0xab |
+| 0x17e1 | *only if the member index byte M+0x30 (signed) < 8*: u8 JP M+0xc0 |
+| 0x17e2 | … 40 raw bytes M+0xc4..+0xeb (20 job levels, 20 level caps) |
+| 0x180a | … 20 × BE16 job AP M+0xec..+0x113 |
+
+The reader calls `SetJobStatus(M, true)` before the equipment, then `InitMemberAbilitySlot(M, false)` and `SetJobStatus(M, false)` (derived stats) after the raw blocks.
+
+**Event VM block** (`FieldClass::SaveData` / `LoadData` at 0x2c2a; big-endian words). The save banks are `s_SaveFlagTypes` = flag banks 1, 2, 3, 4 and `s_SaveVariableTypes` = variable banks 1, 3, 4. Paged banks are written for pages 0..5 in order, and the second bank of each list unpaged:
+
+| Order | Words |
+|---|---|
+| flags bank 1, pages 0..5 | 6 × 16 |
+| flags bank 2 | 3 |
+| flags bank 3, pages 0..5 | 6 × 16 |
+| flags bank 4, pages 0..5 | 6 × 1 |
+| vars bank 1, pages 0..5 | 6 × 80 |
+| vars bank 3 | 24 |
+| vars bank 4, pages 0..5 | 6 × 8 |
+| FC byte 0 | 1 byte: 0 unless its bit 3 is set, else (b & 0xf7) \| 1 |
+| FC+4 (field frame counter) | 1 word |
+
+That is 201 + 552 words + 5 bytes = 0xbc9. Banks 0 and 2 of the variables and flag bank 0 are **not saved** (scratch). Flag bank 5 goes in the header (0x17). Saving *and* loading leave the page register FC+0xe474 at the **default page** FC+0xe470, whatever it was.
+
+Before the banks, `LoadData` handles the story bank. If FC+0xe464 (just loaded from byte 0x13) ≠ GC+0x19fe8, it becomes the story bank GC+0x19fe0 and `LoadStoryGameData` runs. Then GC+0x19fe4 = max(GC+0x19fe4, GC+0x19fe0, GC+0x19fe8) (signed).
 
 ## FFSmith `save.dat` (`FSAV`) — HIGH (engine-defined, fully specified)
 

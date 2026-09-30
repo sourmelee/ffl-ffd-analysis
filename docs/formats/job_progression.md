@@ -142,7 +142,7 @@ AP jobs are exactly ids 2..18. Slot gains sit at job levels 10 and 19 on every A
 
 * `InitGameData` fx:135008: every member's 20 caps = scenario byte **tail[5+10]** of the active boot §1 record (`GameClass+0x1a0c8`) — **3 in all 16 retail records**; levels/AP/JP = 0.
 * `ReadStartData` fx:135140 (chara_set): heroes 0–7 start as **Jobless** with 1 equipped ability each (Sol Counter, Aigis Red Magic Lv1 + Cover, Dusk White Magic Lv2, Nacht Flee, Alba Black Magic Lv2, Diana White Magic Lv1, Glaive Focus; Sarah none) and matching learned bits; guests 8–20 get fixed guest jobs 20–32 and job-system bit0 clear. chara_set §2 (offset = header u32 @+8): u8 N, then per character `u8 n, n × BE16 ability ids (<128)`, `u8 m, m × BE16 magic ids (<256)`.
-* Save (`ReadMemberData` fx:148219, members with index < 8 only), relative to the member's save base: +0x17e1 JP (u8), +0x17e2 levels[20], +0x17f6 caps[20], +0x180a AP BE16[20]; +0x17ab equipped cells (u8 ids, re-inserted with slot semantics); member records 0xd1 bytes apart; learned-jobs mask = 3 bytes at save +0x1758. MEDIUM (offsets read, no retail save sample checked; full list in `saves.md`).
+* Save (`ReadMemberData` fx:148219, members with index < 8 only), relative to the member's save base: +0x17e1 JP (u8), +0x17e2 levels[20], +0x17f6 caps[20], +0x180a AP BE16[20]; +0x17ab equipped cells (u8 ids, re-inserted with slot semantics); member records 0xd1 bytes apart; learned-jobs mask = 3 bytes at save +0x1758. HIGH (ARM, `tools/save_oracle.py` 2026-09-30; full layout in `saves.md`). The member index byte +0x30 is compared **signed**, and on load every member takes member 0's permanent HP/MP bonus (`saves.md`).
 
 ---
 
@@ -301,4 +301,4 @@ to `job_oracle_vectors.json` (seed 20261003).
 * ~~Memorandom trigger~~ — resolved 2026-09-22: choosing a command with flags bit10 (retail: command 34 Memorandom); `battle_resolution.md` §10.3. Still open: a writer of member `+0xac` (command-slot disable bits; only zeroed).
 * IsAbilityUse status / weapon masks' bit names (belongs to battle polish).
 * Whether any runtime path besides events grants JP (none found: AddJp's only caller is MoveScript); whether all-master is reachable in retail given the JP supply.
-* The save offsets (§2.3) against a real `save.bin`.
+* The save offsets (§2.3) are ARM-verified (2026-09-30); a real `save.bin` has still not been checked.
