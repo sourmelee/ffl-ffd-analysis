@@ -405,3 +405,104 @@ def get_game_data(gc, buf, gc_addr: int = 0, ability_size=lambda aid: 0, hooks=N
         hooks.append(('SetFixScreen', int(buf[0x3ade] != 0)))
     hooks.extend([('GameClass::_sprintf',)] * 4)
     return 1
+
+
+# ------------------------------------------------------------- the suspend record ----
+#: FieldClass::s_ResumeSaveInfos: per chara word (50 words = the first 200 bytes of a field
+#: chara), (size, flag): size 2 = BE32, 1 = BE16, 0 = one byte.  On load a word / long is
+#: restored only if flag == 0 (every retail entry), a byte zero-extended if flag == 1 and
+#: sign-extended if flag == 0; BE16 always sign-extends (``GetBuffToWord``).
+RESUME_INFOS = ((1, 0), (0, 1), (0, 1), (0, 1), (0, 1), (1, 0), (0, 1), (0, 1), (1, 0), (0, 1),
+                (0, 1), (0, 1), (0, 1), (0, 0), (0, 0), (0, 1), (0, 1), (0, 1), (2, 0), (0, 1),
+                (0, 1), (1, 0), (1, 0), (0, 1), (0, 1), (0, 1), (0, 1), (0, 1), (1, 0), (0, 1),
+                (0, 1), (0, 1), (0, 1), (0, 1), (0, 1), (1, 0), (1, 0), (0, 0), (2, 0), (0, 1),
+                (0, 1), (0, 1), (0, 1), (0, 1), (0, 1), (0, 1), (0, 1), (0, 1), (0, 1), (0, 1))
+CHARAS, CHARA_BASE, CHARA_SIZE = 64, 0xc68, 200      # FieldClass chara table
+CHARA_CMD_WORD = 20                                  # chara +0x50: its command-list index
+CMD_BASE, CMD_SIZE, CMD_SAVED = 0x7a68, 0x80, 32     # FieldClass command lists (32 ints saved)
+RESUME_TAIL_BYTE = 0x9d78
+RESUME_CHARA_BYTES = sum({0: 1, 1: 2, 2: 4}[s] for s, _ in RESUME_INFOS)
+RESUME_CMD_BYTE = sum({0: 1, 1: 2, 2: 4}[s] for s, _ in RESUME_INFOS[:CHARA_CMD_WORD])  # 29
+RESUME_SIZE = CHARAS * RESUME_CHARA_BYTES + CHARAS * CMD_SAVED + 1
+SUSPEND_CHECKSUM = SUSPEND_SIZE - 1
+
+
+def save_resume_data(gc, buf, off: int = SAVE_SIZE) -> int:
+    """FieldClass::SaveResumeData(buf, off): the 64 field charas, their command lists, one
+    byte.  Returns the offset after the block (off + 0x1801)."""
+    for i in range(CHARAS):
+        a = FC + CHARA_BASE + CHARA_SIZE * i
+        for k, (size, _) in enumerate(RESUME_INFOS):
+            v = _u32(gc, a + 4 * k)
+            if size == 2:
+                _wbe32(buf, off, v)
+                off += 4
+            elif size == 1:
+                _wbe16(buf, off, v)
+                off += 2
+            else:
+                buf[off] = v & 0xFF
+                off += 1
+    for i in range(CHARAS):
+        cmd = FC + CMD_BASE + CMD_SIZE * _s32(gc, FC + CHARA_BASE + CHARA_SIZE * i + 4 * CHARA_CMD_WORD)
+        for k in range(CMD_SAVED):
+            buf[off + k] = gc[cmd + 4 * k]
+        off += CMD_SAVED
+    buf[off] = gc[FC + RESUME_TAIL_BYTE]
+    return off + 1
+
+
+def load_resume_data(gc, buf, off: int = SAVE_SIZE) -> int:
+    """FieldClass::LoadResumeData(buf, off)."""
+    for i in range(CHARAS):
+        a = FC + CHARA_BASE + CHARA_SIZE * i
+        for k, (size, flag) in enumerate(RESUME_INFOS):
+            if size == 2:
+                if flag == 0:
+                    _w32(gc, a + 4 * k, _be32(buf, off))
+                off += 4
+            elif size == 1:
+                if flag == 0:
+                    _w32(gc, a + 4 * k, _be16s(buf, off))
+                off += 2
+            else:
+                _w32(gc, a + 4 * k, buf[off] if flag else _s8(buf[off]))
+                off += 1
+    for i in range(CHARAS):
+        cmd = FC + CMD_BASE + CMD_SIZE * _s32(gc, FC + CHARA_BASE + CHARA_SIZE * i + 4 * CHARA_CMD_WORD)
+        for k in range(CMD_SAVED):
+            _w32(gc, cmd + 4 * k, buf[off + k])
+        off += CMD_SAVED
+    _w32(gc, FC + RESUME_TAIL_BYTE, buf[off])
+    return off + 1
+
+
+def suspend_checksum(buf) -> int:
+    """The suspend record's last byte: the sum of bytes 1..0x5a9b (byte 0 excluded), mod 256.
+    ``LoadSuspendData`` never checks it (only the game-record checksum at 0x3b5b)."""
+    return sum(buf[1:SUSPEND_CHECKSUM]) & 0xFF
+
+
+def mark_saved(gc) -> None:
+    """What SaveGameData / SaveSuspendData do to GameClass before writing: clear bit 0 of
+    +0x1a170, set bit (story bank & 31) of +0x1a178."""
+    _w32(gc, 0x1a170, _u32(gc, 0x1a170) & 0xfffffffe)
+    _w32(gc, 0x1a178, _u32(gc, 0x1a178) | 1 << (_u32(gc, 0x19fe0) & 0x1f))
+
+
+def set_suspend_data(gc, buf, now=(0, 0, 1, 0, 0, 0)) -> None:
+    """GameClass::SaveSuspendData minus the file write: mark_saved, SetGameData,
+    SaveResumeData at 0x3b5c, the suspend checksum at 0x5a9c (buf = 0x5a9d zeroed bytes)."""
+    mark_saved(gc)
+    set_game_data(gc, buf, now)
+    save_resume_data(gc, buf, SAVE_SIZE)
+    buf[SUSPEND_CHECKSUM] = suspend_checksum(buf)
+
+
+def get_suspend_data(gc, buf, gc_addr: int = 0, ability_size=lambda aid: 0, hooks=None) -> int:
+    """GameClass::LoadSuspendData minus the file read: GetGameData, then (if it accepted the
+    record) LoadResumeData at 0x3b5c."""
+    if not get_game_data(gc, buf, gc_addr, ability_size, hooks):
+        return 0
+    load_resume_data(gc, buf, SAVE_SIZE)
+    return 1

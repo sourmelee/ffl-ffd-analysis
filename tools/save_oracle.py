@@ -11,7 +11,12 @@ Families (run natively in the user's own ``libjniproxy.so`` under Unicorn, diffe
   the accessors native (``SetJobStatus`` / ``InitMemberAbilitySlot`` / ``LoadStoryGameData``
   / the sound volumes / ``SetFixScreen`` / the debug prints recorded): return value, the whole
   GameClass image and the hook sequence are compared.  Records have a random version byte /
-  checksum some of the time.
+  checksum some of the time;
+* ``resume`` — ``FieldClass::SaveResumeData`` / ``LoadResumeData`` (the 64 field charas, their
+  command lists, one byte) at random offsets;
+* ``suspend`` — ``GameClass::SaveSuspendData`` / ``LoadSuspendData`` end to end
+  (``bytearray::new_byte`` / ``saveData`` / ``loadSaveFile`` implemented over a synthetic
+  260 000-byte file): the record handed to ``saveData``, its file offset, the GameClass image.
 
 The GameClass image is random bytes (member names NUL-terminated inside their 0x30 bytes, the
 map-name table count zeroed); the ability table GameClass+0x34410 points to is synthetic.
@@ -19,8 +24,8 @@ libc ``strlen`` / ``memcpy`` / ``__strcpy_chk`` and ``_MALLOC`` are implemented;
 returns a synthetic ``struct tm``.  No game data.
 
     python tools/save_oracle.py diff [--n N] [--seed S] [--family set,get]
-    python tools/save_oracle.py export-vectors --seed 20261010 --n 6 \
-           --out tests/fixtures/save_record_vectors.json
+    python tools/save_oracle.py export-vectors --seed 20261010 --n 6        # save_record_vectors.json
+    python tools/save_oracle.py export-vectors --kind suspend --seed 20261011 --n 4
     python tools/save_oracle.py retail PATH/save.bin [--arm]   # check the user's own file (prints only)
 """
 from __future__ import annotations
@@ -48,7 +53,14 @@ NATIVE = ('GameClass11SetGameData', 'GameClass13SetMemberData', 'FieldClass8Save
           'FieldClass20GetReferenceVariable', 'FieldClass11GetVariableEii', 'SetLongToBuff',
           'GetBuffToLong', 'FieldClass12SetFlagValue', 'FieldClass11SetVariableEiii',
           'FieldClass8LoadData', 'GameClass11GetGameData', 'GameClass14ReadMemberData',
-          '_Z8MATH_MINii', '_Z8MATH_MAXii')
+          '_Z8MATH_MINii', '_Z8MATH_MAXii', 'FieldClass14SaveResumeData',
+          'FieldClass14LoadResumeData', 'SetWordToBuff', 'GetBuffToWord',
+          'GameClass15SaveSuspendData', 'GameClass15LoadSuspendData')
+SAVE_RESUME = '_ZN10FieldClass14SaveResumeDataEPci'
+LOAD_RESUME = '_ZN10FieldClass14LoadResumeDataEPci'
+SAVE_SUSPEND = '_ZN9GameClass15SaveSuspendDataEv'
+LOAD_SUSPEND = '_ZN9GameClass15LoadSuspendDataEv'
+SUSPEND_AT = AS.slot_offset(AS.SUSPEND_SLOT)
 HOOKS = {'GameClass12SetJobStatus': ('GameClass::SetJobStatus', 2),
          'GameClass21InitMemberAbilitySlot': ('GameClass::InitMemberAbilitySlot', 2),
          'GameClass17LoadStoryGameData': ('GameClass::LoadStoryGameData', None),
@@ -84,6 +96,22 @@ class Oracle(ArmHarness):
         self.retval['_Z7_MALLOCi'] = lambda a: self.alloc(max(16, (a[0] & 0xffffffff) + 16), 16)
         self.retval['time'] = lambda a: 0x6700_0000
         self.retval['gmtime'] = lambda a: self.tm_ptr
+        self.retval['_ZN9bytearray8new_byteEi'] = self._new_byte
+        self.retval['_ZN9bytearray4freeEv'] = 0
+        self.retval['_ZN9GameClass8saveDataEPKciPvi'] = self._save_data
+        self.retval['_Z12loadSaveFilePKc'] = lambda a: self.file
+        self.saved = []
+
+    def _new_byte(self, a):
+        n = a[1] & 0xffffffff
+        p = self.alloc(n + 16)
+        self.w64(a[0], p)
+        self.w32(a[0] + 8, n)
+        return a[0]
+
+    def _save_data(self, a):
+        self.saved.append((a[2] & 0xffffffff, self.read(a[3], a[4] & 0xffffffff)))
+        return 1
 
     def _strlen(self, a):
         p, n = a[0], 0
@@ -106,6 +134,8 @@ class Oracle(ArmHarness):
         self.gc = self.alloc(GC_SIZE, 0x1000)
         self.buf = self.alloc(AS.SUSPEND_SIZE)
         self.tm_ptr = self.alloc(64)
+        self.file = 0
+        self.saved = []
         self.set_applet(self.gc)
         if abil is not None:
             tab = self.alloc(256 * 0x30)
@@ -140,6 +170,9 @@ def rand_image(rng):
     for o, v in ((AS.FC + AS.PAGE_REG, rng.randrange(6)), (AS.FC + AS.PAGE_DEFAULT, rng.randrange(6)),
                  (0x1a030, 0)):
         struct.pack_into('<i', gc, o, v)
+    for i in range(AS.CHARAS):
+        struct.pack_into('<i', gc, AS.FC + AS.CHARA_BASE + AS.CHARA_SIZE * i + 4 * AS.CHARA_CMD_WORD,
+                         rng.choice([i, rng.randrange(64), rng.randrange(-4, 140)]))
     if rng.random() < 0.5:
         struct.pack_into('<I', gc, 0x19fe8, struct.unpack_from('<I', gc, AS.FC + 0xe464)[0])
     return gc
@@ -202,6 +235,54 @@ def _first_diff(a, b, what):
     return None
 
 
+def run_resume(o, gc_img, buf, off, load):
+    o.setup(gc_img, buf)
+    o.call(LOAD_RESUME if load else SAVE_RESUME, o.gc + AS.FC, o.buf, off)
+    return o.read(o.buf, AS.SUSPEND_SIZE), o.read(o.gc, GC_SIZE)
+
+
+def model_resume(gc_img, buf, off, load):
+    gc, b = bytearray(gc_img), bytearray(buf)
+    (AS.load_resume_data if load else AS.save_resume_data)(gc, b, off)
+    return bytes(b), bytes(gc)
+
+
+def run_save_suspend(o, gc_img, now):
+    o.setup(gc_img, b'', now)
+    ret = o.call(SAVE_SUSPEND, o.gc) & 1
+    return ret, o.saved, o.read(o.gc, GC_SIZE)
+
+
+def model_save_suspend(gc_img, now):
+    gc, b = bytearray(gc_img), bytearray(AS.SUSPEND_SIZE)
+    AS.set_suspend_data(gc, b, now)
+    return 1, [(SUSPEND_AT, bytes(b))], bytes(gc)
+
+
+def run_load_suspend(o, gc_img, rec, abil):
+    img = bytearray(gc_img)
+    o.setup(img, b'', abil=abil)
+    o.file = o.alloc(AS.FILE_SIZE)
+    o.write(o.file + SUSPEND_AT, rec)
+    o.call(LOAD_SUSPEND, o.gc)
+    return o.read(o.gc, GC_SIZE), _hook_list(o.calls), o.gc, bytes(img)
+
+
+def model_load_suspend(img, rec, abil, gc_addr):
+    gc, hooks = bytearray(img), []
+    AS.get_suspend_data(gc, bytearray(rec), gc_addr, lambda a: abil.get(a, 0), hooks)
+    return bytes(gc), hooks
+
+
+def rand_suspend(rng):
+    rec = rand_record(rng)
+    for i in range(AS.CHARAS):
+        rec[AS.SAVE_SIZE + i * AS.RESUME_CHARA_BYTES + AS.RESUME_CMD_BYTE] = rng.choice([i, rng.randrange(256)])
+    if rec[0] == AS.VERSION and rng.random() < 0.85:
+        rec[AS.CHECKSUM] = AS.checksum(rec)
+    return rec
+
+
 def diff(n, seed, families):
     o = Oracle()
     rng = random.Random(seed)
@@ -210,7 +291,38 @@ def diff(n, seed, families):
     cov = {'loaded': 0, 'rejected': 0, 'story_reload': 0, 'volumes': 0}
     for case in range(n):
         for fam in families:
-            if fam == 'set':
+            if fam == 'resume':
+                img = rand_image(rng)
+                load = rng.random() < 0.5
+                buf = rand_suspend(rng) if load else bytearray(rng.randbytes(AS.SUSPEND_SIZE))
+                off = AS.SAVE_SIZE if rng.random() < 0.8 else rng.randrange(0, AS.SAVE_SIZE)
+                if load and off != AS.SAVE_SIZE:
+                    for i in range(AS.CHARAS):
+                        buf[off + i * AS.RESUME_CHARA_BYTES + AS.RESUME_CMD_BYTE] = rng.randrange(64)
+                a = run_resume(o, img, buf, off, load)
+                m = model_resume(img, buf, off, load)
+                err = _first_diff(a[0], m[0], 'buffer') or _first_diff(a[1], m[1], 'gameclass')
+            elif fam == 'suspend':
+                img = rand_image(rng)
+                now = tuple(rng.randrange(0, 200) for _ in range(6))
+                a = run_save_suspend(o, img, now)
+                m = model_save_suspend(img, now)
+                err = None
+                if a[0] != m[0] or [x[0] for x in a[1]] != [x[0] for x in m[1]]:
+                    err = f'ret / file offsets arm {a[0]} {[x[0] for x in a[1]]} model {m[0]} {[x[0] for x in m[1]]}'
+                err = err or _first_diff(a[1][0][1], m[1][0][1], 'suspend record') or \
+                    _first_diff(a[2], m[2], 'gameclass (save)')
+                if not err:
+                    img = rand_image(rng)
+                    rec = rand_suspend(rng)
+                    abil = rand_abil(rng)
+                    gca, hooks, gc_addr, img2 = run_load_suspend(o, img, rec, abil)
+                    gcm, mh = model_load_suspend(img2, rec, abil, gc_addr)
+                    err = _first_diff(gca, gcm, 'gameclass (load)')
+                    if not err and hooks != mh:
+                        err = f'hooks arm {hooks[:6]} model {mh[:6]}'
+                    cov['loaded' if hooks else 'rejected'] += 1
+            elif fam == 'set':
                 img = rand_image(rng)
                 buf = bytearray(rng.randbytes(AS.SUSPEND_SIZE))
                 now = tuple(rng.randrange(-5, 300) for _ in range(6))
@@ -365,6 +477,79 @@ def _retail_image():
     return img
 
 
+def sparse_charas(rng, gc):
+    """A few field charas with random saved words and command lists (suspend vectors)."""
+    for i in range(AS.CHARAS):
+        a = AS.FC + AS.CHARA_BASE + AS.CHARA_SIZE * i
+        struct.pack_into('<i', gc, a + 4 * AS.CHARA_CMD_WORD, i)
+        if rng.random() < 0.3:
+            for k, (size, _) in enumerate(AS.RESUME_INFOS):
+                if k == AS.CHARA_CMD_WORD or rng.random() < 0.5:
+                    continue
+                lim = {2: 1 << 32, 1: 1 << 16, 0: 256}[size]
+                struct.pack_into('<I', gc, a + 4 * k, rng.randrange(lim) if rng.random() < 0.8
+                                 else (1 << 32) - rng.randrange(1, 3))
+            cmd = AS.FC + AS.CMD_BASE + AS.CMD_SIZE * i
+            for k in range(rng.randrange(0, 12)):
+                gc[cmd + 4 * k] = rng.randrange(1, 256)
+    gc[AS.FC + AS.RESUME_TAIL_BYTE] = rng.randrange(256)
+    return gc
+
+
+def export_suspend_vectors(n, seed, out):
+    o = Oracle()
+    rng = random.Random(seed)
+    vecs = []
+    for case in range(n):
+        img = sparse_charas(rng, sparse_image(rng))
+        now = (126, rng.randrange(12), rng.randrange(1, 29), rng.randrange(24), rng.randrange(60),
+               rng.randrange(60))
+        ret, saved, gca = run_save_suspend(o, img, now)
+        m = model_save_suspend(img, now)
+        assert (ret, saved, gca) == m, 'model disagrees with ARM (SaveSuspendData)'
+        rec = saved[0][1]
+        vecs.append({'family': 'save_suspend', 'gameclass': _runs(img), 'now': list(now),
+                     'file_offset': saved[0][0], 'record': _runs(rec),
+                     'record_sha256': hashlib.sha256(rec).hexdigest(),
+                     'gameclass_after': _runs(gca, img)})
+        zero = bytearray(GC_SIZE)
+        for i in range(AS.MEMBERS):
+            m_ = AS.MEMBER_BASE + i * AS.MEMBER_SIZE
+            zero[m_ + 0x30] = i
+            struct.pack_into('<h', zero, m_ + 0x302, 6)
+            struct.pack_into('<ii', zero, m_ + 0x1f0, 9999, 999)
+        abil = {a: 1 for a in range(1, 256)}
+        rbuf = bytearray(rec)
+        if case % 3 == 2:
+            rbuf[0x40] ^= 1                                   # a bad record checksum: nothing loads
+        gcb, hooks, gc_addr, img2 = run_load_suspend(o, zero, rbuf, abil)
+        gcm, mh = model_load_suspend(img2, rbuf, abil, gc_addr)
+        assert (gcb, hooks) == (gcm, mh), 'model disagrees with ARM (LoadSuspendData)'
+        after = bytearray(gcb)
+        for p in (0x25338, 0x25340):
+            v = struct.unpack_from('<Q', after, p)[0]
+            if v:
+                struct.pack_into('<Q', after, p, v - gc_addr)
+        base = bytearray(img2)
+        struct.pack_into('<Q', base, AS.ABILITY_TABLE, 0)
+        struct.pack_into('<Q', after, AS.ABILITY_TABLE, 0)
+        vecs.append({'family': 'load_suspend', 'gameclass': _runs(base), 'record_from': len(vecs) - 1,
+                     'record_xor': [[0x40, 1]] if case % 3 == 2 else [], 'ability_size': 1,
+                     'hooks': [list(h) for h in hooks], 'gameclass_after': _runs(after, base)})
+    doc = {'schema': 'fforacle.save.suspend/1',
+           'source': 'tools/save_oracle.py export-vectors --kind suspend (ARM libjniproxy.so, synthetic state)',
+           'seed': seed, 'gameclass_size': GC_SIZE, 'record_size': AS.SUSPEND_SIZE,
+           'notes': 'save_suspend: GameClass::SaveSuspendData on the image (the record it hands to '
+                    'saveData, at file_offset). load_suspend: GameClass::LoadSuspendData of '
+                    'vector[record_from].record (record_xor applied) into the image; every ability '
+                    'is one cell; the bag pointers are GameClass-relative, +0x34410 zeroed.',
+           'vectors': vecs}
+    with open(out, 'w') as fh:
+        json.dump(doc, fh, separators=(',', ':'))
+        fh.write('\n')
+    print(f'wrote {len(vecs)} vectors to {out} ({os.path.getsize(out)} bytes)')
+
+
 def retail(path, arm=False):
     """Check the user's own save.bin (prints only; nothing is written): the header, every
     slot's version / checksum, and for each valid slot a load → re-save round trip through the
@@ -400,6 +585,25 @@ def retail(path, arm=False):
                 line += (f"; ARM load {'=' if (ret, gca, hooks) == (mret, gcm, mh) else '≠'} model, "
                          f'ARM re-save differs in {sum(1 for i in range(AS.SAVE_SIZE) if arec[i] != rec[i])} bytes')
         print(line)
+    sus = data[SUSPEND_AT:SUSPEND_AT + AS.SUSPEND_SIZE]
+    if len(sus) == AS.SUSPEND_SIZE and sus[0] == AS.VERSION and sus[AS.CHECKSUM] == AS.checksum(sus):
+        cs = sus[AS.SUSPEND_CHECKSUM] == AS.suspend_checksum(sus)
+        gc = _retail_image()
+        AS.get_suspend_data(gc, bytearray(sus), 0, lambda a: 1)
+        again = bytearray(AS.SUSPEND_SIZE)
+        AS.set_suspend_data(gc, again, tuple(sus[0x3ae0:0x3ae6]))
+        nd = sum(1 for i in range(AS.SUSPEND_SIZE) if again[i] != sus[i])
+        line = (f'suspend: checksum {"ok" if cs else "BAD"}; model load+re-save of all 0x5a9d bytes: '
+                f'{nd} differing bytes')
+        if arm:
+            abil = {a: 1 for a in range(1, 256)}
+            gca, hooks, gc_addr, img2 = run_load_suspend(o, _retail_image(), sus, abil)
+            gcm, mh = model_load_suspend(img2, sus, abil, gc_addr)
+            ret, saved, _ = run_save_suspend(o, bytearray(gca), tuple(sus[0x3ae0:0x3ae6]))
+            ad = sum(1 for i in range(AS.SUSPEND_SIZE) if saved[0][1][i] != sus[i])
+            line += (f"; ARM load {'=' if (gca, hooks) == (gcm, mh) else '≠'} model, "
+                     f'ARM re-save differs in {ad} bytes (written at {saved[0][0]:#x})')
+        print(line)
 
 
 def main(argv=None):
@@ -408,12 +612,12 @@ def main(argv=None):
     d = sub.add_parser('diff')
     d.add_argument('--n', type=int, default=40)
     d.add_argument('--seed', type=int, default=1)
-    d.add_argument('--family', default='set,get')
+    d.add_argument('--family', default='set,get,resume,suspend')
     e = sub.add_parser('export-vectors')
     e.add_argument('--n', type=int, default=6)
     e.add_argument('--seed', type=int, default=20261010)
-    e.add_argument('--out', default=os.path.join(os.path.dirname(HERE), 'tests', 'fixtures',
-                                                 'save_record_vectors.json'))
+    e.add_argument('--kind', choices=('record', 'suspend'), default='record')
+    e.add_argument('--out', default=None)
     r = sub.add_parser('retail')
     r.add_argument('path')
     r.add_argument('--arm', action='store_true', help='also run the original under emulation')
@@ -421,7 +625,11 @@ def main(argv=None):
     if a.cmd == 'diff':
         return 1 if diff(a.n, a.seed, a.family.split(',')) else 0
     if a.cmd == 'export-vectors':
-        export_vectors(a.n, a.seed, a.out)
+        fx = os.path.join(os.path.dirname(HERE), 'tests', 'fixtures')
+        if a.kind == 'suspend':
+            export_suspend_vectors(a.n, a.seed, a.out or os.path.join(fx, 'save_suspend_vectors.json'))
+        else:
+            export_vectors(a.n, a.seed, a.out or os.path.join(fx, 'save_record_vectors.json'))
         return 0
     retail(a.path, a.arm)
     return 0

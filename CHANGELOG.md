@@ -262,6 +262,14 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   `tests/test_saves.py` (+ a local-file tier `TestRetailFile`). The original's own writer/reader mismatches are documented:
   every member loads member 0's permanent HP/MP bonus, and the id at GameClass+0x35684 is
   read from an unwritten offset (contradictions #54).
+- **The suspend record** (slot 15; `android_save.save_resume_data` / `load_resume_data` /
+  `set_suspend_data` / `get_suspend_data`; `saves.md` "Suspend record"): the 64 field charas
+  (`s_ResumeSaveInfos` widths and signedness), their command lists, the second checksum.
+  `tools/save_oracle.py` families `resume` / `suspend` (the whole `SaveSuspendData` /
+  `LoadSuspendData` path natively, file I/O implemented; 500 cases, 0 mismatches, 7 mutants
+  caught); `export-vectors --kind suspend` → `tests/fixtures/save_suspend_vectors.json`
+  (`fforacle.save.suspend/1`, 8 vectors); `TestSuspend`. The retail suspend record re-saves
+  byte-identically (0x5a9d bytes) through the model and the original.
 
 ### Changed
 

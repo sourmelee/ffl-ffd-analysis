@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 from ffd.formats import android_save as AS  # noqa: E402
 
 VECTORS = os.path.join(HERE, 'fixtures', 'save_record_vectors.json')
+SUSPEND_VECTORS = os.path.join(HERE, 'fixtures', 'save_suspend_vectors.json')
 GC_SIZE = 0x4e000
 
 
@@ -150,6 +151,60 @@ class TestVectors(unittest.TestCase):
                     self.assertEqual(_runs(gc, img), v['gameclass_after'])
 
 
+class TestSuspend(unittest.TestCase):
+    def test_layout(self):
+        self.assertEqual(AS.RESUME_CHARA_BYTES, 64)
+        self.assertEqual(AS.RESUME_SIZE, 0x1801)
+        self.assertEqual(AS.SAVE_SIZE + AS.RESUME_SIZE, 0x535d)       # 0x535d..0x5a9b unused
+        self.assertEqual(AS.RESUME_CMD_BYTE, 26)
+
+    def test_round_trip_and_checksum(self):
+        gc = _image()
+        a = AS.FC + AS.CHARA_BASE + 3 * AS.CHARA_SIZE
+        struct.pack_into('<i', gc, a + 4 * AS.CHARA_CMD_WORD, 5)
+        struct.pack_into('<i', gc, a + 4 * 13, -3)                    # a signed byte word
+        struct.pack_into('<i', gc, a + 4 * 0, -1)                     # BE16, sign-extended back
+        struct.pack_into('<I', gc, a + 4 * 18, 0xdeadbeef)            # BE32
+        gc[AS.FC + AS.CMD_BASE + 5 * AS.CMD_SIZE + 8] = 0x9a          # command byte 2 of list 5
+        buf = bytearray(AS.SUSPEND_SIZE)
+        AS.set_suspend_data(gc, buf)
+        self.assertEqual(buf[AS.SUSPEND_CHECKSUM], sum(buf[1:AS.SUSPEND_CHECKSUM]) & 0xff)
+        self.assertFalse(any(buf[AS.SAVE_SIZE + AS.RESUME_SIZE:AS.SUSPEND_CHECKSUM]))
+        tgt = _image()
+        self.assertEqual(AS.get_suspend_data(tgt, buf), 1)
+        self.assertEqual(struct.unpack_from('<iii', tgt, a + 4 * 18)[0], -559038737)
+        self.assertEqual(struct.unpack_from('<i', tgt, a + 4 * 13)[0], -3)
+        self.assertEqual(struct.unpack_from('<i', tgt, a)[0], -1)
+        self.assertEqual(tgt[AS.FC + AS.CMD_BASE + 5 * AS.CMD_SIZE + 8], 0x9a)
+        bad = bytearray(buf)
+        bad[0x3b5b] ^= 1                                              # record checksum
+        self.assertEqual(AS.get_suspend_data(_image(), bad), 0)
+
+    def test_vectors(self):
+        with open(SUSPEND_VECTORS) as fh:
+            doc = json.load(fh)
+        self.assertEqual(doc['schema'], 'fforacle.save.suspend/1')
+        vecs = doc['vectors']
+        for n, v in enumerate(vecs):
+            with self.subTest(n=n, family=v['family']):
+                img = _apply(v['gameclass'], GC_SIZE)
+                gc = bytearray(img)
+                if v['family'] == 'save_suspend':
+                    self.assertEqual(v['file_offset'], AS.slot_offset(AS.SUSPEND_SLOT))
+                    buf = bytearray(AS.SUSPEND_SIZE)
+                    AS.set_suspend_data(gc, buf, tuple(v['now']))
+                    self.assertEqual(_runs(buf), v['record'])
+                    self.assertEqual(hashlib.sha256(buf).hexdigest(), v['record_sha256'])
+                else:
+                    buf = _apply(vecs[v['record_from']]['record'], AS.SUSPEND_SIZE)
+                    for off, x in v['record_xor']:
+                        buf[off] ^= x
+                    hooks = []
+                    AS.get_suspend_data(gc, buf, 0, lambda a: v['ability_size'], hooks)
+                    self.assertEqual([list(h) for h in hooks], v['hooks'])
+                self.assertEqual(_runs(gc, img), v['gameclass_after'])
+
+
 RETAIL = os.environ.get('FFD_SAVE_BIN') or os.path.join(os.path.dirname(os.path.dirname(HERE)),
                                                       'Android', 'save.bin')
 
@@ -176,6 +231,14 @@ class TestRetailFile(unittest.TestCase):
             AS.set_game_data(gc, again, tuple(rec[0x3ae0:0x3ae6]))
             self.assertEqual(bytes(again), rec, f'slot {slot}')
         self.assertGreater(valid, 0)
+        sus = data[AS.slot_offset(AS.SUSPEND_SLOT):AS.slot_offset(AS.SUSPEND_SLOT) + AS.SUSPEND_SIZE]
+        if sus[0] == AS.VERSION and sus[AS.CHECKSUM] == AS.checksum(sus):
+            self.assertEqual(sus[AS.SUSPEND_CHECKSUM], AS.suspend_checksum(sus))
+            gc = _image()
+            self.assertEqual(AS.get_suspend_data(gc, bytearray(sus), 0, lambda a: 1), 1)
+            again = bytearray(AS.SUSPEND_SIZE)
+            AS.set_suspend_data(gc, again, tuple(sus[0x3ae0:0x3ae6]))
+            self.assertEqual(bytes(again), sus, 'suspend record')
 
 
 if __name__ == '__main__':

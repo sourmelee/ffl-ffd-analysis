@@ -6,11 +6,11 @@
 
 Writer `GameClass::SetGameData` (fx:148733) with `SetMemberData` (fx:148537) and `FieldClass::SaveData` (fx:98117); reader `GameClass::GetGameData` (fx:148985) with `ReadMemberData` (fx:148221) and `FieldClass::LoadData` (fx:98321). Reference model: `ffd/formats/android_save.py`. Every write of both directions was checked against the original under emulation (`tools/save_oracle.py` families `set` / `get`, 800 random cases with whole-object comparison, 12 planted mutants all caught). Vectors: `tests/fixtures/save_record_vectors.json` (`fforacle.save.record/1`, synthetic).
 
-**Retail check (2026-09-30):** a `save.bin` from an older (Chinese-language) build has 2 valid slots: slot 0 and the suspend slot 15, whose record part is identical to slot 0. Both **load and re-save byte-identically**, through the model and through the original under emulation (`python tools/save_oracle.py retail PATH --arm`; `tests/test_saves.py` `TestRetailFile` runs when the file is at `../Android/save.bin` or `$FFD_SAVE_BIN`). No byte outside the fields below is nonzero. The member records are consistent with `ReadStartData` (e.g. Aigis carries two equipped abilities, all job-level caps are 3). The sample has empty bags, an all-zero event-VM block and zero save-time bytes. It confirms the header fields, party tables and member records, but does **not** exercise the bags or the VM block. The file itself is the user's and is never committed.
+**Retail check (2026-09-30):** a `save.bin` from an older (Chinese-language) build has 2 valid slots: slot 0 and the suspend slot 15, whose record part is identical to slot 0. Both **load and re-save byte-identically**, through the model and through the original under emulation (`python tools/save_oracle.py retail PATH --arm`; the whole suspend record too, see below; `tests/test_saves.py` `TestRetailFile` runs when the file is at `../Android/save.bin` or `$FFD_SAVE_BIN`). No byte outside the fields below is nonzero. The member records are consistent with `ReadStartData` (e.g. Aigis carries two equipped abilities, all job-level caps are 3). The sample has empty bags, an all-zero event-VM block and zero save-time bytes. It confirms the header fields, party tables and member records, but does **not** exercise the bags or the VM block. The file itself is the user's and is never committed.
 
 ### File container
 
-`save.bin` is created at a fixed **260 000 bytes** (`makeSaveFile`). Bytes 0x00..0x3f are the **system save** (`InitSystemSaveBuffer` caches them at GC+0x17570; `GameClass::Save(i, v)` sets byte *i*, writing through to the file directly when i ≥ 0x40): magic **`FJ00`** (checked at boot; rewritten if wrong), byte 5 = 3 (then the boot reads every slot's summary with `LoadSaveSlotInfo`), byte 0xd = the last slot saved / loaded, bytes 0x19 + *k* = purchase *k* owned (`PurchaseScene`). Then **slot n at 0x80 + n·0x3b5c** for n = 0..14. Slot 15 (offset 0x37ae4) is the suspend record: 0x5a9d bytes, made of this record followed by 0x1f41 bytes of `FieldClass::SaveResumeData` (not decoded). The companion file `ffl.bin` is the device UUID (`CreateUUIDFile`: 36 characters + NUL). Before writing, `SaveGameData` clears bit 0 of GameClass+0x1a170 and sets bit *story bank* in GameClass+0x1a178. The record buffer starts zeroed (`bytearray::new_byte`); bytes the writer never touches stay 0.
+`save.bin` is created at a fixed **260 000 bytes** (`makeSaveFile`). Bytes 0x00..0x3f are the **system save** (`InitSystemSaveBuffer` caches them at GC+0x17570; `GameClass::Save(i, v)` sets byte *i*, writing through to the file directly when i ≥ 0x40): magic **`FJ00`** (checked at boot; rewritten if wrong), byte 5 = 3 (then the boot reads every slot's summary with `LoadSaveSlotInfo`), byte 0xd = the last slot saved / loaded, bytes 0x19 + *k* = purchase *k* owned (`PurchaseScene`). Then **slot n at 0x80 + n·0x3b5c** for n = 0..14. Slot 15 (offset 0x37ae4) is the suspend record: 0x5a9d bytes, made of this record followed by `FieldClass::SaveResumeData` (see *Suspend record* below). The companion file `ffl.bin` is the device UUID (`CreateUUIDFile`: 36 characters + NUL). Before writing, `SaveGameData` clears bit 0 of GameClass+0x1a170 and sets bit *story bank* in GameClass+0x1a178. The record buffer starts zeroed (`bytearray::new_byte`); bytes the writer never touches stay 0.
 
 ### Record (0x3b5c bytes; multi-byte values big-endian)
 
@@ -89,6 +89,45 @@ The reader calls `SetJobStatus(M, true)` before the equipment, then `InitMemberA
 That is 201 + 552 words + 5 bytes = 0xbc9. Banks 0 and 2 of the variables and flag bank 0 are **not saved** (scratch). Flag bank 5 goes in the header (0x17). Saving *and* loading leave the page register FC+0xe474 at the **default page** FC+0xe470, whatever it was.
 
 Before the banks, `LoadData` handles the story bank. If FC+0xe464 (just loaded from byte 0x13) ≠ GC+0x19fe8, it becomes the story bank GC+0x19fe0 and `LoadStoryGameData` runs. Then GC+0x19fe4 = max(GC+0x19fe4, GC+0x19fe0, GC+0x19fe8) (signed).
+
+### Suspend record (slot 15, 0x5a9d bytes): HIGH (ARM, 2026-09-30)
+
+`GameClass::SaveSuspendData` (fx:149251) / `LoadSuspendData` (fx:147101), with `FieldClass::SaveResumeData` (fx:98539) / `LoadResumeData` (fx:98673). Model: `android_save.set_suspend_data` / `get_suspend_data`. Verification: `tools/save_oracle.py` families `resume` and `suspend`. They run the whole suspend path natively, file I/O included, over 500 cases. Vectors are in `tests/fixtures/save_suspend_vectors.json` (`fforacle.save.suspend/1`). The retail suspend record re-saves **byte-identically in all 0x5a9d bytes**.
+
+**Saving:**
+
+1. The game marks GameClass as saved, exactly as `SaveGameData` does.
+2. It writes the game record (0x0000..0x3b5b, with its own checksum).
+3. It writes the resume block at 0x3b5c.
+4. Byte **0x5a9c** gets a second checksum: the sum of bytes **1..0x5a9b** (byte 0 excluded), mod 256. `LoadSuspendData` never checks it.
+
+**Loading:** `LoadSuspendData` runs `GetGameData`. Only when that accepts the record does it run `LoadResumeData`. Bytes 0x535d..0x5a9b are never written.
+
+**Resume block** (0x1801 bytes):
+
+| Offset (from 0x3b5c) | Size | Content |
+|---|---|---|
+| 0x0000 + 64·c | 64 | field chara *c* (0..63), i.e. FC+0xc68 + c·200. Its first 50 words are coded by `s_ResumeSaveInfos` (below) |
+| 0x1000 + 32·c | 32 | chara *c*'s command list: the low bytes of the 32 ints at FC+0x7a68 + *n*·0x80, where *n* = chara word 20 (+0x50, `GetCharaCommands`). On load *n* is read from the chara just loaded |
+| 0x1800 | 1 | u8 FC+0x9d78 |
+
+`s_ResumeSaveInfos` gives one (size, flag) pair per chara word; words are saved in order:
+
+- **BE16 words** (restored sign-extended): 0, 5, 8, 21, 22, 28, 35, 36.
+- **BE32 words:** 18, 38.
+- **Everything else is one byte.** It is zero-extended on load, except words **13, 14 and 37**, which are sign-extended.
+
+The table's flag for words and longs is 0 everywhere, meaning "restore". Known words:
+
+| Word | Offset | Meaning |
+|---|---|---|
+| 2 | +8 | layer |
+| 3 | +0xc | x |
+| 4 | +0x10 | y |
+| 20 | +0x50 | command-list index |
+| 24 | +0x60 | chara +0x60, which script reference party(1, 4) reads |
+
+All 50 words of the 200-byte chara are saved, most as a single byte, so larger values are truncated. Positions survive as whole tiles only. Of each command int only the low byte survives.
 
 ## FFSmith `save.dat` (`FSAV`) — HIGH (engine-defined, fully specified)
 
