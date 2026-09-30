@@ -333,5 +333,46 @@ class TestFieldPartyOps(unittest.TestCase):
         self.assertEqual(bad, [])
 
 
+PARTY_VECTORS = os.path.join(HERE, 'fixtures', 'field_party_vectors.json')
+
+
+class TestFieldPartyTable(unittest.TestCase):
+    """Event ops 0x14 / 0x17 / 0x18 on the party table (ffd/field/party_ops.py; events.md)."""
+
+    def _ps(self, slots, down=()):
+        from ffd.field import hazards as HZ, party_ops as PO
+        members = {}
+        for i in range(24):
+            mb = HZ.Member(hp=0 if i in down else 100, max_hp=0, status=0x80 if i in down else 0)
+            mb.value = 0
+            members[i] = mb
+        return PO.PartyState(slots, members)
+
+    def test_join_takes_first_empty_slot(self):
+        from ffd.field import party_ops as PO, vm_vars as VM
+        ps = self._ps([3, 5, -1, -1, -1, -1, -1, -1])
+        PO.run_party_op(VM.FieldMem(), bytes([0x18, 1, 0, 9, 1, 2, 0]), ps)       # chara 9 joins, value 2
+        self.assertEqual(ps.slots[:3], [3, 5, 9])
+        self.assertEqual(ps.members[9].value, 2)
+
+    def test_member_away_revives_everyone(self):
+        from ffd.field import party_ops as PO, vm_vars as VM
+        ps = self._ps([3, 5, -1, -1, -1, -1, -1, -1], down=(5,))
+        PO.run_party_op(VM.FieldMem(), bytes([0x18, 1, 0, 3, 0, 0, 0]), ps)       # chara 3 leaves
+        self.assertEqual(ps.slots[:2], [-1, 5])
+        self.assertEqual((ps.members[5].status, ps.members[5].hp), (0, 1))
+
+    def test_empty_party_control_pos_is_0(self):
+        self.assertEqual(self._ps([-1] * 8).control_pos(), 0)
+
+    def test_vectors(self):
+        import field_oracle as FO
+        with open(PARTY_VECTORS) as fh:
+            data = json.load(fh)
+        self.assertEqual({bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}, {0x14, 0x17, 0x18})
+        bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
+        self.assertEqual(bad, [])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -190,6 +190,37 @@ parties, 0 mismatches; 200 vectors `tests/fixtures/field_op_vectors.json`). "Cha
 Retail: 320 × 0x08, 148 × 0x13 (all `13 ff`), 102 × 0x12 (typically `12 09 20ff`: every
 slot, clear the whole persistent mask, repair HP), 38 × 0x10, 25 × 0x07, 13 × 0x11.
 
+## Party-table ops (ARM 2026-09-30, HIGH)
+
+`ffd/field/party_ops.py` (`PartyState`, `run_party_op`); ARM `tools/field_oracle.py` family
+`party` — `MoveScript` and **every** party routine run natively on a real GameClass party
+table (900 random cases + the 127 distinct retail ops × 3, 0 mismatches; 200 vectors
+`tests/fixtures/field_party_vectors.json`).
+
+**Layout** (GameClass): the party of side *s* at +0x21428 + s·0x20 (8 character ids, −1 empty;
+the current side at +0x21424), the 24 member records at +0x1a180 + id·0x4c4 (a member's
+**party value** — the third argument of `SetPartyMember`, e.g. its row / slot style — at record
++0x134), the entry bits at +0x2172c (3 bytes). `GetControlMemberPos` = the first occupied slot,
+**0 when the party is empty**.
+
+`FieldClass::SetPartyMember(slot, chara, value)`: nothing unless slot is 0..7 **and chara is
+not already in the party**; the slot takes chara (−1 empties it), a real member's party value
+= value, and `SetControlMember(control slot)` (the player sprite) when the slot is at or
+before the control slot.
+
+| op | bytes | semantics |
+|---|---|---|
+| 0x14 entry list | 2 + n: n, n character ids | clears the 24 entry bits, sets one per id (> 23: a debug print) — the members offered by the party-select screen (op 0x16) |
+| 0x17 lineup | 11: 5 × (chara s8, value) | empties slots 0..7, then `SetPartyMember(0..4, chara, value)` — a character listed twice only takes the first slot; then `PartyMemberAway` |
+| 0x18 join / leave | 7: flags, mask, chara, on, value, slot | mask bits 0..3 take chara / on / value / slot from bank 2 (all four go to the work area FC+0xf46c..); flags bit0 clear → value = the member's own party value; slot: flags bit1 → the given slot, unless occupied and bit2 clear → the first empty slot; bit1 clear → the member's current slot, or the first empty one; on = 0 → the member leaves (its slot is emptied), else `SetPartyMember(slot, chara, value)`; then `PartyMemberAway` |
+
+**`PartyMemberAway`** (after 0x17 / 0x18): if **any** party member is KO or Stone, every party
+member loses KO / Stone and a member at 0 HP gets 1 (`SetMemberCondition(m, 0xc0, clear)`
+always repairs) — a lineup change revives a downed party.
+
+Retail: 0x18 × 691 (365 with automatic slots, the rest into slots 0–4 or a slot from var 0),
+0x17 and 0x14 in the story's party switches.
+
 ## Hypotheses / open
 
 - Choice option *value* = message id of the choice line (works in practice; the real text source unconfirmed).

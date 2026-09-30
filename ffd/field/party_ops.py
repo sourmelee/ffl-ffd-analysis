@@ -146,3 +146,129 @@ def run_op(m: FieldMem, op: bytes, party, party_ids, hooks: list) -> None:
             set_member_mp(mb, 999, True)
     else:
         raise NotImplementedError(f'party op 0x{code:02x}')
+
+
+# ----------------------------------------------------------- party table ops ----
+#: GameClass layout: the party table of side s at +0x21428 + s·0x20 (8 character ids, −1 =
+#: empty; the current side at +0x21424), the 24 member records at +0x1a180 + id·0x4c4 (a
+#: member's "party value" — SetPartyMember's third argument — at record +0x134), the entry
+#: bits of op 0x14 at +0x2172c (3 bytes, bit = character id).
+PARTY_TABLE, PARTY_SIDE, ENTRY_BITS, MEMBER_BASE, MEMBER_SIZE = 0x21428, 0x21424, 0x2172c, 0x1a180, 0x4c4
+
+
+class PartyState:
+    """The party table of the current side, the member records and the entry bits."""
+
+    def __init__(self, slots, members, entry=(0, 0, 0)):
+        self.slots = [_s32(v) for v in slots]          # 8 character ids of the current side
+        self.members = members                          # id → Member (with .value = +0x134)
+        self.entry = list(entry)
+        self.prints = 0
+        self.hooks = []
+
+    def member_data(self, slot):
+        """GameClass::GetPartyMemberData."""
+        if 0 <= slot < PARTY_SLOTS and self.slots[slot] != -1:
+            return self.members.get(self.slots[slot])
+        return None
+
+    def control_pos(self):
+        """GameClass::GetControlMemberPos: the first occupied slot — **0 when the party is
+        empty** (not −1)."""
+        return next((s for s in range(PARTY_SLOTS) if self.slots[s] != -1), 0)
+
+    def member_no(self, chara):
+        """GameClass::GetMemberNo: the first slot holding ``chara`` (−1 none)."""
+        return next((s for s in range(PARTY_SLOTS) if self.slots[s] == chara), -1)
+
+    def empty_position(self):
+        """FieldClass::GetPartyEmptyPosition."""
+        return next((s for s in range(PARTY_SLOTS) if self.slots[s] == -1), -1)
+
+
+def set_party_member(ps: PartyState, slot: int, chara: int, value: int) -> None:
+    """FieldClass::SetPartyMember(slot, chara, value): nothing when the slot is not 0..7 or
+    ``chara`` is already in the party; else the slot takes ``chara`` (−1 empties it), a real
+    member's +0x134 = value, and ``SetControlMember(first occupied slot)`` when the slot is
+    at or before it (presentation: the player sprite)."""
+    if not (0 <= slot < PARTY_SLOTS) or member_position(ps.slots, chara) != -1:
+        return
+    ps.slots[slot] = chara
+    if chara != -1:
+        mb = ps.members.get(chara)
+        if mb is not None:
+            mb.value = value
+    cp = ps.control_pos()
+    if slot <= cp:
+        ps.hooks.append(('FieldClass::SetControlMember', cp))
+
+
+def party_member_away(ps: PartyState) -> None:
+    """FieldClass::PartyMemberAway: when **any** party member is KO or Stone, every party
+    member loses KO / Stone (``SetMemberCondition(m, 0xc0, clear)``, which also repairs:
+    HP 0 → 1)."""
+    ok = True
+    for s in range(PARTY_SLOTS):
+        mb = ps.member_data(s)
+        if mb is not None and mb.status & 0xc0:
+            ok = False
+    if ok:
+        return
+    for s in range(PARTY_SLOTS):
+        mb = ps.member_data(s)
+        if mb is not None:
+            set_member_condition(mb, 0xc0, False, True)
+
+
+def run_party_op(m: FieldMem, op: bytes, ps: PartyState) -> None:
+    """Ops 0x14 (entry list), 0x17 (set the whole lineup), 0x18 (add / remove one member)."""
+    code = op[0]
+    if code == 0x14:
+        ps.entry = [0, 0, 0]
+        for k in range(op[1]):
+            c = op[2 + k]
+            if c > 0x17:
+                ps.prints += 1
+            else:
+                ps.entry[c >> 3] |= 1 << (c & 7)
+        return
+    if code == 0x17:
+        for s in range(PARTY_SLOTS):
+            set_party_member(ps, s, -1, 0)
+        for s in range(5):
+            set_party_member(ps, s, struct.unpack_from('b', op, 1 + 2 * s)[0], op[2 + 2 * s])
+        party_member_away(ps)
+        return
+    if code == 0x18:
+        fl, mask = op[1], op[2]
+
+        def arg(bit, v):
+            return _bank2(m, v) if mask >> bit & 1 else v
+        for k in range(10):
+            m.w32(WORK + 4 * k, 0)
+        chara, on, value, slot = arg(0, op[3]), arg(1, op[4]), arg(2, op[5]), arg(3, op[6])
+        for k, v in enumerate((chara, on, value, slot)):
+            m.w32(WORK + 4 * k, v)
+        if not fl & 1:                                  # keep the member's own +0x134
+            if 0 <= (chara & 0xFFFFFFFF) < 0x18:
+                mb = ps.members.get(chara)
+                value = mb.value if mb is not None else 0
+            else:
+                ps.prints += 1
+                value = 0
+        if fl >> 1 & 1:                                 # the given slot …
+            if not 0 <= slot < PARTY_SLOTS:
+                raise NotImplementedError('op 0x18: slot outside 0..7 reads beyond the party table')
+            if not fl >> 2 & 1 and ps.slots[slot] != -1:
+                slot = ps.empty_position()              # … unless taken (bit2: take it anyway)
+        elif member_position(ps.slots, chara) != -1:
+            slot = ps.member_no(chara)                  # already in: its own slot
+        else:
+            slot = ps.empty_position()
+        if on == 0:
+            set_party_member(ps, member_position(ps.slots, chara), -1, 0)
+        else:
+            set_party_member(ps, slot, chara, value)
+        party_member_away(ps)
+        return
+    raise NotImplementedError(f'party op 0x{code:02x}')

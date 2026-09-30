@@ -244,10 +244,19 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   cases + all 172 distinct retail ops, 0 mismatches; three mutants caught); 200 vectors in
   `tests/fixtures/field_op_vectors.json`, `TestFieldPartyOps`. `hazards.Member` gains MP fields.
 
+- **Party-table event ops** (`ffd/field/party_ops.py` `PartyState` / `run_party_op`; `events.md`
+  "Party-table ops"): 0x14 entry list, 0x17 whole lineup, 0x18 join / leave with its slot
+  rules, `SetPartyMember`, `PartyMemberAway` (a lineup change revives a downed party).
+  `tools/field_oracle.py` family `party` with every party routine native (900 cases + all 127
+  distinct retail ops, 0 mismatches; three mutants caught); 200 vectors in
+  `tests/fixtures/field_party_vectors.json`, `TestFieldPartyTable`.
+
 ### Changed
 
 - Corrected (contradictions #53): event ops 0x08 / 0x10 / 0x11 / 0x12 operand formats in
   `ffd/events/opcodes.py` (count and masks are 16-bit words; 0x08 = 6 bytes, 0x10–0x12 = 5).
+- `ffd/events/opcodes.py`: op 0x17 is 5 (chara, value) pairs (was "8 slot pairs + 2 trailers"); 0x14 / 0x18
+  descriptions from the ARM-verified handlers.
 - Event 257's vars 10–12 are the player's x, y and layer at battle start (were described as
   generic "party references"): `battle_resolution.md` §8.20, `field_constant.md`, the hand-over
   contract.

@@ -20,7 +20,11 @@ Families (each run natively in the user's own ``libjniproxy.so`` under Unicorn, 
   map's chip / floor lookups stubbed from a synthetic world (``ffd/field/references.py``);
 * ``op``   — ``MoveScript`` running the party-state ops 0x07 AddMoney, 0x08 AddItem, 0x10 / 0x11
   member HP / MP, 0x12 member condition, 0x13 full heal (``ffd/field/party_ops.py``;
-  ``GameClass::GetPartyMemberData`` / ``GetPartyMemberID`` / ``AddMoney`` / ``AddItem`` stubbed).
+  ``GameClass::GetPartyMemberData`` / ``GetPartyMemberID`` / ``AddMoney`` / ``AddItem`` stubbed);
+* ``party`` — ``MoveScript`` running the party-table ops 0x14 (entry list), 0x17 (whole lineup),
+  0x18 (add / remove one member) with the GameClass party table, member records and every
+  FieldClass / GameClass party routine native (only ``SetControlMember`` — the player sprite —
+  stubbed).
 
 (the VM families are diffed against ``ffd/field/vm_vars.py``.)
 
@@ -56,8 +60,8 @@ from ffd.field import party_ops as PO  # noqa: E402
 
 SCHEMA = 'fforacle.field.hazards/1'
 VM_SCHEMA = 'fforacle.field.vm/1'
-FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op')
-VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op')
+FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party')
+VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party')
 NATIVE = ('_ZN10FieldClass15IsDamagedPoisonEv', '_ZN10FieldClass13DamagedPoisonEv',
           '_ZN10FieldClass14IsDamagedFloorEv', '_ZN10FieldClass12DamagedFloorEv',
           '_ZN10FieldClass11SetMemberHpEP13MEMBER_STATUSib', '_Z8MATH_MAXii', '_Z8MATH_MINii',
@@ -713,10 +717,108 @@ def op_model(st):
             'hooks': [list(h) for h in hooks], 'null': 0}
 
 
+# -------------------------------------------------------------- party family ----
+PT_NATIVE = OP_NATIVE + (
+    '_ZN10FieldClass20InitEntryPartyMemberEv', '_ZN10FieldClass19AddEntryPartyMemberEi',
+    '_ZN10FieldClass17RemovePartyMemberEi', '_ZN10FieldClass14SetPartyMemberEiii',
+    '_ZN10FieldClass21GetPartyEmptyPositionEv', '_ZN10FieldClass13IsMemberExistEi',
+    '_ZN10FieldClass12GetCharaDataEii', '_ZN10FieldClass12GetCharaDataEiii',
+    '_ZN9GameClass16SetPartyMemberIDEii', '_ZN9GameClass16GetPartyMemberIDEi',
+    '_ZN9GameClass18GetPartyMemberDataEi', '_ZN9GameClass19GetControlMemberPosEv',
+    '_ZN9GameClass11GetMemberNoEi', '_ZN10FieldClass15PartyMemberAwayEv',
+    '_ZN10FieldClass17IsMemberConditionEP13MEMBER_STATUSi',
+    '_ZN10FieldClass18SetMemberConditionEP13MEMBER_STATUSib')
+
+
+def pt_gen(r):
+    st = {'family': 'party', 'side': r.randint(0, 1)}
+    ids = list(range(24))
+    r.shuffle(ids)
+    st['tables'] = [[_pick(r, -1, -1, ids.pop()) for _ in range(8)] for _ in range(2)]
+    st['members'] = [[_pick(r, 0, 1, r.randint(0, 999)),
+                      _pick(r, 0, 0, 0, 0x80, 0x40, 0x81, 0x2000, r.getrandbits(16)),
+                      r.randint(0, 5)] for _ in range(24)]
+    st['entry'] = [r.getrandbits(8) for _ in range(3)]
+    st['bank2'] = [_pick(r, 0, 1, r.randint(0, 23), r.randint(0, 7)) for _ in range(32)]
+    code = _pick(r, 0x14, 0x17, 0x17, 0x18, 0x18, 0x18, 0x18)
+    ch = lambda: _pick(r, r.randint(0, 23), r.randint(0, 23), -1)  # noqa: E731
+    if code == 0x14:
+        n = r.randint(0, 6)
+        op = bytes([0x14, n] + [_pick(r, r.randint(0, 23), r.randint(0, 23), r.randint(24, 40)) for _ in range(n)])
+    elif code == 0x17:
+        op = bytes([0x17] + [b for _ in range(5) for b in ((ch() & 0xff), r.randint(0, 5))])
+    else:
+        mask = _pick(r, 0, 0, r.getrandbits(4))
+        vals = [r.randint(0, 23), _pick(r, 0, 1, 1), r.randint(0, 5), r.randint(0, 7)]
+        slots = r.sample(range(32), 4)
+        for k, v in enumerate(vals):                   # an indirect operand's value lives in bank 2
+            if mask >> k & 1:
+                st['bank2'][slots[k]] = v
+        op = bytes([0x18, r.getrandbits(3), mask] + [slots[k] if mask >> k & 1 else v for k, v in enumerate(vals)])
+    st['op'] = op.hex()
+    return st
+
+
+def pt_arm(o, st):
+    o.setup()
+    F, A = o.F, o.A
+    o.w32(A + PO.PARTY_SIDE, st['side'])
+    for sd, tab in enumerate(st['tables']):
+        for k, v in enumerate(tab):
+            o.w32(A + PO.PARTY_TABLE + 0x20 * sd + 4 * k, v)
+    for i, (hp, stt, val) in enumerate(st['members']):
+        b = A + PO.MEMBER_BASE + PO.MEMBER_SIZE * i
+        o.w32(b + 0x118, hp); o.w32(b + 0x120, stt); o.w32(b + 0x134, val)
+    for k, v in enumerate(st['entry']):
+        o.w8(A + PO.ENTRY_BITS + k, v)
+    for k, v in enumerate(st['bank2']):
+        o.w32(F + VM.VAR_BASE[2][0] + 4 * k, v)
+    for k in range(10):
+        o.w32(F + VM.WORK + 4 * k, 0x5a5a5a5a)
+    pa = o.alloc(32); o.write(pa, bytes.fromhex(st['op']))
+    fr = o.alloc(0x40)
+    o.native = NATIVE + PT_NATIVE
+    try:
+        o.call('_ZN10FieldClass10MoveScriptEPcPi', F, pa, fr)
+    finally:
+        o.native = NATIVE
+    s32 = o.s32
+    return {'tables': [[o.r32(A + PO.PARTY_TABLE + 0x20 * sd + 4 * k, True) for k in range(8)] for sd in range(2)],
+            'members': [[o.r32(A + PO.MEMBER_BASE + PO.MEMBER_SIZE * i + off, True) for off in (0x118, 0x120, 0x134)]
+                        for i in range(24)],
+            'entry': [o.r8(A + PO.ENTRY_BITS + k) for k in range(3)],
+            'work': [o.r32(F + VM.WORK + 4 * k) for k in range(10)],
+            'hooks': [['FieldClass::SetControlMember', s32(a[1])] for n, a in o.calls
+                      if n == '_ZN10FieldClass16SetControlMemberEi'],
+            'prints': sum(1 for n, _ in o.calls if '_sprintf' in n), 'null': len(o.null_hits)}
+
+
+def pt_model(st):
+    m = VM.FieldMem()
+    for k, v in enumerate(st['bank2']):
+        m.w32(VM.VAR_BASE[2][0] + 4 * k, v)
+    for k in range(10):
+        m.w32(VM.WORK + 4 * k, 0x5a5a5a5a)
+    members = {}
+    for i, (hp, stt, val) in enumerate(st['members']):
+        mb = HZ.Member(hp=hp, max_hp=0, status=stt & 0xFFFFFFFF)
+        mb.value = val
+        members[i] = mb
+    tables = [list(t) for t in st['tables']]
+    ps = PO.PartyState(tables[st['side']], members, st['entry'])
+    PO.run_party_op(m, bytes.fromhex(st['op']), ps)
+    tables[st['side']] = ps.slots
+    return {'tables': tables,
+            'members': [[members[i].hp, VM._s32(members[i].status), members[i].value] for i in range(24)],
+            'entry': ps.entry, 'work': [m.r32(VM.WORK + 4 * k) for k in range(10)],
+            'hooks': [list(h) for h in ps.hooks], 'prints': ps.prints, 'null': 0}
+
+
 def replay(vec):
     st = vec['state']
     try:
-        got = (op_model(st) if st['family'] == 'op' else
+        got = (pt_model(st) if st['family'] == 'party' else
+               op_model(st) if st['family'] == 'op' else
                sub_model(st) if st['family'] == 'subref' else
                vm_model(st) if st['family'] in VM_FAMILIES else model(st))
     except NotImplementedError as e:
@@ -748,7 +850,10 @@ def main(argv=None):
     stats, shown, vecs = {}, 0, []
     for i in range(args.n):
         fam = fams[i % len(fams)]
-        if fam == 'op':
+        if fam == 'party':
+            st = pt_gen(r)
+            vec = {'case': 'field', 'family': fam, 'state': st, 'expect': pt_arm(o, st)}
+        elif fam == 'op':
             st = op_gen(r)
             vec = {'case': 'field', 'family': fam, 'state': st, 'expect': op_arm(o, st)}
         elif fam == 'subref':
