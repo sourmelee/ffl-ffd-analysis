@@ -238,8 +238,16 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   0 mismatches; three model mutants caught); 200 vectors in
   `tests/fixtures/field_subref_vectors.json`, `TestFieldSubrefs`.
 
+- **Party-state event ops** (`ffd/field/party_ops.py`; `events.md` "Party-state ops"): 0x07
+  AddMoney, 0x08 AddItem, 0x10 / 0x11 member HP / MP, 0x12 member condition (with the HP
+  repair), 0x13 FullHeal. `tools/field_oracle.py` family `op` runs `MoveScript` natively (800
+  cases + all 172 distinct retail ops, 0 mismatches; three mutants caught); 200 vectors in
+  `tests/fixtures/field_op_vectors.json`, `TestFieldPartyOps`. `hazards.Member` gains MP fields.
+
 ### Changed
 
+- Corrected (contradictions #53): event ops 0x08 / 0x10 / 0x11 / 0x12 operand formats in
+  `ffd/events/opcodes.py` (count and masks are 16-bit words; 0x08 = 6 bytes, 0x10–0x12 = 5).
 - Event 257's vars 10–12 are the player's x, y and layer at battle start (were described as
   generic "party references"): `battle_resolution.md` §8.20, `field_constant.md`, the hand-over
   contract.

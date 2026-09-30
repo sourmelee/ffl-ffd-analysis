@@ -17,7 +17,10 @@ Families (each run natively in the user's own ``libjniproxy.so`` under Unicorn, 
 * ``if``   — ``ScriptIf`` (op 0x3d with random indirection masks, operators 0..9);
 * ``subref`` — ``GetReferenceParty`` / ``Item`` / ``Etc`` / ``MapPosition`` with the GameClass
   party / money / learning / Memory / item-data calls, the save / scene-effect state and the
-  map's chip / floor lookups stubbed from a synthetic world (``ffd/field/references.py``).
+  map's chip / floor lookups stubbed from a synthetic world (``ffd/field/references.py``);
+* ``op``   — ``MoveScript`` running the party-state ops 0x07 AddMoney, 0x08 AddItem, 0x10 / 0x11
+  member HP / MP, 0x12 member condition, 0x13 full heal (``ffd/field/party_ops.py``;
+  ``GameClass::GetPartyMemberData`` / ``GetPartyMemberID`` / ``AddMoney`` / ``AddItem`` stubbed).
 
 (the VM families are diffed against ``ffd/field/vm_vars.py``.)
 
@@ -49,11 +52,12 @@ from ffd.field import hazards as HZ  # noqa: E402
 from ffd.field import vm_vars as VM  # noqa: E402
 from ffd.field import handover as HO  # noqa: E402
 from ffd.field import references as RF  # noqa: E402
+from ffd.field import party_ops as PO  # noqa: E402
 
 SCHEMA = 'fforacle.field.hazards/1'
 VM_SCHEMA = 'fforacle.field.vm/1'
-FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref')
-VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref')
+FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op')
+VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op')
 NATIVE = ('_ZN10FieldClass15IsDamagedPoisonEv', '_ZN10FieldClass13DamagedPoisonEv',
           '_ZN10FieldClass14IsDamagedFloorEv', '_ZN10FieldClass12DamagedFloorEv',
           '_ZN10FieldClass11SetMemberHpEP13MEMBER_STATUSib', '_Z8MATH_MAXii', '_Z8MATH_MINii',
@@ -611,10 +615,109 @@ def sub_model(st):
     return {'ret': ret, 'prints': w.prints, 'hooks': [list(h) for h in w.hooks], 'null': 0}
 
 
+# ----------------------------------------------------------------- op family ----
+OP_NATIVE = ('_ZN10FieldClass10MoveScriptEPcPi', '_ZN10FieldClass17GetMemberPositionEi',
+             '_ZN10FieldClass11SetMemberMpEP13MEMBER_STATUSib',
+             '_ZN10FieldClass18SetMemberConditionEP13MEMBER_STATUSibb',
+             '_ZN10FieldClass31ReadScriptVariableParamsOfShortEPciiPi', '_Z13GetBuffToLongPci')
+OP_HOOKS = {'_ZN9GameClass8AddMoneyEi': ('GameClass::AddMoney', 1),
+            '_ZN9GameClass7AddItemEii': ('GameClass::AddItem', 2)}
+
+
+def op_gen(r):
+    st = {'family': 'op'}
+    st['party'] = [None if r.random() < 0.2 else
+                   [_pick(r, 0, 1, r.randint(0, 9999)), _pick(r, 1, r.randint(1, 9999), 9999),
+                    _pick(r, 0, r.randint(0, 999)), _pick(r, 0, r.randint(1, 999), 999),
+                    _pick(r, 0, 0, 1, 2, 0x40, 0x80, 0x81, 0xc0, 0x2000, 0x20ff, r.getrandbits(16), r.getrandbits(32))]
+                   for _ in range(8)]
+    for mb in st['party']:
+        if mb is not None:
+            mb[0] = min(mb[0], mb[1]); mb[2] = min(mb[2], mb[3])
+    st['party_ids'] = [_pick(r, -1, r.randint(0, 12)) for _ in range(8)]
+    ids = [c for c in st['party_ids'] if c != -1]
+    st['bank2'] = [_pick(r, 0, 1, r.randint(-20, 20), r.choice(ids) if ids else 0, r.getrandbits(16)) for _ in range(32)]
+    code = _pick(r, 7, 8, 0x10, 0x10, 0x11, 0x11, 0x12, 0x12, 0x13, 0x13)
+    chara = r.choice(ids) if ids and r.random() < 0.8 else r.randint(0, 20)
+    if code == 7:
+        ind = _pick(r, 0, 0, 1)
+        v = r.randrange(32) if ind else _pick(r, 100, 1000, -50, r.randint(-99999, 99999))
+        op = bytes([7, ind]) + (v & 0xffffffff).to_bytes(4, 'big')
+    elif code == 8:
+        mask = _pick(r, 0, 0, 1, 2, 3)
+        a = r.randrange(32) if mask & 1 else r.randint(0, 500)
+        b = r.randrange(32) if mask & 2 else _pick(r, 1, 3, 5, -1, 99)
+        op = bytes([8, mask]) + (a & 0xffff).to_bytes(2, 'big') + (b & 0xffff).to_bytes(2, 'big')
+    elif code in (0x10, 0x11):
+        fl = r.getrandbits(4)
+        c = r.randrange(32) if fl & 4 else chara
+        v = r.randrange(32) if fl & 8 else _pick(r, 1000, 999, -10, 50, 9999, -9999, 0)
+        op = bytes([code, fl, c]) + (v & 0xffff).to_bytes(2, 'big')
+    elif code == 0x12:
+        fl = r.getrandbits(4)
+        c = r.randrange(32) if fl & 2 else chara
+        mask = _pick(r, 0x20ff, 0x7f, 1, 0x80, 0x40, 0xc0, 0x8000, r.getrandbits(16))
+        op = bytes([code, fl, c]) + mask.to_bytes(2, 'big')
+    else:
+        op = bytes([0x13, _pick(r, 0xff, 0xff, chara & 0xff, 0x7f)])
+    st['op'] = op.hex()
+    return st
+
+
+def op_arm(o, st):
+    o.setup()
+    F = o.F
+    recs = []
+    for mb in st['party']:
+        if mb is None:
+            recs.append(0)
+            continue
+        a = o.alloc(0x400)
+        for off, v in zip((0x118, 0x1f0, 0x11c, 0x1f4, 0x120), mb):
+            o.w32(a + off, v)
+        recs.append(a)
+    for k, v in enumerate(st['bank2']):
+        o.w32(F + VM.VAR_BASE[2][0] + 4 * k, v)
+    for k in range(10):
+        o.w32(F + VM.WORK + 4 * k, 0x5a5a5a5a)
+    s32 = o.s32
+    o.retval['_ZN9GameClass18GetPartyMemberDataEi'] = lambda a: recs[s32(a[1])] if 0 <= s32(a[1]) < 8 else 0
+    o.retval['_ZN9GameClass16GetPartyMemberIDEi'] = lambda a: st['party_ids'][s32(a[1])] if 0 <= s32(a[1]) < 8 else -1
+    op = bytes.fromhex(st['op'])
+    pa = o.alloc(32); o.write(pa, op)
+    fr = o.alloc(0x40)
+    o.native = NATIVE + OP_NATIVE
+    try:
+        o.call('_ZN10FieldClass10MoveScriptEPcPi', F, pa, fr)
+    finally:
+        o.native = NATIVE
+    party = [None if a == 0 else [o.r32(a + off, True) for off in (0x118, 0x1f0, 0x11c, 0x1f4)] + [o.r32(a + 0x120)]
+             for a in recs]
+    hooks = [[OP_HOOKS[n][0]] + [s32(x) for x in a[1:1 + OP_HOOKS[n][1]]] for n, a in o.calls if n in OP_HOOKS]
+    return {'party': party, 'work': [o.r32(F + VM.WORK + 4 * k) for k in range(10)],
+            'frame': [o.r32(fr + 4 * k) for k in range(16)], 'hooks': hooks, 'null': len(o.null_hits)}
+
+
+def op_model(st):
+    m = VM.FieldMem()
+    for k, v in enumerate(st['bank2']):
+        m.w32(VM.VAR_BASE[2][0] + 4 * k, v)
+    for k in range(10):
+        m.w32(VM.WORK + 4 * k, 0x5a5a5a5a)
+    party = [None if mb is None else HZ.Member(hp=mb[0], max_hp=mb[1], status=mb[4] & 0xFFFFFFFF, mp=mb[2], max_mp=mb[3])
+             for mb in st['party']]
+    hooks = []
+    PO.run_op(m, bytes.fromhex(st['op']), party, st['party_ids'], hooks)
+    return {'party': [None if mb is None else [mb.hp, mb.max_hp, mb.mp, mb.max_mp, mb.status & 0xFFFFFFFF] for mb in party],
+            'work': [m.r32(VM.WORK + 4 * k) for k in range(10)], 'frame': [0] * 16,
+            'hooks': [list(h) for h in hooks], 'null': 0}
+
+
 def replay(vec):
     st = vec['state']
     try:
-        got = (sub_model(st) if st['family'] == 'subref' else
+        got = (op_model(st) if st['family'] == 'op' else
+               sub_model(st) if st['family'] == 'subref' else
                vm_model(st) if st['family'] in VM_FAMILIES else model(st))
     except NotImplementedError as e:
         return False, [f'model refused: {e}']
@@ -645,7 +748,10 @@ def main(argv=None):
     stats, shown, vecs = {}, 0, []
     for i in range(args.n):
         fam = fams[i % len(fams)]
-        if fam == 'subref':
+        if fam == 'op':
+            st = op_gen(r)
+            vec = {'case': 'field', 'family': fam, 'state': st, 'expect': op_arm(o, st)}
+        elif fam == 'subref':
             st = sub_gen(r)
             vec = {'case': 'field', 'family': fam, 'state': st, 'expect': sub_arm(o, st)}
         elif fam in VM_FAMILIES:

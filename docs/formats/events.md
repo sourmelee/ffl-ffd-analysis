@@ -170,6 +170,26 @@ variable 2 850, flag 2 845, event 1 620, party 878, chara 255, item 140, rand 77
 map position 69, map 11, battle 9, encounter 5; operators == 6 476, <= 480, >= 414, < 300,
 != 224, > 137, & 60. Op 0x03 calc: set 6 956, + 823, − 464, × 49, / 49, % 33, | 10, & 2, ^ 1.
 
+## Party-state ops (ARM 2026-09-30, HIGH)
+
+`ffd/field/party_ops.py`; ARM `tools/field_oracle.py` family `op` (`MoveScript` itself runs
+the op natively; 800 random cases + every one of the 172 distinct retail ops × 3 random
+parties, 0 mismatches; 200 vectors `tests/fixtures/field_op_vectors.json`). "Chara" is a
+**character id**; the member is the first of the 8 party slots holding it
+(`GetMemberPosition`; none → nothing happens).
+
+| op | bytes | semantics |
+|---|---|---|
+| 0x07 AddMoney | 6: indirect u8, amount s32 | indirect → bank-2 var *amount*; `GameClass::AddMoney` (`formats/shops.md`) |
+| 0x08 AddItem | 6: mask, item s16, count s16 | mask bit0 / bit1 → item / count from bank 2 (`ReadScriptVariableParamsOfShort`); the work area FC+0xf46c.. is zeroed and receives them; `GameClass::AddItem(item, count)` |
+| 0x10 member HP | 5: flags, chara, value s16 | flags bit0 every slot, bit1 absolute (else relative), bit2 chara from bank 2, bit3 value from bank 2; `SetMemberHp`: not for Stone, HP = min(max(v, 1 unless KO), max HP), KO cleared when HP > 0 (the same rule as field poison) |
+| 0x11 member MP | 5: same | `SetMemberMp`: not for Stone **or KO**, MP = min(max(v, 0), max MP) |
+| 0x12 member condition | 5: flags, chara, mask s16 | the mask is **sign-extended** (0x8000.. set / clear bits 16–31 too); flags bit0 every slot, bit1 chara from bank 2, bit2 set (else clear), bit3 **repair**: afterwards HP 0 → 1 without Stone / KO, else status &= 0xffffdfc2 and KO → HP 0 |
+| 0x13 FullHeal | 2: chara s8 (−1 every slot) | status &= 0xffffdf02 (**bit1 and bits 8–12, 14–31 survive**; poison, bits 2–7 incl. Stone / KO and bit13 go), HP 0 → 1, HP = min(9999, max HP), MP = min(999, max MP) |
+
+Retail: 320 × 0x08, 148 × 0x13 (all `13 ff`), 102 × 0x12 (typically `12 09 20ff`: every
+slot, clear the whole persistent mask, repair HP), 38 × 0x10, 25 × 0x07, 13 × 0x11.
+
 ## Hypotheses / open
 
 - Choice option *value* = message id of the choice line (works in practice; the real text source unconfirmed).

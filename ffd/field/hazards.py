@@ -37,6 +37,8 @@ class Member:
     hp: int              # +0x118
     max_hp: int          # +0x1f0
     status: int          # +0x120 (bit0 poison, bit6 stone, bit7 KO, bit13 …)
+    mp: int = 0          # +0x11c
+    max_mp: int = 0      # +0x1f4
 
 
 def _s32(v: int) -> int:

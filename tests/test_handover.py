@@ -293,5 +293,45 @@ class TestFieldSubrefs(unittest.TestCase):
         self.assertEqual(bad, [])
 
 
+OP_VECTORS = os.path.join(HERE, 'fixtures', 'field_op_vectors.json')
+
+
+class TestFieldPartyOps(unittest.TestCase):
+    """Event ops 0x07 / 0x08 / 0x10–0x13 (ffd/field/party_ops.py; events.md)."""
+
+    def _party(self):
+        from ffd.field import hazards as HZ
+        return [HZ.Member(hp=0, max_hp=500, status=0x80 | 0x1, mp=5, max_mp=80),
+                HZ.Member(hp=300, max_hp=400, status=0x2 | 0x4, mp=0, max_mp=50)] + [None] * 6
+
+    def test_full_heal_all(self):
+        from ffd.field import party_ops as PO, vm_vars as VM
+        p = self._party()
+        PO.run_op(VM.FieldMem(), bytes([0x13, 0xff]), p, [3, 7] + [-1] * 6, [])
+        self.assertEqual([(m.hp, m.mp, m.status) for m in p[:2]], [(500, 80, 0), (400, 50, 0x2)])  # bit1 survives
+
+    def test_condition_repair(self):
+        from ffd.field import party_ops as PO, vm_vars as VM
+        p = self._party()
+        PO.run_op(VM.FieldMem(), bytes([0x12, 0x09, 0, 0x20, 0xff]), p, [3, 7] + [-1] * 6, [])
+        self.assertEqual([(m.hp, m.status) for m in p[:2]], [(1, 0), (300, 0)])
+
+    def test_hp_by_character_id(self):
+        from ffd.field import party_ops as PO, vm_vars as VM
+        p = self._party()
+        PO.run_op(VM.FieldMem(), bytes([0x10, 0x00, 7, 0xff, 0xf6]), p, [3, 7] + [-1] * 6, [])  # chara 7: -10
+        self.assertEqual(p[1].hp, 290)
+
+    def test_vectors(self):
+        import field_oracle as FO
+        with open(OP_VECTORS) as fh:
+            data = json.load(fh)
+        self.assertEqual(data['schema'], 'fforacle.field.vm/1')
+        codes = {bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}
+        self.assertEqual(codes, {0x07, 0x08, 0x10, 0x11, 0x12, 0x13})
+        bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
+        self.assertEqual(bad, [])
+
+
 if __name__ == '__main__':
     unittest.main()
