@@ -594,6 +594,16 @@ table.)
 | 7 | range_in_always | `range_in_always` (0x1c): **every frame** the player stands inside (fires on load) | 318 |
 | 8 | range_in_select | `range_in_select` (0x1d): select pressed inside | 23 |
 
+**Selecting (boot 1, ARM 2026-09-30, `ffd/field/select.py`, family `select`: 300 vectors
+`field_select_vectors.json`, 9 mutants caught).** `SelectedEvent(player)` takes the cell in front
+of the player (facing = chara word 0x17); if that cell's flags have bit 5 (a counter — the
+attribute plane's effect flags when the layer has one, else the chip's `capk` flags; flags 1
+outside the map) it reaches one cell further (wrapping by the layer's flags). The **first map
+event** whose area holds that cell on the player's layer and whose appear block holds gets
+`event_select` (a chara event occupies the 1×1 cell its chara is moving to, `GetAfterPosition`;
+others their header rect). Its chara then turns to face the player when chara flag bit 0 is set
+and bit 8 is not (+0x64 ← +0x60 ← toward the player: vertical when dx = 0 or |dx| ≤ |dy|).
+
 Boot 2 / 3 are engine capability; retail uses only 3. The trigger *consumption* is ARM (family
 `sched`, injected triggers); the two producers are read from the decompile (they are chara
 movement — Astra's actor code).
@@ -738,6 +748,7 @@ change (FC+0xe464 ≠ GameClass+0x19fe8) reloads the story data first. Then:
 | scroll, chip attributes, animations, palette change | rebuilt | rebuilt |
 | **event system** | **rebuilt**: new event list (map events re-parsed, commons re-attached), every record stack empty, every wait clear, **the trigger queue emptied** | same |
 | FC+0xf494 appear-slot mask | OR-ed with the new events' slots (never cleared) | same |
+| byte FC+0xdc35 (no event starts), byte +0xdc36 | 0, 1 (`LoadMapInfo`) | same |
 | bank-5 counters 5 / 7, FC+0xfbd0, byte +0xfc23 | 0 | 0 |
 
 So **a battle ends every running script**: `ModeBattlePause` 0x41000 requests

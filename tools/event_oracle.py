@@ -620,10 +620,12 @@ def main(argv=None):
     x = sub.add_parser('export-vectors'); x.add_argument('--n', type=int, default=300)
     x.add_argument('--seed', type=int, default=20261101); x.add_argument('--out', required=True)
     for q in (d, x):
-        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload'))
+        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select'))
     a = ap.parse_args(argv)
     fam = {'sched': (gen, arm, model), 'evref': (gen_ref, arm_ref, model_ref),
-           'reload': (gen_reload, arm_reload, model_reload)}[a.family]
+           'reload': (gen_reload, arm_reload, model_reload),
+           'mapinfo': (gen_mapinfo, arm_mapinfo, model_mapinfo),
+           'select': (gen_select, arm_select, model_select)}[a.family]
     o = EventOracle()
     r = random.Random(a.seed)
     if a.cmd == 'diff':
@@ -1345,6 +1347,8 @@ def main(argv=None):  # noqa: F811
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == 'retail':
         return retail_main(argv[1:])
+    if argv and argv[0] == 'retail-headers':
+        return retail_headers(argv[1:])
     return _main0(argv)
 
 
@@ -1605,6 +1609,295 @@ def model_reload(st):
             'trig': [[S._s32(m.r32(S.TRIG_BASE + 8 * k)), S._s32(m.r32(S.TRIG_BASE + 8 * k + 4))] for k in range(min(max(n, 0), 32))],
             'gc': {hex(k): m.gc.get(k, 0) & 0xFFFFFFFF for k in (ML.GC_STORY, ML.GC_STORY_LOADED, ML.GC_STORY_MAX)},
             'hooks': [list(h) for h in hooks], 'prints': m.prints, 'null': 0}
+
+
+
+# ================================================================== family mapinfo ====
+# FieldClass::LoadMapInfo(buffer, 0) on a synthetic map header (every RomRead* reader,
+# LoadEncountData, GetColor native; LoadChipImage / LoadFar / LoadBGLayerAnime recorded).
+# The whole FieldClass is pre-filled with a byte pattern, so any write the model misses shows.
+from ffd.field import map_header as MH  # noqa: E402
+
+MAPINFO_NATIVE = FO.NATIVE + ('_ZN10FieldClass11LoadMapInfoEPci', '_ZN10FieldClass15LoadEncountDataEPcii',
+                              '_ZN9GameClass8GetColorEiiii', '_Z13GetBuffToWordPci') + tuple(
+    '_ZN9GameClass' + n for n in ('10SetRomReadEPci', '11GetRomPointEv', '11RomReadByteEv', '11RomReadSkipEi',
+                                  '12CloseRomReadEv', '12RomReadUByteEv', '13RomReadIntBigEv',
+                                  '14RomReadBooleanEv', '15RomReadShortBigEv', '7RomReadEPvii'))
+MAPINFO_HOOKS = {'_ZN10FieldClass13LoadChipImageEiii': ('FieldClass::LoadChipImage', 3),
+                 '_ZN10FieldClass7LoadFarEii': ('FieldClass::LoadFar', 2),
+                 '_ZN10FieldClass16LoadBGLayerAnimeEii': ('FieldClass::LoadBGLayerAnime', 2)}
+FILL = 0x5b
+
+
+def gen_mapinfo(r):
+    W, H = r.choice((1, 2, 3, 5, 8)), r.choice((1, 2, 4, 6))
+    b = bytearray([r.getrandbits(8), r.choice((0, 1, 2))])
+    b += _s16b(r.randrange(-3, 400)) + _s16b(W) + _s16b(H) + _s16b(r.randrange(300))
+    b += r.getrandbits(32).to_bytes(4, 'big')
+    b += bytes(r.getrandbits(8) for _ in range(7))
+    n = r.choice((0, 1, 1, 2, 3))
+    b.append(n)
+    heads = []
+    for _ in range(n):
+        h = [r.choice((0, 1, 1, 3)), r.choice((0, 1)), r.choice((0, 2)), r.getrandbits(8), r.getrandbits(8),
+             r.choice((0, 1)), r.choice((0, 1))]
+        heads.append(h)
+        b += bytes(h)
+    for h in heads:
+        if h[0]:
+            b += bytes(r.getrandbits(8) for _ in range(W * H * 2))
+            if h[2]:
+                b += bytes(r.getrandbits(8) for _ in range(W * H))
+            if h[1]:
+                b += bytes(r.getrandbits(8) for _ in range(W * H))
+    b += bytes([r.randrange(3)]) + _s16b(r.randrange(-1, 9)) + _s16b(r.randrange(-1, 9)) + bytes([r.randrange(4)])
+    b += bytes([r.choice((0xff, 3, 0x80)), r.getrandbits(8), r.choice((0xff, 7)), r.getrandbits(8)])
+    b += bytes([r.choice((0, 1)), r.getrandbits(8), r.getrandbits(8)])
+    b += bytes([r.choice((0, 1)), r.getrandbits(8), r.getrandbits(8)]) + _s16b(r.randrange(-5, 99)) + \
+        _s16b(r.randrange(-5, 99))
+    b += bytes([r.getrandbits(8), r.choice((0, 1, 5)), r.choice((0, 1)), r.choice((0, 1))])
+    na = r.choice((0, 1, 2, 4))
+    b.append(na)
+    for _ in range(na):
+        b += _s16b(r.choice((r.randrange(100), 0x8123))) + bytes([r.getrandbits(8), r.randrange(12), r.randrange(12),
+                                                                  r.randrange(0, 10), r.randrange(0, 10)])
+    b += bytes(r.getrandbits(8) for _ in range(r.randrange(4)))
+    return {'family': 'mapinfo', 'buf': bytes(b).hex()}
+
+
+def arm_mapinfo(o, st):
+    o.setup()
+    F = o.F
+    o.write(F, bytes([FILL]) * FC_SIZE)
+    o.native = MAPINFO_NATIVE
+    _libc(o)
+    buf = bytes.fromhex(st['buf'])
+    a = o.alloc(len(buf) + 64); o.write(a, buf)
+    try:
+        o.call('_ZN10FieldClass11LoadMapInfoEPci', F, a, 0, max_ins=MAX_INS)
+    finally:
+        o.native = FO.NATIVE
+    fc = o.read(F, FC_SIZE)
+    changed = {}
+    ptrs = {0xdc40 + k for k in range(8)} | {0xac8 + k for k in range(8)}
+    for off in range(FC_SIZE):
+        if fc[off] != FILL and off not in ptrs:
+            changed[hex(off)] = fc[off]
+    n, W, H = o.r32(F + 0xdc38, True), o.r32(F + 0xdc18, True), o.r32(F + 0xdc1c, True)
+    layers = []
+    lt = o.r64(F + 0xdc40)
+    for k in range(max(n, 0)):
+        L = lt + 0x28 * k
+        rec = {'bytes': list(o.read(L, 5)), 'w8': o.r32(L + 8), 'wc': o.r32(L + 0xc)}
+        for name, off, size in (('tile', 0x10, 2), ('second', 0x18, 1), ('attr', 0x20, 1)):
+            p = o.r64(L + off)
+            rec[name] = o.read(p, W * H * size).hex() if rec['bytes'][0] and p and ((name == 'tile') or
+                                                                                       (name == 'second' and rec['bytes'][1]) or
+                                                                                       (name == 'attr' and rec['bytes'][2])) else None
+        layers.append(rec)
+    na = o.r32(F + 0xac0, True)
+    ar = o.r64(F + 0xac8)
+    areas = [[o.r32(ar + 24 * k + 4 * j, True) for j in range(6)] for k in range(max(na, 0))]
+    hooks = [[MAPINFO_HOOKS[nm][0]] + [o.s32(x) for x in a_[1:1 + MAPINFO_HOOKS[nm][1]]]
+             for nm, a_ in o.calls if nm in MAPINFO_HOOKS]
+    return {'fc': changed, 'layers': layers, 'areas': areas, 'hooks': hooks,
+            'rom': [o.r64(o.A + 0x34448), o.r32(o.A + 0x34450, True)], 'null': len(o.null_hits)}
+
+
+def model_mapinfo(st):
+    res = MH.load_map_info(bytes.fromhex(st['buf']))
+    fc = {}
+    for off, v in res['words'].items():
+        for k, x in enumerate(struct.pack('<I', v & 0xFFFFFFFF)):
+            fc[off + k] = x
+    for off, v in res['bytes'].items():
+        fc[off] = v
+    changed = {hex(off): v for off, v in sorted(fc.items()) if v != FILL}
+    layers = []
+    for L in res['layers']:
+        layers.append({'bytes': [L['tiles'], L['second'], L['attr'], L['wrap_x'], L['wrap_y']],
+                       'w8': L['w8'], 'wc': L['wc'],
+                       'tile': L['tile_data'].hex() if L['tile_data'] is not None else None,
+                       'second': L['second_data'].hex() if L['second_data'] is not None else None,
+                       'attr': L['attr_data'].hex() if L['attr_data'] is not None else None})
+    hooks = [list(h) for h in res['hooks']]
+    return {'fc': changed, 'layers': layers, 'areas': res['areas'], 'hooks': hooks, 'rom': [0, -1], 'null': 0}
+
+
+
+# ================================================================== family select ====
+# FieldClass::SelectedEvent(player) on a synthetic map grid (layers with tile words, attribute
+# planes and wrap flags; chip flags; the .so tables s_MoveDirToMoves and
+# s_AttributeEffectToFlags replaced by synthetic ones), map events with appear blocks, charas;
+# GetAfterPosition stubbed (per chara, as input).
+from ffd.field import select as SEL  # noqa: E402
+
+SELECT_NATIVE = NATIVE + (FN + '13SelectedEventEPi', FN + '28GetAppearEventDataOfPositionEiii',
+                          FN + '15IsSelectedEventEPii')
+EFFECT_SYM = FN + '24s_AttributeEffectToFlagsE'
+AFTER_SYM = FN + '16GetAfterPositionEPi'
+
+
+def gen_select(r):
+    st = gen(r)
+    st['family'] = 'select'
+    W, H = r.choice((3, 4, 6)), r.choice((3, 4, 6))
+    n_l = r.choice((1, 1, 2))
+    st['grid'] = {'w': W, 'h': H, 'layers': [
+        {'tiles': r.choice((0, 1, 1)), 'attr': r.choice((0, 1)), 'wrap_x': r.choice((0, 1)), 'wrap_y': r.choice((0, 1)),
+         'tile_words': [r.choice((0, 1, 2, 0x100, 0x101)) for _ in range(W * H)],
+         'attr_bytes': [r.choice((0, 0, 1, 2, r.randrange(19))) for _ in range(W * H)]} for _ in range(n_l)]}
+    st['chips'] = {f'{a},{c}': r.choice((0, 0x20, 0x21, 1, 0x60)) for a in (0, 1) for c in (0, 1, 2)}
+    st['effects'] = [r.choice((0, 0, 0x20, 1, 4, 0x24)) for _ in range(19)]
+    st['dirs'] = [r.choice((-1, 0, 1)) for _ in range(16)]
+    evs = st['events'][:st['n_map']]
+    for e in evs:                                           # put events near the player
+        h = bytearray.fromhex(e['header'])
+        h[2], h[3], h[4], h[5] = r.randrange(W), r.randrange(H), r.choice((1, 1, 2)), r.choice((1, 1, 2))
+        h[0x2e] = r.choice((0, 0, 1, 0x10))
+        e['header'] = h.hex()
+    ids = [S.buff_word(bytes.fromhex(e['header']), 0) for e in evs]
+    st['charas'] = []
+    for e in evs:
+        h = bytes.fromhex(e['header'])
+        if h[7] == 0 and r.random() < 0.9:
+            st['charas'].append({'id': S.buff_word(h, 0), 'flags': r.choice((0, 1, 0x101, 0x4001)),
+                                 'x': r.randrange(W), 'y': r.randrange(H), 'face': r.randrange(4), 'old': 9})
+    st['after'] = {str(i): r.randrange(W) | r.randrange(H) << 8 | r.choice((0, 0, 1)) << 20 for i in ids}
+    st['player'] = {'layer': r.choice((0, 0, 1, -1, 2)), 'x': r.randrange(-1, W + 1), 'y': r.randrange(-1, H + 1),
+                    'facing': r.randrange(8)}
+    if evs and r.random() < 0.7:                          # face an event on purpose
+        e = bytes.fromhex(r.choice(evs)['header'])
+        if e[7] == 0:
+            pos = st['after'][str(S.buff_word(e, 0))]
+            tl, tx, ty = pos >> 20 & 0xf, pos & 0xff, pos >> 8 & 0xff
+        else:
+            tl, tx, ty = e[0x2e] & 0xf, e[2], e[3]
+        d = r.randrange(8)
+        st['player'].update(layer=tl, facing=d, x=tx - st['dirs'][d], y=ty - st['dirs'][8 + d])
+        for c in st['charas']:
+            if r.random() < 0.5:
+                c['flags'] |= 1
+    return st
+
+
+def _grid(st):
+    g = st['grid']
+    chips = {tuple(int(v) for v in k.split(',')): f for k, f in st['chips'].items()}
+    return SEL.MapGrid(g['w'], g['h'], g['layers'], chips, st['effects'])
+
+
+def arm_select(o, st):
+    o.native = SELECT_NATIVE
+    try:
+        _install(o, st)
+        F = o.F
+        g = st['grid']
+        W, H = g['w'], g['h']
+        o.w32(F + ER.MAP_W, W); o.w32(F + ER.MAP_H, H); o.w32(F + ER.N_LAYERS, len(g['layers']))
+        lt = o.alloc(0x28 * len(g['layers']))
+        for k, L in enumerate(g['layers']):
+            a = lt + 0x28 * k
+            o.w8(a, L['tiles']); o.w8(a + 2, L['attr']); o.w8(a + 3, L['wrap_x']); o.w8(a + 4, L['wrap_y'])
+            tw = o.alloc(2 * W * H); ab = o.alloc(W * H)
+            o.write(tw, b''.join(v.to_bytes(2, 'little') for v in L['tile_words'])); o.write(ab, bytes(L['attr_bytes']))
+            o.w64(a + 0x10, tw); o.w64(a + 0x20, ab)
+        o.w64(F + 0xdc40, lt)
+        sets = o.alloc(16)
+        for sidx in (0, 1):
+            rows = o.alloc(8 * 256)
+            for c in range(256):
+                rec = o.alloc(16)
+                o.w32(rec + 8, st['chips'].get(f'{sidx},{c}', 0))
+                o.w64(rows + 8 * c, rec)
+            o.w64(sets + 8 * sidx, rows)
+        o.w64(F + 0xdaf0, sets)
+        for k, v in enumerate(st['effects']):
+            o.w32(o.syms[EFFECT_SYM] + 4 * k, v)
+        for k, v in enumerate(st['dirs']):
+            o.w32(o.syms[DIRS_SYM] + 4 * k, v)
+        for k in range(S.N_CHARAS):
+            o.w32(F + S.CHARAS + k * S.CHARA_SIZE, -1)
+        for k, c in enumerate(st['charas']):
+            a = F + S.CHARAS + k * S.CHARA_SIZE
+            o.w32(a, c['id']); o.w32(a + S.CH_FLAGS, c['flags']); o.w32(a + 0xc, c['x']); o.w32(a + 0x10, c['y'])
+            o.w32(a + 0x60, c['face']); o.w32(a + 0x64, c['old'])
+        pl = o.alloc(0x100)
+        p = st['player']
+        o.w32(pl + 8, p['layer']); o.w32(pl + 0xc, p['x']); o.w32(pl + 0x10, p['y']); o.w32(pl + 0x5c, p['facing'])
+
+        def after(args):
+            ptr = args[1]
+            if not ptr:
+                return st['after'].get('null', 0)
+            return st['after'].get(str(o.r32(ptr, True)), 0)
+        o.retval[AFTER_SYM] = after
+        o.call(FN + '13SelectedEventEPi', F, pl, max_ins=MAX_INS)
+        calls = list(o.calls)
+    finally:
+        o.native = NATIVE
+    F = o.F
+    n = o.r32(F + S.TRIG_COUNT)
+    hooks = []
+    for nm, a in calls:
+        if nm == AFTER_SYM:
+            hooks.append(['FieldClass::GetAfterPosition', o.r32(a[1], True) if a[1] else None])
+        elif nm == '_ZN9GameClass11GetItemDataEi':
+            hooks.append(['GameClass::GetItemData', o.s32(a[1])])
+    return {'trig': [[o.r32(F + S.TRIG_BASE + 8 * k, True), o.r32(F + S.TRIG_BASE + 8 * k + 4, True)] for k in range(n)],
+            'faces': [[o.r32(F + S.CHARAS + k * S.CHARA_SIZE + 0x60, True), o.r32(F + S.CHARAS + k * S.CHARA_SIZE + 0x64, True)]
+                      for k in range(len(st['charas']))],
+            'hooks': hooks, 'prints': sum(1 for nm, _ in calls if '_sprintf' in nm), 'null': len(o.null_hits)}
+
+
+def model_select(st):
+    st2 = dict(st, charas=[])
+    sched, _ = build(st2)
+    m = sched.m
+    for k in range(S.N_CHARAS):
+        m.w32(S.CHARAS + k * S.CHARA_SIZE, 0xffffffff)
+    for k, c in enumerate(st['charas']):
+        a = S.CHARAS + k * S.CHARA_SIZE
+        m.w32(a, c['id']); m.w32(a + S.CH_FLAGS, c['flags']); m.w32(a + 0xc, c['x']); m.w32(a + 0x10, c['y'])
+        m.w32(a + 0x60, c['face']); m.w32(a + 0x64, c['old'])
+    pl = 0x8000                                         # a scratch chara for the player
+    p = st['player']
+    m.w32(pl + 8, p['layer']); m.w32(pl + 0xc, p['x']); m.w32(pl + 0x10, p['y']); m.w32(pl + 0x5c, p['facing'])
+    after = lambda eid: st['after'].get('null', 0) if eid is None else st['after'].get(str(eid), 0)  # noqa: E731
+    SEL.selected_event(sched, _grid(st), st['dirs'], pl, after, sched.hooks)
+    hooks = [list(h) for h in sched.hooks]
+    return {'trig': [list(t) for t in sched.triggers],
+            'faces': [[S._s32(m.r32(S.CHARAS + k * S.CHARA_SIZE + 0x60)), S._s32(m.r32(S.CHARAS + k * S.CHARA_SIZE + 0x64))]
+                      for k in range(len(st['charas']))],
+            'hooks': hooks, 'prints': m.prints, 'null': 0}
+
+
+
+def retail_headers(argv):
+    """LoadMapInfo natively on every retail map header vs the model (your files; nothing
+    exported).  ``--start`` / ``--count`` page through the maps."""
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--obb', default=None)
+    ap.add_argument('--start', type=int, default=0)
+    ap.add_argument('--count', type=int, default=100000)
+    a = ap.parse_args(argv)
+    from ffd.android_export.ffsmith_bake import _FolderFiles, iter_android_maps
+    import handover_oracle as HOR
+    o = EventOracle()
+    ok = bad = k = 0
+    for g, _p, mid, raw in iter_android_maps(_FolderFiles(a.obb or os.path.dirname(HOR.RETAIL_FORM))):
+        k += 1
+        if k <= a.start or k > a.start + a.count:
+            continue
+        st = {'buf': bytes(raw[4:]).hex()}
+        d = _diff(arm_mapinfo(o, st), model_mapinfo(st))
+        if d:
+            bad += 1
+            print(f'map {mid} group {g}:', d[:3])
+        else:
+            ok += 1
+    print(f'{ok + bad} retail map headers: {ok} match, {bad} differ')
+    return 1 if bad else 0
 
 
 if __name__ == '__main__':

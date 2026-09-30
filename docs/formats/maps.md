@@ -12,6 +12,8 @@ From `parse_mobile_map_chunk`: tileset cpk entry ids at bytes 5/6, palette indic
 
 ## Android map chunk — engine-accurate streaming parse
 
+**ARM 2026-09-30:** the engine-state model `ffd/field/map_header.py` (`load_map_info`) is verified against the original `LoadMapInfo` / `LoadEncountData` under emulation — `tools/event_oracle.py` family `mapinfo` (the whole FieldClass compared byte for byte; 200 vectors `tests/fixtures/field_mapinfo_vectors.json`; 6 mutants caught) and **all 1 679 retail map headers** (`python tools/event_oracle.py retail-headers`, 0 differences). Corrections to the walk below: the three layer booleans are, in stream order, *has tiles* (record byte 0), *has the attribute plane* (byte 2, stored at +0x20) and *has a second plane* (byte 1, +0x18) — the planes follow the tiles in the order second, attribute; the 4 remaining layer bytes are two numbers (record words +8, +0xc) and **the layer's wrap flags** (bytes 3 = x, 4 = y; retail: 747 layers wrap x, 268 wrap y); the colour is BE AARRGGBB; the far layer passes both its bytes to `LoadFar`; `LoadMapInfo` also sets bytes FC+0xdc33..+0xdc36 = 0, 0, 0, 1 — **byte +0xdc35 (no event starts) is cleared by every map load**; encounter areas are stored as **inclusive clamped rectangles** (x1 = min(x, W−1), x2 = min(max(x1 + w − 1, 0), W−1), same for y) with a **signed** set id. Full table in the module docstring.
+
 `parse_android_map_engine` is a line-by-line port of `FieldClass::LoadMapInfo` (caller skips a 4-byte size prefix; streaming `RomRead*` BE readers). Decoded walk (all HIGH, each field cited to libjniproxy line ranges in the source docstring):
 
 ```
@@ -42,7 +44,7 @@ A bits: `&0xF` 4-dir passability (HIGH); bit8 animated, 9–10 anim type, 11–1
 
 ## Unknowns
 
-- Per-map wrap flags (CheckMovePass wraps via record+3/+4 when set) — location in the chunk header not pinned; not baked.
+- ~~Per-map wrap flags~~ — **pinned 2026-09-30 (ARM)**: bytes 6 / 7 of each layer's 7-byte header (record +3 / +4).
 - ~~The per-step random-encounter **roll formula**~~ **DECODED 2026-08-07** — it is not engine code at all but common event 262 (boot 4). Base chance = `encount_ratio/255` per step, doubling per step once past `255/encount_ratio` steps (cap ×256), 5-step grace period; area pick is rate-weighted among areas containing the player. Full listing in `formats/battles.md`. FFSmith's `--encounters` approximation can now be replaced.
 - The 27% mc_id tail; `chunk[18]`/`chunk[5]` bucket bytes' real meaning (the bucketing works empirically — Inferred).
 - Layer attribute planes flag_a/flag_b content (skipped over, never decoded).

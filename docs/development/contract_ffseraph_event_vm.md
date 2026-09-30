@@ -98,7 +98,10 @@ consumed by a match**; the whole queue is dropped right after MoveEvent.
 ### A.7 Boot conditions (EV "Boot conditions")
 
 0 call_only · 1 select · 2 active_hit · 3 passive_hit · 4 auto · 5 parallel ·
-6 range_in_trigger · 7 range_in_always · 8 range_in_select. Auto / parallel test the appear
+6 range_in_trigger · 7 range_in_always · 8 range_in_select. Select (boot 1) comes from
+`SelectedEvent` (the cell in front of the player, one further over a counter tile; the first
+appearing map event there; its chara turns to face the player — EV "Selecting", family `select`).
+Auto / parallel test the appear
 block of the *first event with the same id*; range triggers only come from **map** events on
 the player's layer. Auto and range_in_always **restart every frame** after ending while their
 condition holds — scripts guard themselves with flags.
@@ -124,6 +127,10 @@ presentation).
   commons re-attached, bank-5 counters 5/7 zero;
 * clears: select (map change) — flags bank 2, vars banks 2 & 3; load / continue — flags bank 0,
   vars banks 0 & 2; **reload (battle return) — vars bank 2 only**;
+* every load re-reads the map header (`LoadMapInfo`: sizes, layers with their wrap flags,
+  default spot, BGM / background / encounter copies, encounter areas as clamped inclusive
+  rects; clears the no-start byte FC+0xdc35) — `ffd/field/map_header.py`, family `mapinfo`,
+  every retail header verified;
 * reload keeps charas, player, map-name flag, current / battle BGM, encounter ratio;
   a select resets them from the header and places the player (layer −1 = header default);
 * variable 0:2 (FC byte 0x27) = 0 select, 1 load, 2 continue, **3 reload**; continue adds
@@ -215,6 +222,8 @@ bank-2 variables. Invalid: 0 plus one debug print. Event state (type 0 index 4):
 | **`field_sched_vectors.json`** | `fforacle.field.sched/1` sched | 217 | **whole-event runs**: per frame record stacks (trimmed after the last non-zero slot), counts, waits, trigger queue after MoveEvent, FieldClass words (timer, modes, map change, variables … work area), GameClass words, ordered hooks, prints, draws | [Unreleased] |
 | **`field_evref_vectors.json`** | `…sched/1` evref | 300 | targets 4 / 6 / 0x11 | [Unreleased] |
 | **`field_reload_vectors.json`** | `…sched/1` reload | 140 | UpdateMode → ModeInit → LoadMap, 4 init modes: FieldClass words (outside chara animation), rebuilt tables, triggers, story words, hooks | [Unreleased] |
+| **`field_mapinfo_vectors.json`** | `…sched/1` mapinfo | 200 | LoadMapInfo on a map header: every FieldClass byte it writes, layer records and planes, encounter areas, chip / far / BG hooks | [Unreleased] |
+| **`field_select_vectors.json`** | `…sched/1` select | 300 | SelectedEvent: the `event_select` trigger and the facing turn | [Unreleased] |
 | `effect_lifecycle_vectors.json` | effect_lifecycle | 200 | 0x25 / 0x26 in event scripts | 0.11.1 |
 | retail-only | `tools/event_oracle.py retail`, `handover_oracle.py census` | — | whole retail events on the user's files; nothing exported | tool |
 
@@ -235,7 +244,9 @@ Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload`; test
 4. **Triggers + waits** (A.5, A.6): queue, producers you already have, MoveWait / UpdateWait
    kinds 1/2/3/0xb/0xc/0xe first. Gate: all `field_sched` vectors.
 5. **Boot conditions + appear blocks + UpdateEventAppear** (A.7): auto / parallel / range /
-   select; then hits when actor collision exists.
+   select (`SelectedEvent`; gate `field_select`); then hits when actor collision exists.
+   The map header side (`LoadMapInfo`, gate `field_mapinfo`) is needed for layers / wrap /
+   encounter areas.
 6. **Commons**: load map 10000 once, append after map events (A.8); engine-called commons.
 7. **References 4 / 6 / 0x11** (C). Gate: `field_evref`.
 8. **Map load / reload** (A.10): clears per mode, reload keeps, event-system rebuild,
@@ -249,7 +260,7 @@ Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload`; test
 1. **Blocks New Game → ending:** none known in the event system. The actor / map ops of B.3
    are implementation work (Astra), not research; FFOracle takes any one on request.
 2. **Fidelity:** chara movement internals feeding triggers (active / passive hit conditions
-   DEC; step counters +0x44 / +0x68); `SelectedEvent`'s facing rules (DEC); the 15-per-second
+   DEC; step counters +0x44 / +0x68); `GetAfterPosition` (actor side); the 15-per-second
    constants vs the 30 Hz frame cap; `GetPassFlags` (collision); the bank-5 counters' decrement
    (DEC, in MoveMainProcess).
 3. **Presentation:** palette / oblique / zoom / tile animation / AnimConfig drawing; message
@@ -258,8 +269,9 @@ Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload`; test
 4. **Preservation-only:** the script timer and its appear slot (no retail use); play time read
    as 15/s by `GetReferenceEtc` (no retail use); boot 2 active_hit (no retail event); 0x61
    connect; `GetReference` target 0.
-5. **Format / tooling:** map header fields `LoadMapInfo` fills (stubbed here; `maps.md`);
-   chip attribute planes; mc_id tail; capk word B.
+5. **Format / tooling:** ~~map header fields~~ (ARM 2026-09-30); what the second layer plane and
+   the layer words +8 / +0xc mean; the attribute-effect flag bits beyond 0x20; mc_id tail; capk
+   word B.
 
 ---
 

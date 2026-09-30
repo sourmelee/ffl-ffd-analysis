@@ -41,6 +41,13 @@ commit as the changelog entry.
   + common events natively with per-command effect capture; the story corridor Map 0 → … →
   Map 300, the prologue battle and its return, and 48 sampled maps (~99 000 commands) match
   the model with 0 scheduler differences.
+- **Map header and event selection** (`ffd/field/map_header.py`, `ffd/field/select.py`):
+  `LoadMapInfo` + `LoadEncountData` (layer records with the **wrap flags** pinned, planes,
+  default spot, header copies, encounter areas as clamped inclusive rects; clears the no-start
+  byte) and `SelectedEvent` (the cell in front, counter tiles, the first appearing map event,
+  the chara turning to the player). Families `mapinfo` (whole FieldClass compared; every one
+  of the 1 679 retail map headers matches — `event_oracle.py retail-headers`) and `select`;
+  200 + 300 vectors `field_mapinfo_vectors.json`, `field_select_vectors.json`.
 - **FFSeraph contracts**: `docs/development/contract_ffseraph_event_vm.md` (the field-runtime
   hand-off) and `docs/development/contract_ffseraph_saves.md` (the save-format note).
   `tests/test_event_vm.py` (10 cases).

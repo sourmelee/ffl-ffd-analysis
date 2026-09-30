@@ -153,5 +153,41 @@ class TestMapLoad(unittest.TestCase):
             self.assertEqual(EO._diff(v['expect'], EO.model_reload(v['state'])), [])
 
 
+class TestMapHeader(unittest.TestCase):
+    """LoadMapInfo (ffd/field/map_header.py)."""
+
+    def test_areas_are_clamped_inclusive_rects(self):
+        from ffd.field import map_header as MH
+        head = bytes([0, 1]) + (7).to_bytes(2, 'big') + (4).to_bytes(2, 'big') + (3).to_bytes(2, 'big') + \
+            bytes(2) + bytes.fromhex('80112233') + bytes(7) + bytes([0])
+        tail = bytes([0]) + bytes(4) + bytes(1) + bytes([0xff, 0, 0xff, 0]) + bytes(3) + bytes(3) + bytes(4) + \
+            bytes([0, 0, 0, 0]) + bytes([1]) + (5).to_bytes(2, 'big') + bytes([9, 2, 1, 9, 9])
+        res = MH.load_map_info(head + tail)
+        self.assertEqual(res['areas'], [[5, 9, 2, 1, 3, 2]])
+        self.assertEqual(res['words'][0xdc24], 0x11223380)          # AARRGGBB -> RRGGBBAA
+        self.assertEqual(res['bytes'][0xdc36], 1)
+
+    def test_vectors(self):
+        import event_oracle as EO
+        doc = _load('field_mapinfo_vectors.json')
+        self.assertGreaterEqual(len(doc['vectors']), 200)
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model_mapinfo(v['state'])), [])
+
+
+class TestSelectedEvent(unittest.TestCase):
+    """SelectedEvent (ffd/field/select.py)."""
+
+    def test_vectors(self):
+        import event_oracle as EO
+        doc = _load('field_select_vectors.json')
+        self.assertGreaterEqual(len(doc['vectors']), 300)
+        picked = 0
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model_select(v['state'])), [])
+            picked += bool(v['expect']['trig'])
+        self.assertGreater(picked, 50)
+
+
 if __name__ == '__main__':
     unittest.main()
