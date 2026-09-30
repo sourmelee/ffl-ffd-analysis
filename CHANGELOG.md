@@ -257,9 +257,9 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   both directions: `SetGameData` / `SetMemberData` / `FieldClass::SaveData` and `GetGameData` /
   `ReadMemberData` (with the equipped-ability re-insertion) / `FieldClass::LoadData`. New
   `tools/save_oracle.py` (families `set` / `get`, whole-record and whole-GameClass comparison,
-  800 cases, 0 mismatches, 12 mutants caught; `retail PATH` decodes the user's own file);
+  800 cases, 0 mismatches, 12 mutants caught; `retail PATH [--arm]` checks the user's own file: a retail `save.bin` loads and re-saves byte-identically through the model and the original);
   12 vectors in `tests/fixtures/save_record_vectors.json` (`fforacle.save.record/1`);
-  `tests/test_saves.py`. The original's own writer/reader mismatches are documented:
+  `tests/test_saves.py` (+ a local-file tier `TestRetailFile`). The original's own writer/reader mismatches are documented:
   every member loads member 0's permanent HP/MP bonus, and the id at GameClass+0x35684 is
   read from an unwritten offset (contradictions #54).
 

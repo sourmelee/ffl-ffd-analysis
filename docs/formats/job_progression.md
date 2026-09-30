@@ -301,4 +301,4 @@ to `job_oracle_vectors.json` (seed 20261003).
 * ~~Memorandom trigger~~ — resolved 2026-09-22: choosing a command with flags bit10 (retail: command 34 Memorandom); `battle_resolution.md` §10.3. Still open: a writer of member `+0xac` (command-slot disable bits; only zeroed).
 * IsAbilityUse status / weapon masks' bit names (belongs to battle polish).
 * Whether any runtime path besides events grants JP (none found: AddJp's only caller is MoveScript); whether all-master is reachable in retail given the JP supply.
-* The save offsets (§2.3) are ARM-verified (2026-09-30); a real `save.bin` has still not been checked.
+* ~~The save offsets (§2.3) against a real `save.bin`~~: ARM-verified and checked against a retail file (2026-09-30, round-trips byte-identically; `saves.md`).

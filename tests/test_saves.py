@@ -150,5 +150,33 @@ class TestVectors(unittest.TestCase):
                     self.assertEqual(_runs(gc, img), v['gameclass_after'])
 
 
+RETAIL = os.environ.get('FFD_SAVE_BIN') or os.path.join(os.path.dirname(os.path.dirname(HERE)),
+                                                      'Android', 'save.bin')
+
+
+@unittest.skipUnless(os.path.exists(RETAIL), 'no local save.bin (set FFD_SAVE_BIN)')
+class TestRetailFile(unittest.TestCase):
+    """The user's own save.bin (never committed): every valid slot loads and re-saves
+    byte-identically through the model."""
+
+    def test_round_trip(self):
+        with open(RETAIL, 'rb') as fh:
+            data = fh.read()
+        self.assertEqual(len(data), AS.FILE_SIZE)
+        self.assertEqual(data[:4], AS.HEADER_MAGIC)
+        valid = 0
+        for slot in range(16):
+            rec = data[AS.slot_offset(slot):AS.slot_offset(slot) + AS.SAVE_SIZE]
+            if rec[0] != AS.VERSION or rec[AS.CHECKSUM] != AS.checksum(rec):
+                continue
+            valid += 1
+            gc = _image()
+            self.assertEqual(AS.get_game_data(gc, bytearray(rec), 0, lambda a: 1), 1)
+            again = bytearray(AS.SAVE_SIZE)
+            AS.set_game_data(gc, again, tuple(rec[0x3ae0:0x3ae6]))
+            self.assertEqual(bytes(again), rec, f'slot {slot}')
+        self.assertGreater(valid, 0)
+
+
 if __name__ == '__main__':
     unittest.main()

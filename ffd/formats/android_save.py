@@ -20,9 +20,12 @@ member's derived stats are recomputed there — the loaded HP / MP are then capp
 ``SetFixScreen``, the debug prints.  ``time()`` / ``gmtime()`` are an input (``now``).
 
 File container (``GameClass::SaveGameData`` / ``LoadGameData`` / ``SaveSuspendData``):
-``save.bin`` = 0x80-byte header, then slot *n* at ``0x80 + n·0x3b5c`` (n = 0..14); slot 15
-(offset 0x37ae4) is the suspend record, 0x5a9d bytes = this record + ``FieldClass::
-SaveResumeData`` (not modelled).
+``save.bin`` is created at a fixed 260 000 bytes; the first 0x40 bytes are the *system save*
+(magic ``FJ00``, cached at GameClass+0x17570; byte 0xd = the last slot used, bytes 0x19.. =
+purchase flags); slot *n* is at ``0x80 + n·0x3b5c`` (n = 0..14); slot 15 (offset 0x37ae4) is
+the suspend record, 0x5a9d bytes = this record + ``FieldClass::SaveResumeData`` (not
+modelled).  A retail file checked 2026-09-30 loads and re-saves byte-identically (model and
+original).
 
 HIGH (ARM, ``tools/save_oracle.py`` families ``set``, ``get``).
 """
@@ -33,6 +36,8 @@ import struct
 
 SAVE_SIZE = 0x3b5c
 FILE_HEADER = 0x80
+FILE_SIZE = 260000                # makeSaveFile("save.bin", 260000)
+HEADER_MAGIC = b'FJ00'
 SUSPEND_SLOT = 15
 SUSPEND_SIZE = 0x5a9d
 VERSION = 3

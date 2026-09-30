@@ -21,7 +21,7 @@ returns a synthetic ``struct tm``.  No game data.
     python tools/save_oracle.py diff [--n N] [--seed S] [--family set,get]
     python tools/save_oracle.py export-vectors --seed 20261010 --n 6 \
            --out tests/fixtures/save_record_vectors.json
-    python tools/save_oracle.py retail PATH/save.bin      # decode the user's own file (prints only)
+    python tools/save_oracle.py retail PATH/save.bin [--arm]   # check the user's own file (prints only)
 """
 from __future__ import annotations
 
@@ -355,16 +355,51 @@ def export_vectors(n, seed, out):
     print(f'wrote {len(vecs)} vectors to {out} ({os.path.getsize(out)} bytes)')
 
 
-def retail(path):
-    data = open(path, 'rb').read()
+def _retail_image():
+    img = bytearray(GC_SIZE)
+    for i in range(AS.MEMBERS):
+        m = AS.MEMBER_BASE + i * AS.MEMBER_SIZE
+        img[m + 0x30] = i
+        struct.pack_into('<h', img, m + 0x302, 6)
+        struct.pack_into('<ii', img, m + 0x1f0, 0x7fffffff, 0x7fffffff)
+    return img
+
+
+def retail(path, arm=False):
+    """Check the user's own save.bin (prints only; nothing is written): the header, every
+    slot's version / checksum, and for each valid slot a load → re-save round trip through the
+    model (and, with ``arm``, through the original)."""
+    with open(path, 'rb') as fh:
+        data = fh.read()
+    print(f'{path}: {len(data)} bytes, header magic {data[:4]!r} '
+          f'({"ok" if data[:4] == AS.HEADER_MAGIC else "BAD"}), header byte 5 = {data[5]}, '
+          f'last slot byte 0xd = {data[0xd]}')
+    o = Oracle() if arm else None
     for slot in range(16):
         off = AS.slot_offset(slot)
         rec = data[off:off + AS.SAVE_SIZE]
         if len(rec) < AS.SAVE_SIZE:
             break
         ok = rec[0] == AS.VERSION and rec[AS.CHECKSUM] == AS.checksum(rec)
-        print(f'slot {slot:2}: version {rec[0]} checksum {"ok" if ok else "BAD"}'
-              + (f"  play {struct.unpack_from('>i', rec, 3)[0]} (×1000 ticks)" if ok else ''))
+        line = f'slot {slot:2}: version {rec[0]} checksum {"ok" if ok else "BAD"}'
+        if ok:
+            now = tuple(rec[0x3ae0:0x3ae6])
+            gc = _retail_image()
+            AS.get_game_data(gc, bytearray(rec), 0, lambda a: 1)
+            again = bytearray(AS.SAVE_SIZE)
+            AS.set_game_data(gc, again, now)
+            nd = sum(1 for i in range(AS.SAVE_SIZE) if again[i] != rec[i])
+            line += (f"  play {struct.unpack_from('>i', rec, 3)[0]} (x1000 ticks); "
+                     f'model load+re-save: {nd} differing bytes')
+            if arm:
+                buf = bytearray(AS.SUSPEND_SIZE)
+                buf[:AS.SAVE_SIZE] = rec
+                ret, gca, hooks, gc_addr, img2 = run_get(o, _retail_image(), buf, {a: 1 for a in range(1, 256)})
+                mret, gcm, mh = model_get(img2, buf, {a: 1 for a in range(1, 256)}, gc_addr)
+                arec, _ = run_set(o, bytearray(gca), bytes(AS.SUSPEND_SIZE), now)
+                line += (f"; ARM load {'=' if (ret, gca, hooks) == (mret, gcm, mh) else '≠'} model, "
+                         f'ARM re-save differs in {sum(1 for i in range(AS.SAVE_SIZE) if arec[i] != rec[i])} bytes')
+        print(line)
 
 
 def main(argv=None):
@@ -381,13 +416,14 @@ def main(argv=None):
                                                  'save_record_vectors.json'))
     r = sub.add_parser('retail')
     r.add_argument('path')
+    r.add_argument('--arm', action='store_true', help='also run the original under emulation')
     a = ap.parse_args(argv)
     if a.cmd == 'diff':
         return 1 if diff(a.n, a.seed, a.family.split(',')) else 0
     if a.cmd == 'export-vectors':
         export_vectors(a.n, a.seed, a.out)
         return 0
-    retail(a.path)
+    retail(a.path, a.arm)
     return 0
 
 
