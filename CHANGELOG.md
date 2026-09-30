@@ -285,6 +285,15 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   `TestSlotInfo`. Record fields named from the decompile: gil per item bag, the bag in use,
   per-bag magic / ability learned tables, `DegeonReset` arguments, the mini-map option.
 
+- **Save editor** (`ffd/formats/save_edit.py`, `tools/save_edit.py`, Workbench tab "Save Editor"
+  in `ffd/saves_view/`; `saves.md` "Editing"): a structured, JSON-able view of every slot
+  field (header, gil per bag, bags, learned tables, parties, 24 members, the event-VM banks,
+  config, slot 15's resume block) that encodes back from the original record with both
+  checksums recomputed and every value validated. CLI `info` / `dump` / `apply` / `set` /
+  `copy-slot` / `clear-slot` (output to `-o`, `--in-place` keeps a `.bak`); `selftest [--arm]`
+  (identity and writer-coverage round trips, edits loaded back through the original
+  `GetGameData`: 80 cases, 0 failures). `tests/test_save_edit.py` (+ a local-file tier).
+
 ### Changed
 - Event op 0x71 described correctly in `ffd/events/opcodes.py`: `[flags, side, bag]`, bit 0
   switches the party side (`SetUsePartyNumber` + `InitControlMember`), bit 1 the item bag.
@@ -333,6 +342,11 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   Graphics / Game data / Text & audio / Analysis); each view is built the first time it is
   opened (`FFDApp.NAV`, `FFDApp.show_view`; `TAB_ORDER` kept as the flat order, `app.tabs` now
   lists the views built so far). Window title and About say FFOracle.
+
+### Fixed
+
+- `android_save.get_game_data` no longer raises on a negative bag index when the
+  GameClass address is 0 (the two bag pointers wrap like the original's).
 
 ## [0.11.1] - 2026-09-28
 

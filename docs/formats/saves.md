@@ -27,8 +27,8 @@ Writer `GameClass::SetGameData` (fx:148733) with `SetMemberData` (fx:148537) and
 | 0x0015 / 0x0017 | 2 each | s16 GC+0x1a178, s16 GC+0x1a174 (flag bank 5: only its low 16 flags survive a save) |
 | 0x0019..0x001d | 5 × 1 | s8 GC+0x1a14c, +0x1a150, +0x1a154, +0x1a158, +0x1a15c (the mini-map option: `FieldClass::IsMiniMapVisible`). `InitGameData` sets them to 0, 2, 2, 0, 1 |
 | 0x001e / 0x001f / 0x0020 | 1 each | s8 GC+0x42d28, s8 GC+0x35bb8, s8 **item bag in use** GC+0x21730 (`SetUseItemBagNo`, called by event op 0x71 bit 1 independently of the party side, bit 0; the new game starts on boot bag GC+0x1a0e0 and side GC+0x1a0dc; `MargeItem` merges the bags into bag 0). The reader also points GC+0x25338 / +0x25340 at bag *n*'s two tables, as `SetUseItemBagNo` does |
-| 0x0021 + 0x780·b | 640 | bag *b* (0..2) table A, u8 per slot (GC+0x21734 + b·0xa00, int per slot) |
-| 0x02a1 + 0x780·b | 640 × 2 | bag *b* table B, s16 per slot (GC+0x23534 + b·0xa00; −1 survives) |
+| 0x0021 + 0x780·b | 640 | bag *b* (0..2) **quantity per item id**, u8 (GC+0x21734 + b·0xa00, an int each; `shops.md` "Bag") |
+| 0x02a1 + 0x780·b | 640 × 2 | bag *b* **item id per bag slot** (the list order; 0 = empty), s16 (GC+0x23534 + b·0xa00; −1 survives) |
 | 0x16a1 | 1 | s8 party side GC+0x21424 |
 | 0x16a2 + 8·s | 8 | s8 party *s* (0..2) member ids (GC+0x21428 + s·0x20; −1 = empty) |
 | 0x16c0 | 3 | party entry bits GC+0x2172c..e (raw bytes) |
@@ -89,6 +89,30 @@ The reader calls `SetJobStatus(M, true)` before the equipment, then `InitMemberA
 That is 201 + 552 words + 5 bytes = 0xbc9. Banks 0 and 2 of the variables and flag bank 0 are **not saved** (scratch). Flag bank 5 goes in the header (0x17). Saving *and* loading leave the page register FC+0xe474 at the **default page** FC+0xe470, whatever it was.
 
 Before the banks, `LoadData` handles the story bank. If FC+0xe464 (just loaded from byte 0x13) ≠ GC+0x19fe8, it becomes the story bank GC+0x19fe0 and `LoadStoryGameData` runs. Then GC+0x19fe4 = max(GC+0x19fe4, GC+0x19fe0, GC+0x19fe8) (signed).
+
+### Editing (`ffd/formats/save_edit.py`, `tools/save_edit.py`, Workbench "Save Editor")
+
+`save_edit.decode_record` / `encode_record` give a structured, JSON-able view of a slot record, and `decode_resume` / `encode_resume` do the same for slot 15's resume block. `SaveFile` handles the whole file: header, slot states and summaries, copy, mark empty.
+
+**How encoding works:**
+- It starts from the original record and writes only the named fields, so undescribed bytes survive.
+- It recomputes the record checksum, and the suspend checksum for slot 15.
+- It validates every value (range, list length, name ≤ 47 UTF-8 bytes).
+
+**Checks** (`tools/save_edit.py selftest [--arm]`):
+- `encode(decode(r), r) == r` for any bytes.
+- `encode(decode(r), zeros) == r` for writer output, so every byte the game writes is covered.
+- Random field edits, loaded through `GetGameData` under emulation, land in the GameClass field the game uses (80 cases, 0 failures).
+- The retail file re-encodes byte-identically.
+
+**CLI:**
+- `info` and `dump --slot N` read the file.
+- `apply --slot N patch.json` and `set --slot N path=value …` edit it.
+- `copy-slot --src --dst` copies a record; slot 15 is refused as a target, because it has no resume block to copy.
+- `clear-slot --slot N` sets the version byte to 0.
+- Output goes to `-o`. `--in-place` keeps a `.bak` first.
+
+The Workbench tab (`ffd/saves_view/tab.py`, sidebar group Project) shows the slot list and a lazy field tree with double-click editing, validated on each change. It also has a JSON view, import / export, copy / mark empty and Save as / Save (with `.bak`). Fields the game loads unexpectedly carry a note. For example, members 1..23's permanent bonuses are ignored on load.
 
 ### Slot summaries (the load / save menu): HIGH (ARM, 2026-09-30)
 

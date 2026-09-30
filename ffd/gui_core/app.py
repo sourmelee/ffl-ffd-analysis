@@ -45,6 +45,7 @@ from ..effects.tab import EffectPlayerTab
 from ..browser.tab import DataBrowserTab
 from ..scripts_view.tab import ScriptToolsTab
 from ..sandbox.tab import BattleSandboxTab
+from ..saves_view.tab import SaveEditorTab
 
 
 class FFDApp(tk.Tk):
@@ -52,7 +53,7 @@ class FFDApp(tk.Tk):
     opened (startup no longer constructs twenty tabs) and then kept alive."""
 
     NAV = [
-        ("Project", [FilesTab, ExtractTab, AndroidExportTab, SpriteConverterTab]),
+        ("Project", [FilesTab, ExtractTab, AndroidExportTab, SpriteConverterTab, SaveEditorTab]),
         ("World", [MapTab, MapAnnotationTab, ScriptToolsTab, EventScriptTab, TilesetTab, BackgroundTab]),
         ("Graphics", [CharacterTab, AnimationTab, BattleEffectTab, EffectPlayerTab]),
         ("Game data", [DataBrowserTab, ItemTab, AbilityTab, JobTab, MonsterTab]),

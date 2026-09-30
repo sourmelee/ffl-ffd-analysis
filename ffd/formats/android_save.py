@@ -366,8 +366,8 @@ def get_game_data(gc, buf, gc_addr: int = 0, ability_size=lambda aid: 0, hooks=N
     _w32(gc, 0x35bb8, _s8(buf[0x1f]))
     bag = _s8(buf[0x20])
     _w32(gc, 0x21730, bag)
-    struct.pack_into('<Q', gc, 0x25338, gc_addr + BAG_IDS + bag * BAG_STRIDE)
-    struct.pack_into('<Q', gc, 0x25340, gc_addr + BAG_COUNTS + bag * BAG_STRIDE)
+    struct.pack_into('<Q', gc, 0x25338, (gc_addr + BAG_IDS + bag * BAG_STRIDE) & 0xFFFFFFFFFFFFFFFF)
+    struct.pack_into('<Q', gc, 0x25340, (gc_addr + BAG_COUNTS + bag * BAG_STRIDE) & 0xFFFFFFFFFFFFFFFF)
     for b in range(BAGS):
         for i in range(BAG_SLOTS):
             _w32(gc, BAG_IDS + BAG_STRIDE * b + 4 * i, buf[0x21 + 0x780 * b + i])

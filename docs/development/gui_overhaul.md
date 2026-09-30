@@ -100,6 +100,10 @@ Census with script AI (now the sandbox default), level-1 and level-50 parties, 6
 three monster scripts with `JOIN_PARTY` (80, 220, 577) find no free slot in the sandbox's full
 party; a joining character would get a sandbox member (job 1, the party's mean level).
 
+## Save Editor (DONE 2026-09-30)
+
+`ffd/saves_view/tab.py`, in the Project group. It opens the original game's `save.bin` and lists the 16 slots with their summaries. The field tree is built lazily and edited by double-click; every change is validated and re-encoded through `ffd/formats/save_edit.py`. It also has a JSON view with apply, import and export, plus copy slot / mark empty and Save as / Save (with `.bak`). The codec is shared with `tools/save_edit.py`. The tab needs no game data.
+
 ## Phase 5 — Hygiene
 
 Split the monolith tabs (Sprite Converter, Maps, Animation) into view + service; delete
