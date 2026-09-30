@@ -613,14 +613,60 @@ cleared). Matching by kind:
 (The mapping is the binary's `s_WaitTypeToTriggerTypes`; the names are its own trigger-name
 table.)
 
+### Where triggers come from
+
+Every place in the binary that queues a trigger (all `AddTrigger` sites, most inlined), with
+when it lands relative to the frame's `MoveEvent` (EV "One field frame"): **before** = same
+frame's pass sees it; **wait** = inside `MoveWait` / `UpdateWait` during the pass (the same
+record sees it at once); **after** = the next frame's pass. The only readers are waits (table
+above), `CheckStartEvent` (boot conditions) and `CheckTrigger(0x13, 0)` (`IsPlayerMoveEnd`,
+`IsMovePlayerActiveOfTrigger`: range triggers, poison / floor damage).
+
+| type | name | producer | parameter | lands | status |
+|---|---|---|---|---|---|
+| 1 | wait_end | `UpdateWait` kind 1 countdown | the root | wait | ARM |
+| 2 | key_push | `SetTriggerKeyPush` (from `UpdateWait` kind 2) | the key mask | wait | ARM (trigger) |
+| 3 | key_trigger | — (`SetTriggerKeyTrigger` has no caller) | | never | DEC |
+| 4 / 5 / 6 | fade_end / fade_out_end / fade_in_end | `MoveFade`: a fade finishing adds 5 (out) or 6 (in) **and** 4 | 0 | after | DEC |
+| 7 | select_end | `MoveMessageSelect` (`SetTriggerSelectEnd`) | the choice | after | DEC |
+| 8 | battle_end | `ModeBattlePause` 0x41000 (then emptied by the reload) | 0 | — | ARM |
+| 9 / 0xa | message_end / sentence_end | `MoveMessage` / `MoveSentence` | 0 | after | DEC |
+| 0xb | connect_end | `ModeConnectPause` 0x51000 | 0 | before (first main frame) | ARM |
+| 0xc | bgm_fade_end | `UpdateWait` kind 0xb countdown | 0 | wait | ARM |
+| 0xd | flash_end | `MoveFade`: the flash countdown FC+0x3c reaching 0 | 0 | after | DEC |
+| 0xe | palette_end | `UpdateWait` kind 0xd (`IsPaletteChange` false) | the palette | wait | ARM |
+| 0xf | shake_end | `MoveShake` | 0 | after | DEC |
+| 0x10 | effect_end | `MoveEffect` / `UpdateEffectsActive` (`SetTriggerEffectEnd`) | the effect record | after | ARM (effects.md) |
+| 0x11 | over_effect_end | **no producer** — a kind-0x10 wait could not end; no verified op requests kind 0x10 | | never | DEC |
+| 0x12 | empty | — | | never | DEC |
+| 0x13 | player_move_end | `MoveCharaControl` (the player's step ends; inside `MoveChara`) | 0 | after (and `MovePlayer` same frame) | ARM (timing) |
+| 0x14 | actor_move_end | `MoveCharaEvent` (`SetTriggerActorMoveEnd`) | the move id | after | DEC |
+| 0x15 | actor_action_all_end | `UpdateWait` kind 0x12 | the chara id | wait | ARM |
+| 0x16 / 0x17 | auto_move_end / control_move_end | — | | never | DEC |
+| 0x18 | oblique | `MoveOblique` | 0 | after | DEC |
+| 0x19 | active_hit | `MoveCharaActiveHit` (player control) | the blocker's id | after | ARM |
+| 0x1a | passive_hit | `MoveCharaPassiveHit` (command / auto-wander steps) | the mover's id | after | ARM |
+| 0x1b / 0x1c / 0x1d | range_in_trigger / _always / _select | `CheckRangeEvent` | the event id | before | ARM |
+| 0x1e | event_select | `SelectedEvent` (from `MovePlayer`) | the event id | after | ARM |
+| 0x1f | resume | `ModeInit` continue (0x10002) | 0 | before | ARM |
+| 0x20 | menu_pause_end | `ModeMenuPause` 0x31000 | 0 | before (first main frame) | ARM |
+| 0x21 | map_zoom_end | `MoveMapZoom` | 0 | after | DEC |
+| 0x22 | (scene end) | `ModeScenePause` 0x61000 | 0 | before (first main frame) | ARM |
+| 0x23 | (BGM stopped) | `UpdateWait` kind 0x16 (`SetTriggerSoundEnd`) | 0 | wait | ARM |
+
+The DEC producers are presentation routines (fade / flash / shake / message / effect / oblique
+/ zoom) and the actor mover: a port queues the trigger when its own implementation of that
+routine finishes. The trigger names 0x22 / 0x23 are past the end of the name table (the
+overflow print says "empty").
+
 ### Boot conditions (the binary's names)
 
 | boot | name | starts when | retail events (first group) |
 |---|---|---|---|
 | 0 | call_only | never (CallEvent / engine calls) | 1 708 |
 | 1 | select | `event_select` (0x1e, id): the player confirms facing it (`SelectedEvent`) | 1 842 |
-| 2 | **active_hit** | `active_hit` (0x19, id): the **player** walks into this event's chara (`MoveCharaActiveHit`: the blocking chara is on the target cell, is not in state 1/2/4/7/8, and its step counter +0x44 is below +0x68) | **0** |
-| 3 | **passive_hit** | `passive_hit` (0x1a, id): this event's chara, moving, is blocked by the **player** (`MoveCharaPassiveHit`: the blocker is the player chara and its state +0x78 = 1) | 20 (all chara events) |
+| 2 | **active_hit** | `active_hit` (0x19, id): the **player** walks into this event's chara (`MoveCharaActiveHit`, from `MoveCharaControl`: `CheckMovePass` answers 2 = blocked by a chara; the first chara with flag 0x800 on the target cell, not in state +0x78 = 1/2/4/7/8, **with an action running** (+0x44 < +0x68, `IsCharaActionActive`)) | **0** |
+| 3 | **passive_hit** | `passive_hit` (0x1a, id of the *mover*): this event's chara, moving by a script command (`SetNextCharaCommand`) or auto-wander (`MoveCharaAuto`), is blocked by the **player** (`MoveCharaPassiveHit`: blocked by a chara, the first chara with flag 0x800 on the target cell is the player chara (FC+0x9a68) and its state +0x78 = 1) | 20 (all chara events) |
 | 4 | auto | its appear block holds (checked every frame; restarts after it ends while it still holds) | 704 |
 | 5 | parallel | same, and runs as a parallel record | 187 |
 | 6 | range_in_trigger | `range_in_trigger` (0x1b): a step ends inside its rect | 2 268 |
@@ -638,8 +684,11 @@ others their header rect). Its chara then turns to face the player when chara fl
 and bit 8 is not (+0x64 ← +0x60 ← toward the player: vertical when dx = 0 or |dx| ≤ |dy|).
 
 Boot 2 / 3 are engine capability; retail uses only 3. The trigger *consumption* is ARM (family
-`sched`, injected triggers); the two producers are read from the decompile (they are chara
-movement — Astra's actor code).
+`sched`, injected triggers) and so are **the two producers** (`ffd/field/hits.py`, family
+`hits`: `MoveCharaActiveHit` / `MoveCharaPassiveHit` native, `CheckMovePass` — the collision
+answer — stubbed; 300 vectors `field_hits_vectors.json`, 10 mutants caught). Deciding *when*
+they are called (player control, command and auto-wander movement) and what `CheckMovePass`
+answers is the actor / collision side.
 
 ### Common events that run by themselves
 

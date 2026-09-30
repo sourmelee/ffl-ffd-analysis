@@ -295,5 +295,41 @@ class TestFieldFrame(unittest.TestCase):
             self.assertEqual(EO._diff(v['expect'], EO.model_frame(v['state'])), [])
 
 
+class TestHitTriggers(unittest.TestCase):
+    """MoveCharaActiveHit / MoveCharaPassiveHit (ffd/field/hits.py)."""
+
+    def _world(self):
+        from ffd.field import hits as HT
+        sc = S.Scheduler(VM.FieldMem(), [], 0, None)
+        m = sc.m
+        for k, (eid, x, st, act) in enumerate(((0x7d, 1, 1, 0), (5, 2, 0, 1))):   # player, NPC
+            a = S.CHARAS + k * S.CHARA_SIZE
+            m.w32(a, eid); m.w32(a + 0xc, x); m.w32(a + 0x18, 3)
+            m.fc[a + 0x49] = 8; m.w32(a + 0x78, st); m.w32(a + 0x68, act)
+        dirs = [0, 0, 0, 1] + [0] * 12                    # direction 3 = +x
+        return HT, sc, dirs
+
+    def test_active_hit_needs_a_busy_blocker(self):
+        HT, sc, dirs = self._world()
+        HT.active_hit(sc, S.CHARAS, dirs, lambda *a: 2, [])
+        self.assertEqual(sc.triggers, [(0x19, 5)])
+        sc.m.w32(S.CHARAS + S.CHARA_SIZE + 0x68, 0)        # NPC idle: no hit
+        HT.active_hit(sc, S.CHARAS, dirs, lambda *a: 2, [])
+        self.assertEqual(len(sc.triggers), 1)
+
+    def test_passive_hit_carries_the_mover(self):
+        HT, sc, dirs = self._world()
+        sc.m.w32(S.CHARAS + S.CHARA_SIZE + 0xc, 0)          # NPC left of the player, moving +x
+        HT.passive_hit(sc, S.CHARAS + S.CHARA_SIZE, 3, dirs, lambda *a: 2, [], S.CHARAS)
+        self.assertEqual(sc.triggers, [(0x1a, 5)])
+
+    def test_vectors(self):
+        import event_oracle as EO
+        doc = _load('field_hits_vectors.json')
+        self.assertGreaterEqual(len(doc['vectors']), 300)
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model_hits(v['state'])), [])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -49,9 +49,9 @@ sys.path.insert(0, HERE)
 
 from arm_harness import DEFAULT_SO, RET_SENTINEL  # noqa: E402
 try:                                          # the model side runs without Unicorn
-    from unicorn.arm64_const import UC_ARM64_REG_PC as UC_PC, UC_ARM64_REG_X1, UC_ARM64_REG_X5, UC_ARM64_REG_X30  # noqa: E402
+    from unicorn.arm64_const import UC_ARM64_REG_PC as UC_PC, UC_ARM64_REG_X1, UC_ARM64_REG_X5, UC_ARM64_REG_X6, UC_ARM64_REG_X30  # noqa: E402
 except ImportError:                           # pragma: no cover
-    UC_PC = UC_ARM64_REG_X1 = UC_ARM64_REG_X5 = UC_ARM64_REG_X30 = None
+    UC_PC = UC_ARM64_REG_X1 = UC_ARM64_REG_X5 = UC_ARM64_REG_X6 = UC_ARM64_REG_X30 = None
 import field_oracle as FO  # noqa: E402
 from ffd.field import vm_vars as VM  # noqa: E402
 from ffd.field import scheduler as S  # noqa: E402
@@ -623,7 +623,7 @@ def main(argv=None):
     x = sub.add_parser('export-vectors'); x.add_argument('--n', type=int, default=300)
     x.add_argument('--seed', type=int, default=20261101); x.add_argument('--out', required=True)
     for q in (d, x):
-        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame'))
+        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame', 'hits'))
     a = ap.parse_args(argv)
     fam = {'sched': (gen, arm, model), 'evref': (gen_ref, arm_ref, model_ref),
            'reload': (gen_reload, arm_reload, model_reload),
@@ -631,7 +631,8 @@ def main(argv=None):
            'select': (gen_select, arm_select, model_select),
            'scene': (gen_scene, arm_scene, model_scene),
            'calls': (gen_calls, arm_calls, model_calls),
-           'frame': (gen_frame, arm_frame, model_frame)}[a.family]
+           'frame': (gen_frame, arm_frame, model_frame),
+           'hits': (gen_hits, arm_hits, model_hits)}[a.family]
     o = EventOracle()
     r = random.Random(a.seed)
     if a.cmd == 'diff':
@@ -2386,6 +2387,105 @@ def model_frame(st):
         frames.append(_frame_snap(lambda off: m.r32(off), lambda off: m.fc[off], _msnap(sched, trig), buttons))
     return {'frames': frames, 'hooks': [list(h) for h in hooks], 'prints': m.prints, 'null': 0,
             'rand_used': used[0]}
+
+
+# ================================================================== family hits ====
+# MoveCharaActiveHit / MoveCharaPassiveHit native on a synthetic chara table (64 records at
+# FC+0xc68), CheckMovePass stubbed (its answer an input; x5 / x6 read for dx / dy),
+# s_MoveDirToMoves overwritten with a synthetic table; a few calls per case.
+from ffd.field import hits as HT  # noqa: E402
+
+HITS_NATIVE = NATIVE + (FN + '18MoveCharaActiveHitEPi', FN + '19MoveCharaPassiveHitEPii')
+CMP_SYM = FN + '13CheckMovePassEPiiiiii'
+
+
+def gen_hits(r):
+    st = {'family': 'hits', 'dirs': [r.choice((-1, 0, 1)) for _ in range(16)], 'charas': [],
+          'trig': [[r.randrange(0x22), r.randrange(9)] for _ in range(r.choice((0, 0, 3, 31, 32)))]}
+    n = r.choice((4, 8, 20, 64))
+    spot = [(r.choice((0, 1)), r.randrange(5), r.randrange(5)) for _ in range(4)]
+    for k in range(n):
+        layer, x, y = r.choice(spot) if r.random() < 0.8 else (r.randrange(3), r.randrange(6), r.randrange(6))
+        st['charas'].append({'k': k, 'id': r.choice((k + 1, 0x7d, r.getrandbits(16))), 'layer': layer, 'x': x, 'y': y,
+                             'dir': r.randrange(8), 'b49': r.choice((0, 8, 8, 0xff, 0xf7)),
+                             'a44': r.randrange(3), 'a68': r.randrange(3), 's78': r.choice((0, 1, 1, 2, 3, 4, 5, 7, 8, 9, -1))})
+    st['player'] = r.choice(list(range(n)) + [-1])
+    st['calls'] = []
+    for _ in range(r.randint(1, 6)):
+        kind = r.choice(('active', 'passive'))
+        k, d = r.randrange(n), r.randrange(8)
+        st['calls'].append([kind, k, d, r.choice((0, 1, 2, 2, 2, 3))])
+        if r.random() < 0.75:                              # put someone on the target cell
+            mv = st['charas'][k]
+            dd = mv['dir'] if kind == 'active' else d
+            j = st['player'] if kind == 'passive' and st['player'] >= 0 and r.random() < 0.7 else r.randrange(n)
+            b = st['charas'][j]
+            if j != k:
+                b.update(layer=mv['layer'], x=mv['x'] + st['dirs'][dd], y=mv['y'] + st['dirs'][8 + dd])
+                if r.random() < 0.8:
+                    b['b49'] |= 8
+                if r.random() < 0.5:
+                    b['s78'] = 1 if kind == 'passive' else r.choice((0, 3, 5))
+                if kind == 'active' and r.random() < 0.6:
+                    b['a44'], b['a68'] = 0, r.randint(1, 3)
+    return st
+
+
+def _hits_install_charas(w32, w8, st):
+    for c in st['charas']:
+        a = S.CHARAS + c['k'] * S.CHARA_SIZE
+        w32(a, c['id']); w32(a + 8, c['layer']); w32(a + 0xc, c['x']); w32(a + 0x10, c['y'])
+        w32(a + 0x18, c['dir']); w8(a + 0x49, c['b49']); w32(a + 0x44, c['a44']); w32(a + 0x68, c['a68'])
+        w32(a + 0x78, c['s78'])
+
+
+def arm_hits(o, st):
+    o.setup()
+    F = o.F
+    _hits_install_charas(lambda off, v: o.w32(F + off, v), lambda off, v: o.w8(F + off, v), st)
+    for k, v in enumerate(st['dirs']):
+        o.w32(o.syms[DIRS_SYM] + 4 * k, v)
+    o.w64(F + HT.PLAYER_PTR, F + S.CHARAS + st['player'] * S.CHARA_SIZE if st['player'] >= 0 else o.alloc(0x100))
+    for t, p in st['trig']:
+        n = o.r32(F + S.TRIG_COUNT)
+        o.w32(F + S.TRIG_BASE + 8 * n, t); o.w32(F + S.TRIG_BASE + 8 * n + 4, p); o.w32(F + S.TRIG_COUNT, n + 1)
+    hooks, prints = [], 0
+    o.native = HITS_NATIVE
+    try:
+        for kind, k, d, res in st['calls']:
+            o.retval[CMP_SYM] = lambda a, res=res: (hooks.append(
+                ['FieldClass::CheckMovePass'] + [o.s32(x) for x in a[2:5]] +
+                [o.s32(o.uc.reg_read(UC_ARM64_REG_X5)), o.s32(o.uc.reg_read(UC_ARM64_REG_X6))]), res)[1]
+            ch = F + S.CHARAS + k * S.CHARA_SIZE
+            if kind == 'active':
+                o.call(FN + '18MoveCharaActiveHitEPi', F, ch)
+            else:
+                o.call(FN + '19MoveCharaPassiveHitEPii', F, ch, d)
+            prints += sum(1 for n, _ in o.calls if '_sprintf' in n)
+    finally:
+        o.native = NATIVE
+    n = o.r32(F + S.TRIG_COUNT)
+    return {'trig': [[o.r32(F + S.TRIG_BASE + 8 * k, True), o.r32(F + S.TRIG_BASE + 8 * k + 4, True)]
+                     for k in range(min(n, 32))], 'count': n, 'hooks': hooks, 'prints': prints,
+            'null': len(o.null_hits)}
+
+
+def model_hits(st):
+    m = VM.FieldMem()
+    _hits_install_charas(m.w32, lambda off, v: m.fc.__setitem__(off, v & 0xff), st)
+    sched = S.Scheduler(m, [], 0, None)
+    sched.triggers.extend((t, p) for t, p in st['trig'][:S.TRIG_MAX])
+    player = S.CHARAS + st['player'] * S.CHARA_SIZE if st['player'] >= 0 else None
+    hooks = []
+    for kind, k, d, res in st['calls']:
+        ch = S.CHARAS + k * S.CHARA_SIZE
+        cmp_ = lambda *a, res=res: res  # noqa: E731
+        if kind == 'active':
+            HT.active_hit(sched, ch, st['dirs'], cmp_, hooks)
+        else:
+            HT.passive_hit(sched, ch, d, st['dirs'], cmp_, hooks, player)
+    return {'trig': [list(x) for x in sched.triggers], 'count': len(sched.triggers),
+            'hooks': [list(h) for h in hooks], 'prints': m.prints, 'null': 0}
 
 
 if __name__ == '__main__':

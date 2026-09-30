@@ -67,6 +67,11 @@ commit as the changelog entry.
   through every main and pause mode; 0 mismatches, 12 mutants caught, 1 equivalent); 231
   vectors `field_frame_vectors.json`. `Scheduler.mirror_triggers` (the queue's memory keeps
   its entries when emptied); the pause modes now queue through the scheduler.
+- **Hit triggers and the trigger census** (`ffd/field/hits.py`; `events.md` "Boot conditions",
+  "Where triggers come from"): `MoveCharaActiveHit` / `MoveCharaPassiveHit` (boot 2 / 3
+  producers) ARM-verified — family `hits` (0 mismatches, 10 mutants caught), 300 vectors
+  `field_hits_vectors.json`; every `AddTrigger` site in the binary tabulated with its
+  parameter, when it lands and its status (types 3, 0x11, 0x12, 0x16, 0x17 are never produced).
 - **FFSeraph contracts**: `docs/development/contract_ffseraph_event_vm.md` (the field-runtime
   hand-off) and `docs/development/contract_ffseraph_saves.md` (the save-format note).
   `tests/test_event_vm.py` (10 cases).

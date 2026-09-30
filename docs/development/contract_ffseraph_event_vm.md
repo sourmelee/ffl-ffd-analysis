@@ -103,7 +103,9 @@ else after MoveEvent (visible next frame) — select (0x1e, id), hits (0x19 / 0x
 message / sentence / fade / shake / effect / oblique / zoom ends, actor move ends
 (0x14, move id), player move end (0x13), pause ends (menu 0x20, connect 0xb, scene 0x22),
 `battle_end` (8), `resume` (0x1f). Stored ≤ 32 (overflow: dropped with a print). **Never
-consumed by a match**; the whole queue is dropped right after MoveEvent.
+consumed by a match**; the whole queue is dropped right after MoveEvent. The complete
+producer table (every `AddTrigger` site, parameter, when it lands, ARM / DEC) is EV "Where
+triggers come from"; types 3, 0x11, 0x12, 0x16, 0x17 are never produced.
 
 ### A.7 Boot conditions (EV "Boot conditions")
 
@@ -111,6 +113,10 @@ consumed by a match**; the whole queue is dropped right after MoveEvent.
 6 range_in_trigger · 7 range_in_always · 8 range_in_select. Select (boot 1) comes from
 `SelectedEvent` (the cell in front of the player, one further over a counter tile; the first
 appearing map event there; its chara turns to face the player — EV "Selecting", family `select`).
+Hits (boot 2 / 3) come from `MoveCharaActiveHit` (player control blocked by a chara with flag
+0x800 that has an action running and is not in state 1/2/4/7/8 → 0x19, blocker id) and
+`MoveCharaPassiveHit` (a command / auto-wander step blocked by the player chara in state 1 →
+0x1a, mover id) — `ffd/field/hits.py`, gate `field_hits`; you supply `CheckMovePass`.
 Auto / parallel test the appear
 block of the *first event with the same id*; range triggers only come from **map** events on
 the player's layer. Auto and range_in_always **restart every frame** after ending while their
@@ -242,12 +248,13 @@ bank-2 variables. Invalid: 0 plus one debug print. Event state (type 0 index 4):
 | **`field_select_vectors.json`** | `…sched/1` select | 300 | SelectedEvent: the `event_select` trigger and the facing turn | [Unreleased] |
 | **`field_scene_vectors.json`** | `…sched/1` scene | 200 | SceneMain through the menu / connect / scene pauses: mode words, counters, flags / vars bank 0, trigger queue, hooks | [Unreleased] |
 | **`field_frame_vectors.json`** | `…sched/1` frame | 231 | **whole field frames** (`SceneMain` → `ModeMain` → `MoveMainProcess` natively, every main and pause mode): the `sched` snapshot plus frame words (countdowns, frame counter, menu wait, projection), bytes (map name, suspend-saved, queue-cleared), the two system-menu buttons | [Unreleased] |
+| **`field_hits_vectors.json`** | `…sched/1` hits | 300 | `MoveCharaActiveHit` / `MoveCharaPassiveHit` on a chara table: the trigger queue, `CheckMovePass` calls (layer, x, y, dx, dy) | [Unreleased] |
 | **`field_calls_vectors.json`** | `…sched/1` calls | 237 | engine-called commons (result / check / execute / call / save / poison / item / pass flags) before whole-event frames; `rets` per call | [Unreleased] |
 | `effect_lifecycle_vectors.json` | effect_lifecycle | 200 | 0x25 / 0x26 in event scripts | 0.11.1 |
 | retail-only | `tools/event_oracle.py retail`, `handover_oracle.py census` | — | whole retail events on the user's files; nothing exported | tool |
 
 Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload` / `model_mapinfo` /
-`model_select` / `model_scene` / `model_calls` / `model_frame`; tests
+`model_select` / `model_scene` / `model_calls` / `model_frame` / `model_hits`; tests
 `tests/test_event_vm.py`. States are synthetic; `field_constant.dat` and
 `s_MoveDirToMoves` are synthetic in the vectors.
 
@@ -281,8 +288,8 @@ Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload` / `mo
 
 1. **Blocks New Game → ending:** none known in the event system. The actor / map ops of B.3
    are implementation work (Astra), not research; FFOracle takes any one on request.
-2. **Fidelity:** chara movement internals feeding triggers (active / passive hit conditions
-   DEC; step counters +0x44 / +0x68); `GetAfterPosition` (actor side); the 15-per-second
+2. **Fidelity:** chara movement internals feeding triggers (when the movers call the hit
+   producers and what `CheckMovePass` answers — the producers themselves are ARM, A.7); `GetAfterPosition` (actor side); the 15-per-second
    constants vs the 30 Hz frame cap; `GetPassFlags` (collision). (~~The bank-5 counters'
    decrement~~: ARM 2026-09-30, A.2.)
 3. **Presentation:** palette / oblique / zoom / tile animation / AnimConfig drawing; message
