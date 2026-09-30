@@ -151,7 +151,7 @@ is packed `x | y << 8 | layer << 20`.
 |---|---|
 | 5 party | 0: p2 (index 0 only) · **1: the player** — index 0 packed position, 1 x (chara +0xc), 2 y (+0x10), 3 layer (+8), 4 chara +0x60, 5 the current map (FC+0xdc10) · 2: `GetPartyMemberID(index)` for 0..4, index 5 = the controlled member's (`GetControlMemberPos`), 6 `GetMemberNum` · 3 `GetMoney` · 4: GameClass+0x25348 word (index < 4) · 5 `IsLearnJob(index)` · 6 `IsLearnMagicGlobal(index)` · 7 `GetMemory(index)` |
 | 7 item (p2 = item id; `GetItemData(p2)` is always called) | 0: index 0 → the id itself, 1 → 0 · 1: record byte 0x10 · 2: index 0 byte 0x18, 1 word 0x14, 2 byte 0x31 · **3: the count held** — GameClass+0x25338 array word, 0 when the +0x25340 array word is −1 · 4: byte 0x28 + index (< 4) · 5: s16 at 0x38 + 2·index (0..8) · 6: word 0x5c |
-| 0xb etc | 0: the field frame counter FC+4 (index 0; 1 = /900, 2 = /15 % 60) and the **play time** GameClass+0x1a130 (s64, **15 per second**: index 3 hours = /54 000, 4 minutes, 5 seconds); other indices 0 · 1: 0 · 2: the story bank · 3: a table of the `.so` (not modelled) · 4: index 0..2 key states through the `.so`'s key tables (not modelled), 3 `GetSaveSceneResultCode`, 4 `GetSceneEffectActive`, 5 the menu widget's selection (FC+0xfbd8: +0x40 == 1 and +0x44 bit16 → +0x44 & 0xffff, else −1) |
+| 0xb etc | 0: the **script timer** FC+4 (op 0x06; index 0 ticks, 1 minutes = /900, 2 seconds = /15 % 60) and the **play time** GameClass+0x1a130 (s64, **15 per second**: index 3 hours = /54 000, 4 minutes, 5 seconds); other indices 0 · 1: 0 · 2: the story bank · 3: a table of the `.so` (not modelled) · 4: index 0..2 key states through the `.so`'s key tables (not modelled), 3 `GetSaveSceneResultCode`, 4 `GetSceneEffectActive`, 5 the menu widget's selection (FC+0xfbd8: +0x40 == 1 and +0x44 bit16 → +0x44 & 0xffff, else −1) |
 | 0xe map position (index = packed position) | 0 chip id, 1 the appearing event's id (−1 = none), 2 / 4 / 5 / 6 chip-attribute words +4 / +0x1c / +0x20 / +0x24, 3 floor attribute |
 
 Invalid types / indices return 0 with a debug print (item type 0 index 1 and etc type 0
@@ -250,6 +250,55 @@ Retail: 0x18 × 691 (365 with automatic slots, the rest into slots 0–4 or a sl
 | `71020001` | ×1 |
 
 A side outside 0..2 would read its table out of the gil words and learned tables that follow. The model refuses it.
+
+## VM data ops (ARM 2026-09-30, HIGH)
+
+Model: `ffd/field/vm_ops.py` `run_vm_op`. Verified by `tools/field_oracle.py` family `vmop`, which runs `MoveScript` natively on the VM state of the variable / flag / reference families:
+
+- 400 random cases, 0 mismatches, 8 mutants caught (2 more are equivalent);
+- **every distinct retail op of these codes**, 8 690 in all, each on a random state, 0 mismatches;
+- 200 vectors in `tests/fixtures/field_vmop_vectors.json`.
+
+All operands are big-endian. "Indirect" means the value names a bank-2 variable (FC+0xe9ac + 4·value), which is read instead. Every op that reads a parameter block first clears the work area FC+0xf46c..+0xf493 and leaves its decoded operands there.
+
+| op | bytes | semantics |
+|---|---|---|
+| 0x03 SetReferenceVariable | `target, mask, bank s16, idx s16, calc s16, p2 s16, k s16, i s32` | mask bits 0..5 make the six operands indirect (the s32 too). Then `SetReferenceVariable(bank, idx, calc, target, p2, k, i)`: var = var CALC GetReference(target, p2, k, i) ("Variables, flags and references") |
+| 0x04 SetReferenceFlag | `mask, bank s16, flag s16, control s16` | `ReadScriptVariableParamsOfShort` (mask bits 0..2), then `SetReferenceFlag` |
+| 0x06 script timer | `mode, shown, down, mask, minutes s16, seconds s16` | See "Script timer" below. No retail script uses it |
+| 0x3f Jump | `block s16` | script frame words 4..6 = (1, block, 0) |
+| 0x40 RandomJump | `n, n × block s16` | block = entry `GameClass::Rand(n)` (n = 0 → the first entry); frame as 0x3f |
+| 0x5e DungeonReset | `mask, a, d, b, c` (s16, mask bits 0..3) | `GameClass::DegeonReset(a, b, c, d)` → GameClass+0x25348 / +0x2534c / +0x25350 / +0x25354 (saved at record 0x3ad4, `saves.md`) |
+| 0x6b BulkSetVars | `bank s8, n, n × (idx s16, value s32)` | `SetVariable(bank, idx, value)` per pair for banks 0..5, with bank-5 specials as `SetVariable`. Any other bank does nothing. Retail: 6 545 uses, all bank 2, up to 17 pairs (105 bytes) |
+| 0x6e SetFogColor | `rgb u32` | FC+0xf9d0 = 0xRRGGBB, the colour `Set3DFog` uses |
+| 0x70 SetAppFlags | `values s16, mask s16` | GameClass+0x3447c bits 0..10: each bit set in *mask* takes the bit of *values* |
+
+### Script timer (op 0x06)
+
+FieldClass byte 0 holds the timer's flags:
+
+| bit | meaning |
+|---|---|
+| 0 | running |
+| 1 | shown |
+| 2 | the *down* operand |
+| 3 | set when mode 0 starts a stopped timer |
+
+FC+4 holds the timer in ticks (15 per second). FC+8 is its sub-counter.
+
+**Modes:**
+- **Mode 2** sets bit 0.
+- **Mode 1** clears bit 0.
+- **Mode 0** sets the timer:
+  - FC+4 = minutes·900 + seconds·15.
+  - A stopped timer gets bit 3 and FC+8 = 0. A running one keeps bit 0.
+  - Bit 2 is set to *down*.
+
+**The shown flag:**
+- *shown* = 0 turns bit 3 into bit 0 and clears bit 1.
+- Otherwise bit 1 is set.
+
+The `etc` reference type 0 reads this timer ("Subsystem references"). The save keeps byte 0 only while bit 3 is set (`saves.md`).
 
 ## Hypotheses / open
 

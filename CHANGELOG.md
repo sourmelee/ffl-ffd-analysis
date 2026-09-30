@@ -258,6 +258,13 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   retail ops × 20, 0 mismatches, 6 mutants caught); 150 vectors in
   `tests/fixtures/field_side_vectors.json`, `TestFieldSideSwitch`.
 
+- **VM data ops through `MoveScript`** (`ffd/field/vm_ops.py`; `events.md` "VM data ops"):
+  0x03 SetReferenceVariable and 0x04 SetReferenceFlag operand decoding (indirection masks),
+  0x06 script timer, 0x3f / 0x40 jumps, 0x5e DungeonReset, 0x6b BulkSetVars, 0x6e fog colour,
+  0x70 app flags. `tools/field_oracle.py` family `vmop` (400 cases + all 8 690 distinct
+  retail ops of these codes, 0 mismatches; 8 mutants caught, 2 equivalent); 200 vectors in
+  `tests/fixtures/field_vmop_vectors.json`, `TestFieldVMOps`.
+
 - **The original save record** (`ffd/formats/android_save.py`; `docs/formats/saves.md`,
   rewritten, HIGH): the whole 0x3b5c-byte `save.bin` slot record (header fields, three bags,
   party tables, 24 member records, the event VM's saved banks, config, save time, checksum),
@@ -295,6 +302,12 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   `GetGameData`: 80 cases, 0 failures). `tests/test_save_edit.py` (+ a local-file tier).
 
 ### Changed
+- Event ops renamed / reformatted from the machine code (`ffd/events/opcodes.py`): 0x06
+  `SetDarkness` → `ScriptTimer`, 0x6e `SetTimer` → `SetFogColor`; operand formats of 0x03,
+  0x04, 0x3f, 0x5e, 0x6b, 0x70 now signed / complete.
+- FieldClass +4 / byte 0 are the script timer and its flags (op 0x06), not a field frame
+  counter: `save_edit` keys `event_vm.fc_byte0` / `field_frames` → `timer_flags` /
+  `timer_ticks`; `events.md`, `saves.md` corrected.
 - Event op 0x71 described correctly in `ffd/events/opcodes.py`: `[flags, side, bag]`, bit 0
   switches the party side (`SetUsePartyNumber` + `InitControlMember`), bit 1 the item bag.
 

@@ -190,8 +190,8 @@ def decode_record(rec) -> dict:
             vals = [[_get(rec, off + 4 * (p * n + k), kind) for k in range(n)] for p in range(pages)]
             off += 4 * n * pages
         vm[sec][str(bank)] = vals
-    vm['fc_byte0'] = rec[off]
-    vm['field_frames'] = _get(rec, off + 1, 'u32')
+    vm['timer_flags'] = rec[off]                  # FieldClass byte 0 (the script timer's flags)
+    vm['timer_ticks'] = _get(rec, off + 1, 'u32')  # FC+4, 15 ticks per second
     d['event_vm'] = vm
     d['config'] = {k: _get(rec, off_, kind) for k, (off_, kind) in CONFIG.items()}
     return d
@@ -291,10 +291,10 @@ def encode_record(d: dict, base) -> bytearray:
                     for k, v in enumerate(_list(row, n, p if pages is None else f'{p}[{r_}]')):
                         _put(rec, off + 4 * (r_ * n + k), kind, v, f'{p}[{r_}][{k}]' if pages else f'{p}[{k}]')
             off += size
-        if 'fc_byte0' in vm:
-            _put(rec, off, 'u8', vm['fc_byte0'], 'event_vm.fc_byte0')
-        if 'field_frames' in vm:
-            _put(rec, off + 1, 'u32', vm['field_frames'], 'event_vm.field_frames')
+        if 'timer_flags' in vm:
+            _put(rec, off, 'u8', vm['timer_flags'], 'event_vm.timer_flags')
+        if 'timer_ticks' in vm:
+            _put(rec, off + 1, 'u32', vm['timer_ticks'], 'event_vm.timer_ticks')
     if 'config' in d:
         for k, (off, kind) in CONFIG.items():
             if k in d['config']:

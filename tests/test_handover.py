@@ -335,6 +335,7 @@ class TestFieldPartyOps(unittest.TestCase):
 
 PARTY_VECTORS = os.path.join(HERE, 'fixtures', 'field_party_vectors.json')
 SIDE_VECTORS = os.path.join(HERE, 'fixtures', 'field_side_vectors.json')
+VMOP_VECTORS = os.path.join(HERE, 'fixtures', 'field_vmop_vectors.json')
 
 
 class TestFieldPartyTable(unittest.TestCase):
@@ -395,6 +396,54 @@ class TestFieldSideSwitch(unittest.TestCase):
         with open(SIDE_VECTORS) as fh:
             data = json.load(fh)
         self.assertEqual({bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}, {0x71})
+        bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
+        self.assertEqual(bad, [])
+
+
+class TestFieldVMOps(unittest.TestCase):
+    """VM data ops 0x03 / 0x04 / 0x06 / 0x3f / 0x40 / 0x5e / 0x6b / 0x6e / 0x70 through
+    MoveScript (ffd/field/vm_ops.py; events.md "VM data ops")."""
+
+    def _m(self):
+        from ffd.field import vm_vars as VM
+        return VM, VM.FieldMem()
+
+    def test_bulk_set_vars(self):
+        from ffd.field import vm_ops as VO
+        VM, m = self._m()
+        op = bytes([0x6b, 2, 2]) + (3).to_bytes(2, 'big') + (77).to_bytes(4, 'big') + \
+            (5).to_bytes(2, 'big') + (-1 & 0xffffffff).to_bytes(4, 'big')
+        VO.run_vm_op(m, op, [0] * 16, {})
+        self.assertEqual((VM.get_variable(m, 2, 3), VM._s32(VM.get_variable(m, 2, 5))), (77, -1))
+        before = bytes(m.fc)
+        VO.run_vm_op(m, bytes([0x6b, 6, 1, 0, 1, 0, 0, 0, 9]), [0] * 16, {})    # bank 6: nothing
+        self.assertEqual(bytes(m.fc), before)
+
+    def test_timer_and_jumps(self):
+        from ffd.field import vm_ops as VO
+        VM, m = self._m()
+        VO.run_vm_op(m, bytes([0x06, 0, 1, 1, 0, 0, 2, 0, 30]), [0] * 16, {})   # 2 min 30 s, shown, down
+        self.assertEqual(m.r32(VO.TIMER), 2 * 900 + 30 * 15)
+        self.assertEqual(m.fc[0], 0x8 | 0x4 | 0x2)
+        fr = [0] * 16
+        VO.run_vm_op(m, bytes([0x40, 3, 0, 10, 0, 20, 0, 30]), fr, {}, rand=lambda n: 2)
+        self.assertEqual(fr[4:7], [1, 30, 0])
+
+    def test_dungeon_reset_and_app_flags(self):
+        from ffd.field import vm_ops as VO
+        VM, m = self._m()
+        gcw = {VO.APP_FLAGS: 0xffff0000}
+        VO.run_vm_op(m, bytes([0x5e, 0, 0, 1, 0, 4, 0, 2, 0, 3]), [0] * 16, gcw)
+        self.assertEqual([gcw[VO.DUNGEON + 4 * j] for j in range(4)], [1, 2, 3, 4])   # a, b, c, d
+        VO.run_vm_op(m, bytes([0x70, 0, 5, 0xff, 0xff]), [0] * 16, gcw)             # bits 0..10 only
+        self.assertEqual(gcw[VO.APP_FLAGS], 0xffff0005)
+
+    def test_vectors(self):
+        import field_oracle as FO
+        with open(VMOP_VECTORS) as fh:
+            data = json.load(fh)
+        codes = {bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}
+        self.assertEqual(codes, {0x03, 0x04, 0x06, 0x3f, 0x40, 0x5e, 0x6b, 0x6e, 0x70})
         bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
         self.assertEqual(bad, [])
 

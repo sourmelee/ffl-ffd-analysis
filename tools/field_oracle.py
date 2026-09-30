@@ -25,6 +25,8 @@ Families (each run natively in the user's own ``libjniproxy.so`` under Unicorn, 
   0x18 (add / remove one member) with the GameClass party table, member records and every
   FieldClass / GameClass party routine native (only ``SetControlMember`` — the player sprite —
   stubbed);
+* ``vmop`` — ``MoveScript`` running the VM data ops 0x03, 0x04, 0x06, 0x3f, 0x40, 0x5e, 0x6b,
+  0x6e, 0x70 (``ffd/field/vm_ops.py``) on the VM state of the families above;
 * ``side`` — ``MoveScript`` running op 0x71 (party side / item bag) with ``SetUsePartyNumber`` /
   ``SetUseItemBagNo`` / ``InitControlMember`` / ``GetControlMemberPos`` native.
 
@@ -59,11 +61,12 @@ from ffd.field import vm_vars as VM  # noqa: E402
 from ffd.field import handover as HO  # noqa: E402
 from ffd.field import references as RF  # noqa: E402
 from ffd.field import party_ops as PO  # noqa: E402
+from ffd.field import vm_ops as VO  # noqa: E402
 
 SCHEMA = 'fforacle.field.hazards/1'
 VM_SCHEMA = 'fforacle.field.vm/1'
-FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side')
-VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side')
+FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop')
+VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop')
 NATIVE = ('_ZN10FieldClass15IsDamagedPoisonEv', '_ZN10FieldClass13DamagedPoisonEv',
           '_ZN10FieldClass14IsDamagedFloorEv', '_ZN10FieldClass12DamagedFloorEv',
           '_ZN10FieldClass11SetMemberHpEP13MEMBER_STATUSib', '_Z8MATH_MAXii', '_Z8MATH_MINii',
@@ -340,6 +343,76 @@ def vm_gen(r, fam):
     return st
 
 
+VMOP_CODES = (0x03, 0x03, 0x03, 0x04, 0x04, 0x06, 0x3f, 0x40, 0x40, 0x5e, 0x6b, 0x6b, 0x6b, 0x6e, 0x70)
+VMOP_GC = (VO.DUNGEON, VO.DUNGEON + 4, VO.DUNGEON + 8, VO.DUNGEON + 12, VO.APP_FLAGS)
+
+
+def _indirect(r, st, vals, mask, taken):
+    """Move the operands selected by mask into free bank-2 slots; returns the op operands."""
+    out = []
+    for j, v in enumerate(vals):
+        if mask >> j & 1:
+            k = r.choice([x for x in range(32) if x not in taken])
+            taken.add(k)
+            st['fc'][hex(VM.VAR_BASE[2][0] + 4 * k)] = v & 0xFFFFFFFF
+            out.append(k)
+        else:
+            out.append(v)
+    return out
+
+
+def vmop_gen(r):
+    st = _vm_state(r, 'vmop')
+    st['fc0'] = bytes(r.getrandbits(8) for _ in range(12)).hex()
+    st['f9d0'] = r.getrandbits(32)
+    st['gcx'] = {hex(k): _pick(r, 0, 0xffffffff, r.getrandbits(32)) for k in VMOP_GC}
+    code = r.choice(VMOP_CODES)
+    taken = set()
+    s16 = lambda v: (v & 0xffff).to_bytes(2, 'big')  # noqa: E731
+    if code == 0x03:
+        b = _pick(r, 0, 1, 2, 3, 4, 5, 5, -1)
+        ref = _ref(r)
+        vals = [b, _idx(r, b), _pick(r, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1), ref[1], ref[2], ref[3]]
+        vals = [v if j == 5 else max(-0x8000, min(0x7fff, v)) for j, v in enumerate(vals)]
+        mask = _pick(r, 0, 0, 0, r.getrandbits(6))
+        ops = _indirect(r, st, vals, mask, taken)
+        op = bytes([3, ref[0] & 0xff, mask]) + b''.join(s16(v) for v in ops[:5]) + \
+            (ops[5] & 0xffffffff).to_bytes(4, 'big')
+    elif code == 0x04:
+        b = _pick(r, 0, 1, 2, 3, 4, 5, -1, 6)
+        vals = [b, max(-0x8000, _fidx(r, b)), _pick(r, 0, 1, 2, 3, -1)]
+        mask = _pick(r, 0, 0, r.getrandbits(3))
+        op = bytes([4, mask]) + b''.join(s16(v) for v in _indirect(r, st, vals, mask, taken))
+    elif code == 0x06:
+        mask = _pick(r, 0, 0, r.getrandbits(2))
+        vals = [r.randint(0, 99), r.randint(0, 59)]
+        op = bytes([6, _pick(r, 0, 0, 1, 2, 3), _pick(r, 0, 1), _pick(r, 0, 1), mask]) + \
+            b''.join(s16(v) for v in _indirect(r, st, vals, mask, taken))
+    elif code == 0x3f:
+        op = bytes([0x3f]) + s16(_pick(r, 0, 1, 7, r.randint(-5, 300)))
+    elif code == 0x40:
+        n = _pick(r, 0, 1, 2, 3, 5)
+        op = bytes([0x40, n]) + b''.join(s16(r.randint(-3, 300)) for _ in range(max(n, 1)))
+    elif code == 0x5e:
+        mask = _pick(r, 0, 0, r.getrandbits(4))
+        vals = [_pick(r, -1, 0, r.randint(0, 300)) for _ in range(4)]
+        op = bytes([0x5e, mask]) + b''.join(s16(v) for v in _indirect(r, st, vals, mask, taken))
+    elif code == 0x6b:
+        bank = _pick(r, 0, 1, 2, 2, 3, 4, 5, 6, 0xff)
+        n = _pick(r, 0, 1, 2, 5, 8)
+        body = b''
+        for _ in range(n):
+            idx = _idx(r, bank if bank < 6 else 0)
+            body += s16(idx) + (_pick(r, 0, 1, -1, 0xfe, 0xff, r.getrandbits(32)) & 0xffffffff).to_bytes(4, 'big')
+        op = bytes([0x6b, bank, n]) + body
+    elif code == 0x6e:
+        op = bytes([0x6e]) + r.getrandbits(32).to_bytes(4, 'big')
+    else:
+        op = bytes([0x70]) + s16(r.getrandbits(16)) + s16(_pick(r, 0x7ff, 0xffff, r.getrandbits(16)))
+    st['op'] = op.hex()
+    return st
+
+
 def _vm_install(o, st):
     F, A = o.F, o.A
     for k, v in st['fc'].items():
@@ -377,6 +450,23 @@ def vm_arm(o, st):
         ret = o.call('_ZN10FieldClass12GetReferenceEiiii', F, *c) & 0xFFFFFFFF
     elif fam == 'calc':
         o.call('_ZN10FieldClass20SetReferenceVariableEiiiiiii', F, *c)
+    elif fam == 'vmop':
+        o.write(F, bytes.fromhex(st['fc0']))
+        o.w32(F + VO.OP_6E, st['f9d0'])
+        for k, v in st['gcx'].items():
+            o.w32(o.A + int(k, 16), v)
+        op = bytes.fromhex(st['op'])
+        a = o.alloc(len(op) + 16); o.write(a, op)       # retail 0x6b ops run to 105 bytes
+        fr = o.alloc(0x40)
+        for i in range(0x10):
+            o.w32(fr + 4 * i, 0x5a5a5a5a)
+        o.native = NATIVE + OP_NATIVE + ('_ZN9GameClass11DegeonResetEiiii',)
+        try:
+            o.call('_ZN10FieldClass10MoveScriptEPcPi', F, a, fr)
+        finally:
+            o.native = NATIVE
+        ret = {'frame': [o.r32(fr + 4 * i, True) for i in range(0x10)], 'fc0': o.read(F, 12).hex(),
+               'f9d0': o.r32(F + VO.OP_6E), 'gcx': {hex(k): o.r32(o.A + k) for k in VMOP_GC}}
     else:
         op = bytes.fromhex(st['op'])
         a = o.alloc(32); o.write(a, op)
@@ -443,6 +533,14 @@ def vm_model(st):
         ret = VM.get_reference(m, *c, **refs)
     elif fam == 'calc':
         VM.set_reference_variable(m, *c, **refs)
+    elif fam == 'vmop':
+        m.fc[0:12] = bytes.fromhex(st['fc0'])
+        m.w32(VO.OP_6E, st['f9d0'])
+        gcw = {int(k, 16): v for k, v in st['gcx'].items()}
+        frame = [0x5a5a5a5a] * 0x10
+        VO.run_vm_op(m, bytes.fromhex(st['op']), frame, gcw, **refs)
+        ret = {'frame': [VM._s32(v) for v in frame], 'fc0': bytes(m.fc[0:12]).hex(),
+               'f9d0': m.r32(VO.OP_6E), 'gcx': {hex(k): gcw[k] & 0xFFFFFFFF for k in VMOP_GC}}
     else:
         ret = VM.script_if(m, bytes.fromhex(st['op']), **refs)
     pre = {int(k, 16): v & 0xFFFFFFFF for k, v in st['fc'].items()}
@@ -907,7 +1005,10 @@ def main(argv=None):
     stats, shown, vecs = {}, 0, []
     for i in range(args.n):
         fam = fams[i % len(fams)]
-        if fam == 'side':
+        if fam == 'vmop':
+            st = vmop_gen(r)
+            vec = {'case': 'field', 'family': fam, 'state': st, 'expect': vm_arm(o, st)}
+        elif fam == 'side':
             st = sd_gen(r)
             vec = {'case': 'field', 'family': fam, 'state': st, 'expect': sd_arm(o, st)}
         elif fam == 'party':

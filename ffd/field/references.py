@@ -59,7 +59,7 @@ class World:
     items: dict = field(default_factory=dict)    # id → item record bytes (GameClass::GetItemData)
     bag_slot: dict = field(default_factory=dict)  # id → GameClass+0x25340 word (−1 = not held)
     bag_count: dict = field(default_factory=dict)  # id → GameClass+0x25338 word
-    field_frames: int = 0                        # FC+4
+    field_frames: int = 0                        # FC+4: the script timer (op 0x06), 15 ticks / s
     play_time: int = 0                           # GameClass+0x1a130 (s64, 15 per second)
     story_bank: int = 0                          # GameClass+0x19fe0
     save_code: int = 0                           # GameClass::GetSaveSceneResultCode

@@ -83,8 +83,8 @@ The reader calls `SetJobStatus(M, true)` before the equipment, then `InitMemberA
 | vars bank 1, pages 0..5 | 6 × 80 |
 | vars bank 3 | 24 |
 | vars bank 4, pages 0..5 | 6 × 8 |
-| FC byte 0 | 1 byte: 0 unless its bit 3 is set, else (b & 0xf7) \| 1 |
-| FC+4 (field frame counter) | 1 word |
+| FC byte 0 (the script timer's flags, op 0x06) | 1 byte: 0 unless its bit 3 is set, else (b & 0xf7) \| 1 (running). So only a timer whose bit 3 is still set survives a save (`events.md` op 0x06) |
+| FC+4 (the script timer, op 0x06) | 1 word |
 
 That is 201 + 552 words + 5 bytes = 0xbc9. Banks 0 and 2 of the variables and flag bank 0 are **not saved** (scratch). Flag bank 5 goes in the header (0x17). Saving *and* loading leave the page register FC+0xe474 at the **default page** FC+0xe470, whatever it was.
 
