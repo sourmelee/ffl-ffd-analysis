@@ -28,8 +28,17 @@ commit as the changelog entry.
   cases + all 2 587 distinct retail ops, 0 mismatches; 9 mutants caught); 250 vectors in
   `tests/fixtures/field_dialog_vectors.json`, `TestFieldDialogOps`.
 
+- **Party-data ops through `MoveScript`** (`ffd/field/party_data_ops.py`; `events.md`
+  "Party-data ops"): 0x6f MergePartyData (gil, `MargeItem`, `SortItem` with its full sort key,
+  learned tables), 0x7b SetPartyMemory (Recollect counters, clamp 10..255), 0xab, 0x74
+  SetEncountEffect. `tools/field_oracle.py` family `pdata` (450 cases + the retail ops,
+  0 mismatches; 11 mutants caught); 120 vectors in `tests/fixtures/field_pdata_vectors.json`,
+  `TestFieldPartyDataOps`.
+
 ### Changed
 
+- Event ops 0x6f, 0x74, 0x7b, 0xab: formats / descriptions from the machine code; 0xab
+  renamed `SetCharaParam` → `SetMemberField58` (it writes member +0x58).
 - Event ops 0x00–0x02, 0x16, 0x30, 0x31, 0x3b, 0x3c, 0x51, 0x54, 0x6c, 0x76–0x78, 0xa0, 0xa1,
   0xaa: formats / descriptions from the machine code; 0x02 renamed `SetScrollMode` →
   `ShowMapName` (it sets the map-name id, saved at record 0x2af9).

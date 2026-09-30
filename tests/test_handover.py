@@ -339,6 +339,7 @@ VMOP_VECTORS = os.path.join(HERE, 'fixtures', 'field_vmop_vectors.json')
 PROG_VECTORS = os.path.join(HERE, 'fixtures', 'field_prog_vectors.json')
 FLOW_VECTORS = os.path.join(HERE, 'fixtures', 'field_flow_vectors.json')
 DIALOG_VECTORS = os.path.join(HERE, 'fixtures', 'field_dialog_vectors.json')
+PDATA_VECTORS = os.path.join(HERE, 'fixtures', 'field_pdata_vectors.json')
 
 
 class TestFieldPartyTable(unittest.TestCase):
@@ -544,6 +545,45 @@ class TestFieldDialogOps(unittest.TestCase):
         with open(DIALOG_VECTORS) as fh:
             data = json.load(fh)
         self.assertGreaterEqual(len({bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}), 17)
+        bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
+        self.assertEqual(bad, [])
+
+
+class TestFieldPartyDataOps(unittest.TestCase):
+    """Party-data ops 0x6f / 0x7b / 0xab / 0x74 (ffd/field/party_data_ops.py)."""
+
+    def test_merge(self):
+        import struct
+        from ffd.field import party_data_ops as PD, vm_vars as VM
+        gc = bytearray(0x50000)
+        struct.pack_into('<iii', gc, PD.GIL, 99_999_000, 500, 700)
+        struct.pack_into('<i', gc, PD.BAG_QTY + 4 * 7, 90)                        # bag 0: 90 × item 7
+        struct.pack_into('<i', gc, PD.BAG_QTY + PD.BAG_STRIDE + 4 * 7, 30)        # bag 1: 30 × item 7
+        struct.pack_into('<i', gc, PD.BAG_QTY + 2 * PD.BAG_STRIDE + 4 * 3, 2)     # bag 2: 2 × item 3
+        gc[PD.ITEMS + PD.ITEM_SIZE * 3 + 0x10] = 5
+        gc[PD.ITEMS + PD.ITEM_SIZE * 7 + 0x10] = 5
+        struct.pack_into('<h', gc, PD.ITEMS + PD.ITEM_SIZE * 7 + 0x38, -1)          # sorts first
+        gc[PD.MAGIC_TAB + 0x20] = 0x81
+        PD.run_pdata_op(gc, VM.FieldMem(), bytes([0x6f]), [])
+        self.assertEqual(struct.unpack_from('<iii', gc, PD.GIL), (99_999_999, 0, 0))
+        self.assertEqual(struct.unpack_from('<i', gc, PD.BAG_QTY + 4 * 7)[0], 99)
+        self.assertEqual(struct.unpack_from('<3i', gc, PD.BAG_LIST), (7, 3, 0))
+        self.assertEqual((gc[PD.MAGIC_TAB], gc[PD.MAGIC_TAB + 0x20]), (0x81, 0))
+
+    def test_memory_clamp(self):
+        import struct
+        from ffd.field import party_data_ops as PD, vm_vars as VM
+        gc, hooks = bytearray(0x50000), []
+        PD.run_pdata_op(gc, VM.FieldMem(), bytes([0x7b, 2, 1, 0, 3]), hooks)       # memory 1 := 3 → 10
+        PD.run_pdata_op(gc, VM.FieldMem(), bytes([0x7b, 0, 2, 1, 0x2c]), hooks)    # memory 2 += 300 → 255
+        self.assertEqual(struct.unpack_from('<3i', gc, PD.MEMORY), (0, 10, 255))
+        self.assertEqual(len(hooks), 16)
+
+    def test_vectors(self):
+        import field_oracle as FO
+        with open(PDATA_VECTORS) as fh:
+            data = json.load(fh)
+        self.assertEqual({bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}, {0x6f, 0x7b, 0xab, 0x74})
         bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
         self.assertEqual(bad, [])
 

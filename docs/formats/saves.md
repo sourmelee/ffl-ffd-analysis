@@ -32,7 +32,7 @@ Writer `GameClass::SetGameData` (fx:148733) with `SetMemberData` (fx:148537) and
 | 0x16a1 | 1 | s8 party side GC+0x21424 |
 | 0x16a2 + 8·s | 8 | s8 party *s* (0..2) member ids (GC+0x21428 + s·0x20; −1 = empty) |
 | 0x16c0 | 3 | party entry bits GC+0x2172c..e (raw bytes) |
-| 0x16c3 | 5 | u8 Recollect's five memory counters GC+0x4deb4 + 4k |
+| 0x16c3 | 5 | u8 Recollect's five memory counters GC+0x4deb4 + 4k (kept in 10..255 by `SetMemory`; event op 0x7b) |
 | 0x16c8 + 0x20·b | 32 | bag *b*'s **magic-learned table** (256 bits; GC+0x21494 + b·0x20, `GetGlobalMagicLearnTable` / `IsMagicLearn` use the bag in use) |
 | 0x1728 + 0x10·b | 16 | bag *b*'s **ability-learned table** (128 bits; GC+0x214f4 + b·0x10, `IsAbilityLearn`) |
 | 0x1758 | 3 | learned-jobs mask GC+0x21524..6 (raw) |

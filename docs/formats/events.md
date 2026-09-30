@@ -424,6 +424,42 @@ Waits use the script frame's words 11..16 ("Flow, wait and audio ops"). Unlike t
 
 Retail: 0x00 × 7 577 (1 523 distinct), 0x01 × 763, 0x3b × 414, 0x3c × 86, the menus a few times each.
 
+## Party-data ops (ARM 2026-09-30, HIGH)
+
+Model: `ffd/field/party_data_ops.py` `run_pdata_op`. Verified by `tools/field_oracle.py` family `pdata`, with `MoveScript`, `MargePartyData` / `MargeItem` / `SortItem` / `QuickSort` / `MenuClass::CalcSortValue`, `Get/SetMemory` and `SetEncountEffect` all native. `SetMemberEquipStatus(member)` is recorded as a hook. The `.so` tables `g_NormalItemSortOrderTable` and `s_EncountEffect*` are overwritten with synthetic values, so they are inputs.
+
+- 450 random cases, 0 mismatches, 11 mutants caught (1 more is equivalent);
+- the 10 distinct retail ops × 6 states, 0 mismatches;
+- 120 vectors in `tests/fixtures/field_pdata_vectors.json`.
+
+| op | bytes | semantics |
+|---|---|---|
+| 0x6f MergePartyData | — | `MargePartyData`, when the parties reunite (see below). Retail: once |
+| 0x7b SetPartyMemory | `flags, index, value s16` | Recollect's memory counters GameClass+0x4deb4 + 4·i (saved at record 0x16c3). Bit 3: *value* indirect. Bit 0: counters 0..4; otherwise *index* (bit 2: indirect). Bit 1: absolute; otherwise relative. Memory = clamp(memory + Δ, **10, 255**). Each counter set re-runs `SetMemberEquipStatus` for members 0..7. Retail: 6 uses, all "set to 10" |
+| 0xab | `mask, member s16, value s16` | member +0x58 = value (saved at record 0x17aa); no bounds check. No retail use |
+| 0x74 SetEncountEffect | `effect, s16` | FieldClass+0xfb8c = effect, +0xfb90 = 0, +0xfb94 = ⌊3·times[effect] / 2⌋ (rounded towards 0), +0xfb98 = fade start, +0xfb9c = flags, +0xfba0 = 0, from the 4-entry `.so` tables. **The s16 operand is read and ignored** (both overloads are the same machine code). Retail: effects 2 and 3 |
+
+### MergePartyData (op 0x6f)
+
+1. **Gil:** bag 0's gil = min(gil₀ + gil₁ + gil₂ as 32-bit, 99 999 999); bags 1 and 2 get 0.
+2. **Items:** `MargeItem` makes bag 0 the bag in use, then adds every quantity of bags 1 and 2 into bag 0, clamped to 0..99. Items of type 0x19 are not stored. Bags 1 and 2 are emptied.
+3. **Sorting:** all three bags are rebuilt by `SortItem`, described below.
+4. **Learned tables:** bag 0's magic-learned and ability-learned tables are OR-ed with bags 1 and 2's; theirs are cleared.
+
+**`SortItem(bag)`** rebuilds the bag's slot list from its quantities alone.
+
+1. Each item with a quantity > 0 and type < 0x19 goes in. Items of any other type get quantity 0.
+2. The items are sorted ascending by a signed 64-bit key:
+   `(id | type << 52) + class + (row << 60) + CalcSortValue(item, 0, 100) · 0x400`.
+   - **row**: the low 4 bits of (4 for types 1..14, 5 for types 0x10..0x17, else 3) − the sort mode GameClass+0x21420, taken mod 3 as C does.
+   - **class** (type 0 only): 3, or 1 for flag 8, 0 for flag 1, 2 for flag 0x200, each × 2⁴⁰. Later rules win.
+   - **`CalcSortValue`**:
+     - types 1..23: s16 +0x38 · 0x100 + s16 +0x3a;
+     - other types: `g_NormalItemSortOrderTable[category +0x18] << 8`, or 0xffff when the category is ≥ 18.
+3. The rest of the list is zeroed.
+
+`QuickSort` leaves its work stack in GameClass+0x199c0..+0x19ec3 (scratch). The key slots GameClass+0x185c0 + 8·i are left at 0x7fffffff by the last (empty) bag.
+
 ## Hypotheses / open
 
 - Choice option *value* = message id of the choice line (works in practice; the real text source unconfirmed).

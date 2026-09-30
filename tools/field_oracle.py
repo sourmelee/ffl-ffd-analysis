@@ -72,11 +72,12 @@ from ffd.field import vm_ops as VO  # noqa: E402
 from ffd.field import progression_ops as PG  # noqa: E402
 from ffd.field import flow_ops as FL  # noqa: E402
 from ffd.field import dialog_ops as DG  # noqa: E402
+from ffd.field import party_data_ops as PD  # noqa: E402
 
 SCHEMA = 'fforacle.field.hazards/1'
 VM_SCHEMA = 'fforacle.field.vm/1'
-FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog', 'flow', 'dialog')
-VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog', 'flow', 'dialog')
+FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog', 'flow', 'dialog', 'pdata')
+VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog', 'flow', 'dialog', 'pdata')
 NATIVE = ('_ZN10FieldClass15IsDamagedPoisonEv', '_ZN10FieldClass13DamagedPoisonEv',
           '_ZN10FieldClass14IsDamagedFloorEv', '_ZN10FieldClass12DamagedFloorEv',
           '_ZN10FieldClass11SetMemberHpEP13MEMBER_STATUSib', '_Z8MATH_MAXii', '_Z8MATH_MINii',
@@ -1380,10 +1381,137 @@ def dg_model(st):
             'work': [m.r32(VM.WORK + 4 * k) for k in range(10)], 'hooks': hooks, 'prints': 0, 'null': 0}
 
 
+# -------------------------------------------------------------- pdata family ----
+PD_NATIVE = OP_NATIVE + (
+    '_ZN9GameClass14MargePartyDataEv', '_ZN9GameClass9MargeItemEv', '_ZN9GameClass8SortItemEi',
+    '_ZN9GameClass9QuickSortEPiii', '_ZN9MenuClass13CalcSortValueEP9ITEM_DATAii',
+    '_ZN9GameClass17MargeLearnAbilityEv', '_ZN9GameClass15MargeLearnMagicEv',
+    '_ZN9GameClass9SetMemoryEii', '_ZN9GameClass9GetMemoryEi',
+    '_ZN10FieldClass19SetPartyMemoryParamEiib', '_ZN9GameClass20SetMemberEquipStatusEi',
+    '_ZN10FieldClass16SetEncountEffectEi', '_ZN10FieldClass16SetEncountEffectEii')
+PD_CODES = (0x6f, 0x6f, 0x6f, 0x7b, 0x7b, 0x7b, 0xab, 0x74)
+PD_SCRATCH = (0x199c0, 0x19ec4)          # QuickSort's work stack
+
+
+def pd_gen(r):
+    gc = bytearray(PG_SPAN)
+    for b in range(3):
+        struct.pack_into('<i', gc, PD.GIL + 4 * b, _pick(r, 0, 100, 99_999_999, r.randint(0, 10 ** 8), r.getrandbits(31)))
+        gc[PD.MAGIC_TAB + 0x20 * b:PD.MAGIC_TAB + 0x20 * (b + 1)] = r.randbytes(0x20)
+        gc[PD.ABIL_TAB + 0x10 * b:PD.ABIL_TAB + 0x10 * (b + 1)] = r.randbytes(0x10)
+        for _ in range(_pick(r, 0, 3, 20, 60)):
+            iid = r.randrange(PD.BAG_SLOTS)
+            struct.pack_into('<i', gc, PD.BAG_QTY + PD.BAG_STRIDE * b + 4 * iid, _pick(r, 1, 5, 99, 98, r.randint(-5, 150)))
+        for k in range(20):
+            struct.pack_into('<i', gc, PD.BAG_LIST + PD.BAG_STRIDE * b + 4 * k, r.randrange(PD.BAG_SLOTS))
+    bag = r.randint(0, 2)
+    struct.pack_into('<i', gc, PD.BAG_NO, bag)
+    used = {i for b in range(3) for i in range(PD.BAG_SLOTS)
+            if struct.unpack_from('<i', gc, PD.BAG_QTY + PD.BAG_STRIDE * b + 4 * i)[0]}
+    for iid in sorted(used | {r.randrange(PD.BAG_SLOTS) for _ in range(20)}):   # only records in play
+        rec = PD.ITEMS + PD.ITEM_SIZE * iid
+        gc[rec + 0x10] = _pick(r, 0, 0, 1, 5, 13, 14, 15, 16, 17, 23, 24, 0x19, r.getrandbits(8))
+        gc[rec + 0x18] = _pick(r, 0, 3, 17, 18, r.getrandbits(8))
+        struct.pack_into('<H', gc, rec + 0x20, _pick(r, 0, 1, 8, 9, 0x200, 0x209, r.getrandbits(16)))
+        struct.pack_into('<hh', gc, rec + 0x38, r.randint(-50, 300), r.randint(-50, 300))
+    struct.pack_into('<i', gc, PD.SORT_MODE, _pick(r, 0, 1, 2, 3, r.randint(-7, 9)))
+    for i in range(5):
+        struct.pack_into('<i', gc, PD.MEMORY + 4 * i, _pick(r, 10, 10, 50, 255, r.randint(0, 300)))
+    for m in range(24):
+        struct.pack_into('<i', gc, PD.MEMBER_BASE + PD.MEMBER_SIZE * m + 0x58, r.getrandbits(8))
+    st = {'family': 'pdata', 'gc': _runs(gc), 'order': [r.randint(0, 0xffff) for _ in range(18)],
+          'enc': [[r.randint(-40, 200) for _ in range(4)] for _ in range(3)],
+          'bank2': [_pick(r, 0, 1, 4, r.randint(-3, 300)) for _ in range(32)],
+          'fc': {hex(PD.ENC + 4 * k): r.getrandbits(32) for k in range(6)}}
+    code = r.choice(PD_CODES)
+    s16 = lambda v: (v & 0xffff).to_bytes(2, 'big')  # noqa: E731
+    if code == 0x7b:
+        fl = _pick(r, 3, 2, 0, 1, r.getrandbits(4))
+        idx = r.randrange(32) if fl & 4 else _pick(r, 0, 1, 2, 3, 4)
+        if fl & 4:
+            st['bank2'][idx] = r.randint(0, 4)
+        v = r.randrange(32) if fl & 8 else _pick(r, 10, 0, 5, -5, 100, 300, r.randint(-300, 300))
+        op = bytes([0x7b, fl, idx]) + s16(v)
+    elif code == 0xab:
+        mask = _pick(r, 0, 0, 1)
+        m = r.randint(0, 23)
+        if mask:
+            k = r.randrange(32); st['bank2'][k] = m; m = k
+        op = bytes([0xab, mask]) + s16(m) + s16(r.randint(-0x8000, 0x7fff))
+    elif code == 0x74:
+        op = bytes([0x74, r.randint(0, 3)]) + s16(r.getrandbits(16))
+    else:
+        op = bytes([0x6f])
+    st['op'] = op.hex()
+    return st
+
+
+def pd_arm(o, st):
+    o.setup()
+    F, A = o.F, o.A
+    o.write(A, _apply_runs(st['gc'], PG_SPAN))
+    t = o.syms['g_NormalItemSortOrderTable']
+    for i, v in enumerate(st['order']):
+        o.w32(t + 4 * i, v)
+    for name, vals in zip(('_ZN10FieldClass20s_EncountEffectTimesE', '_ZN10FieldClass25s_EncountEffectFadeStartsE',
+                           '_ZN10FieldClass20s_EncountEffectFlagsE'), st['enc']):
+        for i, v in enumerate(vals):
+            o.w32(o.syms[name] + 4 * i, v)
+    for k, v in st['fc'].items():
+        o.w32(F + int(k, 16), v)
+    for k, v in enumerate(st['bank2']):
+        o.w32(F + VM.VAR_BASE[2][0] + 4 * k, v)
+    for k in range(10):
+        o.w32(F + VM.WORK + 4 * k, 0x5a5a5a5a)
+    def memset(a):
+        if a[2] & 0xffffffff:
+            o.write(a[0], bytes([a[1] & 0xff]) * (a[2] & 0xffffffff))
+        return a[0]
+    o.retval['memset'] = memset
+    op = bytes.fromhex(st['op'])
+    pa = o.alloc(len(op) + 16); o.write(pa, op)
+    fr = o.alloc(0x40)
+    o.native = NATIVE + PD_NATIVE
+    try:
+        o.call('_ZN10FieldClass10MoveScriptEPcPi', F, pa, fr, max_ins=50_000_000)
+    finally:
+        o.native = NATIVE
+    after = bytearray(o.read(A, PG_SPAN))
+    for p in PD.BAG_PTRS:
+        v = struct.unpack_from('<Q', after, p)[0]
+        if v:
+            struct.pack_into('<Q', after, p, (v - A) & (1 << 64) - 1)
+    after[PD_SCRATCH[0]:PD_SCRATCH[1]] = bytes(PD_SCRATCH[1] - PD_SCRATCH[0])
+    hooks = [['GameClass::SetMemberEquipStatus', (a[1] - A - PD.MEMBER_BASE) // PD.MEMBER_SIZE]
+             for n, a in o.calls if n == '_ZN9GameClass20SetMemberEquipStatusER13MEMBER_STATUS']
+    return {'gc': _runs(after, _apply_runs(st['gc'], PG_SPAN)),
+            'fc': {hex(PD.ENC + 4 * k): o.r32(F + PD.ENC + 4 * k) for k in range(6)},
+            'work': [o.r32(F + VM.WORK + 4 * k) for k in range(10)], 'hooks': hooks,
+            'prints': sum(1 for n, _ in o.calls if '_sprintf' in n), 'null': len(o.null_hits)}
+
+
+def pd_model(st):
+    gc = _apply_runs(st['gc'], PG_SPAN)
+    base = bytes(gc)
+    fm = VM.FieldMem()
+    for k, v in st['fc'].items():
+        fm.w32(int(k, 16), v)
+    for k, v in enumerate(st['bank2']):
+        fm.w32(VM.VAR_BASE[2][0] + 4 * k, v)
+    for k in range(10):
+        fm.w32(VM.WORK + 4 * k, 0x5a5a5a5a)
+    hooks = []
+    PD.run_pdata_op(gc, fm, bytes.fromhex(st['op']), hooks, st['order'], st['enc'])
+    return {'gc': _runs(gc, base), 'fc': {hex(PD.ENC + 4 * k): fm.r32(PD.ENC + 4 * k) for k in range(6)},
+            'work': [fm.r32(VM.WORK + 4 * k) for k in range(10)],
+            'hooks': [list(h) for h in hooks], 'prints': 0, 'null': 0}
+
+
 def replay(vec):
     st = vec['state']
     try:
-        got = (dg_model(st) if st['family'] == 'dialog' else
+        got = (pd_model(st) if st['family'] == 'pdata' else
+               dg_model(st) if st['family'] == 'dialog' else
                fl_model(st) if st['family'] == 'flow' else
                pg_model(st) if st['family'] == 'prog' else
                sd_model(st) if st['family'] == 'side' else
@@ -1420,7 +1548,10 @@ def main(argv=None):
     stats, shown, vecs = {}, 0, []
     for i in range(args.n):
         fam = fams[i % len(fams)]
-        if fam == 'dialog':
+        if fam == 'pdata':
+            st = pd_gen(r)
+            vec = {'case': 'field', 'family': fam, 'state': st, 'expect': pd_arm(o, st)}
+        elif fam == 'dialog':
             st = dg_gen(r)
             vec = {'case': 'field', 'family': fam, 'state': st, 'expect': dg_arm(o, st)}
         elif fam == 'flow':
