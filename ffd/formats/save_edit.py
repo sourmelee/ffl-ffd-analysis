@@ -99,7 +99,7 @@ MEMBER = {  # relative to 0x1761 + i·0xd1 … as offsets from the record base o
 }
 MEMBER_LISTS = {'equipment': [(0x17a0 + 2 * k, 'u16') for k in range(5)],
                 'abilities': [(0x17ab + k, 'u8') for k in range(6)]}
-MEMBER_HEX = {'block_5c': (0x17b1, 32), 'block_9c': (0x17d1, 16)}
+MEMBER_HEX = {'magic_learned': (0x17b1, 32), 'ability_learned': (0x17d1, 16)}   # M+0x5c / +0x9c
 NAME_MAX = 0x2f
 
 

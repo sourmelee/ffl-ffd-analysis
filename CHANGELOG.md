@@ -265,6 +265,13 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   retail ops of these codes, 0 mismatches; 8 mutants caught, 2 equivalent); 200 vectors in
   `tests/fixtures/field_vmop_vectors.json`, `TestFieldVMOps`.
 
+- **Progression ops through `MoveScript`** (`ffd/field/progression_ops.py`; `events.md`
+  "Progression ops"): 0x0d / 0x0e learn / forget abilities and magic (member or bag tables),
+  0x6d jobs, 0x73 AddJP, 0x7c SetMemberLevel (`SetLV`), 0x0b ChangeJob, 0x09 EquipItem with
+  the hands rule. `tools/field_oracle.py` family `prog` (600 cases + every distinct retail op,
+  0 mismatches; 11 mutants caught); 200 vectors in `tests/fixtures/field_prog_vectors.json`,
+  `TestFieldProgOps`.
+
 - **The original save record** (`ffd/formats/android_save.py`; `docs/formats/saves.md`,
   rewritten, HIGH): the whole 0x3b5c-byte `save.bin` slot record (header fields, three bags,
   party tables, 24 member records, the event VM's saved banks, config, save time, checksum),
@@ -302,6 +309,10 @@ ARM-verified op by op, so retail monster AI plays in the sandbox.
   `GetGameData`: 80 cases, 0 failures). `tests/test_save_edit.py` (+ a local-file tier).
 
 ### Changed
+- Event ops 0x09, 0x0b, 0x0d, 0x0e, 0x6d, 0x73, 0x7c: operand formats and descriptions from
+  the machine code (`ffd/events/opcodes.py`); member +0x5c / +0x9c named (learned magic /
+  abilities): `save_edit` member keys `block_5c` / `block_9c` → `magic_learned` /
+  `ability_learned`.
 - Event ops renamed / reformatted from the machine code (`ffd/events/opcodes.py`): 0x06
   `SetDarkness` → `ScriptTimer`, 0x6e `SetTimer` → `SetFogColor`; operand formats of 0x03,
   0x04, 0x3f, 0x5e, 0x6b, 0x70 now signed / complete.

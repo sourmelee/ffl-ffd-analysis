@@ -336,6 +336,7 @@ class TestFieldPartyOps(unittest.TestCase):
 PARTY_VECTORS = os.path.join(HERE, 'fixtures', 'field_party_vectors.json')
 SIDE_VECTORS = os.path.join(HERE, 'fixtures', 'field_side_vectors.json')
 VMOP_VECTORS = os.path.join(HERE, 'fixtures', 'field_vmop_vectors.json')
+PROG_VECTORS = os.path.join(HERE, 'fixtures', 'field_prog_vectors.json')
 
 
 class TestFieldPartyTable(unittest.TestCase):
@@ -444,6 +445,53 @@ class TestFieldVMOps(unittest.TestCase):
             data = json.load(fh)
         codes = {bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}
         self.assertEqual(codes, {0x03, 0x04, 0x06, 0x3f, 0x40, 0x5e, 0x6b, 0x6e, 0x70})
+        bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
+        self.assertEqual(bad, [])
+
+
+class TestFieldProgOps(unittest.TestCase):
+    """Progression ops 0x09 / 0x0b / 0x0d / 0x0e / 0x6d / 0x73 / 0x7c (progression_ops.py)."""
+
+    def _gc(self):
+        from ffd.field import progression_ops as PG
+        return PG, bytearray(0x50000)
+
+    def test_learn_and_jp(self):
+        from ffd.field import vm_vars as VM
+        PG, gc = self._gc()
+        fm, p = VM.FieldMem(), None
+        p = PG.Prog()
+        m3 = PG.MEMBER_BASE + 3 * PG.MEMBER_SIZE
+        PG.run_prog_op(gc, fm, bytes([0x0e, 3, 0, 9, 1]), p)               # member 3 learns magic 9
+        self.assertEqual(gc[m3 + PG.M_MAGIC + 1], 0x02)
+        PG.run_prog_op(gc, fm, bytes([0x6d, 0, 25, 1]), p)                 # LearnJob 25: ignored
+        self.assertEqual(bytes(gc[PG.JOBS_MASK:PG.JOBS_MASK + 4]), bytes(4))
+        gc[m3 + PG.M_ENABLE] = 1
+        PG.run_prog_op(gc, fm, bytes([0x73, 0, 3, 200]), p)
+        PG.run_prog_op(gc, fm, bytes([0x73, 1, 0, 200]), p)                 # everyone; clamps
+        self.assertEqual(int.from_bytes(gc[m3 + PG.M_JP:m3 + PG.M_JP + 4], 'little'), 255)
+        m4 = PG.MEMBER_BASE + 4 * PG.MEMBER_SIZE
+        self.assertEqual(int.from_bytes(gc[m4 + PG.M_JP:m4 + PG.M_JP + 4], 'little'), 0)   # not enabled
+
+    def test_hands_rule(self):
+        import struct
+        from ffd.field import vm_vars as VM
+        PG, gc = self._gc()
+        m = PG.MEMBER_BASE
+        struct.pack_into('<H', gc, PG.ITEM_FLAGS + 0x60 * 5, 1)             # item 5 two-handed
+        struct.pack_into('<h', gc, m + PG.M_EQUIP, 5)                        # held in hand 0
+        p = PG.Prog(equip_result=lambda *a: 0)
+        PG.run_prog_op(gc, VM.FieldMem(), bytes([0x09, 1, 1, 0, 0, 0, 0, 7]), p)   # item 7 → hand 1
+        self.assertEqual(struct.unpack_from('<2h', gc, m + PG.M_EQUIP), (0, 7))
+        self.assertEqual(p.hooks, [('MenuClass::Equip', 7, 1, 0), ('GameClass::AddItem', 7, -1),
+                                   ('MenuClass::UnEquip', 0, 0)])
+
+    def test_vectors(self):
+        import field_oracle as FO
+        with open(PROG_VECTORS) as fh:
+            data = json.load(fh)
+        codes = {bytes.fromhex(v['state']['op'])[0] for v in data['vectors']}
+        self.assertEqual(codes, {0x09, 0x0b, 0x0d, 0x0e, 0x6d, 0x73, 0x7c})
         bad = [(i, FO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not FO.replay(v)[0]]
         self.assertEqual(bad, [])
 

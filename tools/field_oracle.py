@@ -27,6 +27,10 @@ Families (each run natively in the user's own ``libjniproxy.so`` under Unicorn, 
   stubbed);
 * ``vmop`` — ``MoveScript`` running the VM data ops 0x03, 0x04, 0x06, 0x3f, 0x40, 0x5e, 0x6b,
   0x6e, 0x70 (``ffd/field/vm_ops.py``) on the VM state of the families above;
+* ``prog`` — ``MoveScript`` running the progression ops 0x09, 0x0b, 0x0d, 0x0e, 0x6d, 0x73, 0x7c
+  (``ffd/field/progression_ops.py``) with the GameClass learn / job / JP / level routines native
+  (``SetJobStatus`` / ``InitMemberAbilitySlot`` / ``ChangeJob`` / ``MenuClass::Equip`` /
+  ``UnEquip`` / ``AddItem`` recorded);
 * ``side`` — ``MoveScript`` running op 0x71 (party side / item bag) with ``SetUsePartyNumber`` /
   ``SetUseItemBagNo`` / ``InitControlMember`` / ``GetControlMemberPos`` native.
 
@@ -49,6 +53,7 @@ import hashlib
 import json
 import os
 import random
+import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -62,11 +67,12 @@ from ffd.field import handover as HO  # noqa: E402
 from ffd.field import references as RF  # noqa: E402
 from ffd.field import party_ops as PO  # noqa: E402
 from ffd.field import vm_ops as VO  # noqa: E402
+from ffd.field import progression_ops as PG  # noqa: E402
 
 SCHEMA = 'fforacle.field.hazards/1'
 VM_SCHEMA = 'fforacle.field.vm/1'
-FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop')
-VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop')
+FAMILIES = ('poison', 'floor', 'sethp', 'var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog')
+VM_FAMILIES = ('var', 'flag', 'ref', 'calc', 'if', 'subref', 'op', 'party', 'side', 'vmop', 'prog')
 NATIVE = ('_ZN10FieldClass15IsDamagedPoisonEv', '_ZN10FieldClass13DamagedPoisonEv',
           '_ZN10FieldClass14IsDamagedFloorEv', '_ZN10FieldClass12DamagedFloorEv',
           '_ZN10FieldClass11SetMemberHpEP13MEMBER_STATUSib', '_Z8MATH_MAXii', '_Z8MATH_MINii',
@@ -968,10 +974,171 @@ def sd_model(st):
             'hooks': [list(h) for h in ss.hooks], 'prints': 0, 'null': 0}
 
 
+# --------------------------------------------------------------- prog family ----
+PG_NATIVE = OP_NATIVE + (
+    '_ZN9GameClass10LearnMagicEii', '_ZN9GameClass11ForgetMagicEii',
+    '_ZN9GameClass16LearnMagicGlobalEi', '_ZN9GameClass17ForgetMagicGlobalEi',
+    '_ZN9GameClass12LearnAbilityEii', '_ZN9GameClass13ForgetAbilityEii',
+    '_ZN9GameClass18LearnAbilityGlobalEi', '_ZN9GameClass19ForgetAbilityGlobalEi',
+    '_ZN9GameClass8LearnJobEi', '_ZN9GameClass9ForgetJobEi', '_ZN9GameClass5AddJpEii',
+    '_ZN9GameClass5SetLVEii', '_ZN10FieldClass14SetMemberLevelEiib', '_ZN9GameClass10IsLearnJobEi',
+    '_ZN9GameClass16GetPartyMemberIDEi')
+PG_CODES = (0x0d, 0x0d, 0x0e, 0x0e, 0x6d, 0x73, 0x73, 0x7c, 0x7c, 0x0b, 0x09, 0x09, 0x09)
+PG_SPAN = 0x50000
+PG_EXP = 9 * 256 + 16
+
+
+def _runs(b, base=None):
+    out, i, n = [], 0, len(b)
+    ref = base if base is not None else bytes(n)
+    while i < n:
+        if b[i] != ref[i]:
+            j = i
+            while j < n and (b[j] != ref[j] or (j + 1 < n and b[j + 1] != ref[j + 1])):
+                j += 1
+            out.append([i, bytes(b[i:j]).hex()])
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def _apply_runs(runs, size):
+    b = bytearray(size)
+    for off, hx in runs:
+        b[off:off + len(hx) // 2] = bytes.fromhex(hx)
+    return b
+
+
+def pg_gen(r):
+    gc = bytearray(PG_SPAN)
+    for i in range(24):
+        m = PG.MEMBER_BASE + PG.MEMBER_SIZE * i
+        gc[m + PG.M_MAGIC:m + PG.M_MAGIC + 32] = r.randbytes(32) if r.random() < 0.5 else bytes(32)
+        gc[m + PG.M_ABIL:m + PG.M_ABIL + 16] = r.randbytes(16) if r.random() < 0.5 else bytes(16)
+        struct.pack_into('<I', gc, m + PG.M_ENABLE, _pick(r, 0, 1, 1, r.getrandbits(32)))
+        struct.pack_into('<i', gc, m + PG.M_JP, _pick(r, 0, 5, 250, 255, r.randint(0, 255)))
+        gc[m + PG.M_LEVEL] = _pick(r, 0, 1, 10, 49, 98, r.randint(0, 98))
+        struct.pack_into('<i', gc, m + PG.M_EXP, r.getrandbits(31))
+        mh, mm = _pick(r, 9999, r.randint(1, 9999)), _pick(r, 999, r.randint(0, 999))
+        struct.pack_into('<iiii', gc, m + PG.M_HP, _pick(r, mh, r.randint(0, 9999)), 0, 0, 0)
+        struct.pack_into('<i', gc, m + PG.M_MP, _pick(r, mm, r.randint(0, 999)))
+        struct.pack_into('<ii', gc, m + PG.M_MAXHP, mh, mm)
+        for k in range(5):
+            struct.pack_into('<h', gc, m + PG.M_EQUIP + 2 * k, _pick(r, 0, r.randint(1, 63)))
+    gc[PG.JOBS_MASK:PG.JOBS_MASK + 3] = r.randbytes(3)
+    bag = r.randint(0, 2)
+    struct.pack_into('<i', gc, PG.BAG_NO, bag)
+    gc[PG.BAG_MAGIC:PG.BAG_MAGIC + 0x60] = r.randbytes(0x60)
+    gc[PG.BAG_ABIL:PG.BAG_ABIL + 0x30] = r.randbytes(0x30)
+    struct.pack_into('<i', gc, PG.MEMBER_COUNT, _pick(r, 24, 24, 0, r.randint(1, 24)))
+    side = r.randint(0, 2)
+    struct.pack_into('<i', gc, PG.PARTY_SIDE, side)
+    ids = list(range(24)); r.shuffle(ids)
+    for sd in range(3):
+        for k in range(8):
+            struct.pack_into('<i', gc, PG.PARTY_TABLE + 0x20 * sd + 4 * k, _pick(r, -1, ids.pop() if ids else -1, r.randint(0, 23)))
+    for it in range(64):
+        struct.pack_into('<H', gc, PG.ITEM_FLAGS + 0x60 * it, _pick(r, 0, 0, 1, r.getrandbits(16)))
+    st = {'family': 'prog', 'gc': _runs(gc), 'exp': r.randbytes(PG_EXP).hex(),
+          'bank2': [_pick(r, 0, 1, r.randint(0, 23), r.randint(-3, 29), r.randint(1, 63)) for _ in range(32)],
+          'equip_rv': [r.randint(0, 1) for _ in range(4)]}
+    code = r.choice(PG_CODES)
+    mem = lambda: _pick(r, r.randint(0, 23), r.randint(0, 23), r.randint(24, 40))  # noqa: E731
+    s16 = lambda v: (v & 0xffff).to_bytes(2, 'big')  # noqa: E731
+    if code == 0x0e:
+        op = bytes([0x0e, mem()]) + s16(_pick(r, 0, 7, 8, 255, 256, r.randint(0, 300), -1, -9)) + bytes([r.getrandbits(2)])
+    elif code == 0x0d:
+        op = bytes([0x0d, mem(), _pick(r, 0, 7, 127, 128, r.randint(0, 255)), r.getrandbits(2)])
+    elif code == 0x6d:
+        op = bytes([0x6d, r.getrandbits(8), _pick(r, 0, 7, 19, 20, 23, r.randint(0, 40)), r.getrandbits(2)])
+    elif code == 0x73:
+        fl = _pick(r, 0, 1, r.getrandbits(4))
+        op = bytes([0x73, fl, r.randrange(32) if fl & 4 else mem(), r.randrange(32) if fl & 8 else _pick(r, 1, 5, 200, 255)])
+    elif code == 0x7c:
+        fl = _pick(r, 0, 1, 2, 3, r.getrandbits(4))
+        lv = r.randrange(32) if fl & 8 else (_pick(r, 1, 5, 50, 99, 0, -1, r.randint(-5, 128)) if fl & 2
+                                             else _pick(r, 0, 1, 5, -1, r.randint(-5, 29)))
+        op = bytes([0x7c, fl, r.randrange(32) if fl & 4 else mem()]) + s16(lv)
+    elif code == 0x0b:
+        mask = _pick(r, 0, 0, r.getrandbits(2))
+        op = bytes([0x0b, mask]) + s16(r.randrange(32) if mask & 1 else mem()) + \
+            s16(r.randrange(32) if mask & 2 else _pick(r, r.randint(0, 19), r.randint(0, 25), -1))
+    else:
+        mask = _pick(r, 0, 0, 0, r.getrandbits(2))
+        st['equip_rv'] = [_pick(r, 0, 0, 0, 1) for _ in range(4)]
+        op = bytes([0x09, _pick(r, 1, 1, 0), _pick(r, 0, 0, 1, 1, r.randint(2, 4)), mask]) + \
+            s16(r.randrange(32) if mask & 1 else _pick(r, r.randint(0, 23), r.randint(0, 23), r.randint(24, 40))) + \
+            s16(r.randrange(32) if mask & 2 else _pick(r, 0, r.randint(1, 63), r.randint(1, 63)))
+    st['op'] = op.hex()
+    return st
+
+
+def pg_arm(o, st):
+    o.setup()
+    F, A = o.F, o.A
+    o.write(A, _apply_runs(st['gc'], PG_SPAN))
+    tab = o.alloc(PG_EXP); o.write(tab, bytes.fromhex(st['exp'])); o.w64(A + PG.EXP_TABLE_PTR, tab)
+    for k, v in enumerate(st['bank2']):
+        o.w32(F + VM.VAR_BASE[2][0] + 4 * k, v)
+    for k in range(10):
+        o.w32(F + VM.WORK + 4 * k, 0x5a5a5a5a)
+    seq = list(st['equip_rv'])
+    o.retval['_ZN9MenuClass5EquipEiii'] = lambda a: seq.pop(0) if seq else 0
+    o.retval['_ZN9MenuClass7UnEquipEii'] = lambda a: seq.pop(0) if seq else 0
+    op = bytes.fromhex(st['op'])
+    pa = o.alloc(len(op) + 16); o.write(pa, op)
+    fr = o.alloc(0x40)
+    o.native = NATIVE + PG_NATIVE
+    try:
+        o.call('_ZN10FieldClass10MoveScriptEPcPi', F, pa, fr)
+    finally:
+        o.native = NATIVE
+    s32 = o.s32
+    mi = lambda p: (p - A - PG.MEMBER_BASE) // PG.MEMBER_SIZE  # noqa: E731
+    hooks = []
+    for n, a in o.calls:
+        if 'SetJobStatus' in n:
+            hooks.append(['GameClass::SetJobStatus', mi(a[1]), a[2] & 1])
+        elif 'InitMemberAbilitySlot' in n:
+            hooks.append(['GameClass::InitMemberAbilitySlot', mi(a[1]), a[2] & 1])
+        elif 'ChangeJob' in n:
+            hooks.append(['GameClass::ChangeJob', mi(a[1]), s32(a[2])])
+        elif n == '_ZN9MenuClass5EquipEiii':
+            hooks.append(['MenuClass::Equip', s32(a[1]), s32(a[2]), s32(a[3])])
+        elif n == '_ZN9MenuClass7UnEquipEii':
+            hooks.append(['MenuClass::UnEquip', s32(a[1]), s32(a[2])])
+        elif n == '_ZN9GameClass7AddItemEii':
+            hooks.append(['GameClass::AddItem', s32(a[1]), s32(a[2])])
+    after = bytearray(o.read(A, PG_SPAN))
+    struct.pack_into('<Q', after, PG.EXP_TABLE_PTR, 0)
+    return {'gc': _runs(after, _apply_runs(st['gc'], PG_SPAN)),
+            'work': [o.r32(F + VM.WORK + 4 * k) for k in range(10)], 'hooks': hooks,
+            'prints': sum(1 for n, _ in o.calls if '_sprintf' in n), 'null': len(o.null_hits)}
+
+
+def pg_model(st):
+    gc = _apply_runs(st['gc'], PG_SPAN)
+    base = bytes(gc)
+    fm = VM.FieldMem()
+    for k, v in enumerate(st['bank2']):
+        fm.w32(VM.VAR_BASE[2][0] + 4 * k, v)
+    for k in range(10):
+        fm.w32(VM.WORK + 4 * k, 0x5a5a5a5a)
+    exp = bytes.fromhex(st['exp'])
+    seq = list(st['equip_rv'])
+    p = PG.Prog(exp_table=lambda lvl: struct.unpack_from('>I', exp, 9 * lvl + 7)[0],
+                equip_result=lambda *a: seq.pop(0) if seq else 0)
+    PG.run_prog_op(gc, fm, bytes.fromhex(st['op']), p)
+    return {'gc': _runs(gc, base), 'work': [fm.r32(VM.WORK + 4 * k) for k in range(10)],
+            'hooks': [list(h) for h in p.hooks], 'prints': p.prints, 'null': 0}
+
+
 def replay(vec):
     st = vec['state']
     try:
-        got = (sd_model(st) if st['family'] == 'side' else
+        got = (pg_model(st) if st['family'] == 'prog' else
+               sd_model(st) if st['family'] == 'side' else
                pt_model(st) if st['family'] == 'party' else
                op_model(st) if st['family'] == 'op' else
                sub_model(st) if st['family'] == 'subref' else
@@ -1005,7 +1172,10 @@ def main(argv=None):
     stats, shown, vecs = {}, 0, []
     for i in range(args.n):
         fam = fams[i % len(fams)]
-        if fam == 'vmop':
+        if fam == 'prog':
+            st = pg_gen(r)
+            vec = {'case': 'field', 'family': fam, 'state': st, 'expect': pg_arm(o, st)}
+        elif fam == 'vmop':
             st = vmop_gen(r)
             vec = {'case': 'field', 'family': fam, 'state': st, 'expect': vm_arm(o, st)}
         elif fam == 'side':

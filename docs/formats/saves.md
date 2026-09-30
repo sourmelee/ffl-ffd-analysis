@@ -64,8 +64,8 @@ Gaps (0x2afb..0x2bf9, 0x2bfc..0x2c09, between the 0x2c0a.. bytes, 0x37f3..0x3ad3
 | 0x17a0..0x17a9 | 5 × BE16 equipment M+0x4e..+0x56 |
 | 0x17aa | u8 M+0x58 |
 | 0x17ab..0x17b0 | 6 equipped-ability cells M+0x304 (s16; saved as a byte, negative continuation cells as 0). The reader re-inserts each id *a* ≠ 0 at cell k when k + size(a) ≤ the cell count M+0x302 (size = byte +0x10 of ability record *a*, table *(GC+0x34410)). Any ability it overlaps is cleared whole (a cell −n points back n cells to its head), then the cells become *a*, −1, −2, …. The count is re-read at every step: clearing "cell −1" hits the count itself |
-| 0x17b1 | 32 raw bytes M+0x5c..+0x7b |
-| 0x17d1 | 16 raw bytes M+0x9c..+0xab |
+| 0x17b1 | 32 bytes: the member's **magic-learned** bits M+0x5c (256; `LearnMagic`, event op 0x0e) |
+| 0x17d1 | 16 bytes: the member's **ability-learned** bits M+0x9c (128; `LearnAbility`, event op 0x0d) |
 | 0x17e1 | *only if the member index byte M+0x30 (signed) < 8*: u8 JP M+0xc0 |
 | 0x17e2 | … 40 raw bytes M+0xc4..+0xeb (20 job levels, 20 level caps) |
 | 0x180a | … 20 × BE16 job AP M+0xec..+0x113 |

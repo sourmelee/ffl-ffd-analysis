@@ -300,6 +300,55 @@ FC+4 holds the timer in ticks (15 per second). FC+8 is its sub-counter.
 
 The `etc` reference type 0 reads this timer ("Subsystem references"). The save keeps byte 0 only while bit 3 is set (`saves.md`).
 
+## Progression ops (ARM 2026-09-30, HIGH)
+
+Model: `ffd/field/progression_ops.py` `run_prog_op`. Verified by `tools/field_oracle.py` family `prog`, with `MoveScript` and the GameClass learn / job / JP / level routines native on a synthetic GameClass. Five routines are recorded as hooks rather than run: `SetJobStatus`, `InitMemberAbilitySlot`, `ChangeJob`, `MenuClass::Equip` / `UnEquip` and `AddItem`.
+
+- 600 random cases, 0 mismatches, 11 mutants caught;
+- every distinct retail op of these codes (409 of them, 818 runs), 0 mismatches;
+- 200 vectors in `tests/fixtures/field_prog_vectors.json`.
+
+"Member" is an index into the 24 records at GameClass+0x1a180. "Indirect" means the value is read from a bank-2 variable.
+
+| op | bytes | semantics |
+|---|---|---|
+| 0x0d LearnForgetAbility | `member, ability, flags` | flags bit 1 selects the **bag's** ability-learned table (GameClass+0x214f4 + bag·0x10); `SetJobStatus` then runs for members 0..count−1 (count = GameClass+0x1a17c). Otherwise it uses **member +0x9c** (128 bits), followed by `InitMemberAbilitySlot` + `SetJobStatus`. Bit 0 = learn / forget. Ability ≥ 128: nothing |
+| 0x0e LearnForgetMagic | `member, magic s16, flags` | Same choice for magic: the bag's magic table (GameClass+0x21494 + bag·0x20) or **member +0x5c** (256 bits). Magic ≥ 256: nothing. No `SetJobStatus` |
+| 0x6d LearnForgetJob | `_, job, flags` | bit 0: `LearnJob` (jobs 0..19 only) / `ForgetJob` (any byte) on the learned-jobs mask GameClass+0x21524 |
+| 0x73 AddJP | `flags, member, amount` | bit 0: every member 0..23, else *member* (bit 2: indirect); bit 3: *amount* indirect. JP (+0xc0) = clamp(JP + amount, 0, 255), only for members with **+0xbc bit 0** set |
+| 0x7c SetMemberLevel | `flags, member, level s16` | See "Setting levels" below |
+| 0x0b ChangeJob | `mask, member s16, job s16` | member < 24 and job learned (`IsLearnJob`, 0..19) → `GameClass::ChangeJob`; else a debug print |
+| 0x09 EquipItem | `force, slot, mask, member s16, item s16` | See "Equipping" below |
+
+### Setting levels (op 0x7c)
+
+- **Flag bits:**
+  - bit 3: *level* is indirect;
+  - bit 0: act on every occupied slot 0..7 of the current party; otherwise on *member* (bit 2: indirect; ≥ 24: nothing);
+  - bit 1: *level* is absolute; otherwise it is relative (level + current).
+- **`SetLV(m, lv)`:** if lv − 1 differs from the level byte (+0x114, signed), the level byte becomes max(0, lv − 1). EXP (+0x38) becomes the big-endian 32-bit word at *(GameClass+0x213f8) + 9·level + 7. Then `SetJobStatus` runs, and HP / MP are capped at max HP / MP. A level byte ≥ 0x80 would index before the table; the model refuses it.
+
+### Equipping (op 0x09)
+
+1. A member ≥ 24 gives a debug print and nothing else.
+2. Item 0 calls `UnEquip(slot, m)`. If it returns 0 and *force* is set, the equipment word (+0x4e + 2·slot) becomes 0.
+3. Any other item calls `Equip(item, slot, m)`. If that returns 0 and *force* is set:
+   1. `AddItem(item, −1)`;
+   2. the equipment word becomes the item;
+   3. the **hands rule** applies to slots 0 and 1: if the new item or the item in the other hand is two-handed (bit 0 of the item's flag word at GameClass+0x253a6 + id·0x60), the other hand is unequipped. If `UnEquip` returns 0 there, the op zeroes that hand's word itself.
+
+**Retail:**
+
+| op | uses |
+|---|---|
+| 0x0e | 304 |
+| 0x73 | 160 |
+| 0x09 | 142 |
+| 0x6d | 49 |
+| 0x7c | 9 |
+| 0x0d | 9 |
+| 0x0b | 3 |
+
 ## Hypotheses / open
 
 - Choice option *value* = message id of the choice line (works in practice; the real text source unconfirmed).
