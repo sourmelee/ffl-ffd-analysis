@@ -331,5 +331,41 @@ class TestHitTriggers(unittest.TestCase):
             self.assertEqual(EO._diff(v['expect'], EO.model_hits(v['state'])), [])
 
 
+class TestScreenProducers(unittest.TestCase):
+    """SetFade / MoveFade / MoveShake (ffd/field/screen.py)."""
+
+    def test_fade_out_lands_after_frames_plus_one(self):
+        from ffd.field import screen as SC
+        m, got = VM.FieldMem(), []
+        SC.set_fade(m, 0, 0, 0xff, 3)
+        for f in range(6):
+            SC.move_fade(m, lambda t, p, f=f: got.append((f, t)))
+        self.assertEqual(got, [(3, 5), (3, 4)])           # 1 frame delay + 3 frames
+        self.assertEqual(m.r32(SC.FADE_NEXT), 3)
+
+    def test_random_shake_draws_two_per_frame(self):
+        from ffd.field import screen as SC
+        m, n = VM.FieldMem(), [0]
+        for k, v in ((0, 1), (4, 3), (0x14, 2), (0x20, 4), (0x24, 4)):
+            m.w32(SC.SHAKE + k, v)
+
+        def rand(x):
+            n[0] += 1
+            return 0
+        got = []
+        for _ in range(3):
+            SC.move_shake(m, lambda t, p: got.append(t), rand=rand, sin=None, parabola=None)
+        self.assertEqual(n[0], 6)
+        self.assertEqual(got, [0xf])                       # steady, duration 2 → stops after frame 3
+        self.assertEqual(S._s32(m.r32(SC.SHAKE)), -1)
+
+    def test_vectors(self):
+        import event_oracle as EO
+        doc = _load('field_screen_vectors.json')
+        self.assertGreaterEqual(len(doc['vectors']), 300)
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model_screen(v['state'])), [])
+
+
 if __name__ == '__main__':
     unittest.main()

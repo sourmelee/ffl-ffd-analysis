@@ -627,15 +627,15 @@ above), `CheckStartEvent` (boot conditions) and `CheckTrigger(0x13, 0)` (`IsPlay
 | 1 | wait_end | `UpdateWait` kind 1 countdown | the root | wait | ARM |
 | 2 | key_push | `SetTriggerKeyPush` (from `UpdateWait` kind 2) | the key mask | wait | ARM (trigger) |
 | 3 | key_trigger | — (`SetTriggerKeyTrigger` has no caller) | | never | DEC |
-| 4 / 5 / 6 | fade_end / fade_out_end / fade_in_end | `MoveFade`: a fade finishing adds 5 (out) or 6 (in) **and** 4 | 0 | after | DEC |
+| 4 / 5 / 6 | fade_end / fade_out_end / fade_in_end | `MoveFade`: a fade finishing adds 5 (out) or 6 (in), **then** 4 | 0 | after | ARM |
 | 7 | select_end | `MoveMessageSelect` (`SetTriggerSelectEnd`) | the choice | after | DEC |
 | 8 | battle_end | `ModeBattlePause` 0x41000 (then emptied by the reload) | 0 | — | ARM |
 | 9 / 0xa | message_end / sentence_end | `MoveMessage` / `MoveSentence` | 0 | after | DEC |
 | 0xb | connect_end | `ModeConnectPause` 0x51000 | 0 | before (first main frame) | ARM |
 | 0xc | bgm_fade_end | `UpdateWait` kind 0xb countdown | 0 | wait | ARM |
-| 0xd | flash_end | `MoveFade`: the flash countdown FC+0x3c reaching 0 | 0 | after | DEC |
+| 0xd | flash_end | `MoveFade`: the flash countdown FC+0x3c reaching 0 | 0 | after | ARM |
 | 0xe | palette_end | `UpdateWait` kind 0xd (`IsPaletteChange` false) | the palette | wait | ARM |
-| 0xf | shake_end | `MoveShake` | 0 | after | DEC |
+| 0xf | shake_end | `MoveShake` | 0 | after | ARM |
 | 0x10 | effect_end | `MoveEffect` / `UpdateEffectsActive` (`SetTriggerEffectEnd`) | the effect record | after | ARM (effects.md) |
 | 0x11 | over_effect_end | **no producer** — a kind-0x10 wait could not end. Running all 34 256 distinct retail commands through `MoveScript` (stubs answering 0, then 1) requests kinds 1–5, 7, 8, 0xa–0xd, 0x12–0x14, 0x16, 0x17 and **never 0x10** (kinds whose request depends on state, e.g. 0xe / 0xf, need a running shake / effect, so the scan is not exhaustive) | | never | DEC |
 | 0x12 | empty | — | | never | DEC |
@@ -654,10 +654,46 @@ above), `CheckStartEvent` (boot conditions) and `CheckTrigger(0x13, 0)` (`IsPlay
 | 0x22 | (scene end) | `ModeScenePause` 0x61000 | 0 | before (first main frame) | ARM |
 | 0x23 | (BGM stopped) | `UpdateWait` kind 0x16 (`SetTriggerSoundEnd`) | 0 | wait | ARM |
 
-The DEC producers are presentation routines (fade / flash / shake / message / effect / oblique
-/ zoom) and the actor mover: a port queues the trigger when its own implementation of that
+The DEC producers are presentation routines (message / sentence / oblique / zoom / the message
+choice) and the actor mover: a port queues the trigger when its own implementation of that
 routine finishes. The trigger names 0x22 / 0x23 are past the end of the name table (the
 overflow print says "empty").
+
+### Fade, flash and shake (ARM 2026-10-01)
+
+How long the screen waits last, frame by frame (`ffd/field/screen.py`; family `screen`: `SetFade`
+/ `MoveFade` / `MoveShake` native, 300 vectors `field_screen_vectors.json`, 14 mutants caught).
+`MoveShake` and `MoveFade` run after `MoveEvent` (EV "One field frame"), so a trigger they queue
+in frame *f* ends the wait in frame *f* + 1.
+
+* **Fade** (op 0x2a → `SetFade(dir, mode, colour, frames)`: FC+0x24 dir, +0x28 mode, +0x2c
+  colour only when mode = 0, +0x34 frames, state FC+0x1c = next state +0x20 = 1, counter
+  +0x30 = frames for a fade in, else 0). Each frame the state takes the next state; state 1 only
+  sets next = 2 — **one frame's delay**; in state 2 a fade **out** counts +0x30 up and at
+  *frames* sets next = 3 (held) and queues `fade_out_end` (5) then `fade_end` (4); a fade **in**
+  counts down and at 0 clears FC+0x1c..+0x3f (**the flash too**) and queues `fade_in_end` (6)
+  then 4. A fade set in frame *f* therefore ends its wait in frame *f* + *frames* + 1. **A fade
+  of 0 frames, a negative count or a direction other than 0 / 1 never ends.**
+* **Flash** (op 0x2b: FC+0x3c = 2·frames): −1 per frame while positive; reaching 0 queues
+  `flash_end` (0xd) — the wait ends 2·frames frames after the op.
+* **Shake** (op 0x2c → `ScriptShake`; base FC+0xda70: +0 state −1 off / 0 rising / 1 steady
+  / 2 decaying, +4 wave, +0xc phase counter, +0x10 elapsed, +0x14 duration, +0x18 / +0x1c offset
+  x / y, +0x20 / +0x24 amplitude, +0x28 / +0x2c period). Each frame the phase counter steps
+  (mod 0x7fffffff), the amplitude ramps up over the duration (0), holds (1) or decays (2); the
+  wave gives the offset from the phase modulo the period — 0 triangle (quarter period
+  `MATH_MAX(1, period / 4)`), 1 `GetSin(phase · 256 / period) · amplitude >> 8`, 2 a parabola
+  per half period (`GetParabolaY`, negated in the second half), 3 **random: `GameClass::Rand(2a
+  + 1) − a` per axis — two draws from the game's single random stream every frame**, other: the
+  old offsets — and the stored offsets are **halved** (toward 0). When *elapsed* reaches a
+  non-zero duration a rising shake becomes steady with no end, any other stops (cleared, state
+  −1); both queue `shake_end` (0xf). Elapsed counts 0, 1, …, so a shake of duration *d* queues
+  its trigger in its (*d* + 1)-th frame. A rising / decaying shake with duration 0 stops at once
+  without a trigger; a steady one with duration 0 never ends.
+
+`GetSin` / `GetParabolaY` are presentation tables (synthetic in the vectors, which record their
+arguments). The random wave matters beyond the picture: the field, battle and script randomness
+(op 0x40, `GetReference` random, the encounter common) share `GetRand`, so a random shake moves
+every later roll.
 
 ### Boot conditions (the binary's names)
 

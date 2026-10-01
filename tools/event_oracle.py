@@ -623,7 +623,7 @@ def main(argv=None):
     x = sub.add_parser('export-vectors'); x.add_argument('--n', type=int, default=300)
     x.add_argument('--seed', type=int, default=20261101); x.add_argument('--out', required=True)
     for q in (d, x):
-        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame', 'hits'))
+        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame', 'hits', 'screen'))
     a = ap.parse_args(argv)
     fam = {'sched': (gen, arm, model), 'evref': (gen_ref, arm_ref, model_ref),
            'reload': (gen_reload, arm_reload, model_reload),
@@ -632,7 +632,8 @@ def main(argv=None):
            'scene': (gen_scene, arm_scene, model_scene),
            'calls': (gen_calls, arm_calls, model_calls),
            'frame': (gen_frame, arm_frame, model_frame),
-           'hits': (gen_hits, arm_hits, model_hits)}[a.family]
+           'hits': (gen_hits, arm_hits, model_hits),
+           'screen': (gen_screen, arm_screen, model_screen)}[a.family]
     o = EventOracle()
     r = random.Random(a.seed)
     if a.cmd == 'diff':
@@ -2584,6 +2585,134 @@ def model_hits(st):
             HT.passive_hit(sched, ch, d, st['dirs'], cmp_, hooks, player)
     return {'trig': [list(x) for x in sched.triggers], 'count': len(sched.triggers),
             'hooks': [list(h) for h in hooks], 'prints': m.prints, 'null': 0}
+
+
+# ================================================================== family screen ====
+# SetFade / MoveFade / MoveShake native (MoveShake then MoveFade each frame, the order of
+# MoveMainProcess); GetSin / GetParabolaY stubbed with synthetic functions (presentation
+# tables), GameClass::Rand native over a stubbed GetRand sequence; AddTrigger native.
+from ffd.field import screen as SC  # noqa: E402
+
+SCREEN_NATIVE = NATIVE + (FN + '7SetFadeEiiii', FN + '8MoveFadeEv', FN + '9MoveShakeEv')
+SIN_SYM, PARA_SYM = '_ZN9GameClass6GetSinEi', '_ZN9GameClass12GetParabolaYEiii'
+
+
+def _syn_sin(v):
+    return ((S._s32(v) * 37) % 513) - 256
+
+
+def _syn_para(a, x, h):
+    return S._s32(a * 3 + x * 5 - h * 7)
+
+
+def gen_screen(r):
+    st = {'family': 'screen', 'fade': None, 'shake': {}, 'flash': r.choice((0, 0, 1, 3, 9, -2))}
+    if r.random() < 0.7:
+        st['fade'] = [r.choice((0, 1, 1, 2)), r.choice((0, 1)), r.getrandbits(32),
+                      r.choice((0, 1, 2, 5, 12, 30, -1))]
+    else:
+        st['fade_words'] = [r.choice((0, 1, 2, 3)), r.choice((0, 1, 2, 3)), r.choice((0, 1)), r.choice((0, 1)),
+                            r.getrandbits(8), r.choice((0, 1, 4, 10)), r.choice((0, 3, 10))]
+    if r.random() < 0.8:
+        sh = st['shake']
+        sh['state'] = r.choice((-1, 0, 0, 1, 2, 2, 3))
+        sh['wave'] = r.choice((0, 1, 2, 3, 4))
+        sh['phase'] = r.choice((0, 5, 0x7ffffffe, r.getrandbits(31)))
+        sh['elapsed'] = r.randrange(0, 12)
+        sh['duration'] = r.choice((0, 1, 4, 10, 20))
+        sh['off'] = [r.randrange(-50, 50), r.randrange(-50, 50)]
+        sh['amp'] = [r.choice((0, 3, 16, -5, 100)), r.choice((0, 2, 9, 64))]
+        sh['period'] = [r.choice((0, 1, 2, 4, 7, 16, 30, -8)), r.choice((0, 3, 8, 20))]
+    st['frames'] = r.randint(1, 30)
+    st['rand'] = [r.getrandbits(31) for _ in range(80)]
+    st['trig'] = [[1, 0]] * r.choice((0, 0, 0, 30, 32))
+    return st
+
+
+def _screen_words(st, w32):
+    if st.get('fade_words'):
+        for k, v in zip((SC.FADE_STATE, SC.FADE_NEXT, SC.FADE_DIR, SC.FADE_MODE, SC.FADE_COLOR, SC.FADE_COUNT,
+                         SC.FADE_FRAMES), st['fade_words']):
+            w32(k, v)
+    w32(SC.FLASH, st['flash'])
+    sh = st['shake']
+    if sh:
+        for k, v in ((0, sh['state']), (4, sh['wave']), (0xc, sh['phase']), (0x10, sh['elapsed']),
+                     (0x14, sh['duration']), (0x18, sh['off'][0]), (0x1c, sh['off'][1]), (0x20, sh['amp'][0]),
+                     (0x24, sh['amp'][1]), (0x28, sh['period'][0]), (0x2c, sh['period'][1])):
+            w32(SC.SHAKE + k, v)
+    else:
+        w32(SC.SHAKE, -1)
+
+
+def _screen_snap(r32):
+    return {'fade': [r32(off) for off in range(SC.FADE_STATE, SC.FLASH + 4, 4)],
+            'shake': [r32(SC.SHAKE + k) for k in range(0, 0x40, 4)]}
+
+
+def arm_screen(o, st):
+    o.setup()
+    F = o.F
+    _screen_words(st, lambda off, v: o.w32(F + off, v))
+    for t, p in st['trig']:
+        n = o.r32(F + S.TRIG_COUNT)
+        o.w32(F + S.TRIG_BASE + 8 * n, t); o.w32(F + S.TRIG_BASE + 8 * n + 4, p); o.w32(F + S.TRIG_COUNT, n + 1)
+    used = o.rand_sequence(st['rand'])
+    hooks = []
+    o.retval[SIN_SYM] = lambda a: (hooks.append(['GameClass::GetSin', o.s32(a[1])]), _syn_sin(a[1]) & 0xFFFFFFFF)[1]
+    o.retval[PARA_SYM] = lambda a: (hooks.append(['GameClass::GetParabolaY'] + [o.s32(x) for x in a[1:4]]),
+                                    _syn_para(o.s32(a[1]), o.s32(a[2]), o.s32(a[3])) & 0xFFFFFFFF)[1]
+    o.native = SCREEN_NATIVE
+    frames, prints = [], 0
+    try:
+        if st['fade']:
+            o.call(FN + '7SetFadeEiiii', F, *[x & 0xFFFFFFFF for x in st['fade']])
+        for _ in range(st['frames']):
+            n0 = o.r32(F + S.TRIG_COUNT)
+            o.call(FN + '9MoveShakeEv', F)
+            prints += sum(1 for n, _a in o.calls if '_sprintf' in n)
+            o.call(FN + '8MoveFadeEv', F)
+            prints += sum(1 for n, _a in o.calls if '_sprintf' in n)
+            n = o.r32(F + S.TRIG_COUNT)
+            snap = _screen_snap(lambda off: o.r32(F + off, True))
+            snap['new'] = [[o.r32(F + S.TRIG_BASE + 8 * k, True), o.r32(F + S.TRIG_BASE + 8 * k + 4, True)]
+                           for k in range(n0, n)]
+            frames.append(snap)
+    finally:
+        o.native = NATIVE
+    return {'frames': frames, 'hooks': hooks, 'rand_used': len(used), 'prints': prints, 'null': len(o.null_hits)}
+
+
+def model_screen(st):
+    m = VM.FieldMem()
+    _screen_words(st, m.w32)
+    sched = S.Scheduler(m, [], 0, None)
+    sched.triggers.extend((t, p) for t, p in st['trig'])
+    seq, used, hooks = list(st['rand']), [0], []
+
+    def rand(n):
+        if n == 0:
+            return 0
+        v = seq[used[0]] & 0x7fffffff if used[0] < len(seq) else 0
+        used[0] += 1
+        return S._s32(v - SC.sdiv(v, n) * n)
+
+    def sin(v):
+        hooks.append(['GameClass::GetSin', v]); return _syn_sin(v)
+
+    def para(a, x, h):
+        hooks.append(['GameClass::GetParabolaY', a, x, h]); return _syn_para(a, x, h)
+    if st['fade']:
+        SC.set_fade(m, *st['fade'])
+    frames = []
+    for _ in range(st['frames']):
+        n0 = len(sched.triggers)
+        SC.move_shake(m, sched.add_trigger, rand=rand, sin=sin, parabola=para)
+        SC.move_fade(m, sched.add_trigger)
+        snap = _screen_snap(lambda off: S._s32(m.r32(off)))
+        snap['new'] = [list(x) for x in sched.triggers[n0:]]
+        frames.append(snap)
+    return {'frames': frames, 'hooks': hooks, 'rand_used': used[0], 'prints': m.prints, 'null': 0}
 
 
 if __name__ == '__main__':

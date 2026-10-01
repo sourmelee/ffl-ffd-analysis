@@ -72,6 +72,11 @@ commit as the changelog entry.
   producers) ARM-verified — family `hits` (0 mismatches, 10 mutants caught), 300 vectors
   `field_hits_vectors.json`; every `AddTrigger` site in the binary tabulated with its
   parameter, when it lands and its status (types 3, 0x11, 0x12, 0x16, 0x17 are never produced).
+- **Fade, flash and shake timing** (`ffd/field/screen.py`; `events.md` "Fade, flash and shake"):
+  `SetFade` / `MoveFade` / `MoveShake` — the one-frame fade delay, when `fade_end` /
+  `fade_out_end` / `fade_in_end` / `flash_end` / `shake_end` land, fades that never end, the
+  four shake waves (the random one draws `GameClass::Rand` twice per frame). Family `screen`
+  (0 mismatches, 14 mutants caught); 300 vectors `field_screen_vectors.json`.
 - **Retail whole frames**: `event_oracle.py retail --whole` runs the user's maps frame by frame
   through `ModeMain` → `MoveMainProcess` natively (with the user's `field_constant.dat`, read in
   memory only) against `ffd/field/frame.py`: 60 sampled maps + the story corridor with the
