@@ -1,6 +1,6 @@
 # FFOracle
 
-[![version](https://img.shields.io/badge/version-0.11.1-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.13.0-blue.svg)](CHANGELOG.md)
 
 **FFOracle** is the authoritative reverse-engineering, executable-specification, validation, import/conversion and (eventually) modding layer for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. It decodes the original asset and data formats, documents recovered engine behaviour, executes reference models of that behaviour (`ffd/battle`, `ffd/bsc`, `ffd/jobs`, `ffd/shops`, …), runs the original Android ARM64 routines under Unicorn as an oracle and differentially verifies the models against them, exports redistribution-safe conformance vectors, validates the retail corpus, imports / converts / bakes game data, and supplies the specifications that the **FFSmith** and **FFSeraph** engines implement. Which project is authoritative for what: [`docs/architecture/repository_relationships.md`](docs/architecture/repository_relationships.md).
 
@@ -56,7 +56,8 @@ Python/
 │   ├── text/                 # message.dat / .msd parsers
 │   ├── music/                # snd.dat (MFi/MLD) + res.bin audio-name parsers
 │   ├── animation/            # field_anm.dat parser
-│   ├── formats/              # form.bin (enemy formations)
+│   ├── formats/              # form.bin (enemy formations); android_save.py / save_edit.py (save.bin record, suspend record, slot summaries — ARM-verified)
+│   ├── field/                # the field runtime (ARM-verified): event VM data / ops (vm_vars, *_ops), the event scheduler (scheduler.py), references (event_refs.py), map load / reload (map_load.py, map_header.py), selection and hit triggers (select.py, hits.py), pause modes (modes.py), whole frames (frame.py), engine-called commons, fade / shake / tweens / choice (screen.py), message box (message.py), sentences (sentence.py), the battle hand-over (handover.py), hazards
 │   ├── bsc/                  # bsc.dat battle-script VM: container, opcodes, disassembler, reference VM
 │   ├── battle/               # battle models: resolution, targeting, actor setup, command menu, scheduler, KO lifecycle, action layer + reactions, escape
 │   ├── shops/                # op 0x4f shops, money, bag, buy/sell rules (ARM-verified models)
@@ -85,6 +86,10 @@ Python/
 │   ├── bsc_oracle.py         # runs the original ARM64 BattleScriptExec (optional deps)
 │   ├── job_progression.py    # job learn tables / ability sources / --validate
 │   ├── shop_oracle.py        # runs the original money / bag / shop routines (optional deps)
+│   ├── field_oracle.py       # runs the original event-VM ops / references / hazards through MoveScript (optional deps)
+│   ├── event_oracle.py       # runs WHOLE field frames: scheduler, references, map load, pause modes, producers; `retail` / `retail --whole` on your own maps (optional deps)
+│   ├── handover_oracle.py    # runs the original op 0x50 / ModeBattlePause battle hand-over (optional deps)
+│   ├── save_oracle.py        # runs the original save / suspend writers and readers (optional deps)
 │   └── job_oracle.py         # runs the original ARM64 AddAp/SetJobStatus/ability routines (optional deps)
 ├── tests/                    # unittest suite (skips tiers whose local inputs are absent)
 └── data/                     # Sidecar JSONs (cpk_to_mc, mc_overrides,
@@ -440,6 +445,14 @@ To bulk-populate annotations from the engine parser, run `tools/seed_mc_override
 
 ## Living documentation (`docs/`)
 
+**Implementers start here.** The FFSeraph hand-off contracts are the entry points:
+[`docs/development/contract_ffseraph_event_vm.md`](docs/development/contract_ffseraph_event_vm.md)
+(field runtime: event VM, scheduler, triggers / waits, references, map load / reload, pause
+modes, whole frames, producers), [`contract_ffseraph_battle_core.md`](docs/development/contract_ffseraph_battle_core.md)
+(battle), [`contract_battle_handover.md`](docs/development/contract_battle_handover.md) (field ↔
+battle) and [`contract_ffseraph_saves.md`](docs/development/contract_ffseraph_saves.md) (save
+format). Vector schemas and the pinned SHA-256 checkpoint: [`conformance_vectors.md`](docs/development/conformance_vectors.md).
+
 A 2026-06-10 repository audit produced an authoritative documentation tree under `Python/docs/` — toolkit status, the **baked-bundle format specification** (`docs/architecture/asset_pipeline.md`, supersedes the draft in `Engine/docs/ASSET_PIPELINE.md`), per-format specs with confidence ratings (`docs/formats/`), the reverse-engineering knowledge base (discoveries, unresolved questions, assumptions, confidence matrix, contradiction report — `docs/reverse_engineering/`), and development docs (`docs/development/`). The FFSmith engine has a matching tree in `Engine/docs/`. Start at `docs/architecture/toolkit_status.md`.
 
 ---
@@ -449,7 +462,7 @@ A 2026-06-10 repository audit produced an authoritative documentation tree under
 - **The Android map parser is at 73% strict match.** The remaining 27% are mostly "engine says no tileset" (renderer correctly falls back) plus a small tail of disagreements that need eyeball verification before promoting either interpretation.
 - **ICP is still partially undecoded.** The current `decode_icp` ports Colmines92's logic and produces the right output for most files, but there's a long tail of variant prefixes whose semantics aren't pinned down. See `MEMORY.md` (`ffd_obb_container_formats.md`).
 - **Only 6 of the 14 mobile chapters have been scratchpad-dumped** so far (Ch1, Ch3, Ch4, Ch5, GladiatorHall, Online). The rest are considered lost media until a dump appears.
-- **Automated tests cover the decoded battle/progression systems.** `python -m unittest discover -s tests` (from `Python/`) runs the `bsc`, job-progression, battle-resolution (incl. the whole-action / escape vectors), command-menu and shop suites: synthetic fixtures and ARM-derived vectors always, retail invariants when `../Android/raw_obb/{bsc,boot_data}.dat` exist, and live ARM64-oracle checks when `unicorn`/`pyelftools` and your `libjniproxy.so` are present (override paths with `FFD_BSC`, `FFD_BOOT`, `FFD_FORM`, `FFD_LIBJNIPROXY`). Everything else is still eyeball-verified.
+- **Automated tests cover the decoded battle / progression / field / save systems.** `python -m unittest discover -s tests` (from `Python/`) runs the `bsc`, job-progression, battle-resolution (incl. the whole-action / escape vectors), command-menu, shop, field event-VM (VM ops, scheduler, whole frames, producers), effect and save suites (361 cases in 0.13.0): synthetic fixtures and ARM-derived vectors always, retail invariants when `../Android/raw_obb/{bsc,boot_data}.dat` exist, and live ARM64-oracle checks when `unicorn`/`pyelftools` and your `libjniproxy.so` are present (override paths with `FFD_BSC`, `FFD_BOOT`, `FFD_FORM`, `FFD_LIBJNIPROXY`). Everything else is still eyeball-verified.
 
 ---
 

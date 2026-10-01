@@ -1,4 +1,26 @@
-# FFOracle Roadmap (post-audit, 2026-06-10; updated 2026-09-28 for 0.11.0)
+# FFOracle Roadmap (post-audit, 2026-06-10; updated 2026-10-01 for 0.13.0)
+
+## Phase change (2026-10-01, 0.13.0): frozen upstream authority
+
+The field runtime is handed off and frozen at **0.13.0** (`contract_ffseraph_event_vm.md`,
+pinned vectors in `conformance_vectors.md`). FFOracle knows of no event-system reverse-engineering
+blocker on the New Game → ending path. **Astra (FFSeraph) is the primary implementation agent**
+and owns character / actor ops, map / camera ops, presentation-side field ops, the live story
+corridor and native consumption of the vectors. FFOracle's role from here:
+
+1. **Blocker service (first priority):** a precise ambiguity report from Astra → reproduce on the
+   original ARM code → executable model → vectors → canonical contract → the smallest answer.
+2. **Adversarial verification:** try to falsify the field contract (scheduler order, the
+   synchronous-chain drop, trigger timing, waits, map reload, battle-return reconstruction,
+   engine-run commons) with widened random states and mutation testing; expand whole-retail
+   runs where it raises confidence (map changes, battle start / return, parallel commons,
+   select / hit / range activation, pause modes, unusual wrap / layer metadata).
+3. **Contract quality:** keep the FFSeraph contracts sufficient entry points.
+4. **Fidelity / preservation** only below all of the above.
+
+FFSeraph's pending-vector backlog is implementation work, not FFOracle research; verified
+mechanics are not reopened because they are not yet implemented. Every result is reported as
+`BLOCKER CLOSED`, `CONTRACT CORRECTION`, `NEW VECTOR COVERAGE`, `FIDELITY` or `PRESERVATION`.
 
 *FFOracle work is driven by what the engines (FFSmith, FFSeraph) need specified plus its own format-completeness goals (Engine/docs/development/roadmap.md). Versioning: PATCH freely, ask before 0.8.0+.*
 
@@ -36,8 +58,8 @@ evidence rather than from the old task list:
 | item | state |
 |---|---|
 | *(none in battle)* — every retail encounter can now be specified end to end | — |
-| **Field-event long tail**: boot conditions 2/3 trigger types, parallel common events 0x102/0x105/0x106, the page register (+0xe474), the script timer's tick rate | decompile-read, MEDIUM; a wrong tick rate or parallel rule can stall a scripted scene |
-| **World-map behaviour**: per-map wrap flags (located in the header, not yet baked), vehicle / chocobo states as the encounter script reads them (`player_chara.state == 3`) | partly decoded |
+| ~~**Field-event long tail**~~ | **done** (ARM, 0.13.0: scheduler, boot 2 / 3, commons, timer, whole frames, producers); the page register (+0xe474) is still unnamed |
+| **World-map behaviour**: ~~per-map wrap flags~~ (ARM, layer header bytes 6 / 7), vehicle / chocobo states as the encounter script reads them (`player_chara.state == 3`) | actor side (Astra) |
 
 ### Major gameplay fidelity
 

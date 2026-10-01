@@ -18,6 +18,21 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-10-01
+
+**The field runtime, handed off and frozen.** The event system is specified end to end and
+verified against the original `libjniproxy.so`: the event scheduler (record stacks, the
+synchronous chain and its drop rule, waits, the trigger queue, boot conditions, commons),
+references 4 / 6 / 0x11, map load / reload and the battle return, map headers, event selection,
+the pause modes, engine-called commons, **whole field frames** (`ModeMain` / `MoveMainProcess`,
+the suspend autosave), and every trigger producer except the actor mover (hits, fade / flash /
+shake, tweens, the message choice, the message box, sentences). Retail runs on the user's own
+maps (~99 000 commands per step, ~152 000 frame by frame, every map header) match with 0
+differences. FFOracle knows of no event-system blocker on the New Game → ending path; the
+FFSeraph hand-off is `docs/development/contract_ffseraph_event_vm.md`, with 15 new vector files
+pinned in `conformance_vectors.md`. From this release FFOracle acts as frozen upstream authority
+and blocker service for FFSeraph (`docs/development/roadmap.md`).
+
 ### Added
 
 - **The field event scheduler** (`ffd/field/scheduler.py`, `ffd/field/scheduler_ops.py`;

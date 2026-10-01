@@ -176,11 +176,11 @@ modelled (the model raises, so no vector covers them); states in which the origi
 are excluded; `BattleScaduleWin/Lose/End` internals are out of scope, and the frame
 *rate* is not part of the contract — only frame counts.
 
-## Pinned checkpoint for FFSeraph (2026-09-30)
+## Pinned checkpoint for FFSeraph (FFOracle 0.13.0, 2026-10-01)
 
-The field / event vectors FFSeraph should consume, with their SHA-256 (the fixture file bytes).
-Pin the FFOracle commit that contains exactly these files; `contract_ffseraph_event_vm.md` §D
-says which are released (0.12.0) and which are [Unreleased].
+The field / event vectors FFSeraph should consume, with their SHA-256 (the fixture file bytes),
+all shipped in **FFOracle 0.13.0** (tag `v0.13.0`); `contract_ffseraph_event_vm.md` §D says which
+first appeared in 0.11.1 / 0.12.0 / 0.13.0.
 
 | file | schema / family | records | SHA-256 |
 |---|---|---|---|

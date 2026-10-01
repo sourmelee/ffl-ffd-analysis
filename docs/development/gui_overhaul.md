@@ -18,7 +18,7 @@ tools, Data browsers**.
 5. **Clean-room**: views read the user's own files (loaded `.obb`, or a raw folder such as
    `Android/raw_obb` / `$FFD_RAW_OBB`); nothing retail is written into the repo.
 
-## Phase 1 — shell + Effect Player (DONE, [Unreleased])
+## Phase 1 — shell + Effect Player (DONE, 0.12.0)
 
 * `ffd/gui_core/app.py`: grouped sidebar (Project / World / Graphics / Game data / Text & audio /
   Analysis) replacing the 20-tab notebook; `FFDApp.NAV`, `show_view(cls)`; `TAB_ORDER` kept (flat)
@@ -36,7 +36,7 @@ tools, Data browsers**.
   Known gaps: nested (kind-4) layers skipped, event layers ignored, variant colours, weapon /
   object-bound animation layers drawn as placeholders.
 
-## Phase 2 — Data Browser (DONE, [Unreleased])
+## Phase 2 — Data Browser (DONE, 0.12.0)
 
 `ffd/services/tables.py` + `ffd/browser/tab.py`. One generic record browser over items, magic,
 passive abilities, commands, jobs, monsters and shops: English names, chosen columns, filter

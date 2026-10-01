@@ -1,6 +1,7 @@
 # Contract: the FFD event VM and field runtime, for FFSeraph
 
-*FFOracle → FFSeraph implementation hand-off, 2026-09-30. Audience: Astra (FFSeraph native
+*FFOracle → FFSeraph implementation hand-off, 2026-09-30; **frozen checkpoint FFOracle 0.13.0
+(2026-10-01)**. Audience: Astra (FFSeraph native
 field engine). Goal: implement event scheduling, waits, triggers, references and map load /
 reload natively **without reopening the Android binary**, then keep porting the actor / map
 ops as the story reaches them.*
@@ -26,7 +27,7 @@ of it is the actor side; **DEC** = decompile only; **DATA** = retail census.
 
 ## A. Architecture and protocol
 
-### A.1 Objects (EV "Event scheduler — Data")
+### A.1 Objects (EV "Event scheduler", subsection "Data")
 
 * **Event list.** Map events 0 .. n−1 then the common events (map 10000). Index order is the
   run order. Each event: 0x40-byte header (id BE word at 0, rect +2..+5, flags +6, type +7
@@ -119,7 +120,7 @@ mover) remains DEC.
 0 call_only · 1 select · 2 active_hit · 3 passive_hit · 4 auto · 5 parallel ·
 6 range_in_trigger · 7 range_in_always · 8 range_in_select. Select (boot 1) comes from
 `SelectedEvent` (the cell in front of the player, one further over a counter tile; the first
-appearing map event there; its chara turns to face the player — EV "Selecting", family `select`).
+appearing map event there; its chara turns to face the player — EV "Boot conditions", paragraph **Selecting**, family `select`).
 Hits (boot 2 / 3) come from `MoveCharaActiveHit` (player control blocked by a chara with flag
 0x800 that has an action running and is not in state 1/2/4/7/8 → 0x19, blocker id) and
 `MoveCharaPassiveHit` (a command / auto-wander step blocked by the player chara in state 1 →
@@ -247,20 +248,20 @@ bank-2 variables. Invalid: 0 plus one debug print. Event state (type 0 index 4):
 | `field_op_vectors.json`, `field_party_vectors.json`, `field_side_vectors.json` | `…vm/1` op / party / side | 200 / 200 / 150 | party ops | 0.12.0 |
 | `field_vmop_vectors.json`, `field_prog_vectors.json`, `field_flow_vectors.json` | `…vm/1` vmop / prog / flow | 200 / 200 / 250 | op families | 0.12.0 |
 | `field_hazard_vectors.json`, `field_handover_vectors.json` | hazards / handover | 180 / 180 | hazards, op 0x50 & pause | 0.12.0 |
-| `field_dialog_vectors.json`, `field_pdata_vectors.json` | `…vm/1` dialog / pdata | 250 / 120 | dialog, party data | [Unreleased] |
-| **`field_sched_vectors.json`** | `fforacle.field.sched/1` sched | 217 | **whole-event runs**: per frame record stacks (trimmed after the last non-zero slot), counts, waits, trigger queue after MoveEvent, FieldClass words (timer, modes, map change, variables … work area), GameClass words, ordered hooks, prints, draws | [Unreleased] |
-| **`field_evref_vectors.json`** | `…sched/1` evref | 300 | targets 4 / 6 / 0x11 | [Unreleased] |
-| **`field_reload_vectors.json`** | `…sched/1` reload | 140 | UpdateMode → ModeInit → LoadMap, 4 init modes: FieldClass words (outside chara animation), rebuilt tables, triggers, story words, hooks | [Unreleased] |
-| **`field_mapinfo_vectors.json`** | `…sched/1` mapinfo | 200 | LoadMapInfo on a map header: every FieldClass byte it writes, layer records and planes, encounter areas, chip / far / BG hooks | [Unreleased] |
-| **`field_select_vectors.json`** | `…sched/1` select | 300 | SelectedEvent: the `event_select` trigger and the facing turn | [Unreleased] |
-| **`field_scene_vectors.json`** | `…sched/1` scene | 200 | SceneMain through the menu / connect / scene pauses: mode words, counters, flags / vars bank 0, trigger queue, hooks | [Unreleased] |
-| **`field_frame_vectors.json`** | `…sched/1` frame | 231 | **whole field frames** (`SceneMain` → `ModeMain` → `MoveMainProcess` natively, every main and pause mode): the `sched` snapshot plus frame words (countdowns, frame counter, menu wait, projection), bytes (map name, suspend-saved, queue-cleared), the two system-menu buttons | [Unreleased] |
-| **`field_screen_vectors.json`** | `…sched/1` screen | 300 | `SetFade` + per-frame `MoveShake` / `MoveFade`: fade and shake words, new triggers per frame, `GetSin` / `GetParabolaY` arguments, `Rand` draws | [Unreleased] |
-| **`field_sentence_vectors.json`** | `…sched/1` sentence | 300 | `MoveSentence` per frame: the active byte, the 16 slots' words, which string tables remain, new triggers, the strings freed | [Unreleased] |
-| **`field_message_vectors.json`** | `…sched/1` message | 300 | `MoveMessage` per frame: the box's words, new triggers, the tap byte and the key-injection word | [Unreleased] |
-| **`field_producers_vectors.json`** | `…sched/1` producers | 300 | `MoveOblique` / `MoveMapZoom` / `MoveMessageSelect` per frame: tween words, the choice, new triggers, return values, hooks | [Unreleased] |
-| **`field_hits_vectors.json`** | `…sched/1` hits | 300 | `MoveCharaActiveHit` / `MoveCharaPassiveHit` on a chara table: the trigger queue, `CheckMovePass` calls (layer, x, y, dx, dy) | [Unreleased] |
-| **`field_calls_vectors.json`** | `…sched/1` calls | 237 | engine-called commons (result / check / execute / call / save / poison / item / pass flags) before whole-event frames; `rets` per call | [Unreleased] |
+| `field_dialog_vectors.json`, `field_pdata_vectors.json` | `…vm/1` dialog / pdata | 250 / 120 | dialog, party data | **0.13.0** |
+| **`field_sched_vectors.json`** | `fforacle.field.sched/1` sched | 217 | **whole-event runs**: per frame record stacks (trimmed after the last non-zero slot), counts, waits, trigger queue after MoveEvent, FieldClass words (timer, modes, map change, variables … work area), GameClass words, ordered hooks, prints, draws | **0.13.0** |
+| **`field_evref_vectors.json`** | `…sched/1` evref | 300 | targets 4 / 6 / 0x11 | **0.13.0** |
+| **`field_reload_vectors.json`** | `…sched/1` reload | 140 | UpdateMode → ModeInit → LoadMap, 4 init modes: FieldClass words (outside chara animation), rebuilt tables, triggers, story words, hooks | **0.13.0** |
+| **`field_mapinfo_vectors.json`** | `…sched/1` mapinfo | 200 | LoadMapInfo on a map header: every FieldClass byte it writes, layer records and planes, encounter areas, chip / far / BG hooks | **0.13.0** |
+| **`field_select_vectors.json`** | `…sched/1` select | 300 | SelectedEvent: the `event_select` trigger and the facing turn | **0.13.0** |
+| **`field_scene_vectors.json`** | `…sched/1` scene | 200 | SceneMain through the menu / connect / scene pauses: mode words, counters, flags / vars bank 0, trigger queue, hooks | **0.13.0** |
+| **`field_frame_vectors.json`** | `…sched/1` frame | 231 | **whole field frames** (`SceneMain` → `ModeMain` → `MoveMainProcess` natively, every main and pause mode): the `sched` snapshot plus frame words (countdowns, frame counter, menu wait, projection), bytes (map name, suspend-saved, queue-cleared), the two system-menu buttons | **0.13.0** |
+| **`field_screen_vectors.json`** | `…sched/1` screen | 300 | `SetFade` + per-frame `MoveShake` / `MoveFade`: fade and shake words, new triggers per frame, `GetSin` / `GetParabolaY` arguments, `Rand` draws | **0.13.0** |
+| **`field_sentence_vectors.json`** | `…sched/1` sentence | 300 | `MoveSentence` per frame: the active byte, the 16 slots' words, which string tables remain, new triggers, the strings freed | **0.13.0** |
+| **`field_message_vectors.json`** | `…sched/1` message | 300 | `MoveMessage` per frame: the box's words, new triggers, the tap byte and the key-injection word | **0.13.0** |
+| **`field_producers_vectors.json`** | `…sched/1` producers | 300 | `MoveOblique` / `MoveMapZoom` / `MoveMessageSelect` per frame: tween words, the choice, new triggers, return values, hooks | **0.13.0** |
+| **`field_hits_vectors.json`** | `…sched/1` hits | 300 | `MoveCharaActiveHit` / `MoveCharaPassiveHit` on a chara table: the trigger queue, `CheckMovePass` calls (layer, x, y, dx, dy) | **0.13.0** |
+| **`field_calls_vectors.json`** | `…sched/1` calls | 237 | engine-called commons (result / check / execute / call / save / poison / item / pass flags) before whole-event frames; `rets` per call | **0.13.0** |
 | `effect_lifecycle_vectors.json` | effect_lifecycle | 200 | 0x25 / 0x26 in event scripts | 0.11.1 |
 | retail-only | `tools/event_oracle.py retail` (`--whole`: whole frames, the save common and the autosave), `handover_oracle.py census` | — | whole retail events on the user's files (~99 000 + ~152 000 whole-frame commands, 0 differences); nothing exported | tool |
 
@@ -317,7 +318,13 @@ Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload` / `mo
 
 ## G. Coordination and pinning
 
-* FFOracle does not modify FFSeraph. Pin FFOracle by commit and by the fixture SHA-256s in
-  `conformance_vectors.md` "Pinned checkpoint"; vectors are regenerated only by the tools.
+* FFOracle does not modify FFSeraph. Pin FFOracle **0.13.0** (tag `v0.13.0`) and the fixture
+  SHA-256s in `conformance_vectors.md` "Pinned checkpoint"; vectors are regenerated only by the
+  tools, and a regenerated file is a new release, never a silent change.
+* **Ambiguity reports** (the way to get FFOracle work): the op / routine, the vector file and
+  index or the retail map / frame where it shows, what FFSeraph does, what is unclear in this
+  contract. FFOracle reproduces it on the original code, extends the model and vectors, corrects
+  the contract and answers with the smallest rule that resolves it. Results are labelled
+  `BLOCKER CLOSED`, `CONTRACT CORRECTION`, `NEW VECTOR COVERAGE`, `FIDELITY` or `PRESERVATION`.
 * Report disagreements as: file / vector index / field / expected / observed.
 * Save format hand-off: `contract_ffseraph_saves.md`.
