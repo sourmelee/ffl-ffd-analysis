@@ -107,7 +107,9 @@ consumed by a match**; the whole queue is dropped right after MoveEvent. The com
 producer table (every `AddTrigger` site, parameter, when it lands, ARM / DEC) is EV "Where
 triggers come from"; types 3, 0x11, 0x12, 0x16, 0x17 are never produced. Fade / flash / shake
 timing (when 4 / 5 / 6 / 0xd / 0xf land; a random shake draws `Rand` twice per frame) is EV
-"Fade, flash and shake", `ffd/field/screen.py`, gate `field_screen`.
+"Fade, flash and shake", `ffd/field/screen.py`, gate `field_screen`; oblique / map-zoom tweens
+and the message choice (`select_end` carries the index) EV "Oblique, map zoom and the message
+choice", gate `field_producers`. Only message / sentence end and `actor_move_end` remain DEC.
 
 ### A.7 Boot conditions (EV "Boot conditions")
 
@@ -251,13 +253,14 @@ bank-2 variables. Invalid: 0 plus one debug print. Event state (type 0 index 4):
 | **`field_scene_vectors.json`** | `…sched/1` scene | 200 | SceneMain through the menu / connect / scene pauses: mode words, counters, flags / vars bank 0, trigger queue, hooks | [Unreleased] |
 | **`field_frame_vectors.json`** | `…sched/1` frame | 231 | **whole field frames** (`SceneMain` → `ModeMain` → `MoveMainProcess` natively, every main and pause mode): the `sched` snapshot plus frame words (countdowns, frame counter, menu wait, projection), bytes (map name, suspend-saved, queue-cleared), the two system-menu buttons | [Unreleased] |
 | **`field_screen_vectors.json`** | `…sched/1` screen | 300 | `SetFade` + per-frame `MoveShake` / `MoveFade`: fade and shake words, new triggers per frame, `GetSin` / `GetParabolaY` arguments, `Rand` draws | [Unreleased] |
+| **`field_producers_vectors.json`** | `…sched/1` producers | 300 | `MoveOblique` / `MoveMapZoom` / `MoveMessageSelect` per frame: tween words, the choice, new triggers, return values, hooks | [Unreleased] |
 | **`field_hits_vectors.json`** | `…sched/1` hits | 300 | `MoveCharaActiveHit` / `MoveCharaPassiveHit` on a chara table: the trigger queue, `CheckMovePass` calls (layer, x, y, dx, dy) | [Unreleased] |
 | **`field_calls_vectors.json`** | `…sched/1` calls | 237 | engine-called commons (result / check / execute / call / save / poison / item / pass flags) before whole-event frames; `rets` per call | [Unreleased] |
 | `effect_lifecycle_vectors.json` | effect_lifecycle | 200 | 0x25 / 0x26 in event scripts | 0.11.1 |
 | retail-only | `tools/event_oracle.py retail` (`--whole`: whole frames, the save common and the autosave), `handover_oracle.py census` | — | whole retail events on the user's files (~99 000 + ~152 000 whole-frame commands, 0 differences); nothing exported | tool |
 
 Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload` / `model_mapinfo` /
-`model_select` / `model_scene` / `model_calls` / `model_frame` / `model_hits` / `model_screen`; tests
+`model_select` / `model_scene` / `model_calls` / `model_frame` / `model_hits` / `model_screen` / `model_producers`; tests
 `tests/test_event_vm.py`. States are synthetic; `field_constant.dat` and
 `s_MoveDirToMoves` are synthetic in the vectors.
 

@@ -623,7 +623,7 @@ def main(argv=None):
     x = sub.add_parser('export-vectors'); x.add_argument('--n', type=int, default=300)
     x.add_argument('--seed', type=int, default=20261101); x.add_argument('--out', required=True)
     for q in (d, x):
-        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame', 'hits', 'screen'))
+        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame', 'hits', 'screen', 'producers'))
     a = ap.parse_args(argv)
     fam = {'sched': (gen, arm, model), 'evref': (gen_ref, arm_ref, model_ref),
            'reload': (gen_reload, arm_reload, model_reload),
@@ -633,7 +633,8 @@ def main(argv=None):
            'calls': (gen_calls, arm_calls, model_calls),
            'frame': (gen_frame, arm_frame, model_frame),
            'hits': (gen_hits, arm_hits, model_hits),
-           'screen': (gen_screen, arm_screen, model_screen)}[a.family]
+           'screen': (gen_screen, arm_screen, model_screen),
+           'producers': (gen_producers, arm_producers, model_producers)}[a.family]
     o = EventOracle()
     r = random.Random(a.seed)
     if a.cmd == 'diff':
@@ -2713,6 +2714,84 @@ def model_screen(st):
         snap['new'] = [list(x) for x in sched.triggers[n0:]]
         frames.append(snap)
     return {'frames': frames, 'hooks': hooks, 'rand_used': used[0], 'prints': m.prints, 'null': 0}
+
+
+# ================================================================== family producers ====
+# MoveOblique / MoveMapZoom / MoveMessageSelect native frame by frame: the two tweens and the
+# message choice (its MenuWidget given real memory, answered per frame); MenuWidget::Update,
+# SetMessageNextMode and ResetSystemMenuState stubbed and recorded.
+PROD_NATIVE = NATIVE + (FN + '11MoveObliqueEv', FN + '11MoveMapZoomEv', FN + '17MoveMessageSelectEv',
+                        FN + '19SetTriggerSelectEndEi')
+PROD_HOOKS = {'_ZN10MenuWidget6UpdateEv': ('MenuWidget::Update', 0),
+              FN + '18SetMessageNextModeEi': ('FieldClass::SetMessageNextMode', 1),
+              FN + '20ResetSystemMenuStateEv': ('FieldClass::ResetSystemMenuState', 0)}
+
+
+def gen_producers(r):
+    st = {'family': 'producers', 'frames': [], 'trig': [[1, 0]] * r.choice((0, 0, 0, 31, 32))}
+    for name in ('oblique', 'zoom'):
+        n = r.choice((0, 1, 2, 5, 16, 30, -3))
+        st[name] = [r.randrange(-500, 500), r.randrange(-300, 300), r.choice((r.randrange(-300, 300), 0x7fff0000)),
+                    r.choice((0, 0, 1, n - 1, n, n + 2, -2)), n]
+    st['count'] = r.choice((0, 1, 2, 2, 3, 5))
+    for _ in range(r.randint(1, 25)):
+        st['frames'].append([r.choice((0, 1, 1, 2)), r.choice((0, 1, 1)), r.randrange(-1, 6)])
+    return st
+
+
+def _prod_words(st, w32):
+    for name, words in (('oblique', SC.OBLIQUE), ('zoom', SC.MAP_ZOOM)):
+        for off, v in zip(words, st[name]):
+            w32(off, v)
+    w32(SC.CHOICE_COUNT, st['count'])
+
+
+def _prod_snap(r32, new, ret):
+    return {'oblique': [r32(o) for o in SC.OBLIQUE], 'zoom': [r32(o) for o in SC.MAP_ZOOM],
+            'choice': r32(SC.CHOICE), 'new': new, 'ret': ret}
+
+
+def arm_producers(o, st):
+    o.setup()
+    F = o.F
+    _prod_words(st, lambda off, v: o.w32(F + off, v))
+    for t, p in st['trig']:
+        n = o.r32(F + S.TRIG_COUNT)
+        o.w32(F + S.TRIG_BASE + 8 * n, t); o.w32(F + S.TRIG_BASE + 8 * n + 4, p); o.w32(F + S.TRIG_COUNT, n + 1)
+    widget = o.alloc(0x100); o.w64(F + 0xfc00, widget)
+    frames, hooks, prints = [], [], 0
+    o.native = PROD_NATIVE
+    try:
+        for state, ok, idx in st['frames']:
+            o.w32(widget + 0x40, state); o.w32(widget + 0x44, ok); o.w32(widget + 0x48, idx)
+            n0 = o.r32(F + S.TRIG_COUNT)
+            for sym in ('11MoveObliqueEv', '11MoveMapZoomEv'):
+                o.call(FN + sym, F)
+                prints += sum(1 for n, _a in o.calls if '_sprintf' in n)
+            ret = o.call(FN + '17MoveMessageSelectEv', F) & 1
+            prints += sum(1 for n, _a in o.calls if '_sprintf' in n)
+            hooks.extend(_hooks(o, PROD_HOOKS))
+            n = o.r32(F + S.TRIG_COUNT)
+            new = [[o.r32(F + S.TRIG_BASE + 8 * k, True), o.r32(F + S.TRIG_BASE + 8 * k + 4, True)] for k in range(n0, n)]
+            frames.append(_prod_snap(lambda off: o.r32(F + off, True), new, ret))
+    finally:
+        o.native = NATIVE
+    return {'frames': frames, 'hooks': hooks, 'prints': prints, 'null': len(o.null_hits)}
+
+
+def model_producers(st):
+    m = VM.FieldMem()
+    _prod_words(st, m.w32)
+    sched = S.Scheduler(m, [], 0, None)
+    sched.triggers.extend((t, p) for t, p in st['trig'])
+    frames, hooks = [], []
+    for state, ok, idx in st['frames']:
+        n0 = len(sched.triggers)
+        SC.move_tween(m, SC.OBLIQUE, SC.OBLIQUE_END, sched.add_trigger)
+        SC.move_tween(m, SC.MAP_ZOOM, SC.MAP_ZOOM_END, sched.add_trigger)
+        ret = int(SC.move_message_select(m, {0x40: state, 0x44: ok, 0x48: idx}, sched.add_trigger, hooks))
+        frames.append(_prod_snap(lambda off: S._s32(m.r32(off)), [list(x) for x in sched.triggers[n0:]], ret))
+    return {'frames': frames, 'hooks': [list(h) for h in hooks], 'prints': m.prints, 'null': 0}
 
 
 if __name__ == '__main__':

@@ -1,4 +1,5 @@
-"""Fade, flash and shake: the per-frame producers of ``fade_end`` / ``flash_end`` /
+"""Fade, flash, shake, the oblique / map-zoom tweens and the message choice: the per-frame
+producers of ``fade_end`` / ``flash_end`` /
 ``shake_end`` and how long each lasts.
 
 Reference model of ``FieldClass::SetFade`` fx:114774, ``FieldClass::MoveFade`` fx:114797 and
@@ -26,7 +27,9 @@ becomes steady with no duration, any other stops (all cleared, state −1); both
 ``shake_end`` (0xf). A duration of 0 never ends a steady shake and stops a rising or
 decaying one at once (no trigger).
 
-HIGH (ARM, ``tools/event_oracle.py`` family ``screen``).
+The tweens and the choice: see ``move_tween`` / ``move_message_select`` below.
+
+HIGH (ARM, ``tools/event_oracle.py`` families ``screen`` and ``producers``).
 """
 
 from __future__ import annotations
@@ -179,3 +182,49 @@ def move_shake(m, add_trigger, *, rand, sin, parabola, math_max=max):
     else:
         _clear_shake(m)
     add_trigger(SHAKE_END, 0)
+
+
+# ---------------------------------------------------------------- oblique / map zoom ----
+#: (value, from, to, count, frames) of the two tweens (op 0x43 oblique, op 0x72 map zoom)
+OBLIQUE = (0xfa00, 0xfa04, 0xfa08, 0xfa0c, 0xfa10)
+MAP_ZOOM = (0xfa14, 0xfa18, 0xfa1c, 0xfa20, 0xfa24)
+OBLIQUE_END, MAP_ZOOM_END, SELECT_END = 0x18, 0x21, 7
+
+
+def move_tween(m, words, trigger, add_trigger):
+    """MoveOblique / MoveMapZoom (fx:112898 / fx:112940; called only in 3D mode): while
+    count < frames, count += 1 and value += the step from (to − from)·k / frames to
+    (to − from)·(k + 1) / frames (k = old count clamped to 0..frames − 1; 0 when frames = 0);
+    the step that makes count reach frames queues the end trigger (0x18 / 0x21)."""
+    v_off, f_off, t_off, c_off, n_off = words
+    c, n = _s32(m.r32(c_off)), _s32(m.r32(n_off))
+    if not c < n:
+        return
+    m.w32(c_off, c + 1)
+    k = min(max(c, 0), _s32(n - 1))
+    span = _s32(_s32(m.r32(t_off)) - _s32(m.r32(f_off)))
+    prev = sdiv(_s32(span * k), n) if n else 0
+    cur = sdiv(_s32(span * _s32(c + 1)), n) if n else 0
+    m.w32(v_off, _s32(cur - prev) + _s32(m.r32(v_off)))
+    if _s32(m.r32(c_off)) == n:
+        add_trigger(trigger, 0)
+
+
+# ---------------------------------------------------------------- message choice ----
+CHOICE, CHOICE_COUNT = 0x398, 0x39c
+
+
+def move_message_select(m, widget, add_trigger, hooks):
+    """MoveMessageSelect (fx:114537), the main_select mode: ``widget`` = the choice
+    MenuWidget's words (+0x40 state, +0x44 confirmed, +0x48 index).  Once it reports state 1
+    and confirmed with more than one choice (FC+0x39c > 1): FC+0x398 = the index,
+    ``select_end`` (7, index), ``SetMessageNextMode(0)``, ``ResetSystemMenuState``; returns
+    False (done).  Otherwise True (still selecting)."""
+    hooks.append(('MenuWidget::Update',))
+    if widget[0x40] == 1 and widget[0x44] == 1 and _s32(m.r32(CHOICE_COUNT)) > 1:
+        m.w32(CHOICE, widget[0x48])
+        add_trigger(SELECT_END, _s32(widget[0x48]))
+        hooks.append(('FieldClass::SetMessageNextMode', 0))
+        hooks.append(('FieldClass::ResetSystemMenuState',))
+        return False
+    return True

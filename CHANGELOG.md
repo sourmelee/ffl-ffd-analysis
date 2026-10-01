@@ -77,6 +77,10 @@ commit as the changelog entry.
   `fade_out_end` / `fade_in_end` / `flash_end` / `shake_end` land, fades that never end, the
   four shake waves (the random one draws `GameClass::Rand` twice per frame). Family `screen`
   (0 mismatches, 14 mutants caught); 300 vectors `field_screen_vectors.json`.
+- **Oblique / map-zoom tweens and the message choice** (`screen.py`; `events.md`):
+  `MoveOblique`, `MoveMapZoom` (linear tweens, end triggers 0x18 / 0x21, 0-frame tweens never
+  end), `MoveMessageSelect` (the chosen index to FC+0x398 and `select_end`; needs ≥ 2 entries).
+  Family `producers` (0 mismatches, 7 mutants caught); 300 vectors `field_producers_vectors.json`.
 - **Retail whole frames**: `event_oracle.py retail --whole` runs the user's maps frame by frame
   through `ModeMain` → `MoveMainProcess` natively (with the user's `field_constant.dat`, read in
   memory only) against `ffd/field/frame.py`: 60 sampled maps + the story corridor with the

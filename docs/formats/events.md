@@ -628,7 +628,7 @@ above), `CheckStartEvent` (boot conditions) and `CheckTrigger(0x13, 0)` (`IsPlay
 | 2 | key_push | `SetTriggerKeyPush` (from `UpdateWait` kind 2) | the key mask | wait | ARM (trigger) |
 | 3 | key_trigger | — (`SetTriggerKeyTrigger` has no caller) | | never | DEC |
 | 4 / 5 / 6 | fade_end / fade_out_end / fade_in_end | `MoveFade`: a fade finishing adds 5 (out) or 6 (in), **then** 4 | 0 | after | ARM |
-| 7 | select_end | `MoveMessageSelect` (`SetTriggerSelectEnd`) | the choice | after | DEC |
+| 7 | select_end | `MoveMessageSelect` (`SetTriggerSelectEnd`) | the choice | after | ARM |
 | 8 | battle_end | `ModeBattlePause` 0x41000 (then emptied by the reload) | 0 | — | ARM |
 | 9 / 0xa | message_end / sentence_end | `MoveMessage` / `MoveSentence` | 0 | after | DEC |
 | 0xb | connect_end | `ModeConnectPause` 0x51000 | 0 | before (first main frame) | ARM |
@@ -643,19 +643,19 @@ above), `CheckStartEvent` (boot conditions) and `CheckTrigger(0x13, 0)` (`IsPlay
 | 0x14 | actor_move_end | `MoveCharaEvent` (`SetTriggerActorMoveEnd`) | the move id | after | DEC |
 | 0x15 | actor_action_all_end | `UpdateWait` kind 0x12 | the chara id | wait | ARM |
 | 0x16 / 0x17 | auto_move_end / control_move_end | — | | never | DEC |
-| 0x18 | oblique | `MoveOblique` | 0 | after | DEC |
+| 0x18 | oblique | `MoveOblique` (3D mode only) | 0 | after | ARM |
 | 0x19 | active_hit | `MoveCharaActiveHit` (player control) | the blocker's id | after | ARM |
 | 0x1a | passive_hit | `MoveCharaPassiveHit` (command / auto-wander steps) | the mover's id | after | ARM |
 | 0x1b / 0x1c / 0x1d | range_in_trigger / _always / _select | `CheckRangeEvent` | the event id | before | ARM |
 | 0x1e | event_select | `SelectedEvent` (from `MovePlayer`) | the event id | after | ARM |
 | 0x1f | resume | `ModeInit` continue (0x10002) | 0 | before | ARM |
 | 0x20 | menu_pause_end | `ModeMenuPause` 0x31000 | 0 | before (first main frame) | ARM |
-| 0x21 | map_zoom_end | `MoveMapZoom` | 0 | after | DEC |
+| 0x21 | map_zoom_end | `MoveMapZoom` (3D mode only) | 0 | after | ARM |
 | 0x22 | (scene end) | `ModeScenePause` 0x61000 | 0 | before (first main frame) | ARM |
 | 0x23 | (BGM stopped) | `UpdateWait` kind 0x16 (`SetTriggerSoundEnd`) | 0 | wait | ARM |
 
-The DEC producers are presentation routines (message / sentence / oblique / zoom / the message
-choice) and the actor mover: a port queues the trigger when its own implementation of that
+The DEC producers are the message and sentence boxes (text drawing and key input) and the actor
+mover: a port queues the trigger when its own implementation of that
 routine finishes. The trigger names 0x22 / 0x23 are past the end of the name table (the
 overflow print says "empty").
 
@@ -694,6 +694,23 @@ in frame *f* ends the wait in frame *f* + 1.
 arguments). The random wave matters beyond the picture: the field, battle and script randomness
 (op 0x40, `GetReference` random, the encounter common) share `GetRand`, so a random shake moves
 every later roll.
+
+### Oblique, map zoom and the message choice (ARM 2026-10-01)
+
+`ffd/field/screen.py`; family `producers` (`MoveOblique` / `MoveMapZoom` / `MoveMessageSelect`
+native, 300 vectors `field_producers_vectors.json`, 7 mutants caught).
+
+* **Oblique** (op 0x43; FC+0xfa00 value, +0xfa04 from, +0xfa08 to, +0xfa0c count, +0xfa10
+  frames) and **map zoom** (op 0x72; FC+0xfa14..+0xfa24, same layout) are linear tweens, run
+  only in 3D mode (FC+0xaf0 = 1, "One field frame"): while count < frames, count + 1 and the
+  value moves by (to − from)·(k + 1) / frames − (to − from)·k / frames (k = the old count
+  clamped to 0..frames − 1, truncating division); the step that brings count to frames queues
+  `oblique` (0x18) / `map_zoom_end` (0x21). A tween of 0 frames never ends.
+* **The message choice** (`main_select` 0x20101, from ops 0x3b / 0x3c): every frame
+  `ModeMain` runs `MoveMessageSelect`; once the choice widget (FC+0xfc00) reports state 1 and
+  confirmed **and the choice count FC+0x39c is above 1**, FC+0x398 = the chosen index,
+  `select_end` (7, index) is queued, `SetMessageNextMode(0)`, `ResetSystemMenuState`, and the
+  field returns to `main_main`. With fewer than two entries the choice never confirms.
 
 ### Boot conditions (the binary's names)
 

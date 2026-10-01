@@ -367,5 +367,36 @@ class TestScreenProducers(unittest.TestCase):
             self.assertEqual(EO._diff(v['expect'], EO.model_screen(v['state'])), [])
 
 
+class TestTweenAndChoice(unittest.TestCase):
+    """MoveOblique / MoveMapZoom / MoveMessageSelect (ffd/field/screen.py)."""
+
+    def test_tween_reaches_the_target_and_ends(self):
+        from ffd.field import screen as SC
+        m, got = VM.FieldMem(), []
+        for off, v in zip(SC.MAP_ZOOM, (100, 100, 110, 0, 3)):
+            m.w32(off, v)
+        for f in range(5):
+            SC.move_tween(m, SC.MAP_ZOOM, SC.MAP_ZOOM_END, lambda t, p, f=f: got.append((f, t)))
+        self.assertEqual(m.r32(SC.MAP_ZOOM[0]), 110)
+        self.assertEqual(got, [(2, 0x21)])
+
+    def test_choice_needs_two_entries(self):
+        from ffd.field import screen as SC
+        m, got = VM.FieldMem(), []
+        m.w32(SC.CHOICE_COUNT, 1)
+        w = {0x40: 1, 0x44: 1, 0x48: 0}
+        self.assertTrue(SC.move_message_select(m, w, lambda t, p: got.append((t, p)), []))
+        m.w32(SC.CHOICE_COUNT, 2); w[0x48] = 1
+        self.assertFalse(SC.move_message_select(m, w, lambda t, p: got.append((t, p)), []))
+        self.assertEqual((got, m.r32(SC.CHOICE)), ([(7, 1)], 1))
+
+    def test_vectors(self):
+        import event_oracle as EO
+        doc = _load('field_producers_vectors.json')
+        self.assertGreaterEqual(len(doc['vectors']), 300)
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model_producers(v['state'])), [])
+
+
 if __name__ == '__main__':
     unittest.main()
