@@ -72,6 +72,12 @@ commit as the changelog entry.
   producers) ARM-verified — family `hits` (0 mismatches, 10 mutants caught), 300 vectors
   `field_hits_vectors.json`; every `AddTrigger` site in the binary tabulated with its
   parameter, when it lands and its status (types 3, 0x11, 0x12, 0x16, 0x17 are never produced).
+- **Retail whole frames**: `event_oracle.py retail --whole` runs the user's maps frame by frame
+  through `ModeMain` → `MoveMainProcess` natively (with the user's `field_constant.dat`, read in
+  memory only) against `ffd/field/frame.py`: 60 sampled maps + the story corridor with the
+  prologue battle and its return, ~152 000 commands, the retail save common and one autosave per map where the
+  player gets control — 0 differences. A retail wait-kind scan (all 34 256 distinct commands
+  through `MoveScript`) never requests kind 0x10.
 - **FFSeraph contracts**: `docs/development/contract_ffseraph_event_vm.md` (the field-runtime
   hand-off) and `docs/development/contract_ffseraph_saves.md` (the save-format note).
   `tests/test_event_vm.py` (10 cases).

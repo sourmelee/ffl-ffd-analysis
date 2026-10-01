@@ -968,9 +968,32 @@ def _auto_inject(waits, pending):
     return out
 
 
+RETAIL_WHOLE_HOOKS = ('_ZN9GameClass15SaveSuspendDataEv', FN + '10MovePlayerEv')
+
+
+def _retail_whole_snap(r32, r8, calls):
+    return {'words': [r32(off) for off in (FR.FRAMES, FR.MENU_WAIT)],
+            'bytes': [r8(off) for off in (FR.MAP_NAME, FR.SUSPEND_SAVED, FR.TRIG_CLEARED)],
+            'calls': [c for c in calls if c in RETAIL_WHOLE_HOOKS]}
+
+
+def _retail_whole_setup(o, st):
+    F, A = o.F, o.A
+    o.w32(A + FR.GC_MENU_ENABLE, 1)
+    btn = [o.alloc(0x100) for _ in range(2)]
+    o.w64(F + 0xfbe8, btn[0]); o.w64(F + 0xfbf0, btn[1])
+    widget = o.alloc(0x100); o.w64(F + 0xfbd8, widget)
+    o.w64(F + 0xfbe0, o.alloc(0x100))
+    o.retval['_Z12GetTouchInfov'] = o.alloc(0x40)
+    o.w8(o.syms['g_IsE3Mode'], 0)
+    o.buttons = btn
+
+
 def arm_retail(o, st):
     _install(o, st)
     F = o.F
+    if st.get('whole'):
+        _retail_whole_setup(o, st)
     for k, c in enumerate(st['charas']):
         if c[0] == PLAYER_ID:
             o.w64(F + 0x9a68, F + S.CHARAS + k * S.CHARA_SIZE)
@@ -1008,6 +1031,26 @@ def arm_retail(o, st):
             for t, p in inject:
                 o.call(FN + '10AddTriggerEii', F, t, p)
             o.effects = []
+            if st.get('whole'):                              # ModeMain → MoveMainProcess natively
+                o.native = FRAME_NATIVE
+                try:
+                    o.call(FN + '8ModeMainEv', F, max_ins=MAX_INS)
+                finally:
+                    o.native = NATIVE
+                if o.uc.reg_read(UC_PC) != RET_SENTINEL:
+                    raise S.Runaway('ModeMain')
+                n = o.r32(F + S.TRIG_COUNT)
+                trig = [[o.r32(F + S.TRIG_BASE + 8 * k, True), o.r32(F + S.TRIG_BASE + 8 * k + 4, True)]
+                        for k in range(n)]
+                eff = o.effects
+                o.effects = []
+                snap = _snapshot(o, st, trig)
+                snap['whole'] = _retail_whole_snap(lambda off: o.r32(F + off), lambda off: o.r8(F + off),
+                                                   [c for c, _ in o.calls])
+                snap['trace'] = [[S._s32(struct.unpack_from('<i', e['fc0'], S.FRAME)[0]),
+                                  struct.unpack_from('<i', e['fc0'], S.FRAME + 12)[0], e['op'][0]] for e in eff]
+                frames.append({'inject': inject, 'snap': snap, 'effects': eff})
+                continue
             for sym in ('15CheckRangeEventEv', '9MoveEventEv'):
                 o.call(FN + sym, F, max_ins=MAX_INS)
                 if o.uc.reg_read(UC_PC) != RET_SENTINEL:
@@ -1192,6 +1235,9 @@ def model_retail(st, exp):
         frame[:] = sc.frame()
     sched.run_op = op_runner
     sched.budget = BUDGET
+    whole_btn = (FR.Button(), FR.Button())
+    if st.get('whole'):
+        m.gc[FR.GC_MENU_ENABLE] = 1
     for k, c in enumerate(st['charas']):
         pass
     diffs = []
@@ -1228,6 +1274,40 @@ def model_retail(st, exp):
         queue[:] = list(fr['effects'])
         trace = []
         orig = sched.move_event_script
+        if st.get('whole'):
+            sched.move_event_script = lambda rec, _o=orig, _t=trace: (_t.append(
+                [rec[S.R_EVENT], rec[S.R_LINE], sched.events[rec[S.R_EVENT]].scripts[rec[S.R_LINE]][0]])
+                if len(sched.events[rec[S.R_EVENT]].scripts) > rec[S.R_LINE] else None, _o(rec))[1]
+            pl = S.CHARAS + st['player_slot'] * S.CHARA_SIZE
+            env = FR.Env(player_action=S._s32(m.r32(pl + 0x44)) < S._s32(m.r32(pl + 0x68)),
+                         player_state_event=m.r32(pl + 0x74) == 4)
+            hooks = []
+            sched.hooks = hooks
+            try:
+                FR.mode_main(sched, st['const_bytes'], env, hooks, whole_btn[0], whole_btn[1])
+            except S.Runaway as ex:
+                diffs.append(f'frame {fi}: {ex}')
+                break
+            finally:
+                sched.move_event_script = orig
+            sched.mirror_triggers()
+            snap = _msnap(sched, [list(x) for x in sched.triggers])
+            snap['trace'] = trace
+            snap['whole'] = _retail_whole_snap(m.r32, lambda off: m.fc[off], [
+                {'GameClass::SaveSuspendData': '_ZN9GameClass15SaveSuspendDataEv',
+                 'FieldClass::MovePlayer': FN + '10MovePlayerEv'}.get(h[0]) for h in hooks])
+            for off in PTR_WORDS:
+                snap['fc'].pop(hex(off), None); snap['fc'].pop(hex(off + 4), None)
+            want = dict(fr['snap'])
+            want.pop('gc', None); snap.pop('gc', None)
+            d = _diff(want, snap, f'frame {fi}')
+            if d:
+                diffs += d[:8]
+                break
+            if queue:
+                diffs.append(f'frame {fi}: {len(queue)} captured commands not run by the model')
+                break
+            continue
 
         def mes(rec, _o=orig, _t=trace):
             if len(sched.events[rec[S.R_EVENT]].scripts) > rec[S.R_LINE]:
@@ -1272,6 +1352,11 @@ def retail_main(argv):
     ap.add_argument('--group', type=int, default=None)
     ap.add_argument('--follow', type=int, default=0, help='follow this many map changes')
     ap.add_argument('--after-battle', action='store_true', help='return from the first battle (init_reload)')
+    ap.add_argument('--whole', action='store_true',
+                    help='whole frames: ModeMain → MoveMainProcess native (save common, autosave, map name)')
+    ap.add_argument('--const', default=os.path.join(os.path.dirname(HERE), '..', 'Android', 'proper_obb',
+                                                   'field_constant.dat'),
+                    help="the user's field_constant.dat (read in memory only; --whole needs it)")
     a = ap.parse_args(argv)
     import pickle
     cache = os.path.expanduser('~/retail_events.pkl')
@@ -1314,6 +1399,12 @@ def retail_main(argv):
             player = (carry['target'][1], carry['target'][2], carry['target'][3])
         st = retail_state(evs, commons, a.frames, player)
         st['after_battle'] = a.after_battle
+        if a.whole:
+            st['whole'] = True
+            fcd = bytearray(open(a.const, 'rb').read()).ljust(FC_CONST_LEN, b'\0')[:FC_CONST_LEN]
+            st['const'] = fcd.hex()                       # in memory only, never exported
+            st['timer_max'] = struct.unpack_from('>i', fcd, S.TIMER_MAX)[0]
+            st['player_slot'] = len(st['charas']) - 1
         if chained:
             st['fc'].update(select_clear(carry['vm']))
             st['gc'].update(carry['gcw'])
@@ -1328,7 +1419,7 @@ def retail_main(argv):
         stop = next((f['stop'] for f in exp['frames'] if 'stop' in f), None)
         evset = sorted({(t[0]) for f in exp['frames'] if 'snap' in f for t in f['snap']['trace']})
         print(f'map {mid} group {g} player {player}: {len(exp["frames"])} frames, {ran} commands in '
-              f'{len(evset)} events, stop={stop and hex(stop)}, pauses={len(exp["log"])}, '
+              f'{len(evset)} events, stop={stop and hex(stop)}, pauses={len(exp["log"])}{" (battle return)" if log_has(exp["log"], "battle") else ""}, '
               f'model-checked ops {stats["model_ops"]} ({len(stats["model_op_mismatch"])} op mismatches), '
               f'scheduler diffs {len(diffs)}, divergences {len(stats["diverged"])}')
         if stop == 0x10000:
@@ -1340,6 +1431,13 @@ def retail_main(argv):
         if stop == 0x10000 and last:
             fcw = last[-1]['snap']['fc']
             print('    map change to', [S._s32(fcw.get(hex(0xc50 + 4 * k), 0)) for k in range(5)])
+        if a.whole:
+            snaps = [f['snap'] for f in exp['frames'] if 'snap' in f]
+            ids = [S.buff_word(bytes.fromhex(st['events'][i]['header']), 0) for i in range(len(st['events']))]
+            ran_ids = sorted({ids[t[0]] for sn in snaps for t in sn['trace']})
+            print(f'    whole frames: autosaves {sum(sn["whole"]["calls"].count("_ZN9GameClass15SaveSuspendDataEv") for sn in snaps)}, '
+                  f'MovePlayer frames {sum(1 for sn in snaps if FN + "10MovePlayerEv" in sn["whole"]["calls"])}, '
+                  f'events run {[hex(x) for x in ran_ids]}')
         for d in diffs[:6] + stats['diverged'][:4]:
             print('   ', d)
         for x in stats['model_op_mismatch'][:4]:

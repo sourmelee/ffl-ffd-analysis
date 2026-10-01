@@ -251,7 +251,7 @@ bank-2 variables. Invalid: 0 plus one debug print. Event state (type 0 index 4):
 | **`field_hits_vectors.json`** | `…sched/1` hits | 300 | `MoveCharaActiveHit` / `MoveCharaPassiveHit` on a chara table: the trigger queue, `CheckMovePass` calls (layer, x, y, dx, dy) | [Unreleased] |
 | **`field_calls_vectors.json`** | `…sched/1` calls | 237 | engine-called commons (result / check / execute / call / save / poison / item / pass flags) before whole-event frames; `rets` per call | [Unreleased] |
 | `effect_lifecycle_vectors.json` | effect_lifecycle | 200 | 0x25 / 0x26 in event scripts | 0.11.1 |
-| retail-only | `tools/event_oracle.py retail`, `handover_oracle.py census` | — | whole retail events on the user's files; nothing exported | tool |
+| retail-only | `tools/event_oracle.py retail` (`--whole`: whole frames, the save common and the autosave), `handover_oracle.py census` | — | whole retail events on the user's files (~99 000 + ~152 000 whole-frame commands, 0 differences); nothing exported | tool |
 
 Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload` / `model_mapinfo` /
 `model_select` / `model_scene` / `model_calls` / `model_frame` / `model_hits`; tests

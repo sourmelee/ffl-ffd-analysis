@@ -637,7 +637,7 @@ above), `CheckStartEvent` (boot conditions) and `CheckTrigger(0x13, 0)` (`IsPlay
 | 0xe | palette_end | `UpdateWait` kind 0xd (`IsPaletteChange` false) | the palette | wait | ARM |
 | 0xf | shake_end | `MoveShake` | 0 | after | DEC |
 | 0x10 | effect_end | `MoveEffect` / `UpdateEffectsActive` (`SetTriggerEffectEnd`) | the effect record | after | ARM (effects.md) |
-| 0x11 | over_effect_end | **no producer** — a kind-0x10 wait could not end; no verified op requests kind 0x10 | | never | DEC |
+| 0x11 | over_effect_end | **no producer** — a kind-0x10 wait could not end. Running all 34 256 distinct retail commands through `MoveScript` (stubs answering 0, then 1) requests kinds 1–5, 7, 8, 0xa–0xd, 0x12–0x14, 0x16, 0x17 and **never 0x10** (kinds whose request depends on state, e.g. 0xe / 0xf, need a running shake / effect, so the scan is not exhaustive) | | never | DEC |
 | 0x12 | empty | — | | never | DEC |
 | 0x13 | player_move_end | `MoveCharaControl` (the player's step ends; inside `MoveChara`) | 0 | after (and `MovePlayer` same frame) | ARM (timing) |
 | 0x14 | actor_move_end | `MoveCharaEvent` (`SetTriggerActorMoveEnd`) | the move id | after | DEC |
@@ -764,9 +764,18 @@ frame later, returns pause modes at once, and loads the next map's events at a m
 * 48 randomly sampled maps (fresh state, 40–60 frames each): **93 006 commands** in 2 448
   frames, 74 113 of them through the op models, **0 scheduler differences**, 0 op mismatches.
 
+**Whole frames** (`--whole`, 2026-10-01): each field frame runs `ModeMain` → `MoveMainProcess`
+natively (the save common, the suspend autosave, the map name, the countdowns — "One field
+frame"), with the user's own `field_constant.dat` read in memory (`--const`, never copied) and
+menus enabled; the model runs `ffd/field/frame.py`. Results: 60 randomly sampled maps (two seeds,
+50 frames each) — **145 171 commands** in 2 861 frames, 113 069 through the op models, the
+save common (retail 0x10f) running on 32 of them, **one suspend autosave per map on the 49 where
+the player gets control**, and the story corridor Map 0 → … → Map 300 with the prologue battle
+and its return (7 297 commands): **0 differences**.
+
 Opcode coverage (64 of 88 retail ops verified alone), execution-frequency coverage (68.2 % of
 retail op executions) and **whole-event behaviour** (the scheduler and its order, verified on
-~99 000 retail command executions) are tracked separately.
+~99 000 retail command executions; whole frames on ~152 000 more) are tracked separately.
 
 ## Chara, event and map references (ARM 2026-09-30, HIGH)
 
