@@ -81,6 +81,11 @@ commit as the changelog entry.
   `MoveOblique`, `MoveMapZoom` (linear tweens, end triggers 0x18 / 0x21, 0-frame tweens never
   end), `MoveMessageSelect` (the chosen index to FC+0x398 and `select_end`; needs ≥ 2 entries).
   Family `producers` (0 mismatches, 7 mutants caught); 300 vectors `field_producers_vectors.json`.
+- **The message box** (`ffd/field/message.py`; `events.md` "The message box"): `MoveMessage` —
+  modes (typing, page turn, waiting, kept, auto-close), when `message_end` lands, the flags
+  (2 close / keep, 4 wait for a key, 1, 8), the key / tap gate after field_constant 0x6c frames;
+  retail uses only the paged style. Family `message` (0 mismatches, 14 mutants caught); 300
+  vectors `field_message_vectors.json`; field_constant 0x6c / 0x6d / 0x6e / 0x70 pinned.
 - **Retail whole frames**: `event_oracle.py retail --whole` runs the user's maps frame by frame
   through `ModeMain` → `MoveMainProcess` natively (with the user's `field_constant.dat`, read in
   memory only) against `ffd/field/frame.py`: 60 sampled maps + the story corridor with the

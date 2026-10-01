@@ -630,7 +630,8 @@ above), `CheckStartEvent` (boot conditions) and `CheckTrigger(0x13, 0)` (`IsPlay
 | 4 / 5 / 6 | fade_end / fade_out_end / fade_in_end | `MoveFade`: a fade finishing adds 5 (out) or 6 (in), **then** 4 | 0 | after | ARM |
 | 7 | select_end | `MoveMessageSelect` (`SetTriggerSelectEnd`) | the choice | after | ARM |
 | 8 | battle_end | `ModeBattlePause` 0x41000 (then emptied by the reload) | 0 | — | ARM |
-| 9 / 0xa | message_end / sentence_end | `MoveMessage` / `MoveSentence` | 0 | after | DEC |
+| 9 | message_end | `MoveMessage`: the box entering mode 4 (kept) or 0 (closed) | 0 | after | ARM |
+| 0xa | sentence_end | `MoveSentence` | 0 | after | DEC |
 | 0xb | connect_end | `ModeConnectPause` 0x51000 | 0 | before (first main frame) | ARM |
 | 0xc | bgm_fade_end | `UpdateWait` kind 0xb countdown | 0 | wait | ARM |
 | 0xd | flash_end | `MoveFade`: the flash countdown FC+0x3c reaching 0 | 0 | after | ARM |
@@ -654,8 +655,7 @@ above), `CheckStartEvent` (boot conditions) and `CheckTrigger(0x13, 0)` (`IsPlay
 | 0x22 | (scene end) | `ModeScenePause` 0x61000 | 0 | before (first main frame) | ARM |
 | 0x23 | (BGM stopped) | `UpdateWait` kind 0x16 (`SetTriggerSoundEnd`) | 0 | wait | ARM |
 
-The DEC producers are the message and sentence boxes (text drawing and key input) and the actor
-mover: a port queues the trigger when its own implementation of that
+The DEC producers are the sentence boxes and the actor mover: a port queues the trigger when its own implementation of that
 routine finishes. The trigger names 0x22 / 0x23 are past the end of the name table (the
 overflow print says "empty").
 
@@ -711,6 +711,42 @@ native, 300 vectors `field_producers_vectors.json`, 7 mutants caught).
   confirmed **and the choice count FC+0x39c is above 1**, FC+0x398 = the chosen index,
   `select_end` (7, index) is queued, `SetMessageNextMode(0)`, `ResetSystemMenuState`, and the
   field returns to `main_main`. With fewer than two entries the choice never confirms.
+
+### The message box (ARM 2026-10-01)
+
+`FieldClass::MoveMessage`, once per frame after `MoveEvent` (`ffd/field/message.py`; family
+`message`: native with key / touch answered per frame and `strlen` over the line strings, 300
+vectors `field_message_vectors.json`, 14 mutants caught). FieldClass words: +0x340 mode,
++0x344 next mode, +0x348 style, +0x34c flags, +0x354 page, +0x358 lines, +0x35c characters,
++0x360 frames in the mode, +0x364 auto-close count, +0x36c line count, +0x370 the lines.
+
+Modes: **0 closed · 1 typing · 2 turning the page · 3 waiting · 4 finished but kept · 5 auto-close
+countdown**. A change of mode takes effect at the start of the next call (leaving mode 2 also
+advances the page; in the paged style it shows the next page's lines at once) and resets the
+frame count; **entering 4 or 0 queues `message_end` (9)** — entering 0 also clears flag 8. Then,
+by mode:
+
+* **3 (waiting)** — with flag 8, a box on its last page goes straight to 4. Otherwise it advances
+  when its frame count has reached field_constant 0x6c (retail 2) **and** the confirm keys
+  (`KeyTrigger(0x1f03fe)`) or a tap were pressed — or without any key when **flag 4 is clear**;
+  with flag 1 a page that is not the last turns even before that. Advancing: more pages → 2;
+  last page with an auto-close count (+0x364, op 0x00's argument) → 5; else **flag 2 → 0
+  (close), no flag 2 → 4 (keep)**. It also sets the applet's key-injection bit 0x800000 and
+  clears the tap.
+* **2 (page turn)** — after field_constant 0x6d frames (retail 12): back to 3 in the paged style,
+  else to 1.
+* **5** — the count runs down; at 0: flag 2 → 0, else 4.
+* **1 (typing)** — styles 1 (a line at once), 2 (two characters per frame), 3 (one), 4 (one
+  every other frame), the confirm key or a press finishing the line; only reached for styles
+  other than the default (field_constant 0x6e). As implemented it re-types the page's last line
+  and reaches 3 only on a last or short page.
+
+**Retail uses only the paged default style** (all 7 577 `SetMessage` ops have b3 = 0), so a
+retail box goes 3 → (2 → 3 per further page) → 0 / 4, typing never runs, and the flags are
+almost always 6 (2 | 4: close at the end, wait for a key). Timing: a message set by an op in
+frame *f* accepts a key from frame *f* + 1 (retail); a key in frame *k* closes it at the start of
+frame *k* + 1, which queues `message_end`; a script waiting on it (kind 8) runs again in frame
+*k* + 2. Each further page adds 12 frames of page turn plus its own key press.
 
 ### Boot conditions (the binary's names)
 

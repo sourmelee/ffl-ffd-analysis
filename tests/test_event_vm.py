@@ -398,5 +398,43 @@ class TestTweenAndChoice(unittest.TestCase):
             self.assertEqual(EO._diff(v['expect'], EO.model_producers(v['state'])), [])
 
 
+class TestMessageBox(unittest.TestCase):
+    """MoveMessage (ffd/field/message.py) with the retail-shaped constants."""
+
+    def _box(self, lines, flags=6):
+        from ffd.field import message as MSG
+        m = VM.FieldMem()
+        const = bytearray(0x140); const[0x6c], const[0x6d], const[0x6e], const[0x70] = 2, 12, 0, 3
+        for off, v in ((MSG.MODE, 3), (MSG.NEXT, 3), (MSG.STYLE, 0), (MSG.FLAGS, flags),
+                       (MSG.COUNT, len(lines)), (MSG.LINES, min(3, len(lines)))):
+            m.w32(off, v)
+        return MSG, m, bytes(const)
+
+    def _run(self, MSG, m, const, lines, keys, n):
+        got, ap = [], {'keys': 0}
+        for f in range(n):
+            MSG.move_message(m, const, lines, MSG.Input(key=f in keys), lambda t, p, f=f: got.append(f), ap)
+        return got
+
+    def test_one_page_closes_the_frame_after_the_key(self):
+        MSG, m, const = self._box([b'a', b'b'])
+        self.assertEqual(self._run(MSG, m, const, [b'a', b'b'], {0, 3}, 6), [4])   # frame 0 too early
+        self.assertEqual(m.r32(MSG.MODE), 0)
+
+    def test_second_page_turns_for_twelve_frames(self):
+        lines = [b'x'] * 5
+        MSG, m, const = self._box(lines, flags=4)                                   # no flag 2: keep
+        got = self._run(MSG, m, const, lines, {1, 16}, 20)
+        self.assertEqual(got, [17])
+        self.assertEqual((m.r32(MSG.MODE), m.r32(MSG.PAGE)), (4, 1))
+
+    def test_vectors(self):
+        import event_oracle as EO
+        doc = _load('field_message_vectors.json')
+        self.assertGreaterEqual(len(doc['vectors']), 300)
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model_message(v['state'])), [])
+
+
 if __name__ == '__main__':
     unittest.main()

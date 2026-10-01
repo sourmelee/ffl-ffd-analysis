@@ -102,9 +102,10 @@ parameters. The tables' contents are game data: read them from the file.
 | 0x67 | `DrawTimer` | timer layout parameter | NAME |
 | 0x69 | `DrawFade` | fade-flag mask that selects the colour path | READ |
 | 0x6b | `DrawMessage`, `DrawMessageIcon` | message-window style switch | NAME |
-| 0x6c, 0x6d | `MoveMessage`, `DrawMessageText` | message lines / page limit | NAME |
-| 0x6e | `SetMessage`, `SetMessageYesNo`, `MoveMessage` | the default message-window type (Yes/No uses it) | READ |
-| 0x70 | `SetMessage`, `MoveMessage`, `DrawMessageText` | text line height / step (× line number) | READ |
+| 0x6c | `MoveMessage` (also `DrawMessageText`) | frames a waiting message box (mode 3) must have been up before a key or the auto-advance counts (retail 2) | **ARM** (`MoveMessage`) |
+| 0x6d | `MoveMessage` (also `DrawMessageText`) | page-turn frames (mode 2; retail 12) | **ARM** (`MoveMessage`) |
+| 0x6e | `SetMessage`, `SetMessageYesNo`, `MoveMessage` | the default message style — the **paged** style, shown a page at a time without typing (retail 0; every retail message uses it) | **ARM** (`MoveMessage`) |
+| 0x70 | `SetMessage`, `MoveMessage`, `DrawMessageText` | **lines per page** (retail 3); also the line step when drawing | **ARM** (`MoveMessage`) |
 
 ### 2.6 Field hazards and map name (0x83–0x87)
 

@@ -623,7 +623,7 @@ def main(argv=None):
     x = sub.add_parser('export-vectors'); x.add_argument('--n', type=int, default=300)
     x.add_argument('--seed', type=int, default=20261101); x.add_argument('--out', required=True)
     for q in (d, x):
-        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame', 'hits', 'screen', 'producers'))
+        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame', 'hits', 'screen', 'producers', 'message'))
     a = ap.parse_args(argv)
     fam = {'sched': (gen, arm, model), 'evref': (gen_ref, arm_ref, model_ref),
            'reload': (gen_reload, arm_reload, model_reload),
@@ -634,7 +634,8 @@ def main(argv=None):
            'frame': (gen_frame, arm_frame, model_frame),
            'hits': (gen_hits, arm_hits, model_hits),
            'screen': (gen_screen, arm_screen, model_screen),
-           'producers': (gen_producers, arm_producers, model_producers)}[a.family]
+           'producers': (gen_producers, arm_producers, model_producers),
+           'message': (gen_message, arm_message, model_message)}[a.family]
     o = EventOracle()
     r = random.Random(a.seed)
     if a.cmd == 'diff':
@@ -2792,6 +2793,111 @@ def model_producers(st):
         ret = int(SC.move_message_select(m, {0x40: state, 0x44: ok, 0x48: idx}, sched.add_trigger, hooks))
         frames.append(_prod_snap(lambda off: S._s32(m.r32(off)), [list(x) for x in sched.triggers[n0:]], ret))
     return {'frames': frames, 'hooks': [list(h) for h in hooks], 'prints': m.prints, 'null': 0}
+
+
+# ================================================================== family message ====
+# MoveMessage native frame by frame (with SetMessageNextMode / IsMessageFlags /
+# SetMessageFlags / AddTrigger); KeyTrigger answered per frame, the touch info and the applet
+# cell given real memory, strlen implemented over emulator memory; field_constant synthetic.
+from ffd.field import message as MSG  # noqa: E402
+
+MSG_NATIVE = NATIVE + (FN + '11MoveMessageEv', FN + '18SetMessageNextModeEi', FN + '14IsMessageFlagsEi',
+                       FN + '15SetMessageFlagsEib')
+
+
+def gen_message(r):
+    c70 = r.choice((1, 2, 3, 4))
+    n = r.choice((1, 1, 2, 3, 5, 8, 9))
+    st = {'family': 'message', 'const': {'108': r.choice((0, 1, 3, 6)), '109': r.choice((1, 2, 4)),
+                                         '110': r.choice((0, 1, 2, 3, 4, 7)), '112': c70},
+          'words': {'mode': r.choice((0, 1, 1, 1, 2, 3, 3, 4, 5, 6)), 'next': None,
+                    'style': r.choice((0, 1, 2, 3, 4, 4, 9)), 'flags': r.getrandbits(4),
+                    'page': r.choice((0, 0, 1, 2)), 'lines': r.randrange(0, 4), 'chars': r.randrange(0, 4),
+                    'timer': r.choice((0, 0, 5, 20)), 'auto': r.choice((0, 0, 0, 1, 3, 8)), 'count': n},
+          'text': [bytes(r.randrange(1, 255) for _ in range(r.choice((0, 1, 3, 6, 11)))).hex()
+                   for _ in range(max(n, 1) + 2)],
+          'trig': [[1, 0]] * r.choice((0, 0, 0, 32))}
+    w = st['words']
+    w['next'] = w['mode'] if r.random() < 0.6 else r.choice((0, 1, 2, 3, 4, 5))
+    st['frames'] = [[int(r.random() < 0.25), r.choice((0, 0, 1)), r.choice((0, 0, 0, 1)), r.choice((0, 0, 1))]
+                    for _ in range(r.randint(1, 40))]
+    return st
+
+
+MSG_WORDS = (('mode', MSG.MODE), ('next', MSG.NEXT), ('style', MSG.STYLE), ('flags', MSG.FLAGS),
+             ('page', MSG.PAGE), ('lines', MSG.LINES), ('chars', MSG.CHARS), ('timer', MSG.TIMER),
+             ('auto', MSG.AUTO), ('count', MSG.COUNT))
+
+
+def _msg_const(st):
+    c = bytearray(FC_CONST_LEN)
+    for k, v in st['const'].items():
+        c[int(k)] = v
+    return bytes(c)
+
+
+def arm_message(o, st):
+    o.setup()
+    F = o.F
+    cell = o.alloc(0x80); o.set_applet(o.A, cell)
+    const = _msg_const(st)
+    ca = o.alloc(FC_CONST_LEN); o.write(ca, const); o.w64(F + 0xfbc0, ca); o.w64(o.A + 0x44c90, ca)
+    for name, off in MSG_WORDS:
+        o.w32(F + off, st['words'][name])
+    ptrs = o.alloc(8 * len(st['text']))
+    for k, t in enumerate(st['text']):
+        b = bytes.fromhex(t) + b'\0'
+        a = o.alloc(len(b) + 8); o.write(a, b); o.w64(ptrs + 8 * k, a)
+    o.w64(F + 0x370, ptrs)
+    for t, p in st['trig']:
+        n = o.r32(F + S.TRIG_COUNT)
+        o.w32(F + S.TRIG_BASE + 8 * n, t); o.w32(F + S.TRIG_BASE + 8 * n + 4, p); o.w32(F + S.TRIG_COUNT, n + 1)
+    touch = o.alloc(0x40)
+    o.retval['_Z12GetTouchInfov'] = touch
+
+    def strlen(a):
+        p, n = a[0], 0
+        while o.r8(p + n):
+            n += 1
+        return n
+    o.retval['strlen'] = strlen
+    frames, prints = [], 0
+    o.native = MSG_NATIVE
+    try:
+        for key, t4, t10, t14 in st['frames']:
+            o.retval['_ZN9GameClass10KeyTriggerEi'] = lambda a, key=key: int(key and a[1] == MSG.CONFIRM_KEYS)
+            o.w8(touch + 4, t4); o.w8(touch + 0x10, t10); o.w8(touch + 0x14, t14)
+            n0 = o.r32(F + S.TRIG_COUNT)
+            o.call(FN + '11MoveMessageEv', F)
+            prints += sum(1 for n, _a in o.calls if '_sprintf' in n)
+            n = o.r32(F + S.TRIG_COUNT)
+            frames.append({'w': [o.r32(F + off, True) for _, off in MSG_WORDS],
+                           'new': [[o.r32(F + S.TRIG_BASE + 8 * k, True), o.r32(F + S.TRIG_BASE + 8 * k + 4, True)]
+                                   for k in range(n0, n)],
+                           'touch14': o.r8(touch + 0x14), 'keys': o.r32(cell + 0x30)})
+    finally:
+        o.native = NATIVE
+    return {'frames': frames, 'prints': prints, 'null': len(o.null_hits)}
+
+
+def model_message(st):
+    m = VM.FieldMem()
+    const = _msg_const(st)
+    for name, off in MSG_WORDS:
+        m.w32(off, st['words'][name])
+    lines = [bytes.fromhex(t) for t in st['text']]
+    sched = S.Scheduler(m, [], 0, None)
+    sched.triggers.extend((t, p) for t, p in st['trig'])
+    applet = {'keys': 0}
+    frames = []
+    for key, t4, t10, t14 in st['frames']:
+        applet['touch14'] = t14
+        n0 = len(sched.triggers)
+        MSG.move_message(m, const, lines, MSG.Input(bool(key), t4, t10, t14), sched.add_trigger, applet)
+        frames.append({'w': [S._s32(m.r32(off)) for _, off in MSG_WORDS],
+                       'new': [list(x) for x in sched.triggers[n0:]], 'touch14': applet['touch14'],
+                       'keys': applet['keys']})
+    return {'frames': frames, 'prints': m.prints, 'null': 0}
 
 
 if __name__ == '__main__':
