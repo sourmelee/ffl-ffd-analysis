@@ -623,7 +623,7 @@ def main(argv=None):
     x = sub.add_parser('export-vectors'); x.add_argument('--n', type=int, default=300)
     x.add_argument('--seed', type=int, default=20261101); x.add_argument('--out', required=True)
     for q in (d, x):
-        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame', 'hits', 'screen', 'producers', 'message'))
+        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame', 'hits', 'screen', 'producers', 'message', 'sentence'))
     a = ap.parse_args(argv)
     fam = {'sched': (gen, arm, model), 'evref': (gen_ref, arm_ref, model_ref),
            'reload': (gen_reload, arm_reload, model_reload),
@@ -635,7 +635,8 @@ def main(argv=None):
            'hits': (gen_hits, arm_hits, model_hits),
            'screen': (gen_screen, arm_screen, model_screen),
            'producers': (gen_producers, arm_producers, model_producers),
-           'message': (gen_message, arm_message, model_message)}[a.family]
+           'message': (gen_message, arm_message, model_message),
+           'sentence': (gen_sentence, arm_sentence, model_sentence)}[a.family]
     o = EventOracle()
     r = random.Random(a.seed)
     if a.cmd == 'diff':
@@ -2898,6 +2899,105 @@ def model_message(st):
                        'new': [list(x) for x in sched.triggers[n0:]], 'touch14': applet['touch14'],
                        'keys': applet['keys']})
     return {'frames': frames, 'prints': m.prints, 'null': 0}
+
+
+# ================================================================== family sentence ====
+# MoveSentence native frame by frame; KeyTrigger / the touch press answered per frame; _FREE
+# stubbed and recorded (pointers mapped back to slot / string labels).
+from ffd.field import sentence as SN  # noqa: E402
+
+SN_NATIVE = NATIVE + (FN + '12MoveSentenceEv',)
+
+
+def gen_sentence(r):
+    st = {'family': 'sentence', 'active': r.choice((0, 1, 1, 1)), 'slots': [], 'frames': [],
+          'trig': [[1, 0]] * r.choice((0, 0, 0, 32))}
+    for k in range(SN.N_SLOTS):
+        if r.random() < 0.25:
+            state = r.choice((1, 2, 3, 4))
+            st['slots'].append({'k': k, 'index': r.choice((k, k, r.randrange(16))), 'state': state,
+                                'next': r.choice((state, state, 0, 1, 2, 3)), 'count': r.randrange(0, 5),
+                                'n': r.randrange(0, 4), 'fin': r.choice((0, 1, 3, 6)), 'shown': r.choice((0, 1, 4, 9)),
+                                'fout': r.choice((0, 1, 3, 5)), 'flags': r.getrandbits(3),
+                                'strings': [r.random() < 0.8 for _ in range(4)], 'table': r.random() < 0.85})
+    st['frames'] = [[int(r.random() < 0.2), int(r.random() < 0.1)] for _ in range(r.randint(1, 30))]
+    return st
+
+
+def _sn_words(st, w32, w8):
+    w8(SN.ACTIVE, st['active'])
+    for k in range(SN.N_SLOTS):
+        w32(SN.SLOTS + k * SN.SLOT_SIZE, k)
+    for sl in st['slots']:
+        b = SN.SLOTS + sl['k'] * SN.SLOT_SIZE
+        for off, key in ((0, 'index'), (4, 'state'), (8, 'next'), (0xc, 'count'), (0x10, 'n'), (0x14, 'fin'),
+                         (0x18, 'shown'), (0x1c, 'fout'), (0x44, 'flags')):
+            w32(b + off, sl[key])
+
+
+def _sn_snap(r32, r8, table):
+    return {'active': r8(SN.ACTIVE), 'w': [r32(off) for off in range(SN.SLOTS, SN.STRINGS, 4)], 'table': table}
+
+
+def arm_sentence(o, st):
+    o.setup()
+    F = o.F
+    _sn_words(st, lambda off, v: o.w32(F + off, v), lambda off, v: o.w8(F + off, v))
+    labels = {}
+    for sl in st['slots']:
+        if not sl['table'] or o.r64(F + SN.STRINGS + 8 * sl['index']):
+            continue
+        arr = o.alloc(8 * 4); labels[arr] = [sl['index']]
+        for j, present in enumerate(sl['strings']):
+            if present:
+                a = o.alloc(16); labels[a] = [sl['index'], j]; o.w64(arr + 8 * j, a)
+        o.w64(F + SN.STRINGS + 8 * sl['index'], arr)
+    for t, p in st['trig']:
+        n = o.r32(F + S.TRIG_COUNT)
+        o.w32(F + S.TRIG_BASE + 8 * n, t); o.w32(F + S.TRIG_BASE + 8 * n + 4, p); o.w32(F + S.TRIG_COUNT, n + 1)
+    touch = o.alloc(0x40)
+    o.retval['_Z12GetTouchInfov'] = touch
+    frames, hooks, prints = [], [], 0
+    o.native = SN_NATIVE
+    try:
+        for key, press in st['frames']:
+            o.retval['_ZN9GameClass10KeyTriggerEi'] = lambda a, key=key: int(key and a[1] == 0x1f03fe)
+            o.w8(touch + 0x10, press)
+            n0 = o.r32(F + S.TRIG_COUNT)
+            o.call(FN + '12MoveSentenceEv', F)
+            for nm, a in o.calls:
+                if nm == '_Z5_FREEPv':
+                    hooks.append(['_FREE'] + labels.get(a[0], ['?']))
+            prints += sum(1 for n, _a in o.calls if '_sprintf' in n)
+            n = o.r32(F + S.TRIG_COUNT)
+            snap = _sn_snap(lambda off: o.r32(F + off, True), lambda off: o.r8(F + off),
+                            [int(o.r64(F + SN.STRINGS + 8 * i) != 0) for i in range(16)])
+            snap['new'] = [[o.r32(F + S.TRIG_BASE + 8 * k, True), o.r32(F + S.TRIG_BASE + 8 * k + 4, True)]
+                           for k in range(n0, n)]
+            frames.append(snap)
+    finally:
+        o.native = NATIVE
+    return {'frames': frames, 'hooks': hooks, 'prints': prints, 'null': len(o.null_hits)}
+
+
+def model_sentence(st):
+    m = VM.FieldMem()
+    _sn_words(st, m.w32, lambda off, v: m.fc.__setitem__(off, v & 0xff))
+    strings = {}
+    for sl in st['slots']:
+        if sl['table'] and strings.get(sl['index']) is None:
+            strings[sl['index']] = [True if p else None for p in sl['strings']]
+    sched = S.Scheduler(m, [], 0, None)
+    sched.triggers.extend((t, p) for t, p in st['trig'])
+    frames, hooks = [], []
+    for key, press in st['frames']:
+        n0 = len(sched.triggers)
+        SN.move_sentence(m, strings, bool(key or press), sched.add_trigger, hooks)
+        snap = _sn_snap(lambda off: S._s32(m.r32(off)), lambda off: m.fc[off],
+                        [int(strings.get(i) is not None) for i in range(16)])
+        snap['new'] = [list(x) for x in sched.triggers[n0:]]
+        frames.append(snap)
+    return {'frames': frames, 'hooks': [list(h) for h in hooks], 'prints': m.prints, 'null': 0}
 
 
 if __name__ == '__main__':

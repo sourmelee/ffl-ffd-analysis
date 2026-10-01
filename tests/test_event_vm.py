@@ -436,5 +436,31 @@ class TestMessageBox(unittest.TestCase):
             self.assertEqual(EO._diff(v['expect'], EO.model_message(v['state'])), [])
 
 
+class TestSentences(unittest.TestCase):
+    """MoveSentence (ffd/field/sentence.py)."""
+
+    def test_one_trigger_when_the_last_slot_is_idle(self):
+        from ffd.field import sentence as SN
+        m, got, hooks = VM.FieldMem(), [], []
+        m.fc[SN.ACTIVE] = 1
+        for k, shown in ((0, 2), (3, 5)):
+            b = SN.SLOTS + k * SN.SLOT_SIZE
+            m.w32(b, k); m.w32(b + 4, 2); m.w32(b + 8, 2); m.w32(b + 0x18, shown)
+        strings = {0: [True], 3: None}
+        m.w32(SN.SLOTS + 0x10, 1)
+        for f in range(8):
+            SN.move_sentence(m, strings, False, lambda t, p, f=f: got.append((f, t)), hooks)
+        self.assertEqual(got, [(6, 0xa)])             # shown 5 frames → 0 in frame 5 → idle in 6
+        self.assertEqual(hooks, [('_FREE', 0, 0), ('_FREE', 0)])
+        self.assertEqual((m.fc[SN.ACTIVE], m.r32(SN.SLOTS + 3 * SN.SLOT_SIZE)), (0, 3))
+
+    def test_vectors(self):
+        import event_oracle as EO
+        doc = _load('field_sentence_vectors.json')
+        self.assertGreaterEqual(len(doc['vectors']), 300)
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model_sentence(v['state'])), [])
+
+
 if __name__ == '__main__':
     unittest.main()

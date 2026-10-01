@@ -81,6 +81,10 @@ commit as the changelog entry.
   `MoveOblique`, `MoveMapZoom` (linear tweens, end triggers 0x18 / 0x21, 0-frame tweens never
   end), `MoveMessageSelect` (the chosen index to FC+0x398 and `select_end`; needs ≥ 2 entries).
   Family `producers` (0 mismatches, 7 mutants caught); 300 vectors `field_producers_vectors.json`.
+- **Sentences** (`ffd/field/sentence.py`; `events.md` "Sentences"): `MoveSentence` — 16
+  caption slots (fade in, shown for a time or until a key, fade out), strings freed on close,
+  one `sentence_end` once every slot is idle. Family `sentence` (0 mismatches, 8 mutants
+  caught); 300 vectors `field_sentence_vectors.json`.
 - **The message box** (`ffd/field/message.py`; `events.md` "The message box"): `MoveMessage` —
   modes (typing, page turn, waiting, kept, auto-close), when `message_end` lands, the flags
   (2 close / keep, 4 wait for a key, 1, 8), the key / tap gate after field_constant 0x6c frames;

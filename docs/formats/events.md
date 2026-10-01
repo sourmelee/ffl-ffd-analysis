@@ -631,7 +631,7 @@ above), `CheckStartEvent` (boot conditions) and `CheckTrigger(0x13, 0)` (`IsPlay
 | 7 | select_end | `MoveMessageSelect` (`SetTriggerSelectEnd`) | the choice | after | ARM |
 | 8 | battle_end | `ModeBattlePause` 0x41000 (then emptied by the reload) | 0 | — | ARM |
 | 9 | message_end | `MoveMessage`: the box entering mode 4 (kept) or 0 (closed) | 0 | after | ARM |
-| 0xa | sentence_end | `MoveSentence` | 0 | after | DEC |
+| 0xa | sentence_end | `MoveSentence`: every sentence slot idle | 0 | after | ARM |
 | 0xb | connect_end | `ModeConnectPause` 0x51000 | 0 | before (first main frame) | ARM |
 | 0xc | bgm_fade_end | `UpdateWait` kind 0xb countdown | 0 | wait | ARM |
 | 0xd | flash_end | `MoveFade`: the flash countdown FC+0x3c reaching 0 | 0 | after | ARM |
@@ -655,7 +655,7 @@ above), `CheckStartEvent` (boot conditions) and `CheckTrigger(0x13, 0)` (`IsPlay
 | 0x22 | (scene end) | `ModeScenePause` 0x61000 | 0 | before (first main frame) | ARM |
 | 0x23 | (BGM stopped) | `UpdateWait` kind 0x16 (`SetTriggerSoundEnd`) | 0 | wait | ARM |
 
-The DEC producers are the sentence boxes and the actor mover: a port queues the trigger when its own implementation of that
+The one DEC producer left is the actor mover (`actor_move_end`): a port queues the trigger when its own implementation of that
 routine finishes. The trigger names 0x22 / 0x23 are past the end of the name table (the
 overflow print says "empty").
 
@@ -747,6 +747,27 @@ almost always 6 (2 | 4: close at the end, wait for a key). Timing: a message set
 frame *f* accepts a key from frame *f* + 1 (retail); a key in frame *k* closes it at the start of
 frame *k* + 1, which queues `message_end`; a script waiting on it (kind 8) runs again in frame
 *k* + 2. Each further page adds 12 frames of page turn plus its own key press.
+
+### Sentences (ARM 2026-10-01)
+
+Op 0x01 (`ScriptSentence`) shows a caption in one of 16 **sentence slots**; `MoveSentence` runs
+them once per frame after `MoveEvent` (`ffd/field/sentence.py`; family `sentence`: native, key /
+press per frame, `_FREE` recorded; 300 vectors `field_sentence_vectors.json`, 8 mutants
+caught). Byte FC+0x5b8 = sentences active; slot *k* at FC+0x5bc + 0x48·*k*: +0 its index, +4
+state, +8 next state, +0xc frames in the state, +0x10 string count, +0x14 fade-in frames,
++0x18 shown frames, +0x1c fade-out frames, +0x44 flags (bit 0 the script waits — op 0x01 then
+requests wait kind 9; bit 1 wait for a key; bit 2 fade out); FC+0xa40 + 8·index = its strings.
+
+For every slot with a state: a new state takes effect (entering **0 frees the slot's strings**)
+and restarts the frame count; the count steps; **1** (fading in) → 2 after the fade-in frames;
+**2** (shown) → after the shown frames, or with flag bit 1 on the confirm keys / a press, to 3
+when flag bit 2 is set, else straight to 0; **3** (fading out) → 0 after the fade-out frames.
+A slot that enters 0 still counts as busy in that frame, so the
+first frame in which **every** slot is idle (while the system is active) is the one after the last
+slot closed; then everything is reset (slots cleared,
+indices restored, FC+0x5b8 = 0) and **`sentence_end` (0xa)** is queued — one trigger for all
+slots, so a script waiting on a sentence resumes only when the last caption has gone. A slot
+with a fade or shown count of 0 never leaves that state. Retail: op 0x01 × 763.
 
 ### Boot conditions (the binary's names)
 
