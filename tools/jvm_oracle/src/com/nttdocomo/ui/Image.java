@@ -42,4 +42,6 @@ public class Image {
         return c | 0xff000000;
     }
     int[] raw() { return argb; }
+    /** Oracle access to a mutable image's pixels. */
+    public static int[] argbOf(Image im) { return im.argb; }
 }

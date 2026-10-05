@@ -73,3 +73,8 @@
 | Mobile battle scripts (bsc.dat) | HIGH (lengths) | HIGH | n/a | jar VM operand reads; all retail scripts decode on boundaries (`ffd/mobile/bsc.py`) |
 | Mobile ↔ Android battle / field-VM deltas | HIGH | HIGH | n/a | differential of jar-verified vs ARM-verified models, shared RNG (`ffd/mobile/xplat.py`) |
 | Mobile critical hit / ATB / InitBtlStatus | MEDIUM | — | n/a | jar decompile read; not executed |
+| Mobile picture packs (ic / GIF / BMP, palettes, bip groups) | HIGH | HIGH | n/a | **JVM oracle `images`: 4 756 pictures pixel-exact** (`formats/mobile_graphics.md`) |
+| Mobile animation format `class_18` / battle backgrounds | HIGH | HIGH | n/a | parse/clock/draw read from the jar; **`bganm` 83 backgrounds pixel-exact**; btlanm parses (not rendered against the jar) |
+| Mobile `btlefc.dat` | LOW | — | n/a | structure only (M7) |
+| ICP header (logical size, marker pixel) | HIGH | HIGH | n/a | census of 1 798 retail ICPs + FFSeraph's engine reading; encoder fixed (contradictions #60) |
+| Mobile → Android ports (`ffd/ports`) | n/a (tooling) | HIGH (files) | n/a | containers verified by two decoders and OBB read-back; in-game placement eyeball-verified (M8) |

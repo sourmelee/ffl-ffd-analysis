@@ -1,6 +1,6 @@
 # The JVM oracle — running the original FFL Mobile jar
 
-*Added 2026-10-05 (toolkit 0.13.1). Java side: `tools/jvm_oracle/src/` (built into `tools/jvm_oracle/build/`, git-ignored). Python client: `ffd/mobile/jvm.py`. Families: `tools/mobile_oracle.py`. Findings: `../formats/mobile_runtime.md`.*
+*Added 2026-10-05 (FFOracle 0.14.0). Java side: `tools/jvm_oracle/src/` (built into `tools/jvm_oracle/build/`, git-ignored). Python client: `ffd/mobile/jvm.py`. Families: `tools/mobile_oracle.py`. Findings: `../formats/mobile_runtime.md`.*
 
 This is the Mobile twin of the ARM oracle (`arm_oracle.md`). It executes the user's own `Final_Fantasy_Legends.jar` (DoCoMo i-appli, class-file version 46) in a desktop JVM. The DoJa runtime is replaced by small stub classes. The game's code runs unmodified, apart from the clock and the RNG, and the Python models are compared with it routine by routine.
 
@@ -20,7 +20,7 @@ This is the Mobile twin of the ARM oracle (`arm_oracle.md`). It executes the use
    - `Patcher` rewrites each class's constant pool: `System.currentTimeMillis` / `gc` and `Thread.sleep` / `yield` are redirected to `fforacle.jvm.Clock`.
    - Virtual time advances 66 ms per frame (15 fps). `Thread.sleep` advances the clock instead of sleeping.
 2. **DoJa stubs** (`com.nttdocomo.ui/io/util`, `graphics3d`, `util3d`, `javax.microedition.io.Connector`):
-   - a software `Graphics` with a 240×320 frame buffer (screenshots);
+   - a software `Graphics` with a 240×320 frame buffer (screenshots). Flip modes 4–7 turn the region the way the game's own corner table defines them (`class_18.method_842`: 4 = 90° counter-clockwise, 6 = clockwise, 7 = transpose, 5 = anti-transpose);
    - a 12-px `Font`;
    - GIF/BMP images through ImageIO;
    - `AudioPresenter` with a completion policy per bank (bank 0 never completes, bank 1 after 45 frames, bank 2 after 1);
@@ -34,7 +34,8 @@ This is the Mobile twin of the ARM oracle (`arm_oracle.md`). It executes the use
 5. **Protocol.** JSON lines over stdin/stdout. Operations:
    - lifecycle: `load`, `boot`, `step`, `quit`;
    - access: `get` / `set` (paths like `["j","a:[Lm;",3,"c:[I"]`), `call` (any method by name + descriptor, args from JSON, optional `args_out` to read mutated arrays back), `new` / `fill` / `drop` (game objects as handles `{"h": name}`), `statics`, `snapshot`;
-   - inspection: `rng`, `screenshot`, `trace`, `state`, `spdump` / `sp`, `audio`.
+   - inspection: `rng`, `screenshot`, `trace`, `state`, `spdump` / `sp`, `audio`;
+   - pictures: `hold` (keep the object at a path as a handle), `image` (write a `createImage` target as an ARGB PNG).
 
    The default charset is MS932, so SJIS text decodes as on the handset.
 6. **Scratchpad quirks.**
@@ -66,6 +67,8 @@ For reading the jar's own code, an exact decompile (Vineflower, one class per pr
 | `maps` | every map record, `--load N` maps through the loader (16 maps need in-game state — reported, not counted) |
 | `fieldvm` | the event dispatcher on random VM state + ops |
 | `text` | sysmes + tags |
+| `images` | every entry × palette of every picture pack (`ene`, `bg`, `feimg`, `img_etc`, `chpk`, the 3 `bip` groups): `class_2.method_46` into an image slot, drawn by the stub Graphics, vs `ffd.mobile.images.entry_image` — 4 756 pictures, 0 mismatches |
+| `bganm` | every battle background × palette: `class_16.method_608` + `method_609` vs `ffd.mobile.images.battle_background` — 83 backgrounds, 0 mismatches |
 | `xplat` | Mobile vs Android models, no JVM |
 | `export-vectors` / `--export` | fixtures |
 
@@ -80,6 +83,8 @@ Running the families against the jar is the acceptance test for any change to `f
 5. Run `xplat` against the Android model if one exists. A difference there is a platform delta, to be recorded in `mobile_runtime.md`.
 
 ## Gotchas
+
+- Calls on an instance pass `self_obj={"h": name}`. `MobileJVM.request` takes its operation name positionally, so a `self` key reaches the oracle.
 
 - `jvm.set` on a final array field fills it in place. Setting an array element to a handle uses `{"h": name}`.
 - `get` depth: actors need depth 2, members 3. Deeper object references render as `<cycle …>` / `<b>` and are compared by presence only.

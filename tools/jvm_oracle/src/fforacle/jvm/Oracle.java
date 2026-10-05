@@ -89,6 +89,7 @@ public final class Oracle {
                 return toJson(o, depth(q));
             }
             case "drop": handles.remove((String) q.get("store")); return null;
+            case "hold": handles.put((String) q.get("store"), resolve((List<Object>) q.get("path"))); return null;   // keep the object at "path" as a handle
             case "fill": {   // write several fields of the object at "path" in place: {"name:desc": value, ...}
                 Object o = resolve((List<Object>) q.get("path"));
                 fromJson(q.get("value"), o.getClass(), o);
@@ -103,6 +104,10 @@ public final class Oracle {
             case "seed": seed(((Number) q.get("seed")).longValue()); return null;
             case "rng": return rngOp(q);
             case "screenshot": return screenshot((String) q.get("path"));
+            case "image": {   // write a stored DoJa Image (createImage target) as an ARGB PNG
+                com.nttdocomo.ui.Image im = (com.nttdocomo.ui.Image) handles.get((String) q.get("store"));
+                return imageDump(im, (String) q.get("path"));
+            }
             case "trace": {
                 synchronized (Host.class) { List<Object> t = new ArrayList<>(Host.trace); Host.trace.clear(); return t; }
             }
@@ -253,6 +258,15 @@ public final class Oracle {
     static void stopGame() {
         if (game == null) return;
         synchronized (Host.lock) { Host.stopRequested = true; Host.lock.notifyAll(); }
+    }
+
+    static Object imageDump(com.nttdocomo.ui.Image im, String path) throws Exception {
+        int w = im.getWidth(), h = im.getHeight();
+        int[] px = com.nttdocomo.ui.Image.argbOf(im);
+        java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        bi.setRGB(0, 0, w, h, px, 0, w);
+        javax.imageio.ImageIO.write(bi, "png", new File(path));
+        return path;
     }
 
     static Object screenshot(String path) throws Exception {

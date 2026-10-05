@@ -6,12 +6,16 @@ byte stream with a 12-byte header::
 
     bytes  0..2   "ICP"
     byte    3     filter flag (0 = GL_LINEAR, 1 = GL_NEAREST)
-    bytes  4..5   unknown1 (LE u16) -- engine-side metadata, ignored by us
-    bytes  6..7   unknown2 (LE u16) -- engine-side metadata, ignored by us
-    bytes  8..9   width  (LE u16)
-    bytes 10..11  height (LE u16)
+    bytes  4..5   logical width  (LE s16) -- the drawn size; e.g. a 68x76 monster
+    bytes  6..7   logical height (LE s16)    inside a 128x128 texture (MtxTexture+0x38/+0x3c;
+                                             FFSeraph ``logicalSize``)
+    bytes  8..9   width  (LE u16)  -- the physical (stored) size, a power of two
+    bytes 10..11  height (LE u16)     in every retail texture
     bytes 12..    embedded PNG with paletted pixel data smuggled inside RGB
                   channels.
+
+The first embedded pixel is the channel-permutation marker (R, G, B) = (2, 1, 0) in every
+retail file; the Android engine and FFSeraph read it, Colmines' decoder skips it.
 
 The decoder's inner pipeline is (see ``decode_icp``)::
 
@@ -42,6 +46,8 @@ class ICPEncodeError(Exception):
 
 # Reuse the magic/constants from the existing decoder for parity.
 _ICP_MAGIC = b"ICP"
+#: first embedded pixel of every retail ICP (R, G, B): the channel-permutation marker
+ICP_MARKER_RGB = bytes((2, 1, 0))
 _DEFAULT_FILTER_FLAG = 1   # GL_NEAREST -- right default for pixel art
 
 
@@ -190,9 +196,14 @@ def _build_defiltered_stream(unpacked: bytes) -> bytes:
         out.append(0)
     n_iters = len(out) // 3
 
-    # df must cover indices [3, 3*n_iters + 2]. Bytes 0..2 are unread by
-    # the decoder (it seeks to 3 immediately), so they can be anything.
+    # df must cover indices [3, 3*n_iters + 2]. Bytes 0..2 are the first
+    # embedded pixel: Colmines' decoder skips it, but the Android engine
+    # (loadTexture) and FFSeraph read it as the channel-permutation marker
+    # (its B, G, R bytes name the packed-stream byte each channel carries).
+    # Every retail ICP stores R=2, G=1, B=0 there (1798/1798 files), which is
+    # exactly the reversed-triplet order written below.
     df = bytearray(3 * n_iters + 3)
+    df[0:3] = ICP_MARKER_RGB
     for k in range(n_iters):
         base = 3 + k * 3
         df[base + 2] = out[k * 3]

@@ -1,0 +1,213 @@
+"""Apply a port set: convert every item, then write the Android OBB, an FFSeraph folder
+or an FFSmith bundle.
+
+:func:`plan` converts the enabled items in order (a later item for the same target
+wins), picks ids for add-mode items (the smallest free id of the family; monster
+models stay below 512, the party-sheet namespace) and collects reference patches
+(add-mode monsters rewire the chosen monster records, ``target.rewire``).  The result
+is two name -> bytes overlays: ``raw`` (OBB entry names, what the game reads) and
+``proper`` (extracted names, what ``proper_obb`` folders and FFSmith's baker read).
+
+Writers:
+
+* :func:`write_obb` — the base ``main.obb`` with the raw overlay (``dict_to_obb``),
+  re-read afterwards to confirm every written entry;
+* :func:`write_ffseraph` — a merged copy of an extracted folder (or only the changed
+  files); changed images are written as the raw container *and* as PNG, because FFSeraph
+  looks for ``stem.dat`` before ``stem.png`` and the raw form keeps the logical size and
+  filter bit;
+* :func:`bake_ffsmith` — ``ffd.android_export.ffsmith_bake.bake`` over the merged
+  proper files.
+"""
+
+from __future__ import annotations
+
+import shutil
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Dict, List, Optional
+
+from .android import AndroidBase, monsters_using, patch_monster_models, MONSTER_MODEL_LIMIT
+from .convert import Converted, convert_item
+from .model import KINDS, PortSet, target_stem
+
+Log = Optional[Callable[[str], None]]
+
+
+@dataclass
+class Plan:
+    converted: List[Converted] = field(default_factory=list)
+    raw: Dict[str, bytes] = field(default_factory=dict)
+    proper: Dict[str, bytes] = field(default_factory=dict)
+    stems: Dict[str, str] = field(default_factory=dict)        # item id -> stem written
+    rewired: Dict[int, tuple] = field(default_factory=dict)    # monster id -> (model, variant)
+    errors: List[str] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
+
+    def report(self) -> List[str]:
+        out = []
+        for c in self.converted:
+            n = f" — {'; '.join(c.notes)}" if c.notes else ""
+            out.append(f"{c.item_id}: {c.kind} -> {c.stem} [{c.container} filter {c.filter} "
+                       f"{c.image.width}x{c.image.height} logical {c.logical[0]}x{c.logical[1]}]{n}")
+        for mid, (m, v) in sorted(self.rewired.items()):
+            out.append(f"monster {mid} -> mon{m}_{v}")
+        out += [f"WARNING {w}" for w in self.warnings]
+        out += [f"ERROR {e}" for e in self.errors]
+        return out
+
+
+def plan(ps: PortSet, sources, base: AndroidBase, ctx: Optional[dict] = None, log: Log = None,
+         strict: bool = False) -> Plan:
+    log = log or (lambda s: None)
+    p = Plan()
+    p.warnings += ps.problems()
+    taken: Dict[str, set] = {}
+    for it in ps.items:
+        if not it.enabled:
+            continue
+        fam = KINDS.get(it.kind, (None,))[0]
+        stem = target_stem(it)
+        mode = it.target.get("mode", "replace")
+        try:
+            if stem is None and mode == "add" and fam:
+                start = int(it.target.get("start", 0))
+                new_id = base.free_id(fam, taken.setdefault(fam, set()), start=start)
+                taken[fam].add(new_id)
+                stem = f"{fam}{new_id}_{int(it.target.get('variant', 0))}"
+            elif stem is None:
+                raise ValueError("no target")
+            if mode == "replace" and it.kind != "picture" and stem not in base.stems() and base.names():
+                p.warnings.append(f"{it.id}: {stem} does not exist in the Android base (written as a new file)")
+            c = convert_item(it, sources, base, ctx, stem=stem)
+        except Exception as e:                       # one bad item must not sink the batch
+            msg = f"{it.id} ({it.label()}): {e}"
+            if strict:
+                raise
+            p.errors.append(msg)
+            log("ERROR " + msg)
+            continue
+        p.converted.append(c)
+        p.stems[it.id] = stem
+        p.raw[base.raw_name(stem)] = c.raw
+        p.proper[base.proper_name(stem)] = c.proper
+        log(f"{it.id}: {stem} ({c.container}, {c.image.width}x{c.image.height})")
+        if it.kind == "monster" and mode == "add":
+            from .android import split_stem
+            _f, model, var = split_stem(stem)
+            if model >= MONSTER_MODEL_LIMIT:
+                p.errors.append(f"{it.id}: monster model {model} >= {MONSTER_MODEL_LIMIT} (party-sheet namespace)")
+            for mid in it.target.get("rewire") or []:
+                p.rewired[int(mid)] = (model, var)
+    if p.rewired:
+        boot = base.file("boot_data.dat")
+        if boot is None:
+            p.errors.append("monster rewiring needs boot_data.dat in the Android base")
+        else:
+            try:
+                nb = patch_monster_models(boot, p.rewired)
+                p.raw["boot_data.dat"] = nb
+                p.proper["boot_data.dat"] = nb
+            except Exception as e:
+                p.errors.append(f"monster rewiring: {e}")
+    return p
+
+
+def rewire_candidates(base: AndroidBase, model: int, variant: int) -> list:
+    """Monster ids whose record shows ``mon{model}_{variant}`` (the default rewire list)."""
+    boot = base.file("boot_data.dat")
+    return monsters_using(boot, model, variant) if boot else []
+
+
+# ---- writers ------------------------------------------------------------------------
+
+class Overlay(Mapping):
+    """``base`` with ``changes`` on top (name -> bytes), read lazily."""
+
+    def __init__(self, base: Mapping, changes: Mapping):
+        self.base, self.changes = base, changes
+
+    def __getitem__(self, k):
+        if k in self.changes:
+            return self.changes[k]
+        return self.base[k]
+
+    def __iter__(self):
+        seen = set()
+        for k in self.base:
+            seen.add(k)
+            yield k
+        for k in self.changes:
+            if k not in seen:
+                yield k
+
+    def __len__(self):
+        return len(set(self.base) | set(self.changes))
+
+    def __contains__(self, k):
+        return k in self.changes or k in self.base
+
+
+def write_obb(p: Plan, base_obb, out_path, log: Log = None) -> dict:
+    """Repack the base ``main.obb`` with the raw overlay; verify by reading it back."""
+    from ..containers.obb import load_obb_as_dict, dict_to_obb
+    log = log or (lambda s: None)
+    base_obb, out_path = Path(base_obb), Path(out_path)
+    if base_obb.resolve() == out_path.resolve():
+        raise ValueError("write the ported OBB to a new file (the base must stay untouched)")
+    raw = load_obb_as_dict(base_obb, mode="raw")
+    added = [n for n in p.raw if n not in raw]
+    merged = dict(raw)
+    merged.update(p.raw)
+    log(f"packing {len(merged)} entries ({len(p.raw) - len(added)} replaced, {len(added)} added)")
+    size = dict_to_obb(merged, out_path)
+    back = load_obb_as_dict(out_path, mode="raw")
+    bad = [n for n, b in p.raw.items() if back.get(n) != b]
+    if len(back) != len(merged) or bad:
+        raise IOError(f"verification failed: {len(back)}/{len(merged)} entries, mismatched {bad[:5]}")
+    log(f"wrote {out_path} ({size} bytes), verified {len(p.raw)} ported entries")
+    return {"path": str(out_path), "size": size, "entries": len(merged), "replaced": len(p.raw) - len(added),
+            "added": added}
+
+
+def write_ffseraph(p: Plan, out_dir, base_dir=None, raw_images: bool = True, log: Log = None) -> dict:
+    """A folder FFSeraph can run on: a copy of ``base_dir`` (an extracted proper_obb) with
+    the port applied, or only the changed files when ``base_dir`` is None."""
+    log = log or (lambda s: None)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    copied = 0
+    if base_dir is not None:
+        base_dir = Path(base_dir)
+        if base_dir.resolve() == out.resolve():
+            raise ValueError("write FFSeraph's folder somewhere new (the base folder must stay untouched)")
+        for f in base_dir.iterdir():
+            if f.is_file():
+                shutil.copy2(f, out / f.name)
+                copied += 1
+        log(f"copied {copied} base files from {base_dir}")
+    written = []
+    for name, data in p.proper.items():
+        (out / name).write_bytes(data)
+        written.append(name)
+    if raw_images:
+        for name, data in p.raw.items():
+            if name.endswith(".dat") and name not in p.proper:
+                (out / name).write_bytes(data)
+                written.append(name)
+    bad = [n for n in written if (out / n).stat().st_size != len(p.proper.get(n, p.raw.get(n, b"")))]
+    if bad:
+        raise IOError(f"short writes: {bad[:5]}")
+    log(f"wrote {len(written)} ported files to {out}")
+    return {"path": str(out), "copied": copied, "written": written}
+
+
+def bake_ffsmith(p: Plan, base_proper: Mapping, out_dir, log: Log = None, **kw) -> dict:
+    """Bake an FFSmith bundle from the base proper files with the port on top."""
+    from ..android_export.ffsmith_bake import bake
+    log = log or (lambda s: None)
+    files = Overlay(base_proper, p.proper)
+    log(f"baking FFSmith bundle into {out_dir} ({len(p.proper)} ported files)")
+    res = bake(out_dir=str(out_dir), src_files=files, **kw)
+    return {"path": str(out_dir), "result": res}

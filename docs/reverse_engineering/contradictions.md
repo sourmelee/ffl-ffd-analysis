@@ -240,3 +240,11 @@
 **Evidence:** the first transcription reset the innate abilities but skipped the "learned higher-rank ability of the same group" upgrade loop. 600 random oracle cases never entered it; AddAp's learning path did.
 **Resolution:** `ffd.mobile.progression.innate_slots` (`j.b(Lm;Z)V`); `progression` and `ap` families 0 mismatches. Lesson recorded in `development/jvm_oracle.md` (check branch reach, not only case counts).
 
+## 60. The ICP encoder's marker pixel (`ffd/android_export/icp.py`) (found 2026-10-05)
+**Evidence:** `_build_defiltered_stream` left the first embedded pixel at (0, 0, 0) ("bytes 0..2 are unread by the decoder"). That holds for Colmines' decoder only. The Android engine and FFSeraph read that pixel as the channel permutation: all 1 798 retail ICPs have (2, 1, 0). An encoded ICP was therefore rejected by FFSeraph ("incomplete ICP channel permutation"), and the engine would have read the wrong channels. The docstring also called header bytes 4–7 "unknown"; they are the logical width / height.
+**Resolution:** the encoder writes (2, 1, 0) (`ICP_MARKER_RGB`) and the docstring names the fields. `tests/test_ports.py` decodes every encoded ICP with both decoders (`ffd.ports.android.decode_icp_engine` follows the engine's permutation rule). PNG → `.dat` files encoded by earlier versions should be re-encoded.
+
+## 61. Mobile GIF palettes and the "unused" Mobile assets in the OBB (`sprites.md`) (found 2026-10-05)
+**Evidence:** `sprites.md` and the exporter treated the Chapter1 / Online monster GIFs as single images, but the jar applies palette variants to them (`class_2.method_45`). The unknowns list called the OBB's Mobile-format packs vestigial material of unknown purpose; they are the complete final Mobile sets.
+**Resolution:** `ffd.mobile.images.entry_image` (jar-exact, family `images`); `sprites.md` unknowns updated; the packs are the "Android leftovers" port source.
+

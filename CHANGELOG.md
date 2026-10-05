@@ -18,15 +18,42 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
-## [0.13.1] - 2026-10-05
+## [0.14.0] - 2026-10-05
 
-**The original Mobile game, run and preserved.** FFOracle now runs the user's own *Final Fantasy
+**The original Mobile game, run, preserved — and ported.** FFOracle now runs the user's own *Final Fantasy
 Legends* i-appli jar under a JVM oracle and models the Mobile game from it, bit-exact. The
 Android build remains the authority for FFSeraph and FFSmith; the Mobile models preserve the
 original and every Mobile ↔ Android difference is recorded as a platform delta
-(`docs/formats/mobile_runtime.md`).
+(`docs/formats/mobile_runtime.md`). Mobile pictures, animations and battle backgrounds are
+decoded jar-exact, and a new **Ports** pipeline brings chosen Mobile assets into a repacked
+Android `main.obb`, an FFSeraph data folder or an FFSmith bundle (`docs/development/ports.md`).
+(The work was first labelled 0.13.1; it ships as 0.14.0.)
 
 ### Added
+
+- **Ports** (`ffd/ports/`, `tools/ports.py`, `docs/development/ports.md`):
+  - port sets (`fforacle-ports` JSON v1) of Mobile monsters, battle backgrounds, any picture,
+    characters (mapping specs) and tilesets (saved builds);
+  - per item, replace an Android id or add a new one; added monsters rewire chosen boot_data §9
+    records;
+  - placement options (whole-number scale, canvas, alignment, offset, fill) and container options
+    (ICP / INP / PNG, GL filter, logical size);
+  - writers for a repacked `main.obb` (verified by read-back), an FFSeraph folder (raw container
+    + PNG per image) and an FFSmith bundle (bake over an overlay);
+  - Mobile sources include the "Android leftovers": the OBB's unused Mobile packs, with all 20
+    battle backgrounds.
+- **Workbench section "Ports"**: *Port Builder* (asset browser, options, Mobile | converted |
+  Android previews, the port set) and *Port Output* (check / build with a log).
+- **`ffd/mobile/images.py`** — every Mobile picture pack as the jar loads it, including the
+  Chapter1 / Online GIF palette variants and the `bip` groups; the battle-background composition
+  (`bganm` over `bg`, 240 × 184).
+- **`ffd/mobile/anim.py`** — the Mobile animation format (`class_18`): parse, frame clock, render,
+  the eight transforms.
+- `tools/mobile_oracle.py` families **`images`** (4 756 pictures) and **`bganm`** (83 battle
+  backgrounds), both pixel-exact against the jar; oracle operations `hold` and `image`; the stub
+  Graphics turns regions for DoJa flip modes 4–7.
+- Tests `tests/test_ports.py` (synthetic, retail and JVM tiers); docs
+  `docs/formats/mobile_graphics.md`, `docs/development/ports.md`.
 
 - **JVM oracle** (`tools/jvm_oracle/`, `ffd/mobile/jvm.py`, `docs/development/jvm_oracle.md`):
   the jar runs unmodified on stub DoJa classes (software `Graphics`, fonts, images, audio,
@@ -54,6 +81,9 @@ original and every Mobile ↔ Android difference is recorded as a platform delta
 
 ### Changed
 
+- Workbench: *Sprite Converter* and *Android Export* moved from *Project* to the new *Ports* section.
+- `ffd.mobile.jvm.MobileJVM.request` takes the operation positionally (calls can pass `self`)
+  and closes the JVM's pipes.
 - `ffd/boot/sections.py`: the Mobile section labels come from the jar-verified
   `ffd.mobile.tables.SECTION_LABELS` (§0 chapter table, §7 levels, §8 monsters, §11 help pages,
   §14 location names, §18 field constants).
@@ -61,6 +91,10 @@ original and every Mobile ↔ Android difference is recorded as a platform delta
 
 ### Fixed
 
+- **ICP encoder** (`ffd/android_export/icp.py`): the first embedded pixel is now the (2, 1, 0)
+  channel marker every retail ICP has; the zero pixel written before made FFSeraph reject the
+  file and would have mis-permuted channels in the engine. Header bytes 4–7 are documented as
+  the logical size (contradictions #60). Re-encode `.dat` files made with earlier versions.
 - `ffd/events/opcodes.py` cited `class_16.method_785` (the battle-script VM) as the Mobile event
   dispatcher; the [Mobile] / [Android] tags on 0x05 / 0x07 / 0x08 were wrong (contradictions #56).
 - `ffd/events/mobile.py` / `ffd/maps/mobile.py`: the NPC section is read at its stored offset,

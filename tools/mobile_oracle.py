@@ -1062,17 +1062,108 @@ def cmd_text(args):
     return 1 if bad else 0
 
 
+# ------------------------------------------------------------ pictures
+IMG_LOAD = ("r", "b", "([BIIII)Z")       # class_2.method_46(pack, base, entry, palette, slot)
+IMG_SLOTS = ("j", "a:[Lcom/nttdocomo/ui/PalettedImage;")   # class_20.field_1033
+READ_FILE = ("j", "a", "(Ljava/lang/String;)[B")          # class_20.method_1024
+BG_LOAD = ("c", "a", "(II)Z")             # class_16.method_608(bg id, palette)
+BG_DRAW = ("c", "c", "(Lcom/nttdocomo/ui/Graphics;)V")    # class_16.method_609
+IMAGE_PACKS = ("ene.dat", "bg.dat", "feimg.dat", "img_etc.dat", "chpk.dat", "bip.dat")
+
+
+def _jar_image(jvm, w, h, draw):
+    """Draw into a fresh DoJa Image (white) and read it back as RGBA."""
+    import tempfile
+    from PIL import Image
+    jvm.call("com.nttdocomo.ui.Image", "createImage", "(II)Lcom/nttdocomo/ui/Image;", w, h, store="img", depth=0)
+    jvm.call("com.nttdocomo.ui.Image", "getGraphics", "()Lcom/nttdocomo/ui/Graphics;", self_obj={"h": "img"},
+             store="g", depth=0)
+    draw()
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d) / "i.png"
+        jvm.image("img", out)
+        return Image.open(out).convert("RGBA")
+
+
+def cmd_images(args):
+    """Every picture of every pack, every palette: class_2.method_46 into an image slot,
+    drawn by the stub Graphics, vs ffd.mobile.images.entry_image (pixel-exact)."""
+    from PIL import Image, ImageChops
+    from ffd.containers.sp import parse_sp
+    from ffd.mobile.images import entry_image, iter_entries, bip_groups
+    packs = args.packs.split(",") if args.packs else IMAGE_PACKS
+    total = bad = 0
+    for ch in (args.sp.split(",") if args.sp else BOOTABLE):
+        files = parse_sp(_sp(ch))
+        with _jvm(args) as jvm:
+            jvm.boot(_sp(ch), seed=1)
+            jvm.step(TABLES_READY)
+            for name in packs:
+                if name not in files:
+                    continue
+                jvm.call(*READ_FILE, name, store="pk", depth=0)
+                data = files[name]
+                if name == "bip.dat":
+                    offs = [int.from_bytes(data[4 * k:4 * k + 4], "big") for k in range(3)]
+                    groups = list(zip(offs, bip_groups(data)))
+                else:
+                    groups = [(0, data)]
+                n = 0
+                for base, pack in groups:
+                    for e, pals, _kind in iter_entries(pack):
+                        for v in range(pals):
+                            total += 1
+                            n += 1
+                            mine = entry_image(pack, e, v)
+                            ok = jvm.call(*IMG_LOAD, {"h": "pk"}, base, e, v, 100, depth=0)["ret"]
+                            if not ok or mine is None:
+                                bad += 1
+                                print(f"{ch} {name}@{base} #{e} p{v}: jar {ok} model {mine is not None}")
+                                continue
+                            jvm.hold(list(IMG_SLOTS) + [100], "pi")
+                            got = _jar_image(jvm, mine.width, mine.height, lambda: jvm.call(
+                                "com.nttdocomo.ui.Graphics", "drawImage", "(Lcom/nttdocomo/ui/Image;II)V",
+                                {"h": "pi"}, 0, 0, self_obj={"h": "g"}, depth=0))
+                            exp = Image.new("RGBA", mine.size, (255, 255, 255, 255))
+                            exp.alpha_composite(mine)
+                            d = ImageChops.difference(got, exp).getbbox()
+                            if d is not None:
+                                bad += 1
+                                if bad <= args.show:
+                                    print(f"{ch} {name}@{base} #{e} p{v}: differs in {d}")
+                print(f"{ch} {name}: {n} pictures")
+    print(f"images: {total} checks, {bad} mismatches")
+    return 1 if bad else 0
+
+
+def cmd_bganm(args):
+    """Battle backgrounds: class_16.method_608 + method_609 (bganm over bg.dat, 240x184)
+    vs ffd.mobile.images.battle_background (pixel-exact)."""
+    from PIL import ImageChops
+    from ffd.containers.sp import parse_sp
+    from ffd.mobile.images import battle_background, battle_background_ids, BATTLE_BG_SIZE
+    total = bad = 0
+    for ch in (args.sp.split(",") if args.sp else BOOTABLE):
+        files = parse_sp(_sp(ch))
+        with _jvm(args) as jvm:
+            jvm.boot(_sp(ch), seed=1)
+            jvm.step(TABLES_READY)
+            for bg, pals in battle_background_ids(files):
+                for v in range(pals):
+                    total += 1
+                    ok = jvm.call(*BG_LOAD, bg, v)["ret"]
+                    got = _jar_image(jvm, *BATTLE_BG_SIZE, lambda: jvm.call(*BG_DRAW, {"h": "g"}, depth=0))
+                    mine = battle_background(files, bg, v)
+                    d = ImageChops.difference(got, mine).getbbox() if ok and mine is not None else "missing"
+                    if d is not None:
+                        bad += 1
+                        print(f"{ch} bg {bg} palette {v}: {d}")
+        print(f"{ch}: {total} backgrounds so far")
+    print(f"bganm: {total} checks, {bad} mismatches")
+    return 1 if bad else 0
+
+
 # ------------------------------------------------- Mobile <-> Android
-
-
-
-
-
-
-
-
-
-
 
 
 def cmd_xplat(args):
@@ -1149,12 +1240,15 @@ def main(argv=None):
     x = sub.add_parser("xplat"); x.add_argument("--sp", default="Chapter3"); x.add_argument("--n", type=int, default=300)
     x.add_argument("--seed", type=int, default=20261005); x.add_argument("--kind", default="all")
     x.add_argument("--show", type=int, default=3)
+    im = sub.add_parser("images"); im.add_argument("--sp", default=None); im.add_argument("--packs", default=None)
+    im.add_argument("--show", type=int, default=6)
+    bga = sub.add_parser("bganm"); bga.add_argument("--sp", default=None)
     a = ap.parse_args(argv)
     return {"boot": cmd_boot, "rand": cmd_rand, "tables": cmd_tables, "saves": cmd_saves,
             "export-vectors": cmd_export, "symbols": cmd_symbols,
             "progression": cmd_progression, "battle": cmd_battle, "xplat": cmd_xplat,
             "maps": cmd_maps, "fieldvm": cmd_fieldvm, "text": cmd_text,
-            "ap": cmd_ap}[a.cmd](a)
+            "ap": cmd_ap, "images": cmd_images, "bganm": cmd_bganm}[a.cmd](a)
 
 
 if __name__ == "__main__":

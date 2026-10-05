@@ -196,7 +196,7 @@ class MobileJVM:
         self.booted = False
 
     # -- plumbing ---------------------------------------------------------
-    def request(self, op: str, **kw) -> Any:
+    def request(self, op: str, /, **kw) -> Any:
         with self._lock:
             self._n += 1
             kw.update(op=op, id=self._n)
@@ -221,6 +221,12 @@ class MobileJVM:
                 self.proc.wait(timeout=5)
             except Exception:
                 self.proc.kill()
+        for stream in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
+            try:
+                if stream:
+                    stream.close()
+            except Exception:
+                pass
 
     def __enter__(self):
         return self
@@ -297,6 +303,14 @@ class MobileJVM:
     def new(self, cls: str, store: str, depth: int = 1) -> dict:
         """Instantiate game class ``cls`` (no-arg constructor) as handle ``store`` (path ``["@store", ...]``)."""
         return self.request("new", cls=cls, store=store, depth=depth)
+
+    def hold(self, path: Sequence, store: str) -> None:
+        """Keep the object at ``path`` as handle ``store`` (pass it to calls as ``{"h": store}``)."""
+        self.request("hold", path=list(path), store=store)
+
+    def image(self, store: str, path) -> str:
+        """Write the DoJa ``Image`` held as ``store`` (a ``createImage`` target) to an ARGB PNG."""
+        return self.request("image", store=store, path=str(path))
 
     def fill(self, path: Sequence, values: dict):
         """Write several fields (``{"name:desc": value}``) of the object at ``path`` in place."""

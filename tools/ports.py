@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Port Mobile assets into the Android data set, FFSeraph or FFSmith (ffd.ports).
+
+Examples (paths are the user's own files; nothing here is shipped)::
+
+    # what can be ported
+    python tools/ports.py list --sp-dir ../Mobile/Scratchpads --obb ../Android/main.obb --kind battle_bg
+
+    # a starter port set: every Mobile monster of Chapter 3 replacing its Android model
+    python tools/ports.py template --sp-dir ../Mobile/Scratchpads --kind monster --slot "Chapter 3" -o mobile_monsters.json
+
+    # previews (Mobile | converted | Android original) without writing any game file
+    python tools/ports.py preview mobile_monsters.json --sp-dir ../Mobile/Scratchpads --obb ../Android/main.obb --out previews/
+
+    # build: a ported OBB, an FFSeraph folder and an FFSmith bundle
+    python tools/ports.py build mobile_monsters.json --sp-dir ../Mobile/Scratchpads --obb ../Android/main.obb \
+        --android out/main.obb --ffseraph out/ffseraph --ffseraph-base ../Android/proper_obb --ffsmith out/bundle
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+from ffd.constants import SP_SLOTS                                   # noqa: E402
+from ffd.ports.model import PortItem, PortSet, load_portset, save_portset, KINDS  # noqa: E402
+from ffd.ports.sources import MobileSources, iter_assets             # noqa: E402
+from ffd.ports.android import AndroidBase                             # noqa: E402
+from ffd.ports import build as B                                      # noqa: E402
+
+
+def slot_label(stem: str) -> str:
+    """Chapter3 -> "Chapter 3" (the workbench slot names); other names stay as they are."""
+    if stem in SP_SLOTS:
+        return stem
+    m = re.match(r"^Chapter\s*(\d+)$", stem)
+    if m and f"Chapter {m.group(1)}" in SP_SLOTS:
+        return f"Chapter {m.group(1)}"
+    return stem
+
+
+def _sp_paths(args, ps: PortSet = None) -> dict:
+    out = {}
+    if ps is not None:
+        out.update({k: v for k, v in ps.sources.items() if v and Path(v).is_file()})
+    if getattr(args, "sp_dir", None):
+        for p in sorted(Path(args.sp_dir).glob("*.sp")):
+            out.setdefault(slot_label(p.stem), str(p))
+    for spec in getattr(args, "sp", None) or []:
+        label, _, path = spec.partition("=")
+        out[label] = path
+    return out
+
+
+def _base(args) -> AndroidBase:
+    if getattr(args, "obb", None):
+        return AndroidBase.from_obb(args.obb, proper_dir=getattr(args, "proper", None))
+    raw = getattr(args, "raw_dir", None)
+    prop = getattr(args, "proper", None)
+    if raw or prop:
+        return AndroidBase.from_folders(raw, prop)
+    return AndroidBase()
+
+
+def _sources(args, base, ps=None) -> MobileSources:
+    files = base.raw if base.raw is not None else base.proper
+    return MobileSources.from_paths(_sp_paths(args, ps), files)
+
+
+def _ctx():
+    try:
+        from ffd.maps.mc_overrides import load_custom_palettes
+        p = HERE.parent / "data" / "custom_palettes.json"
+        return {"tileset_builds": load_custom_palettes(p) if p.exists() else None}
+    except Exception:
+        return {}
+
+
+def cmd_list(args):
+    base = _base(args)
+    src = _sources(args, base)
+    kinds = args.kind.split(",") if args.kind else list(KINDS)
+    n = 0
+    for kind, slot, pack, entry, pals in iter_assets(src, kinds):
+        if args.slot and slot != args.slot:
+            continue
+        print(f"{kind:9s} {slot:20s} {pack:12s} {entry:4d}  palettes={pals}")
+        n += 1
+    print(f"{n} assets", file=sys.stderr)
+    return 0
+
+
+def cmd_template(args):
+    base = _base(args)
+    src = _sources(args, base)
+    ps = PortSet(name=args.name or f"Mobile {args.kind}", sources=_sp_paths(args))
+    fam = KINDS[args.kind][0]
+    for kind, slot, pack, entry, pals in iter_assets(src, [args.kind]):
+        if args.slot and slot != args.slot:
+            continue
+        for pal in range(pals if args.all_palettes else 1):
+            tgt = {"id": entry, "variant": pal, "mode": "replace"}
+            if kind == "picture":
+                tgt = {"stem": f"{fam or 'mobile'}_{Path(pack).stem}{entry}_{pal}", "mode": "add"}
+            ps.items.append(PortItem(kind, {"slot": slot, "pack": pack, "entry": entry, "palette": pal}, tgt))
+    save_portset(ps, args.output)
+    print(f"{len(ps.items)} items -> {args.output}")
+    return 0
+
+
+def cmd_preview(args):
+    from PIL import Image
+    ps = load_portset(args.portset)
+    base = _base(args)
+    src = _sources(args, base, ps)
+    p = B.plan(ps, src, base, _ctx(), log=print)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for c in p.converted:
+        panes = [c.source_image, c.image, base.original_image(c.stem)]
+        panes = [x for x in panes if x is not None]
+        w = sum(x.width for x in panes) + 8 * (len(panes) - 1)
+        h = max(x.height for x in panes)
+        can = Image.new("RGBA", (w, h), (48, 48, 56, 255))
+        x = 0
+        for im in panes:
+            can.alpha_composite(im.convert("RGBA"), (x, 0))
+            x += im.width + 8
+        can.save(out / f"{c.item_id}_{c.stem}.png")
+    print("\n".join(p.report()))
+    return 1 if p.errors else 0
+
+
+def cmd_build(args):
+    ps = load_portset(args.portset)
+    base = _base(args)
+    src = _sources(args, base, ps)
+    p = B.plan(ps, src, base, _ctx(), log=print)
+    print("\n".join(p.report()))
+    if p.errors and not args.keep_going:
+        print("errors above; nothing written (use --keep-going to write the rest)", file=sys.stderr)
+        return 1
+    if args.android:
+        if not args.obb:
+            print("--android needs --obb (the base main.obb)", file=sys.stderr)
+            return 2
+        B.write_obb(p, args.obb, args.android, log=print)
+    if args.ffseraph:
+        B.write_ffseraph(p, args.ffseraph, base_dir=args.ffseraph_base, log=print)
+    if args.ffsmith:
+        proper = base.proper
+        if proper is None:
+            print("--ffsmith needs extracted files (--proper DIR) or --obb", file=sys.stderr)
+            return 2
+        B.bake_ffsmith(p, proper, args.ffsmith, log=print)
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def common(p):
+        p.add_argument("--sp-dir", help="folder of Mobile .sp scratchpads (labels from file names)")
+        p.add_argument("--sp", action="append", help='LABEL=path.sp (repeatable), e.g. "Chapter 3=..."')
+        p.add_argument("--obb", help="the Android main.obb (raw entries + metadata)")
+        p.add_argument("--raw-dir", help="a raw OBB extraction folder (instead of --obb)")
+        p.add_argument("--proper", help="an extracted proper_obb folder")
+    l = sub.add_parser("list"); common(l)
+    l.add_argument("--kind", help=",".join(KINDS)); l.add_argument("--slot")
+    t = sub.add_parser("template"); common(t)
+    t.add_argument("--kind", required=True, choices=list(KINDS)); t.add_argument("--slot")
+    t.add_argument("--all-palettes", action="store_true"); t.add_argument("--name")
+    t.add_argument("-o", "--output", required=True)
+    pv = sub.add_parser("preview"); common(pv)
+    pv.add_argument("portset"); pv.add_argument("--out", required=True)
+    b = sub.add_parser("build"); common(b)
+    b.add_argument("portset")
+    b.add_argument("--android", help="write the ported OBB here (needs --obb)")
+    b.add_argument("--ffseraph", help="write an FFSeraph data folder here")
+    b.add_argument("--ffseraph-base", help="extracted proper_obb folder to copy under the port")
+    b.add_argument("--ffsmith", help="bake an FFSmith bundle here")
+    b.add_argument("--keep-going", action="store_true")
+    args = ap.parse_args(argv)
+    return {"list": cmd_list, "template": cmd_template, "preview": cmd_preview, "build": cmd_build}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

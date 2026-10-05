@@ -92,15 +92,26 @@ public class Graphics implements Graphics3D {
     }
     public void drawChars(char[] c, int x, int y, int off, int len) { drawString(new String(c, off, len), x, y); }
 
+    // Modes 4..7 turn the source region; the transforms follow the game's own quad corners
+    // (class_18.method_842 via field_820): 4 = 90 deg counter-clockwise, 6 = 90 deg clockwise,
+    // 7 = transpose, 5 = anti-transpose. The footprint of a turned region is bh x bw.
     private void blit(Image img, int dx, int dy, int sx, int sy, int bw, int bh, int dw, int dh) {
         if (img == null || bw <= 0 || bh <= 0 || dw <= 0 || dh <= 0) return;
         int ia = img.alpha;
-        for (int j = 0; j < dh; j++) for (int i = 0; i < dw; i++) {
-            int u = i * bw / dw, v = j * bh / dh;
+        boolean turn = flip >= 4 && flip <= 7;
+        int fw = turn ? dh : dw, fh = turn ? dw : dh;
+        for (int j = 0; j < fh; j++) for (int i = 0; i < fw; i++) {
+            int u, v;
+            if (!turn) { u = i * bw / dw; v = j * bh / dh; }
+            else { u = j * bw / fh; v = i * bh / fw; }
             switch (flip) {
                 case FLIP_HORIZONTAL: u = bw - 1 - u; break;
                 case FLIP_VERTICAL: v = bh - 1 - v; break;
                 case FLIP_ROTATE: u = bw - 1 - u; v = bh - 1 - v; break;
+                case 4: u = bw - 1 - u; break;
+                case 6: v = bh - 1 - v; break;
+                case 7: break;
+                case 5: u = bw - 1 - u; v = bh - 1 - v; break;
                 default: break;
             }
             int x = sx + u, y = sy + v;
