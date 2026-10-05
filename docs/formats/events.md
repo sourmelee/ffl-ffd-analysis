@@ -1,6 +1,6 @@
 # Format: Event Scripts
 
-*Audit 2026-06-10 (rev. 2026-09-21: job/ability/JP opcodes). Parsers: `ffd/events/{opcodes,android,mobile}.py`. Execution semantics: `Engine/docs/systems/event_vm.md` + `scripting.md`. Sources: `FieldClass::MoveScript` (c:125488/139119), `MoveEventScript` (c:138937), `ScriptIf` (c:134322); Mobile `class_16.method_785` (l:11586).*
+*Audit 2026-06-10 (rev. 2026-09-21: job/ability/JP opcodes). Parsers: `ffd/events/{opcodes,android,mobile}.py`. Execution semantics: `Engine/docs/systems/event_vm.md` + `scripting.md`. Sources: `FieldClass::MoveScript` (c:125488/139119), `MoveEventScript` (c:138937), `ScriptIf` (c:134322); Mobile: the jar's dispatcher `i.b([B[I)V` = `class_10.method_482` (2026-10-05; the earlier citation `class_16.method_785` is the battle-script VM — contradictions #56). Mobile opcode table: `ffd/mobile/events.py`, deltas `mobile_runtime.md` §5.*
 
 ## Shared command encoding — HIGH
 
@@ -28,7 +28,7 @@ Common events live in **map 10000** (named by `field_constant.dat` @0x8d; `Field
 
 ## Mobile event region — HIGH
 
-Lives in the map-chunk tail after tile + attribute data; the true offset is **reconstructed** from header `field_356` flags (`_mobile_true_event_offset`) — not stored. Per-NPC script tables (`parse_mobile_event_region`).
+Lives in the map-chunk tail after tile + attribute data. The encounter-area section starts where the tile and attribute data end (`_mobile_true_event_offset`). The NPC section is at the **stored** offset `4 + s32(record[0:4])` — the jar reads it that way (2026-10-05; the earlier "not stored" was wrong, contradictions #58). Per-NPC script tables: `parse_mobile_event_region`; jar-exact: `ffd.mobile.maps.parse_map`.
 
 ## Execution-critical opcode semantics (RE'd 0.7.24–0.7.25, HIGH)
 

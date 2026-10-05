@@ -1,9 +1,11 @@
 """Mobile (FOMA) event-script extractor + disassembler.
 
 Mobile event scripts live in the tail of each map chunk, after both
-tile-index data and the optional attribute layers. The true event
-offset is not stored explicitly — it has to be reconstructed from the
-chunk header's field_356 flags. See :func:`_mobile_true_event_offset`.
+tile-index data and the optional attribute layers.  The trigger (encounter
+area) section is located from the chunk header's field_356 flags (see
+:func:`_mobile_true_event_offset`); the NPC section has an explicit offset:
+``4 + s32(chunk[0:4])`` (the jar's ``i.a([I)Z`` = class_10.method_190 reads it
+that way).  The jar-exact parser is :func:`ffd.mobile.maps.parse_map`.
 """
 
 from __future__ import annotations
@@ -61,10 +63,10 @@ def _mobile_true_event_offset(chunk: bytes) -> int:
     n_ts = (1 if ts0_id != 0xFF else 0) + (1 if ts1_id != 0xFF else 0)
     if layer0 and layer1:
         bpt = 3
-    elif n_ts == 2:
-        bpt = 2
+    elif layer0 or layer1:
+        bpt = n_ts                 # the jar reads u8 / s16 by the tilesets present (0: nothing)
     else:
-        bpt = 1
+        bpt = 0                    # no tile layer: no tile bytes (jar method_190)
 
     tile_idx_end = tile_start + w * h * bpt
 
@@ -134,6 +136,9 @@ def parse_mobile_event_region(chunk: bytes) -> dict:
         if pos >= len(chunk):
             return {"triggers": triggers, "npcs": [], "event_offset": event_start,
                     "parse_error": "EOF before NPC count"}
+        explicit = 4 + struct.unpack(">i", chunk[0:4])[0]
+        if 0 < explicit < len(chunk):
+            pos = explicit                       # the jar's own NPC-section offset
         n_npcs = chunk[pos] & 0xFF
         pos += 1
 

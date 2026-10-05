@@ -18,6 +18,54 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-10-05
+
+**The original Mobile game, run and preserved.** FFOracle now runs the user's own *Final Fantasy
+Legends* i-appli jar under a JVM oracle and models the Mobile game from it, bit-exact. The
+Android build remains the authority for FFSeraph and FFSmith; the Mobile models preserve the
+original and every Mobile ↔ Android difference is recorded as a platform delta
+(`docs/formats/mobile_runtime.md`).
+
+### Added
+
+- **JVM oracle** (`tools/jvm_oracle/`, `ffd/mobile/jvm.py`, `docs/development/jvm_oracle.md`):
+  the jar runs unmodified on stub DoJa classes (software `Graphics`, fonts, images, audio,
+  scratchpad, jar resources, no network), with a virtual 15 fps clock, scripted keys, a seedable
+  draw-counting RNG, and a JSON-lines protocol to get / set / call / instantiate anything.
+- **`tools/mobile_oracle.py`** — families `boot`, `rand`, `tables`, `saves`, `symbols`,
+  `progression`, `ap`, `battle`, `maps`, `fieldvm`, `text`, `xplat`, `export-vectors`.
+  About 20 000 jar-checked cases, 0 mismatches.
+- **`ffd/mobile/`** — the Mobile models:
+  - `rng`, `tables` (every boot table), `saves` (slots, resume record, header);
+  - `progression` (SetJobStatus, equipment totals, innate ability slots, AddAp);
+  - `battle` (8 routines incl. SetMagicDamage and the field songs);
+  - `maps` (jar-exact map records, `capk.dat`);
+  - `events` (the 94-op Mobile event table);
+  - `field_vm` (variables, flags, references, conditions, data / flow ops);
+  - `shops`, `text` (`sysmes.dat` + tags), `bsc` (Mobile `bsc.dat`);
+  - `symbols` (jar ↔ decompile names), `xplat` (Mobile ↔ Android differential), `fuzz`, `vectors`.
+- **Workbench platform switch**: Data Browser, Script Tools and Battle Sandbox show a Mobile
+  chapter scratchpad (`ffd/services/mobile.py`); the Battle Sandbox gains a *Mobile ↔ Android* page.
+- Tests `tests/test_mobile.py` (synthetic, retail and live tiers) and fixtures
+  `tests/fixtures/mobile_{rand,battle,fieldvm}_vectors.json` (synthetic inputs, jar outputs).
+- Docs: `docs/formats/mobile_runtime.md`, `docs/development/jvm_oracle.md`; Mobile sections in
+  `battle_scripts.md`, `battle_resolution.md`, `job_progression.md`, `shops.md`, `saves.md`,
+  `text.md`, `maps.md`, `events.md`.
+
+### Changed
+
+- `ffd/boot/sections.py`: the Mobile section labels come from the jar-verified
+  `ffd.mobile.tables.SECTION_LABELS` (§0 chapter table, §7 levels, §8 monsters, §11 help pages,
+  §14 location names, §18 field constants).
+- `ffd.services.tables.ap_calculator` answers from a Mobile context's own job table.
+
+### Fixed
+
+- `ffd/events/opcodes.py` cited `class_16.method_785` (the battle-script VM) as the Mobile event
+  dispatcher; the [Mobile] / [Android] tags on 0x05 / 0x07 / 0x08 were wrong (contradictions #56).
+- `ffd/events/mobile.py` / `ffd/maps/mobile.py`: the NPC section is read at its stored offset,
+  and a map without tile layers has no tile bytes (map 10000 was misparsed; contradictions #58).
+
 ## [0.13.0] - 2026-10-01
 
 **The field runtime, handed off and frozen.** The event system is specified end to end and

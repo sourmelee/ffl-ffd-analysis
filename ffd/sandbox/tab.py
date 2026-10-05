@@ -43,6 +43,9 @@ class BattleSandboxTab(TabBase):
         from .encounter_panel import EncounterPanel
         self.encounter = EncounterPanel(nb, self.data)
         nb.add(self.encounter, text='Retail encounter')
+        from .mobile_panel import MobilePanel
+        self.mobile = MobilePanel(nb)
+        nb.add(self.mobile, text='Mobile ↔ Android')
         self.nb = nb
         pw = ttk.Panedwindow(vf, orient='horizontal')
         pw.pack(fill='both', expand=True)

@@ -37,7 +37,16 @@
 13. (T) **ICP unknown header fields + variant-prefix tail**; what writes/reads unk1/unk2 engine-side.
 14. (T) **MFi v5 `trac` event stream** — blocks MFi→MIDI.
 15. (E) **Timing model** — ~~is the original frame-locked at a fixed Hz?~~ **Mostly resolved (2026-09-30 / 10-01)**: at most one logic frame per 33.3 ms (`MainScene::Run`); every event-side duration is a frame count, ARM-verified (waits, fades, shakes, flashes, tweens, message / sentence boxes, pause modes — `formats/events.md` "Timing", "Fade, flash and shake", "The message box"). Still open: movement / animation speeds (actor side).
-16. (T) **Mobile collision source** — where Mobile stores chip passability (capk equivalent).
+16. (T) **Mobile collision source** — ~~where Mobile stores chip passability~~ **Located 2026-10-05**: each chapter's `capk.dat`, decoded into 11 fields per chip exactly as the jar's map loader does (`ffd.mobile.maps.parse_capk`, oracle-verified). Still open: which field is passability / floor / animation (map them against Android `maps/capk.py`).
+
+## Mobile (preservation; Android stays the authority)
+
+M1. (T) **Mobile ATB / scheduler, escape and rewards under the oracle** — CalcMyTimer and InitBtlStatus read equal to Android (MEDIUM, `formats/mobile_runtime.md` §4.3); not yet executed in the JVM.
+M2. (T) **Mobile critical-hit rule execution** — `Rand(99) < 3 / 5` read from the attack command (`c.method_765`); needs an oracle run through the command state machine.
+M3. (T) **Semantics of the Mobile-only event ops** 0x0c / 0x15 / 0x3e / 0x5c (layouts known; no retail use except 0x3e).
+M4. (T) **16 maps the loader cannot open from a title-screen state** (party NPC state) — parse verified by bytes, not through the loader.
+M5. (T) **Android widths of event ops 0x22 / 0x23 / 0x2f / 0x43 / 0x50 / 0x55 / 0x64 / 0x69 / 0x72 / 0x74 / 0x79** — the Android fmt strings disagree with Mobile; check against Android retail packet lengths (not ARM-verified).
+M6. (E) **Android GetReference target 0** reads an .so table (`s_Operators`); Mobile's equivalent is the constant table {0..9} — confirm the Android table holds the same.
 
 ## Low / curiosity
 

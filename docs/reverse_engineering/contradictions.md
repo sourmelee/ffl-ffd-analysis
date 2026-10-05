@@ -223,3 +223,20 @@
 ## 55. Op 0x32 "WaitTrigger", op 0x67 "WaitForEvent", the play-time unit and "battle_end resumes the script" (found 2026-09-30)
 **Evidence:** the whole-event oracle (`tools/event_oracle.py`, scheduler native): wait kind 1 (op 0x32) is counted down by `UpdateWait` and ends with its own `wait_end` trigger — a frame wait, not a wait for a trigger id; kind 2 (op 0x67) ends on `key_push` and stores the pressed keys ∧ mask in the variable the value names. `contract_battle_handover.md` step 10 listed the `battle_end` trigger as something scripts read after a battle; the reload family shows `LoadMap` empties the queue and every record stack first. `saves.md` read play time (GameClass+0x1a130) as 15 ticks per second; `GameClass::run` adds wall-clock milliseconds (DEC).
 **Resolution:** ops renamed `WaitFrames` / `WaitKey` (`opcodes.py`), `events.md` wait table corrected, `contract_battle_handover.md` steps 4 / 9 / 10 rewritten (step 9 closed, ARM), `saves.md` play-time row corrected.
+
+## 56. Mobile event-VM citation and op tags in `ffd/events/opcodes.py` (found 2026-10-05)
+**Evidence:** the docstring cited `class_16.method_785` as the Mobile event dispatcher. In the jar that is the battle-script VM (`c.method_785`); the field event dispatcher is `i.b([B[I)V` (`class_10.method_482`). Under it, op 0x05 (tagged "[Mobile] SetLightingMode") is ignored, and ops 0x07 / 0x08 (tagged "[Android]") are implemented.
+**Resolution:** docstring corrected and pointed to the jar-exact Mobile table `ffd.mobile.events.MOBILE_EVENT_OPCODES` (every retail command length verified). The Android entries are unchanged (Android stays the authority).
+
+## 57. Mobile boot_data labels in `ffd/boot/sections.py` (found 2026-10-05)
+**Evidence:** the labels called §0 a "string-pair table", §7/§8 "field_994 constants", §11 "int[][] tables" and §14 a "singleton int". The jar loads §0 as the chapter table, §7 as the level table, §8 as monsters, §11 as help pages and §14 as location-name pairs (`tools/mobile_oracle.py tables`, 0 mismatches).
+**Resolution:** `MOBILE_BOOT_SECTION_LABELS` now comes from `ffd.mobile.tables.SECTION_LABELS`.
+
+## 58. Mobile map event region: offset and tile bytes (found 2026-10-05)
+**Evidence:** `ffd/events/mobile.py` said the event offset "is not stored explicitly" and assumed 1 byte per tile when no layer flag is set. The jar's loader reads the NPC section at `4 + s32(record[0:4])` and reads no tile bytes without a layer flag. Map 10000 (1×1, no layers) was misparsed.
+**Resolution:** both legacy parsers follow the jar. They agree with `ffd.mobile.maps.parse_map` on all 522 retail map records.
+
+## 59. Mobile `SetJobStatus` model missed the innate-slot upgrade (found 2026-10-05)
+**Evidence:** the first transcription reset the innate abilities but skipped the "learned higher-rank ability of the same group" upgrade loop. 600 random oracle cases never entered it; AddAp's learning path did.
+**Resolution:** `ffd.mobile.progression.innate_slots` (`j.b(Lm;Z)V`); `progression` and `ap` families 0 mismatches. Lesson recorded in `development/jvm_oracle.md` (check branch reach, not only case counts).
+

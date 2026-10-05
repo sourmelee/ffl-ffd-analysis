@@ -47,7 +47,7 @@ class EventScriptTab(TabBase):
         ttk.Label(intro, text=(
             "Event scripts encode NPC placement, dialogue, treasure, warps and "
             "cutscenes. Mobile stores them inline at the end of each map chunk "
-            "(class_16.method_785); Android stores them in separate event packs "
+            "(jar dispatcher i.b([B[I)V = class_10.method_482); Android stores them in separate event packs "
             "inside the .obb (FieldClass::LoadEventData). Pick the platform on "
             "the left, then select a map / pack to disassemble."
         ), foreground="#444", wraplength=900).pack(anchor="w")

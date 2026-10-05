@@ -1,9 +1,12 @@
 """Data Browser — every decoded game table in one dense view: rows with chosen columns, a
 filter language (``level>60 element=4 name~dragon``), an inspector with every decoded field and
 the body bytes it reads (byte map probed from the decoder), bytes no field reads, cross-reference
-jumps between tables, JSON / CSV export and the AP calculator for jobs."""
+jumps between tables, JSON / CSV export and the AP calculator for jobs.  The platform switch
+shows a Mobile chapter scratchpad (``ffd.services.mobile``): jar-verified tables, the same
+Android field decoders (the v8 bodies share the Android layout), Japanese boot names."""
 from __future__ import annotations
 
+import os
 import threading
 
 from ..gui_stub import tk, ttk, filedialog, messagebox
@@ -43,6 +46,16 @@ class DataBrowserTab(TabBase):
     def _build(self):
         top = ttk.Frame(self)
         top.pack(fill='x', padx=6, pady=(6, 2))
+        from ..services import mobile as M
+        self.platform = tk.StringVar(value='Android')
+        pcb = ttk.Combobox(top, textvariable=self.platform, values=('Android', 'Mobile'), width=8, state='readonly')
+        pcb.pack(side='left')
+        pcb.bind('<<ComboboxSelected>>', lambda _e: self.on_data_change())
+        self.sp_paths = {os.path.basename(p): p for p in M.scratchpads()}
+        self.sp_var = tk.StringVar(value=os.path.basename(M.default_scratchpad() or ''))
+        scb = ttk.Combobox(top, textvariable=self.sp_var, values=list(self.sp_paths), width=22, state='readonly')
+        scb.pack(side='left', padx=(2, 8))
+        scb.bind('<<ComboboxSelected>>', lambda _e: self.platform.get() == 'Mobile' and self.on_data_change())
         self.table_var = tk.StringVar()
         self.table_cb = ttk.Combobox(top, textvariable=self.table_var, state='readonly', width=28,
                                      values=[s.label for s in T.SPECS.values()])
@@ -147,9 +160,18 @@ class DataBrowserTab(TabBase):
 
     # --------------------------------------------------------------- data
     def on_data_change(self):
-        self.ctx = T.DataContext(AssetSource(self.data, self.raw_dir))
+        if getattr(self, 'platform', None) is not None and self.platform.get() == 'Mobile':
+            from ..services import mobile as M
+            self.ctx = M.MobileDataContext(M.MobileAssets(self.sp_paths.get(self.sp_var.get())
+                                                          or M.default_scratchpad()))
+            if not self.ctx.available():
+                self.note.config(text='no Mobile scratchpad — set $FFL_MOBILE_SP or put .sp files in '
+                                      '<project>/Mobile/Scratchpads')
+        else:
+            self.ctx = T.DataContext(AssetSource(self.data, self.raw_dir))
         if not self.ctx.available():
-            self.note.config(text='boot_data.dat not found — load an .obb (Project > Files) or choose the raw folder')
+            if self.platform.get() != 'Mobile':
+                self.note.config(text='boot_data.dat not found — load an .obb (Project > Files) or choose the raw folder')
         self._select_table(self.key, keep_history=True)
 
     def _choose_dir(self):

@@ -370,7 +370,10 @@ def match(row: Row, query: str) -> bool:
 # ------------------------------------------------------------ calculators
 def ap_calculator(ctx: DataContext, job_id: int, ap: int, cap: int = 20) -> dict:
     """Job level reached from level 0 with ``ap`` AP (``progression.add_ap``, ARM-verified),
-    what is learned on the way, and the AP still needed for the next level."""
+    what is learned on the way, and the AP still needed for the next level.  A Mobile context
+    (``ffd.services.mobile.MobileDataContext``) answers from its own job table."""
+    if hasattr(ctx, 'mobile_ap'):
+        return ctx.mobile_ap(job_id, ap, cap)
     from ..jobs.progression import MemberProgress, add_ap, parse_job_records
     jobs = parse_job_records(ctx.boot)
     m = MemberProgress(job=job_id)

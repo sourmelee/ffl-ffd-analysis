@@ -57,10 +57,10 @@ def parse_mobile_map_chunk(chunk: bytes):
     n_ts = (1 if ts0_id != 255 else 0) + (1 if ts1_id != 255 else 0)
     if layer0 and layer1:
         bpt = 3
-    elif n_ts == 2:
-        bpt = 2
+    elif layer0 or layer1:
+        bpt = n_ts                 # jar (i.a([I)Z): u8 / s16 by the tilesets present
     else:
-        bpt = 1
+        bpt = 0                    # no tile layer -> no tile bytes
     n = w * h
     tile_end = tile_start + n * bpt
     if tile_end > len(chunk):

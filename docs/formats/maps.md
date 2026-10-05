@@ -4,7 +4,9 @@
 
 ## Mobile map chunk (BE) — HIGH
 
-From `parse_mobile_map_chunk`: tileset cpk entry ids at bytes 5/6, palette indices at 7/8, w×h at 9/10, BE u32 layer flags at 30..34, Shift-JIS map name, then tile data — 3 bytes/tile when both layers active, 2 bytes/tile single-layer. Maps pack into `mpk*.dat`; per-pack index optional in boot_data (`parse_mpk_index_mobile`), else a forward-walking heuristic scan (`scan_mobile_mpk_chunks`) — MEDIUM for index-less packs. Event scripts live in the chunk tail; the true event offset must be reconstructed from header `field_356` flags (`events/mobile.py:_mobile_true_event_offset`).
+From `parse_mobile_map_chunk`: tileset cpk entry ids at bytes 5/6, palette indices at 7/8, w×h at 9/10, BE u32 layer flags at 30..34, Shift-JIS map name, then tile data — 3 bytes/tile when both layers active, 2 bytes/tile single-layer. Maps pack into `mpk*.dat`; per-pack index optional in boot_data (`parse_mpk_index_mobile`), else a forward-walking heuristic scan (`scan_mobile_mpk_chunks`) — MEDIUM for index-less packs. Event scripts live in the chunk tail.
+
+**Jar-exact layout (2026-10-05, HIGH, `ffd/mobile/maps.py`, JVM oracle `maps`).** Byte 0 is `s32` = the NPC section − 4 (stored explicitly). Byte 4: map name shown. Bytes 11..29: BGM s16, flags s32, scroll and entry defaults. A record with no tile-layer flag carries **no tile bytes**; one layer reads u8 or s16 by the number of tilesets present. The attribute layers are `h × (w/2+1)` nibble bytes. The "trigger" records are the **encounter areas** (GetReference target 18). The map directory is boot §9, and the loader accepts ids in §18's range. Full table and Android deltas: `mobile_runtime.md` §5.1. The legacy parsers (`maps/mobile.py`, `events/mobile.py`) now follow the jar and agree on all 522 retail records.
 
 ## Android map pack — HIGH
 
@@ -48,4 +50,4 @@ A bits: `&0xF` 4-dir passability (HIGH); bit8 animated, 9–10 anim type, 11–1
 - ~~The per-step random-encounter **roll formula**~~ **DECODED 2026-08-07** — it is not engine code at all but common event 262 (boot 4). Base chance = `encount_ratio/255` per step, doubling per step once past `255/encount_ratio` steps (cap ×256), 5-step grace period; area pick is rate-weighted among areas containing the player. Full listing in `formats/battles.md`. FFSmith's `--encounters` approximation can now be replaced.
 - The 27% mc_id tail; `chunk[18]`/`chunk[5]` bucket bytes' real meaning (the bucketing works empirically — Inferred).
 - Layer attribute planes flag_a/flag_b content (skipped over, never decoded).
-- Mobile capk equivalent (Mobile collision source unparsed; Mobile maps render without a pass grid).
+- ~~Mobile capk equivalent~~ — **located 2026-10-05**: each chapter's `capk.dat` (per tileset: s16 count, s32 + u24 per chip → 11 fields, 2 trailer bytes; `ffd.mobile.maps.parse_capk`, oracle-verified against the loader). Which field means passability is still open (Mobile maps still render without a pass grid).

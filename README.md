@@ -1,6 +1,6 @@
 # FFOracle
 
-[![version](https://img.shields.io/badge/version-0.13.0-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.13.1-blue.svg)](CHANGELOG.md)
 
 **FFOracle** is the authoritative reverse-engineering, executable-specification, validation, import/conversion and (eventually) modding layer for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. It decodes the original asset and data formats, documents recovered engine behaviour, executes reference models of that behaviour (`ffd/battle`, `ffd/bsc`, `ffd/jobs`, `ffd/shops`, …), runs the original Android ARM64 routines under Unicorn as an oracle and differentially verifies the models against them, exports redistribution-safe conformance vectors, validates the retail corpus, imports / converts / bakes game data, and supplies the specifications that the **FFSmith** and **FFSeraph** engines implement. Which project is authoritative for what: [`docs/architecture/repository_relationships.md`](docs/architecture/repository_relationships.md).
 
@@ -67,6 +67,7 @@ Python/
 │   ├── sandbox/              # Battle Sandbox view
 │   ├── scripts_view/         # Script Tools view
 │   ├── events/               # Event-script opcodes + per-platform extractors
+│   ├── mobile/               # FFL Mobile preservation models, verified against the user's jar (JVM oracle)
 │   ├── cross_ref/            # Cross-reference tab (enemy ↔ sprite ↔ formation)
 │   ├── files_io/             # Files + Extract tabs
 │   └── gui_core/             # FFDApp window, TabBase, shared widgets
@@ -103,6 +104,12 @@ The legacy mega-module pattern is preserved: `from ffd_toolkit import parse_ic` 
 ## GUI views
 
 The window is a **grouped sidebar** — *Project* (Files, Extract, Android Export, Sprite Converter), *World* (Maps, Map Annotations, Script Tools, Event Scripts, Tilesets, Backgrounds), *Graphics* (Characters, Animation, Battle Effects, Effect Player), *Game data* (Data Browser, Items, Abilities, Jobs, Monsters), *Battle* (Battle Sandbox), *Text & audio* (Text, Music), *Analysis* (Cross-Ref, Comparison). Each view is a `TabBase` subclass with a `LABEL`, built the first time it is opened (`FFDApp.show_view`). The overhaul plan (data browsers, script tools, battle sandbox) is in `docs/development/gui_overhaul.md`. (Two views not detailed below: **Android Export** — batch Mobile→Android asset export + ICP re-encode, see `ffd/android_export/`; **Comparison** — side-by-side Mobile/Android record diffing, see `ffd/comparison/` and `--compare`.)
+
+**Platform switch (Data Browser, Script Tools, Battle Sandbox).** A *platform* box (Android | Mobile) plus a chapter scratchpad picker shows the original Mobile game instead (`ffd/services/mobile.py`; scratchpads from `<project>/Mobile/Scratchpads` or `$FFL_MOBILE_SP`). Android remains the authority; Mobile is preserved alongside.
+
+- Data Browser: Mobile tables, read by the jar-verified readers and decoded by the same Android field decoders (the bodies share the layout), Japanese boot names, Mobile shops and AP calculator.
+- Script Tools: Mobile maps and NPC commands under the Mobile opcode table, plus Mobile battle-script listings. There is no stepper: its VM is Android's.
+- Battle Sandbox: a *Mobile ↔ Android* page runs the model differential and lists the platform deltas.
 
 **Data Browser** — every decoded Android table (items, magic, passive abilities, commands, jobs, monsters, fusions, op-0x4f shops) in one view with English names, chosen columns, a filter language (`level>60 element=4 name~dragon`), sorting and JSON / CSV export. The inspector shows each decoded field with the body bytes it reads (probed from the decoder), the in-memory **engine struct** from the ARM-probed loaders (`ffd.battle.actor` `from_body`; unnamed struct bytes in red), a hex view flagging bytes no toolkit field reads, outgoing / incoming cross-references with back navigation, and an AP calculator (`progression.add_ap`).
 
@@ -269,12 +276,30 @@ The Android battle-script VM (`bsc.dat`), decoded 2026-09-21 — full spec in `d
 ### `events/`
 - **`opcodes.py`** — `EVENT_SCRIPT_OPCODES` covers 96 opcodes in the range 0x00..0xAB (with gaps), each entry containing `name`, `fmt`, and `desc` (platform info is embedded in the desc as `[Mobile]` / `[Android]` tags). Sources:
   - Android: `FieldClass::MoveScript` switch (line 125488 of `libjniproxy_c.c`); `GetBuffToWord/GetBuffToLong` = big-endian.
-  - Mobile: `class_16.java::method_785` dispatcher (line 11586) over the same per-NPC length-prefixed blocks.
+  - Mobile: the jar's dispatcher `i.b([B[I)V` = `class_10.method_482` (not `class_16.method_785`, which is the battle-script VM) over the same per-NPC length-prefixed blocks; the jar-exact Mobile table is `ffd/mobile/events.py`.
   - Both platforms store each command as a length-prefixed packet, so operand length is exactly `(block_len - 1)`. `fmt` is advisory (for pretty-printing), not the source of truth for length.
   - `_decode_event_operands(fmt, operands)` parses one packet; `disassemble_script_block` formats a single block.
 - **`mobile.py`** — `map_event_script_region(parsed, raw)` returns the byte slice after tile data ends. `_mobile_true_event_offset` reconstructs the true event offset from the chunk header's `field_356` flags (not stored explicitly). `parse_mobile_event_region`, `disassemble_event_region` build per-NPC script tables.
 - **`android.py`** — `parse_android_event_pack(data)` reads `[EDO][palette/scene-info][event_count][event_records…]`. Each event record has a 0x3f-byte fixed header (id u16-BE at +0, type at +0x07, boot condition at +0x08, chara image id u16-BE at +0x2b, variant at +0x2d), then `script_count` u16-BE, then `script_count` length-prefixed scripts. `disassemble_android_event_pack` formats. `scan_android_event_packs` bulk-scans every `.dat` for event packs. Engine references: `FieldClass::LoadCommonEvent` (line 96813), `FieldClass::LoadEventData` (line 106753).
 - **`strings.py`** — `extract_sjis_strings(data, min_len)` for ad-hoc string mining.
+
+### `mobile/`
+The original Mobile game (FFL i-appli), transcribed from the user's own jar and verified against it under the JVM oracle (`tools/mobile_oracle.py`, `docs/development/jvm_oracle.md`). Spec and the Mobile ↔ Android deltas: `docs/formats/mobile_runtime.md`. Android remains the authority for FFSeraph / FFSmith.
+
+- **`jvm.py`** — the oracle client (`MobileJVM`: boot, step, get / set / call / new / fill, RNG control, screenshots).
+- **`symbols.py`** — jar identities ↔ decompile names (`build_jar_index`, `decl_field_map`).
+- **`rng.py`** — `java.util.Random` + `Rand`.
+- **`tables.py`** — boot_data tables as the jar reads them.
+- **`saves.py`** — the scratchpad header, slots and resume record.
+- **`progression.py`** — SetJobStatus, equipment totals, innate slots, AddAp.
+- **`battle.py`** — physical / normal / magic attacks, magic hit / damage, SetMagicDamage, field songs, target lists.
+- **`maps.py`** — map records, the loader's fields, `capk.dat`.
+- **`events.py`** — the Mobile event opcode table (94 ops, retail-length-verified).
+- **`field_vm.py`** — the event VM's variables, flags, references, conditions and data / flow ops.
+- **`shops.py`**, **`text.py`** — op 0x4f / shop rules, `sysmes.dat` + tags.
+- **`bsc.py`** — Mobile `bsc.dat` (BE header; EFFECT has 6 operand bytes).
+- **`xplat.py`** — Mobile ↔ Android struct mapping and the model differential.
+- **`fuzz.py`** / **`vectors.py`** — input generators and fixture replay.
 
 ### `cross_ref/tab.py`
 Cross-reference browser. Subject = enemies or characters, filtered live, with sprite render, stat dump, and "appears in formations" list pulled from `form.bin`.
@@ -314,6 +339,16 @@ The level-2 oracle: builds a synthetic battle with an action, a script action, a
 
 ### `tools/effect_oracle.py`
 The field image-effect oracle. `diff` / `export-vectors`: synthetic event scripts (0x25 / 0x26 / 0x32 / 0x57) on a synthetic FieldClass + GameClass, run through the **original** `MoveEvent` → trigger-queue clear → `MoveEffect` frame after frame and compared with `ffd.effects.lifecycle` (records, borrowed actors, pools, controller clocks, triggers, event PC / wait, object positions, texture references). `keyframe` / `draw` / `export-keyframe-vectors`: random effect records through the original `MtxEfcData::SetViewParam` (every KeyFrameParam byte) and `MtxEfcData::Draw` (every graphics call with its float arguments) vs `ffd.effects.keyframe`. `retail` / `retail-trace`: the real opening packet on your `btlefc_sp.dat` / `btlanm_sp.dat`. `trigger-clear`: `MoveMainProcess`'s inlined queue clear. Needs `pip install unicorn pyelftools`.
+
+### `tools/mobile_oracle.py`
+Runs the user's own Mobile jar under the JVM oracle (`tools/jvm_oracle/`: stub DoJa runtime, virtual clock, scripted keys, seedable RNG, offline) and compares it with `ffd/mobile`. Families:
+
+- `boot`, `rand`, `tables`, `saves`, `symbols`;
+- `progression`, `ap`, `battle`, `maps`, `fieldvm`, `text`;
+- `xplat` — Mobile vs Android models, no Java needed;
+- `export-vectors`.
+
+Needs a JDK 11+ and the jar + scratchpads. Nothing from them is stored: the fixtures hold synthetic inputs and observed outputs. See `docs/development/jvm_oracle.md`.
 
 ### `tools/battle_census.py`
 Reads your own `boot_data.dat` / `bsc.dat` (+ optional `form.bin`, `system_message.msd`) and prints what the shipped game uses of the systems in `battle_resolution.md` §8.9/§8.10: monster counter hooks (and whether each validates a real hit), abilities and equipment that grant Counter / Cover / ambush prevention / after-battle recovery, the scripts that set the Backup / Runic / counter-stance / decoy bits, reflectable and Runic-absorbable magic, magic specials, battle item flags, and the escape scripts. Prints counts, ids and names only — nothing is written.
@@ -462,7 +497,7 @@ A 2026-06-10 repository audit produced an authoritative documentation tree under
 - **The Android map parser is at 73% strict match.** The remaining 27% are mostly "engine says no tileset" (renderer correctly falls back) plus a small tail of disagreements that need eyeball verification before promoting either interpretation.
 - **ICP is still partially undecoded.** The current `decode_icp` ports Colmines92's logic and produces the right output for most files, but there's a long tail of variant prefixes whose semantics aren't pinned down. See `MEMORY.md` (`ffd_obb_container_formats.md`).
 - **Only 6 of the 14 mobile chapters have been scratchpad-dumped** so far (Ch1, Ch3, Ch4, Ch5, GladiatorHall, Online). The rest are considered lost media until a dump appears.
-- **Automated tests cover the decoded battle / progression / field / save systems.** `python -m unittest discover -s tests` (from `Python/`) runs the `bsc`, job-progression, battle-resolution (incl. the whole-action / escape vectors), command-menu, shop, field event-VM (VM ops, scheduler, whole frames, producers), effect and save suites (361 cases in 0.13.0): synthetic fixtures and ARM-derived vectors always, retail invariants when `../Android/raw_obb/{bsc,boot_data}.dat` exist, and live ARM64-oracle checks when `unicorn`/`pyelftools` and your `libjniproxy.so` are present (override paths with `FFD_BSC`, `FFD_BOOT`, `FFD_FORM`, `FFD_LIBJNIPROXY`). Everything else is still eyeball-verified.
+- **Automated tests cover the decoded battle / progression / field / save systems.** `python -m unittest discover -s tests` (from `Python/`) runs the `bsc`, job-progression, battle-resolution (incl. the whole-action / escape vectors), command-menu, shop, field event-VM (VM ops, scheduler, whole frames, producers), effect, save and Mobile suites (389 cases in 0.13.1): synthetic fixtures and ARM-derived vectors always, retail invariants when `../Android/raw_obb/{bsc,boot_data}.dat` exist, and live ARM64-oracle checks when `unicorn`/`pyelftools` and your `libjniproxy.so` are present (override paths with `FFD_BSC`, `FFD_BOOT`, `FFD_FORM`, `FFD_LIBJNIPROXY`). The Mobile suite (`tests/test_mobile.py`) replays its jar-recorded vectors always, checks the retail chapter scratchpads when `../Mobile/Scratchpads/*.sp` exist (or `FFL_MOBILE_SP`), and runs the JVM oracle against `../Mobile/Final_Fantasy_Legends.jar` with `FFL_JVM_TESTS=1`. Everything else is still eyeball-verified.
 
 ---
 

@@ -566,3 +566,12 @@ python tools/bsc_oracle.py diff                  # reference VM vs original ARM6
 python tools/bsc_oracle.py export-vectors       # regenerate tests/fixtures/bsc_vm_vectors.json
 python -m unittest discover -s tests -v          # all tiers that have their inputs
 ```
+
+## Mobile (preservation, 2026-10-05)
+
+The Mobile `bsc.dat` is this container minus the bank-count word, with a big-endian 12-byte header (`ffd/mobile/bsc.py`). The Mobile VM (`c.method_785`, the jar) reads the same operands for every opcode, IF sub-op, 0x65 and ATTACK sub-op, with two exceptions:
+
+- **EFFECT 0x1b takes 6 operand bytes** (no `p7`);
+- **0xf3 has no handler** (it ends the script).
+
+This table stays the Android authority. Details: `mobile_runtime.md` §7.

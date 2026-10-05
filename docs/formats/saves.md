@@ -208,3 +208,13 @@ Reader accepts any version ≥ its features; writer always emits 5.
 
 - Older docs mention FSAV v2/v3 as current — see Engine contradiction report #4.
 - FSAV stores `charIdx` (index into chars.bin), so saves are **bundle-dependent**: rebaking with a different character table silently corrupts party identity (no hash check — LOW-priority hardening idea: store the manifest source hash).
+
+## Mobile saves (preservation)
+
+`ffd/mobile/saves.py` (oracle-verified):
+
+- 4 450-byte slots at scratchpad +128 / +4578;
+- the resume record at +9028;
+- the event banks without Android's chapter pages.
+
+Slot bytes 1426..1428 are the unlocked-jobs bits (2026-10-05; previously labelled "members joined").

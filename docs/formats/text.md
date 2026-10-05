@@ -20,3 +20,7 @@ One per story bank N (= map group, 16 banks; engine: `ReadStoryMessageData`→`S
 ## Open
 - Control codes inside message strings (color/pause/name-insertion escapes) — not inventoried; FFSmith renders raw text, `_clean_message` strips minimally.
 - Story-state **bank variants** (the same map group under different story states) — flagged during M4 as "resolved by the state machine," never fully verified (MEDIUM).
+
+## Mobile system text (2026-10-05)
+
+`sysmes.dat` in the jar (439 messages, s16-length SJIS strings) and its `<tag n>` substitutions (tmp, cha, par, ite, job, abc, abp, mag, blv, bsv, usv, usm) are modelled in `ffd/mobile/text.py` and oracle-verified (`mobile_oracle.py text`). `dbgmes.dat` is an unused debug table.

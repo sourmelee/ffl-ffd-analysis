@@ -8,7 +8,7 @@
 | OBB container | HIGH | HIGH | n/a | **byte-identical repack** |
 | ICP images | MEDIUM (unk fields) | HIGH | n/a | 2137/2137 pixel-perfect + symmetric encoder |
 | ic images / sprite containers | HIGH | HIGH | n/a | renders match originals (eyeball) |
-| Mobile map chunks | HIGH | HIGH | — | renders + event-region reconstruction |
+| Mobile map chunks | HIGH | HIGH | — | renders + event-region reconstruction; **jar loader byte/field-exact 2026-10-05** (`ffd/mobile/maps.py`, JVM oracle `maps`) |
 | Android map chunk structure | HIGH | HIGH | HIGH (baked) | LoadMapInfo port; byte-identical engine render |
 | Android mc_id selection | MEDIUM | MEDIUM | n/a | 73% strict vs 168 annotations + override system |
 | capk pass/anim/floor bits | HIGH | HIGH | HIGH | collision overlays; 22,307 water cells; mc63 hazards |
@@ -68,3 +68,8 @@
 | FSAV/SST (engine-own) | n/a | n/a | HIGH | round-trips + independent parser |
 | cpk→mc mapping | empirical | HIGH (tooling) | n/a | SAD + human overrides |
 | Mobile→Android converters | n/a (tooling) | HIGH | n/a | eyeball-verified output |
+| Mobile runtime (JVM oracle, 2026-10-05) | HIGH | HIGH | n/a | **JVM oracle** on the user's jar: Rand, boot tables, saves, SetJobStatus, AddAp, 8 battle routines, map loader, event dispatcher data/flow ops, sysmes — bit-exact (`formats/mobile_runtime.md`) |
+| Mobile event opcode table | HIGH | HIGH | n/a | jar dispatcher read op by op + every retail command length (`ffd/mobile/events.py`) |
+| Mobile battle scripts (bsc.dat) | HIGH (lengths) | HIGH | n/a | jar VM operand reads; all retail scripts decode on boundaries (`ffd/mobile/bsc.py`) |
+| Mobile ↔ Android battle / field-VM deltas | HIGH | HIGH | n/a | differential of jar-verified vs ARM-verified models, shared RNG (`ffd/mobile/xplat.py`) |
+| Mobile critical hit / ATB / InitBtlStatus | MEDIUM | — | n/a | jar decompile read; not executed |

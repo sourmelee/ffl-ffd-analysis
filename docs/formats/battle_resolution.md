@@ -1815,3 +1815,13 @@ SetBtlPlayerAbility(actor) ─► BTLACT +0x2b0 count · +0x2b4 int[64] command 
 * The target class numbers used by the command record (+0x1c) vs `SetAtkTargetBuf` classes (the menu maps them).
 * ~~Memorandom trigger~~ — resolved in §10.3 (command flags bit10, retail command 34).
 * §10 residue: a writer of member +0xac (command-slot disable mask; only zeroed); the exact Memory-screen press rules (inline in `MenuClass::ItemFunc`, decompile only); ~~ClearCommand's act mask~~ (ARM `clrcmd`: act &= 0x81f8071f, §8.6.1); where item 440 (Secret Memory) is obtained; what the bytes at BTLACT +0x48c.. are.
+
+## Mobile (preservation, 2026-10-05)
+
+`ffd/mobile/battle.py` transcribes the jar's versions of the routines in this spec; eight families are bit-exact against the jar under the JVM oracle. A differential against these Android models agrees on every routine except three, all FIDELITY:
+
+- SetMagicDamage's miss bit on a blocked timed status (Mobile sets it even after a hit);
+- the missing fixed-damage path;
+- the critical-hit rate (decompile-read).
+
+Full list: `mobile_runtime.md` §4.3.

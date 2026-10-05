@@ -6,9 +6,14 @@
   highlighted; flags / values / RNG / hit-by / learned are editable host state.
 * **Field events**: every Android map's event pack, per-script packets with semantic links
   (items, magic, abilities, shops, effects → Effect Player, formations) and a corpus-wide
-  *Find usage* index."""
+  *Find usage* index.
+
+The **platform** switch shows a Mobile chapter scratchpad instead (``ffd.services.mobile``):
+the jar-exact map / NPC command parser with the Mobile opcode table, and the Mobile
+battle-script decoder (listings only — the stepper runs the Android VM)."""
 from __future__ import annotations
 
+import os
 import threading
 
 from ..gui_stub import tk, ttk
@@ -29,6 +34,7 @@ class ScriptToolsTab(TabBase):
         self.raw_dir = default_raw_dir()
         self.bsc = self.ev = None
         self.step = None
+        self._build_platform()
         nb = ttk.Notebook(self)
         nb.pack(fill='both', expand=True, padx=4, pady=4)
         b = ttk.Frame(nb)
@@ -40,17 +46,47 @@ class ScriptToolsTab(TabBase):
         self._build_ev(e)
         self.on_data_change()
 
+    # ============================================================ platform
+    def _build_platform(self):
+        from ..services import mobile as M
+        bar = ttk.Frame(self)
+        bar.pack(fill='x', padx=4, pady=(4, 0))
+        ttk.Label(bar, text='platform').pack(side='left')
+        self.platform = tk.StringVar(value='Android')
+        cb = ttk.Combobox(bar, textvariable=self.platform, values=('Android', 'Mobile'), width=8, state='readonly')
+        cb.pack(side='left', padx=2)
+        cb.bind('<<ComboboxSelected>>', lambda _e: self.on_data_change())
+        self.sp_paths = {os.path.basename(p): p for p in M.scratchpads()}
+        self.sp_var = tk.StringVar(value=os.path.basename(M.default_scratchpad() or ''))
+        sp = ttk.Combobox(bar, textvariable=self.sp_var, values=list(self.sp_paths), width=24, state='readonly')
+        sp.pack(side='left', padx=2)
+        sp.bind('<<ComboboxSelected>>', lambda _e: self.platform.get() == 'Mobile' and self.on_data_change())
+        ttk.Label(bar, text='Mobile = a chapter scratchpad (.sp); Android stays the authority',
+                  foreground='#777').pack(side='left', padx=6)
+
     # ================================================================ data
     def on_data_change(self):
-        src = AssetSource(self.data, self.raw_dir)
-        self.ctx = DataContext(src)
-        try:
-            self.bsc = S.BscService(src, self.ctx)
-            self.b_note.config(text='')
-        except Exception as e:
-            self.bsc = None
-            self.b_note.config(text=f'{e} — load an .obb or set $FFD_RAW_OBB')
-        self.ev = S.EventService(src, self.ctx)
+        if getattr(self, 'platform', None) is not None and self.platform.get() == 'Mobile':
+            from ..services import mobile as M
+            src = M.MobileAssets(self.sp_paths.get(self.sp_var.get()) or M.default_scratchpad())
+            self.ctx = M.MobileDataContext(src)
+            try:
+                self.bsc = M.MobileBscService(src, self.ctx)
+                self.b_note.config(text='Mobile decoder (EFFECT has 6 operand bytes); listings only')
+            except Exception as e:
+                self.bsc = None
+                self.b_note.config(text=f'{e}')
+            self.ev = M.MobileEventService(src, self.ctx)
+        else:
+            src = AssetSource(self.data, self.raw_dir)
+            self.ctx = DataContext(src)
+            try:
+                self.bsc = S.BscService(src, self.ctx)
+                self.b_note.config(text='')
+            except Exception as e:
+                self.bsc = None
+                self.b_note.config(text=f'{e} — load an .obb or set $FFD_RAW_OBB')
+            self.ev = S.EventService(src, self.ctx)
         self._fill_bsc_list()
         self._load_maps()
 
@@ -171,7 +207,12 @@ class ScriptToolsTab(TabBase):
     def _reset_step(self):
         if self.bsc is None or not hasattr(self, 'cur_script'):
             return
-        self.step = self.bsc.stepper(*self.cur_script, mode=self.b_mode.get(), seed=self.b_seed.get())
+        try:
+            self.step = self.bsc.stepper(*self.cur_script, mode=self.b_mode.get(), seed=self.b_seed.get())
+        except NotImplementedError as e:
+            self.step = None
+            self.b_state.config(text=str(e))
+            return
         h = self.step.host
         for line in self.b_hoststate.get('1.0', 'end').splitlines():
             p = line.split()

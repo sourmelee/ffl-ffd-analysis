@@ -60,3 +60,7 @@ Words are read with `GetBuffToWord`, which **sign-extends** (≥ 0x8000 → nega
 * Title message ids resolve through the field message tables (per chapter) — not traced to strings.
 * Magic shops: moving the cursor also re-plays each party member's reaction animation (whether that member's command level word allows the spell); that loop is UI and is not modelled (`buy_select` raises `NotImplementedError` for it).
 * Type-0x19 items (retail: the World Map and the formation book) never enter the bag through `AddItem`; how the game tracks them was not traced.
+
+## Mobile (preservation, 2026-10-05)
+
+Mobile op 0x4f carries **16** id slots (41 operand bytes); the s16 after the type is the shop's title string. The buy and sell rules equal the ones above. Models: `ffd/mobile/shops.py`; the op is oracle-verified (`mobile_oracle.py fieldvm`). Retail has 31 distinct shops in the five bootable chapters.

@@ -13,8 +13,13 @@ Sources:
 
 * Android: ``Decomp/Functions/libjniproxy_c.c`` ``FieldClass::MoveScript``
   switch (line 125488), ``GetBuffToWord/GetBuffToLong = big-endian``.
-* Mobile: ``Decompiled_Java_Classes/class_16.java`` ``method_785`` dispatcher
-  (line 11586) over the same per-NPC length-prefixed blocks.
+* Mobile: the jar's field event dispatcher ``i.b([B[I)V`` (decompile
+  ``class_10.method_482``) over the same per-NPC length-prefixed blocks.  The
+  Mobile-specific table — operand layouts as the jar reads them, verified
+  against every retail command — is :data:`ffd.mobile.events.MOBILE_EVENT_OPCODES`;
+  the ``[Mobile]`` / ``[Android]`` tags below predate it (CONTRACT CORRECTION
+  2026-10: ``class_16.method_785`` is the battle-script VM, not the event VM;
+  op 0x05 is a no-op on Mobile; 0x07 / 0x08 exist on both platforms).
 
 Both platforms store each event command as one length-prefixed packet,
 so the operand length is exactly ``(block_len - 1)``. The ``fmt``
@@ -176,7 +181,7 @@ def disassemble_script_block(data: bytes, version: str = "mobile") -> str:
     Disassemble a single script block (one length-prefixed event command).
     data[0] = opcode, data[1..] = raw argument bytes.
 
-    Format used by both Mobile (class_16.method_785 / per-NPC array) and
+    Format used by both Mobile (``i.b([B[I)V`` = class_10.method_482 / per-NPC array) and
     Android (FieldClass::MoveScript / LoadEventData length-prefixed list).
     """
     if not data:

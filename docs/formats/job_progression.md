@@ -302,3 +302,13 @@ to `job_oracle_vectors.json` (seed 20261003).
 * IsAbilityUse status / weapon masks' bit names (belongs to battle polish).
 * Whether any runtime path besides events grants JP (none found: AddJp's only caller is MoveScript); whether all-master is reachable in retail given the JP supply.
 * ~~The save offsets (§2.3) against a real `save.bin`~~: ARM-verified and checked against a retail file (2026-09-30, round-trips byte-identically; `saves.md`).
+
+## Mobile (preservation, 2026-10-05)
+
+Mobile AddAp (`j.b(II)Z`) is verified against the jar on 1 500 cases (`ffd.mobile.progression.add_ap`). It follows the same thresholds, grants and caps as Android:
+
+- the job points are an s16;
+- at the cap they reset to 0;
+- an ability grant rebuilds the innate slots and the job status.
+
+SetJobStatus caps the attributes at 99 (Android 255). Details: `mobile_runtime.md` §6.

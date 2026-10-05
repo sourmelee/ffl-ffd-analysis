@@ -107,29 +107,13 @@ ANDROID_BOOT_SECTION_LABELS = {
     15: "asset / scene name pascal-string manifest",
 }
 
-MOBILE_BOOT_SECTION_LABELS = {
-    0:  "method_951 — string-pair table (mob/spell names)",
-    1:  "method_938 — class_6[] records",
-    2:  "method_945 — class_3[] records",
-    3:  "method_943 — class_14[] records",
-    4:  "main loader — class_9[] (640 entries)",
-    5:  "method_941 — class_8[] records",
-    6:  "method_947 — class_11[] records",
-    7:  "field_994 constants (start)",
-    8:  "field_994 constants (end)",
-    9:  "method_1117 pack table",
-    10: "raw → field_1042",
-    11: "method_1134 int[][] tables",
-    12: "method_1143 preload mc-id pack table",
-    13: "raw → field_1075",
-    14: "(singleton int at offset 56)",
-    15: "raw → field_1041",
-    16: "raw → field_1044",
-    17: "raw → field_1045",
-    18: "raw → field_1046",
-    19: "raw → field_1043",
-    20: "raw → field_1047",
-}
+# Mobile labels: jar-verified (``tools/mobile_oracle.py tables``); single source of truth
+# is ffd.mobile.tables.SECTION_LABELS.  The earlier labels here (from the research
+# decompile) mis-named §0 (chapter table, not a name-pair table), §7/§8 (level table /
+# monsters, not "field_994 constants") and §11 / §14 (help pages / location-name pairs).
+from ..mobile.tables import SECTION_LABELS as _MOBILE_SECTION_LABELS  # noqa: E402
+
+MOBILE_BOOT_SECTION_LABELS = dict(_MOBILE_SECTION_LABELS)
 
 
 def boot_section_label(idx, endian):

@@ -1,0 +1,88 @@
+# The JVM oracle — running the original FFL Mobile jar
+
+*Added 2026-10-05 (toolkit 0.13.1). Java side: `tools/jvm_oracle/src/` (built into `tools/jvm_oracle/build/`, git-ignored). Python client: `ffd/mobile/jvm.py`. Families: `tools/mobile_oracle.py`. Findings: `../formats/mobile_runtime.md`.*
+
+This is the Mobile twin of the ARM oracle (`arm_oracle.md`). It executes the user's own `Final_Fantasy_Legends.jar` (DoCoMo i-appli, class-file version 46) in a desktop JVM. The DoJa runtime is replaced by small stub classes. The game's code runs unmodified, apart from the clock and the RNG, and the Python models are compared with it routine by routine.
+
+**Clean room.** The jar and the scratchpads are read from the user's disk at run time. Nothing from them is committed: no class files, decompiles, assets or table dumps. Exported vectors hold synthetic inputs and the observed outputs only.
+
+## Requirements
+
+- A JDK 11+ (`java` + `javac`, or `java -m jdk.compiler`). `ffd.mobile.jvm.find_java` also looks at `$JAVA_HOME`.
+- The jar: `<project>/Mobile/Final_Fantasy_Legends.jar`, or pass `--jar`.
+- The chapter scratchpads (`*.sp`): `<project>/Mobile/Scratchpads/`, or set `$FFL_MOBILE_SP` for the Workbench.
+
+`ensure_built()` compiles the stubs on first use (`--release 11`, quoted @argfile paths, so spaces in the project path work).
+
+## How it works
+
+1. **Loading.** `GameLoader` is a ClassLoader that reads the game classes from the jar.
+   - `Patcher` rewrites each class's constant pool: `System.currentTimeMillis` / `gc` and `Thread.sleep` / `yield` are redirected to `fforacle.jvm.Clock`.
+   - Virtual time advances 66 ms per frame (15 fps). `Thread.sleep` advances the clock instead of sleeping.
+2. **DoJa stubs** (`com.nttdocomo.ui/io/util`, `graphics3d`, `util3d`, `javax.microedition.io.Connector`):
+   - a software `Graphics` with a 240×320 frame buffer (screenshots);
+   - a 12-px `Font`;
+   - GIF/BMP images through ImageIO;
+   - `AudioPresenter` with a completion policy per bank (bank 0 never completes, bank 1 after 45 frames, bank 2 after 1);
+   - a scratchpad served from the `.sp` body (64-byte dump header stripped);
+   - `resource:///` from the jar;
+   - **networking always fails** (offline).
+
+   `Host` holds the screen, scratchpad, trace and audio bookkeeping.
+3. **Frames.** The game thread runs its own loop. `Canvas.getKeypadState()` is the frame boundary: the thread parks there until the client steps it. Keys are scripted with `processEvent(0, key)` plus the held mask (DoJa key codes `0-9`, `*` 10, `#` 11, LEFT 16, UP 17, RIGHT 18, DOWN 19, SELECT 20, SOFT1 21, SOFT2 22).
+4. **RNG.** `ScriptedRandom` replaces the game's `java.util.Random` field (`j.a:Ljava/util/Random;`). It is seedable, counts draws and can play a scripted sequence. Every family compares draw counts.
+5. **Protocol.** JSON lines over stdin/stdout. Operations:
+   - lifecycle: `load`, `boot`, `step`, `quit`;
+   - access: `get` / `set` (paths like `["j","a:[Lm;",3,"c:[I"]`), `call` (any method by name + descriptor, args from JSON, optional `args_out` to read mutated arrays back), `new` / `fill` / `drop` (game objects as handles `{"h": name}`), `statics`, `snapshot`;
+   - inspection: `rng`, `screenshot`, `trace`, `state`, `spdump` / `sp`, `audio`.
+
+   The default charset is MS932, so SJIS text decodes as on the handset.
+6. **Scratchpad quirks.**
+   - The Prologue / Online dumps carry app-data version 6. `offline_patch` sets header byte 6 to 8 and byte 11 to 1 in memory, so the game neither re-downloads nor resyncs.
+   - `Host.filterResource` upconverts the v6 magic table (`field_166[0..2]` u8 → s16) so the v8 jar can read it.
+   - ChapterOnline cannot boot: its `snd.dat` is a truncated zip from an interrupted download, and the game reports 初期化に失敗しました.
+
+## Symbols
+
+Obfuscated jar identities (`c.b(Lb;Z)V`) differ from the research decompile (an older build). `ffd.mobile.symbols`:
+
+- `build_jar_index` aligns the two by declaration order plus initializer / allocation signatures (difflib);
+- `decl_field_map` / `to_obf` / `to_decomp` translate data-class fields;
+- `SYMBOLS` names the handful of statics the families use.
+
+For reading the jar's own code, an exact decompile (Vineflower, one class per process — the whole jar exhausts 8 GB) renamed with the research names is the working reference. It stays local and is never committed.
+
+## Families
+
+| Family | Checks |
+|---|---|
+| `boot` | runs a chapter N frames (key script, screenshot, trace) |
+| `rand` | `GameClass.Rand` |
+| `tables` | every boot_data record vs `ffd.mobile.tables` |
+| `saves` | slot reader / writer / loader, checksum rejection |
+| `progression` | SetJobStatus → equipment totals |
+| `ap` | AddAp |
+| `battle` | 8 routines (`--kind phys,normal,spell,mhit,ability,mdamage,magic,sidemods`) on random actors installed as handles; the battle statics (side tables, flags, target lists, the 13 actor slots) set per case |
+| `maps` | every map record, `--load N` maps through the loader (16 maps need in-game state — reported, not counted) |
+| `fieldvm` | the event dispatcher on random VM state + ops |
+| `text` | sysmes + tags |
+| `xplat` | Mobile vs Android models, no JVM |
+| `export-vectors` / `--export` | fixtures |
+
+Running the families against the jar is the acceptance test for any change to `ffd/mobile/`. The quick form is the live test tier: `FFL_JVM_TESTS=1 python -m unittest tests.test_mobile`.
+
+## Recipe for a new routine
+
+1. Find the routine in the jar decompile and its jar identity (`sym.S`-style lookup through the jar index).
+2. List what it reads: object fields, statics, callees. Callees with side effects outside the contract (animation objects `b.field_816`, sound, messages) either throw on the harness's null objects — compare exception parity — or need the state set up.
+3. Transcribe the model with Java int semantics (`s32`, `jdiv`, `>>` on s32). Dicts keyed by decompile field names keep the model readable and the install trivial (`to_obf`).
+4. Fuzz: random inputs that hit every branch (bias generators toward rare records). Compare the return value, every field of every touched object, every touched static, RNG draws and exception parity. Then count which branches the fuzz actually reached: two models here once passed hundreds of cases while missing a loop no case entered (the innate-slot upgrade).
+5. Run `xplat` against the Android model if one exists. A difference there is a platform delta, to be recorded in `mobile_runtime.md`.
+
+## Gotchas
+
+- `jvm.set` on a final array field fills it in place. Setting an array element to a handle uses `{"h": name}`.
+- `get` depth: actors need depth 2, members 3. Deeper object references render as `<cycle …>` / `<b>` and are compared by presence only.
+- Several routines read the global member array `j.a[]` by actor id (not the actor's own member pointer). Install party actors with ids that match their member.
+- The event dispatcher's interpreter state is an `int[17]` (words 14..16 are the mode request). Pass a 17-word frame.
+- Loading maps in sequence can leave stale party NPC state, so a failed load restarts the JVM session.
