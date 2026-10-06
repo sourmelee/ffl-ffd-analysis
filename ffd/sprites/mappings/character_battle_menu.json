@@ -1,0 +1,210 @@
+{
+  "name": "char_menu",
+  "mobile_source": {
+    "chpk_entry": 30,
+    "palette": 0,
+    "cell_w": 16,
+    "cell_h": 24,
+    "cols": 7,
+    "rows": 2
+  },
+  "android_target": {
+    "fldchr_id": 300,
+    "mode": "battle",
+    "btl_entry": 0,
+    "btl_sub": 9,
+    "output_size": [
+      256,
+      64
+    ],
+    "scale": 2,
+    "h_align": "center",
+    "v_align": "bottom"
+  },
+  "derived_from": {
+    "mobile": "btlanm.dat bank 0 entry 1",
+    "android": "btlanm_sp.dat bank 0 entry 9",
+    "by": "ffd.sprites.battle_spec.derive"
+  },
+  "frame_map": {
+    "0": {
+      "mobile_col": 0,
+      "mobile_row": 0,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "x_offset": -1,
+      "y_offset": 0,
+      "comment": "battle idle; anims 0, 14"
+    },
+    "1": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(48,144 48x48) outside the 256x64 sheet"
+    },
+    "2": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(96,144 48x48) outside the 256x64 sheet"
+    },
+    "3": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(144,144 48x48) outside the 256x64 sheet"
+    },
+    "4": {
+      "mobile_col": 6,
+      "mobile_row": 0,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "x_offset": -1,
+      "y_offset": 0,
+      "comment": "battle ground; anims 3"
+    },
+    "5": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(0,192 48x48) outside the 256x64 sheet"
+    },
+    "6": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(48,192 48x48) outside the 256x64 sheet"
+    },
+    "7": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(96,192 48x48) outside the 256x64 sheet"
+    },
+    "8": {
+      "mobile_col": 3,
+      "mobile_row": 1,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "x_offset": -1,
+      "y_offset": 0,
+      "comment": "battle fanfare B; anims 8, 14 (2 slot(s); the alternatives pose the other anims like Mobile)",
+      "alternatives": [
+        {
+          "mobile_col": 4,
+          "mobile_row": 0,
+          "mobile_cells_w": 1,
+          "mobile_cells_h": 1,
+          "flip_h": false,
+          "x_offset": -1,
+          "y_offset": 0,
+          "anims": [
+            5
+          ],
+          "comment": "battle fanfare A"
+        }
+      ]
+    },
+    "9": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(200,0 50x48) same rectangle as sprite 8"
+    },
+    "10": {
+      "mobile_col": 5,
+      "mobile_row": 1,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "transform": 4,
+      "x_offset": -3,
+      "y_offset": -4,
+      "comment": "battle walk B, turned (transform 4); anims 9"
+    },
+    "11": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(48,240 48x48) outside the 256x64 sheet"
+    },
+    "12": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(0,96 48x48) outside the 256x64 sheet"
+    },
+    "13": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(48,96 48x48) outside the 256x64 sheet"
+    },
+    "14": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(96,96 48x48) outside the 256x64 sheet"
+    },
+    "15": {
+      "mobile_col": 0,
+      "mobile_row": 0,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "x_offset": -1,
+      "y_offset": 0,
+      "comment": "battle idle; anims 16"
+    },
+    "16": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(144,96 48x48) outside the 256x64 sheet"
+    },
+    "17": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(58,2 32x24) inside sprite 0, painted with it"
+    },
+    "18": {
+      "mobile_col": null,
+      "mobile_row": null,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "(58,20 32x24) inside sprite 0, painted with it"
+    }
+  },
+  "extra_frames": []
+}

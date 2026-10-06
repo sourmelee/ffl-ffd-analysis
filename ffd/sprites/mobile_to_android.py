@@ -29,9 +29,16 @@ Spec schema
 -----------
 
 * ``frame_map``: dict keyed by Android frame index (as string) from
-  ``field_anm.dat`` sub[1]. Each entry has ``mobile_col``, ``mobile_row``,
+  ``field_anm.dat`` sub[1] (battle mode: the sprite index of the
+  ``btlanm_sp.dat`` record ``android_target.btl_entry``/``btl_sub``,
+  i.e. bank / entry). Each entry has ``mobile_col``, ``mobile_row``,
   ``mobile_cells_w`` (default 1), ``mobile_cells_h`` (default 1),
   ``flip_h`` (default False), ``comment``.
+  Optional: ``mobile_rect`` ``[x, y, w, h]`` (a pixel region instead of
+  the cell grid), ``transform`` (Mobile part attribute 0..7, applied to
+  the region before scaling; ``flip_h`` mirrors after it), ``scale``,
+  ``h_align``/``v_align``, ``x_offset``/``y_offset``. ``alternatives``
+  (written by :mod:`ffd.sprites.battle_spec`) is informational.
 * ``extra_frames``: list of dicts, each with ``name``, ``android_rect``
   ``[x, y, w, h]``, plus the same Mobile-source fields as ``frame_map``.
   Used for Android positions the engine accesses outside field_anm
@@ -342,9 +349,17 @@ def convert_mobile_sheet_to_android(
                 out.paste(tile, (ax, ay), tile)
             return
 
-        cell = _extract_mobile_cell(mobile_native, m_col, m_row,
-                                    cells_w=m_cw, cells_h=m_ch,
-                                    cell_w=m_cell_w, cell_h=m_cell_h)
+        rect = entry.get("mobile_rect")
+        if rect and len(rect) == 4:
+            rx, ry, rw, rh = (int(v) for v in rect)
+            cell = mobile_native.crop((rx, ry, rx + rw, ry + rh))
+        else:
+            cell = _extract_mobile_cell(mobile_native, m_col, m_row,
+                                        cells_w=m_cw, cells_h=m_ch,
+                                        cell_w=m_cell_w, cell_h=m_cell_h)
+        if entry.get("transform"):
+            from ..mobile.anim import transform as _transform
+            cell = _transform(cell, int(entry["transform"]))
         placed = _place_in_destination(cell, aw, ah, e_scale,
                                        e_halign, e_valign, flip_h,
                                        x_offset=x_off, y_offset=y_off)

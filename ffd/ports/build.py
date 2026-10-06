@@ -138,6 +138,11 @@ def plan(ps: PortSet, sources, base: AndroidBase, ctx: Optional[dict] = None, lo
         p.raw[base.raw_name(stem)] = c.raw
         p.proper[base.proper_name(stem)] = c.proper
         log(f"{it.id}: {stem} ({c.container}, {c.image.width}x{c.image.height})")
+        for x in c.extra:                            # companion files (a job sheet's menu sheet)
+            p.converted.append(x)
+            p.raw[base.raw_name(x.stem)] = x.raw
+            p.proper[base.proper_name(x.stem)] = x.proper
+            log(f"{it.id}: {x.stem} ({x.container}, {x.image.width}x{x.image.height})")
         if it.kind == "monster" and mode == "add":
             from .android import split_stem
             _f, model, var = split_stem(stem)

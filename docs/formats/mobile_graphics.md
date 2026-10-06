@@ -104,7 +104,8 @@ part  = u8 flags; flags & 3 = kind
 | `img_etc.dat` | title logo (entry 1, 216 × 168), chapter title strips, "To be continued…" | entry 1 ↔ `TitleLogo.png` (398 × 274, plain PNG); the strips have no Android file |
 | `bip.dat` | group 0 weapon pictures, groups 1–2 effect sprites | `efcimg0_*` (weapons, `mobile_effects.md` §6) / `efcimg1–2_*` |
 | jar `icon_all.bmp`, `btl_system.bmp` | the UI: icons, cursors, digits, status overlays, window corners (§7) | redrawn into `sysimg0_0` / `sysimg1_0`, read by rectangle |
-| `chpk.dat` / `cpk*.dat` | characters / tilesets | `fldchr` / `mc`, through the existing mapping specs and tileset builds (`formats/sprites.md`, `formats/tilesets.md`) |
+| `chpk.dat` / `cpk*.dat` | characters / tilesets | `fldchr` / `mc`, through the mapping specs and tileset builds (`formats/sprites.md`, `formats/tilesets.md`) |
+| `chpk.dat` job sheets (112 × 48, `btlanm.dat` bank 0 record 1) | two sheets per job (boot §6 b1 / b3; the women use the second), palette = member | one `fldchr{job}_{member}` file per member, 512 × 512 (`formats/animations.md`; ported through the derived `character_battle.json`) |
 
 ## 6. The Android OBB's Mobile leftovers — HIGH
 

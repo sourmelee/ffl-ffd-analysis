@@ -48,6 +48,7 @@ class Converted:
     proper: bytes                      # what an extracted folder holds (PNG)
     source_image: Optional[Image.Image] = None   # the Mobile picture before placement
     notes: List[str] = field(default_factory=list)
+    extra: List["Converted"] = field(default_factory=list)   # companion files (menu sheets)
 
 
 def _pow2(n: int) -> int:
@@ -240,8 +241,9 @@ def convert_item(item: PortItem, sources, base: AndroidBase, ctx: Optional[dict]
     if not stem:
         raise ValueError(f"{item.id}: no target stem")
     meta = base.meta(stem)
+    companions = []
     if item.kind == "character":
-        canvas, notes, src = _character(item, sources, base, opts, ctx)
+        canvas, notes, src = _character(item, sources, base, opts, ctx, companions)
         content = canvas.getbbox()
         logical = _logical(dict(opts, logical=opts.get("logical", "original")),
                            (content[2], content[3]) if content else canvas.size, canvas, meta)
@@ -254,17 +256,43 @@ def convert_item(item: PortItem, sources, base: AndroidBase, ctx: Optional[dict]
         logical = _logical(opts, content, canvas, meta)
         notes = []
     cont, filt = _resolve_encoding(opts, meta, stem)
+    extra = [_companion(item, opts, base, stem + suffix, img, encode_files)
+             for suffix, img in companions]
+    if extra:
+        notes.append("+ " + ", ".join(c.stem for c in extra))
     if not encode_files:
         if cont == "ICP" and colour_count(canvas) > 256:
             notes.append("more than 256 colours: will be written as INP")
-        return Converted(item.id, item.kind, stem, canvas, tuple(logical), cont, filt, b"", b"", src, notes)
+        return Converted(item.id, item.kind, stem, canvas, tuple(logical), cont, filt, b"", b"", src, notes,
+                         extra)
     raw, cont, enc_notes = encode(canvas, cont, filt, logical)
     return Converted(item.id, item.kind, stem, canvas, tuple(logical), cont, filt, raw,
-                     png_bytes(_clean_transparent(canvas)), src, notes + enc_notes)
+                     png_bytes(_clean_transparent(canvas)), src, notes + enc_notes, extra)
 
 
-def _character(item, sources, base, opts, ctx):
-    """chpk sheet -> fldchr layout through a mapping spec (ffd.sprites.mobile_to_android)."""
+def _companion(item: PortItem, opts: dict, base: AndroidBase, stem: str, canvas: Image.Image,
+               encode_files: bool) -> Converted:
+    """A second file one item writes (a battle sheet's ``_1`` menu sheet): the replaced file's
+    container, filter and logical size."""
+    meta = base.meta(stem)
+    content = canvas.getbbox()
+    logical = _logical({"logical": "original"}, (content[2], content[3]) if content else canvas.size,
+                       canvas, meta)
+    cont, filt = _resolve_encoding({"container": opts.get("container", "auto"),
+                                    "filter": opts.get("filter", "auto")}, meta, stem)
+    if not encode_files:
+        return Converted(item.id, item.kind, stem, canvas, tuple(logical), cont, filt, b"", b"")
+    raw, cont, notes = encode(canvas, cont, filt, logical)
+    return Converted(item.id, item.kind, stem, canvas, tuple(logical), cont, filt, raw,
+                     png_bytes(_clean_transparent(canvas)), None, notes)
+
+
+def _character(item, sources, base, opts, ctx, companions=None):
+    """chpk sheet -> fldchr layout through a mapping spec (ffd.sprites.mobile_to_android).
+
+    A spec's ``companions`` (``[{"suffix": "_1", "spec": ...}]``, the job sheets' menu sheet)
+    are converted too when the item's ``menu_sheet`` option is on; they land in
+    ``companions`` as (suffix, image)."""
     import copy
     import os
     from ..sprites.mobile_to_android import load_mapping_spec, convert_mobile_sheet_to_android
@@ -307,7 +335,23 @@ def _character(item, sources, base, opts, ctx):
     if anim is None:
         raise LookupError(f"the Android base has no {mode} animation entry for spec {os.path.basename(path)}")
     out = convert_mobile_sheet_to_android(mob, anim, spec, fill_missing=False)
-    return out.convert("RGBA"), [f"spec {os.path.basename(path)} ({mode})"], mob
+    notes = [f"spec {os.path.basename(path)} ({mode})"]
+    if companions is not None and opts.get("menu_sheet", True):
+        for comp in spec.get("companions") or []:
+            cpath = os.path.join(os.path.dirname(path), comp["spec"])
+            cspec = copy.deepcopy(load_mapping_spec(cpath))
+            cat = cspec.get("android_target", {})
+            canim = None
+            for e in parse_btl_anm(base.file("btlanm_sp.dat") or b""):
+                if e.get("btl_entry") == cat.get("btl_entry", 0) and e.get("btl_sub") == cat.get("btl_sub", 0):
+                    canim = e
+                    break
+            if canim is None:
+                notes.append(f"companion {comp['spec']}: no btlanm_sp entry")
+                continue
+            companions.append((comp.get("suffix", "_1"),
+                               convert_mobile_sheet_to_android(mob, canim, cspec, fill_missing=False).convert("RGBA")))
+    return out.convert("RGBA"), notes, mob
 
 
 def _tileset(item, sources, base, opts, ctx):

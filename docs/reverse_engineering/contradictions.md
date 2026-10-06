@@ -251,3 +251,7 @@
 ## 62. "Only some `btlefc.dat` sub-blobs are `class_18` animations" (`mobile_graphics.md` §2) (found 2026-10-06)
 **Evidence:** none of them are. `class_16.method_637` parses every record with `class_12.method_533` as an effect record (duration, param / motion / event / variant tables, layers with key tracks). Effects drive `btlanm.dat` animations. The resemblance came from the shared offset-table framing.
 **Resolution:** `mobile_graphics.md` §2 now points to `formats/mobile_effects.md`; M7 is closed.
+
+## 63. Frame rectangles of `field_anm.dat` / `btlanm_sp.dat` as "src_y, src_x" (`animations.md`, memory `ffd_btl_anm_format`) (found 2026-10-06)
+**Evidence:** the 10-byte frame record is `tex, u, v, w, h` with u = x: `MtxAnmData::Draw`, the effect comparisons (1 501 effects drawn through `AnmRecord` match Mobile), the side-by-side 158 × 232 / 182 × 208 pictures of `btlanm_sp` 0:8, and the field walk template itself (frames 0–2 are the Down row x 1 / 51 / 101). `parse_field_anm` and `parse_btl_anm` read it as y, x. Battle specs keyed by frame index painted transposed cells.
+**Resolution:** `parse_btl_anm` reads engine order (0.15.3; it had no frame-index user that worked). `parse_field_anm` stays as it is, documented: the field specs and `sprite_grid` were annotated by position against its rectangles.

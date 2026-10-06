@@ -50,6 +50,7 @@ from ..ports.tab import PortBuilderTab, PortOutputTab
 from ..ports.effect_tab import EffectPortTab
 from ..ports.weapon_tab import WeaponPortTab
 from ..ports.ui_tab import BattleUIPortTab
+from ..ports.party_tab import PartyPortTab
 
 
 class FFDApp(tk.Tk):
@@ -58,7 +59,7 @@ class FFDApp(tk.Tk):
 
     NAV = [
         ("Project", [FilesTab, ExtractTab, SaveEditorTab]),
-        ("Ports", [PortBuilderTab, EffectPortTab, WeaponPortTab, BattleUIPortTab, PortOutputTab, SpriteConverterTab, AndroidExportTab]),
+        ("Ports", [PortBuilderTab, EffectPortTab, WeaponPortTab, BattleUIPortTab, PartyPortTab, PortOutputTab, SpriteConverterTab, AndroidExportTab]),
         ("World", [MapTab, MapAnnotationTab, ScriptToolsTab, EventScriptTab, TilesetTab, BackgroundTab]),
         ("Graphics", [CharacterTab, AnimationTab, BattleEffectTab, EffectPlayerTab]),
         ("Game data", [DataBrowserTab, ItemTab, AbilityTab, JobTab, MonsterTab]),

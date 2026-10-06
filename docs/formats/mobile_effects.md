@@ -74,7 +74,7 @@ The Android battle effects were made from these:
 - **`btlanm_sp` banks** mirror `btlanm.dat`: Android `[10, 1, 9, 5, 150, 13, 3, 5]` vs Mobile `[9, 1, 9, 5, 103, 13, 1, 2]`.
 - **Textures.** `efcimg{g}_{e}_{v}` is the HD redraw of Mobile `bip.dat` group *g* entry *e* palette *v*; group 3 = `img_etc.dat`. The texture key `(g + 1) << 24 | v << 16 | e` is the Mobile image-slot key.
 - **Variants differ.** `EffectPlay` loads every texture with variant 0 and turns the effect variant into a colour transform (§23, 36 bytes, applied in `MtxEfcData::Draw`). Mobile swaps palettes. Weapon pictures are the exception: `ReadWeaponImage` uses the item's palette.
-- **Party battle sprites** are `fldchr` sheets under `btlanm_sp` bank 0 (`GameClass::ReadPlayerJobModel`), like Mobile's `chpk` + `btlanm` bank 0.
+- **Party battle sprites** are `fldchr` sheets under `btlanm_sp` bank 0 (`BattleClass::ReadBtlPlayerModel`, `GameClass::ReadPlayerJobModel` in menus), like Mobile's `chpk` + `btlanm` bank 0 (`animations.md`).
 
 ## 6. Weapon swings — HIGH (data, Mobile), MEDIUM (Android runtime)
 

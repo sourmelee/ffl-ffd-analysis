@@ -1,6 +1,6 @@
 # Ports — Mobile assets in the Android game, FFSeraph and FFSmith
 
-*Added 2026-10-05 (FFOracle 0.14.0; battle effects 0.15.0). Code: `ffd/ports/`, CLI `tools/ports.py`, Workbench section **Ports** (Port Builder, Effect Ports, Port Output). Formats of the Mobile side: `../formats/mobile_graphics.md`, `../formats/mobile_effects.md`.*
+*Added 2026-10-05 (FFOracle 0.14.0; battle effects 0.15.0, weapons 0.15.1, battle UI 0.15.2, party sprites 0.15.3). Code: `ffd/ports/`, CLI `tools/ports.py`, Workbench section **Ports** (Port Builder, Effect / Weapon / UI / Party Ports, Port Output). Formats of the Mobile side: `../formats/mobile_graphics.md`, `../formats/mobile_effects.md`.*
 
 ## Design (decided with Jack, 2026-10-05)
 
@@ -170,6 +170,39 @@ Decided with Jack (2026-10-06): damage / heal numbers, cursors and the target ha
 
 **Verification** (`tests/test_battle_ui.py`): the eleven rebuilt status overlays drawn by FFOracle's Android animation model equal the jar's drawing at 2× in every frame (24 ticks each, 0 differing pixels, 2026-10-06); the digit cells equal the Mobile digits at 2×; `sysanm.dat` round-trips byte for byte and only the edited sprites / record 3 change. In-game runs are pending (M10).
 
+## Party battle sprites (kind `character`, `ffd/sprites/battle_spec.py`)
+
+Decided with Jack (2026-10-06): derive the battle spec from Mobile's own battle poses.
+
+**What draws a party member in battle.** Both platforms play one record of animation bank 0 over the member's sheet (`../formats/animations.md`):
+
+- the job table (boot §6 b1/b2, b3/b4) gives every job **record 1**; the second pair applies to members whose chara_set byte 173 (`MEMBER_STATUS` +0x31) is 1 — Sarah, Alba, Diana;
+- **Mobile** keeps two sheets per job (`chpk` 30 and 31 for the Warrior… the women's sheet second), 112 × 48, 16 × 24 cells, one palette per member (chara_set byte 190);
+- **Android** keeps one sheet id per job (`fldchr30`–`49`) and draws each member into **their own file** `fldchr{job}_{palette}` (512 × 512; `_3` is Sarah's body, not a recolour).
+
+So a job port pairs `fldchr{job}_{p}` with the Mobile sheet of the member with palette *p* (`job_ports`): `fldchr30_3` ← `chpk 31` palette 3, `fldchr39_5` ← `chpk 5` palette 5. Light-only and Dark-only jobs have files for their side only.
+
+**The spec.** `derive(mobile record, Android record)` pairs Android animation *a* key *k* part *p* with Mobile animation *a* frame *k* part *p*, draws both parts as coordinate maps (Mobile at 2×, Android with the part's orientation) and reads which Mobile region each Android rectangle must hold, where, and turned how. `spec_from` writes it as a `mobile_to_android` spec keyed by the record's sprite index (`btl_entry` 0 = bank, `btl_sub` = record):
+
+- `character_battle.json` — Mobile record 1 → Android record 1, the 14 Mobile cells into 14 rectangles (each 32 × 48 pose centred at the bottom of its 48 × 48 cell);
+- `character_battle_menu.json` — the `_1` **menu** sheets (256 × 64; party edit, status, memory list draw record 9 over them): Mobile record 1 → Android record 9. Its KO cell holds the turned Mobile pose (Android draws KO members standing there).
+
+The character kind writes the companion `fldchr{job}_{p}_1` too when the spec names it (`companions`) and the item's `menu_sheet` option is on (default).
+
+**Where Android changed a pose** one rectangle cannot serve both platforms. The region the most slots need wins, ties go to the lowest animation, and the others stay in the spec as `alternatives` (swap them in the Sprite Converter if you prefer):
+
+| Rectangle | Wins | Loses (differs from Mobile) |
+|---|---|---|
+| (51, 51) | animation 2 → Mobile (48, 0) | the first walk frame (13.0) on sheets where the two Mobile cells differ (16 of Gladiator Hall's 31; the difference is a few pixels) |
+| (101, 51) | the walk frames 13.1 / 13.3 | the KO pose (9.0): Mobile turns the same cell elsewhere, so the KO pose sits 2 px right and 4 px up |
+| menu (200, 0) | victory (8.0, 14.0) | animation 5 (Mobile (64, 0)) |
+
+**Party Ports view** (Workbench → Ports): the chapter; the job sheets (job → member, Android file ← Mobile sheet and palette, ✓ when in the set); Add selected / Add every job / Remove; *Poses* — every animation key: Mobile (jar drawing 2×), converted and Android original (FFOracle's Android animation model), keys that differ from Mobile outlined; *Sheets* — converted and original battle and menu sheets; *Spec* — the derivation, and *Write specs* to regenerate both JSON files from the loaded data.
+
+**Verification** (`tests/test_party_spec.py`): the coordinate maps agree with the Android renderer for all eight orientations; the committed specs are what `default_specs` derives; every Mobile job sheet of Gladiator Hall (31 sheets × 22 keys) converted and drawn by the Android record poses exactly like Mobile except 9.0 and, on 16 sheets, 13.0; all six dumped chapters give the same (110 sheets, 2 420 keys; 2026-10-06). In-game runs are pending (M10).
+
+**Not changed:** the Android records themselves, and the Freelancer sheets (the members' field sheets, `character_main.json`, records 0 and 2–6). `tools/ports.py party --freelancer` reports which keys those specs pose unlike Mobile, per record; they are Jack's annotations and stay as they are.
+
 ## Options ("how", `ffd/ports/convert.py`)
 
 | Option | Values | Meaning |
@@ -184,6 +217,7 @@ Decided with Jack (2026-10-06): damage / heal numbers, cursors and the target ha
 | `filter` | `auto`, 0, 1 | ICP / INP byte 3 (1 = GL_NEAREST). Converted pixel art defaults to 1 |
 | `logical` | `content`, `canvas`, `original`, [w, h] | the ICP's drawn size (header bytes 4–7). `content` = origin to the right / bottom edge of the opaque pixels |
 | `spec` | `auto`, a mapping JSON | characters |
+| `menu_sheet` | bool (default on) | characters: also write the spec's companion files (the job sheets' `_1` menu sheet) |
 | `use_build`, `fill_from_android` | bool | tilesets |
 
 **Defaults per kind:**
@@ -222,6 +256,8 @@ python tools/ports.py list     --sp-dir ../Mobile/Scratchpads --obb ../Android/m
 python tools/ports.py template --sp-dir ../Mobile/Scratchpads --kind monster --slot "Chapter 3" -o monsters.json
 python tools/ports.py template --sp-dir ../Mobile/Scratchpads --kind weapons -o weapons.json   # one item
 python tools/ports.py template --sp-dir ../Mobile/Scratchpads --jar ../Mobile/Final_Fantasy_Legends.jar --kind battle_ui -o ui.json
+python tools/ports.py template --sp-dir ../Mobile/Scratchpads --raw-dir ../Android/raw_obb --kind character --jobs -o party.json
+python tools/ports.py party    --sp-dir ../Mobile/Scratchpads --raw-dir ../Android/raw_obb --check --strips strips/ [--write-specs]
 python tools/ports.py preview  monsters.json --sp-dir … --obb … --out previews/
 python tools/ports.py build    monsters.json --sp-dir … --obb ../Android/main.obb \
        --android out/main.obb --ffseraph out/ffseraph --ffseraph-base ../Android/proper_obb --ffsmith out/bundle
@@ -237,5 +273,5 @@ python tools/ports.py build    monsters.json --sp-dir … --obb ../Android/main.
 ## Not in this batch (roadmap)
 
 - **Rectangle-read sheets** (`feimg` 3–4, `sysimg`, `efcimg`): whole-image replacement only, except the battle-UI regions above and the weapon pictures. Menu icons and the other `sysimg` regions are not mapped yet.
-- **Party battle sprites:** derive `character_battle.json` from Mobile's own battle animations — next batch.
+- **Freelancer battle poses:** the field sheets' battle cells follow `character_main.json` (Jack's annotations). `party --freelancer` lists where they pose unlike Mobile; deriving them per record (0, 2–6) is open (M11).
 - **Maps + events, text + game data, MFi audio:** chosen as later batches.

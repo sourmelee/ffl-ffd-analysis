@@ -21,6 +21,14 @@ Examples (paths are the user's own files; nothing here is shipped)::
     # every weapon picture, the swing animations and the swing effects from Gladiator Hall
     python tools/ports.py template --sp-dir ../Mobile/Scratchpads --kind weapons --slot ChapterGladiatorHall -o weapons.json
 
+    # every job sheet of the party (fldchr30-49, each member's palette file, + the _1 menu sheets)
+    python tools/ports.py template --sp-dir ../Mobile/Scratchpads --raw-dir ../Android/raw_obb --kind character \
+        --jobs --slot ChapterGladiatorHall -o party.json
+
+    # the party battle spec: derivation, pose check of every job sheet, pose strips, rewrite the specs
+    python tools/ports.py party --sp-dir ../Mobile/Scratchpads --raw-dir ../Android/raw_obb --slot ChapterGladiatorHall \
+        --check --strips strips/ [--freelancer] [--write-specs]
+
     # build: a ported OBB, an FFSeraph folder and an FFSmith bundle
     python tools/ports.py build mobile_monsters.json --sp-dir ../Mobile/Scratchpads --obb ../Android/main.obb \
         --android out/main.obb --ffseraph out/ffseraph --ffseraph-base ../Android/proper_obb --ffsmith out/bundle
@@ -139,6 +147,8 @@ def cmd_template(args):
         save_portset(ps, args.output)
         print(f"1 item ({pick}) -> {args.output}")
         return 0
+    if args.kind == "character" and args.jobs:
+        return _template_jobs(args, base, src, ps)
     for kind, slot, pack, entry, pals in iter_assets(src, [args.kind]):
         if args.slot and slot != args.slot:
             continue
@@ -150,6 +160,125 @@ def cmd_template(args):
     save_portset(ps, args.output)
     print(f"{len(ps.items)} items -> {args.output}")
     return 0
+
+
+def _job_ports(args, base, src):
+    """(slot, [JobPort]) for the chosen (default: Gladiator Hall / last) chapter."""
+    from ffd.sprites import battle_spec as BS
+    ab, cs = base.file("boot_data.dat"), base.file("chara_set.dat")
+    if ab is None or cs is None:
+        raise SystemExit("job sheets need boot_data.dat and chara_set.dat in the Android base")
+    slots = [sl for sl in src.labels() if all(n in src.files(sl) for n in ("chpk.dat", "btlanm.dat", "boot_data.dat"))
+             and (not args.slot or sl == args.slot)]
+    if not slots:
+        raise SystemExit("no Mobile source with chpk.dat, btlanm.dat and boot_data.dat")
+    slot = next((sl for sl in slots if "gladiator" in sl.lower()), slots[-1])
+    return slot, BS.job_ports(src.files(slot)["boot_data.dat"], ab, BS.palette_members(cs), base.stems() or None)
+
+
+def _template_jobs(args, base, src, ps):
+    slot, ports = _job_ports(args, base, src)
+    for jp in ports:
+        ps.items.append(PortItem("character", {"slot": slot, "pack": "chpk.dat", "entry": jp.mobile_model,
+                                               "palette": jp.palette},
+                                 {"mode": "replace", "id": jp.android_model, "variant": jp.palette},
+                                 note=f"{jp.name} / {jp.character}"))
+    save_portset(ps, args.output)
+    print(f"{len(ps.items)} job sheets ({slot}) -> {args.output}")
+    return 0
+
+
+def cmd_party(args):
+    """Derive the job-sheet battle spec and check every job sheet against Mobile."""
+    import json
+    from collections import Counter
+    from ffd.sprites import battle_spec as BS
+    base = _base(args)
+    src = _sources(args, base)
+    slot, ports = _job_ports(args, base, src)
+    files = src.files(slot)
+    anm = base.file("btlanm_sp.dat")
+    if anm is None:
+        print("needs btlanm_sp.dat in the Android base", file=sys.stderr)
+        return 2
+    mappings = HERE.parent / "ffd" / "sprites" / "mappings"
+    olds = []
+    for n in (BS.JOB_SPEC, BS.MENU_SPEC):
+        try:
+            olds.append(json.loads((mappings / n).read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            olds.append(None)
+    battle, menu, ders = BS.default_specs(files["btlanm.dat"], anm, olds[0], olds[1])
+    for d in ders:
+        print(f"btlanm 0:{d.mobile_entry} -> btlanm_sp 0:{d.android_entry}: "
+              f"{sum(1 for c in d.choices.values() if c.source)} rectangles painted")
+        for n in d.notes + d.unpaired:
+            print(f"  {n}")
+    if args.write_specs:
+        for n, sp in ((BS.JOB_SPEC, battle), (BS.MENU_SPEC, menu)):
+            (mappings / n).write_text(json.dumps(sp, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            print(f"wrote {mappings / n}")
+    if args.check or args.strips:
+        mob = BS.mobile_record(files["btlanm.dat"], BS.JOB_RECORD)
+        rec = BS.android_record(anm, BS.JOB_RECORD)
+        der = ders[0]
+        out = Path(args.strips) if args.strips else None
+        if out:
+            out.mkdir(parents=True, exist_ok=True)
+        bad, keys, done = Counter(), 0, set()
+        for jp in ports:
+            if (jp.mobile_model, jp.palette) in done:
+                continue
+            done.add((jp.mobile_model, jp.palette))
+            ms = src.image(slot, "chpk.dat", jp.mobile_model, jp.palette)
+            if ms is None:
+                print(f"  chpk {jp.mobile_model}: none in {slot}")
+                continue
+            ms = ms.convert("RGBA")
+            conv = BS.convert_sheet(ms, der)
+            diff = BS.compare(mob, rec, ms, conv)
+            keys += len(diff)
+            marks = {(a, k) for a, k, d in diff if d}
+            for m in marks:
+                bad[m] += 1
+            if out:
+                orig = base.original_image(jp.stem)
+                rows = [("converted", conv)] + ([("Android", orig)] if orig is not None else [])
+                BS.pose_strip(mob, rec, ms, rows, marks=marks).save(out / f"{jp.stem}.png")
+        print(f"{len(done)} Mobile sheets, {keys} keys; differing: "
+              + (", ".join(f"{a}.{k} x{n}" for (a, k), n in sorted(bad.items())) or "none"))
+    if args.freelancer:
+        _freelancer_check(base, src, slot, files, anm, mappings)
+    return 0
+
+
+def _freelancer_check(base, src, slot, files, anm, mappings):
+    """The members' own sheets through their field spec, drawn by each Freelancer record
+    (0, 2-5 exist on Mobile): which keys pose unlike Mobile."""
+    from ffd.animation.parser import parse_field_anm
+    from ffd.characters.parser import parse_chara_set_android
+    from ffd.sprites import battle_spec as BS
+    from ffd.sprites.mobile_to_android import convert_mobile_sheet_to_android, load_mapping_spec
+    fa, cs = base.file("field_anm.dat"), base.file("chara_set.dat")
+    if fa is None:
+        print("--freelancer needs field_anm.dat in the Android base", file=sys.stderr)
+        return
+    ents = parse_field_anm(fa)
+    sheets = sorted({r["f186"] for r in parse_chara_set_android(cs) if r and r.get("job") == 1})
+    for m in sheets:
+        ms = src.image(slot, "chpk.dat", m, 0)
+        if ms is None:
+            continue
+        ms = ms.convert("RGBA")
+        name = {2: "character_frog.json", 4: "character_mini.json"}.get(m, "character_main.json")
+        spec = load_mapping_spec(str(mappings / name))
+        conv = convert_mobile_sheet_to_android(ms, ents[spec["android_target"].get("field_anm_entry", 1)], spec)
+        for r in (0, 2, 3, 4, 5):
+            mob, rec = BS.mobile_record(files["btlanm.dat"], r), BS.android_record(anm, r)
+            if mob is None or rec is None:
+                continue
+            bad = [f"{a}.{k}" for a, k, d in BS.compare(mob, rec, ms, conv.convert("RGBA")) if d]
+            print(f"chpk {m} ({name}) record {r}: " + (", ".join(bad) or "all keys like Mobile"))
 
 
 def _template_effects(args, base, src, ps):
@@ -284,6 +413,8 @@ def main(argv=None):
     t = sub.add_parser("template"); common(t)
     t.add_argument("--kind", required=True, choices=list(KINDS)); t.add_argument("--slot")
     t.add_argument("--all-palettes", action="store_true"); t.add_argument("--name")
+    t.add_argument("--jobs", action="store_true", help="with --kind character: every job sheet of the party "
+                                                         "(needs boot_data.dat and chara_set.dat in the base)")
     t.add_argument("-o", "--output", required=True)
     pv = sub.add_parser("preview"); common(pv)
     pv.add_argument("portset"); pv.add_argument("--out", required=True)
@@ -295,8 +426,15 @@ def main(argv=None):
     b.add_argument("--ffseraph-base", help="extracted proper_obb folder to copy under the port")
     b.add_argument("--ffsmith", help="bake an FFSmith bundle here")
     b.add_argument("--keep-going", action="store_true")
+    pa = sub.add_parser("party"); common(pa)
+    pa.add_argument("--slot"); pa.add_argument("--check", action="store_true", help="pose-check every job sheet")
+    pa.add_argument("--strips", help="write one pose strip per job sheet here")
+    pa.add_argument("--write-specs", action="store_true", help="rewrite character_battle(_menu).json")
+    pa.add_argument("--freelancer", action="store_true",
+                    help="also check the members' own sheets (field specs) against records 0, 2-5")
     args = ap.parse_args(argv)
-    return {"list": cmd_list, "template": cmd_template, "preview": cmd_preview, "build": cmd_build}[args.cmd](args)
+    return {"list": cmd_list, "template": cmd_template, "preview": cmd_preview, "build": cmd_build,
+            "party": cmd_party}[args.cmd](args)
 
 
 if __name__ == "__main__":

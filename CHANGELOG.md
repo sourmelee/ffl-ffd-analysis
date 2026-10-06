@@ -18,6 +18,38 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-10-06
+
+**The party's job sheets in battle, posed like Mobile.**
+
+The job-sheet battle spec is now derived from the two platforms' party animations instead of drawn by hand, and a new Ports view ports every job sheet of every party member, with the menu sheets (`docs/development/ports.md` "Party battle sprites", `docs/formats/animations.md`).
+
+### Added
+
+- **`ffd/sprites/battle_spec.py`** — party battle sheets:
+  - `mobile_record` / `android_record`: `btlanm.dat` / `btlanm_sp.dat` bank-0 records;
+  - `derive`: for every Android sprite rectangle, the Mobile region the same animation slot shows, its placement and turn, from coordinate maps of both parts (Mobile at 2×, Android with the part's orientation). Shared and nested rectangles are handled; where Android changed a pose, the region most slots need wins and the rest become `alternatives`;
+  - `spec_from` / `default_specs`: `mobile_to_android` specs from a derivation; `convert_sheet`, `compare`, `pose_strip` (Mobile / converted / Android rows, differing keys outlined);
+  - `job_ports`, `palette_members`: every Android job file `fldchr{job}_{member}` with the Mobile sheet of the same member (boot §6 b1 / b3 and chara_set bytes 173 / 190: Sarah, Alba and Diana take the job's second Mobile sheet).
+- **`character_battle_menu.json`** — the job sheets' `_1` menu sheets (Android record 9, 256 × 64), written alongside the battle sheet by the character port (spec `companions`, item option `menu_sheet`, on by default).
+- **Party Ports view** (Workbench → Ports): job → member list with the Mobile source and set marks, Add selected / Add every job / Remove, every animation key Mobile | converted | Android, the converted and original battle / menu sheets, the derivation and *Write specs*.
+- **`tools/ports.py`**: `template --kind character --jobs` (every job sheet), `party` (derivation, `--check` every job sheet, `--strips DIR`, `--freelancer`, `--write-specs`).
+- `mobile_to_android` spec entries accept `mobile_rect` and `transform`.
+- **`tests/test_party_spec.py`**: coordinate maps against the Android renderer (all eight orientations), `fit_source`, a synthetic derivation (ties, turned poses, shared / nested rectangles), spec through the converter, `parse_btl_anm` frame order; retail: committed specs reproduce, job pairing, every job sheet's poses.
+
+### Changed
+
+- **`character_battle.json` regenerated** from Mobile record 1 → Android record 1 (`btl_sub` 1, 7 × 2 Mobile cells). The old file mapped the job sheets against record 0 and left 14 frames TODO; Jack's pose names are kept in the comments.
+- Ports: a character item can write companion files (`Converted.extra`); `family_of` / `raw_name` understand three-number stems (`fldchr30_0_1`).
+
+### Fixed
+
+- **`parse_btl_anm` frame rectangles were transposed**: the record is `tex, u (x), v (y), w, h` (`MtxAnmData::Draw`), not y, x. Battle specs keyed by frame index painted the wrong cells. `parse_field_anm` keeps its order — the field specs and `sprite_grid` were annotated against it by position (contradictions #63).
+
+### Verified
+
+- Every Mobile job sheet of all six dumped chapters (110 sheets × 22 keys), converted and drawn by FFOracle's Android animation model, poses exactly like the jar's drawing at 2× except the KO pose (one rectangle also serves the walk; the KO sits 2 px right and 4 px up) and, on the sheets whose two cells differ, the first walk frame.
+
 ## [0.15.2] - 2026-10-06
 
 **The Mobile battle UI, painted into Android's UI sheets.**

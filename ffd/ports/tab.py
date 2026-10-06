@@ -222,6 +222,10 @@ class PortBuilderTab(TabBase):
         row("frame", lambda f: ttk.Spinbox(f, from_=0, to=63, textvariable=var("frame", 0), width=8), "frame")
         row("mapping spec", lambda f: ttk.Combobox(f, textvariable=var("spec", "auto"), width=22,
                                                    values=["auto"] + _spec_names()), "spec")
+        self.v["menu_sheet"] = tk.BooleanVar(value=True)
+        self.v["menu_sheet"].trace_add("write", lambda *_a: self._schedule_preview())
+        row("menu sheet", lambda f: ttk.Checkbutton(f, text="also the _1 menu sheet (job sheets)",
+                                                    variable=self.v["menu_sheet"]), "menu_sheet")
         self.v["use_build"] = tk.BooleanVar(value=True)
         self.v["use_build"].trace_add("write", lambda *_a: self._schedule_preview())
         row("tileset build", lambda f: ttk.Checkbutton(f, text="use saved build / palette",
@@ -383,6 +387,7 @@ class PortBuilderTab(TabBase):
                 self.v["logical_size"].set("")
             self.v["use_build"].set(bool(o.get("use_build", True)))
             self.v["fill_from_android"].set(bool(o.get("fill_from_android", True)))
+            self.v["menu_sheet"].set(bool(o.get("menu_sheet", True)))
             self.v["note"].set(item.note)
         finally:
             self._loading = False
@@ -400,7 +405,7 @@ class PortBuilderTab(TabBase):
         if kind in ("monster", "battle_bg", "picture"):
             shown |= set(PLACEMENT_KEYS) - ({"frame"} if kind != "battle_bg" else set())
         if kind == "character":
-            shown |= {"spec"}
+            shown |= {"spec", "menu_sheet"}
         if kind == "tileset":
             shown |= {"use_build", "fill_from_android"}
         shown |= {"container", "filter", "logical", "logical_size"}
@@ -454,6 +459,7 @@ class PortBuilderTab(TabBase):
                 o["frame"] = int(self.v["frame"].get() or 0)
         if kind == "character":
             o["spec"] = self.v["spec"].get() or "auto"
+            o["menu_sheet"] = bool(self.v["menu_sheet"].get())
         if kind == "tileset":
             o["use_build"] = bool(self.v["use_build"].get())
             o["fill_from_android"] = bool(self.v["fill_from_android"].get())

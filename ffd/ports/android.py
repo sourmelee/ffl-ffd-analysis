@@ -38,7 +38,8 @@ def split_stem(stem: str) -> Optional[Tuple[str, int, int]]:
 
 
 def family_of(stem: str) -> Optional[str]:
-    s = split_stem(stem)
+    """``fldchr30_0`` -> ``fldchr``; also the three-number companions (``fldchr30_0_1``)."""
+    s = split_stem(stem) or split_stem(stem.rsplit("_", 1)[0])
     return s[0] if s else None
 
 
@@ -173,7 +174,7 @@ class AndroidBase:
             for ext in (".dat", ".png"):
                 if stem + ext in self.raw:
                     return stem + ext
-        if stem[:1].isupper() or split_stem(stem) is None:
+        if stem[:1].isupper() or family_of(stem) is None:
             # TitleLogo.png, moogle.png ... keep a .png entry name
             return stem + ".png"
         return stem + ".dat"

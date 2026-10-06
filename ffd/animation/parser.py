@@ -30,8 +30,12 @@ def parse_field_anm(data: bytes):
               sub[0] (24..) — 12-byte header  (u32, u16 sVar6, u16 sVar7, …)
               sub[1] (36..) — flat FRAME table (10 bytes per record):
                   LE u16  tex_id (always 0 — engine binds character sheet)
-                  LE u16  src_y
-                  LE u16  src_x
+                  LE u16  src_y  (KNOWN SWAP: the engine reads this one as u = x,
+                  LE u16  src_x   the next as v = y — MtxAnmData::Draw; see
+                                  docs/formats/animations.md.  Kept as is because the
+                                  field mapping specs and sprite_grid were annotated
+                                  against these rectangles; parse_btl_anm reads them
+                                  in engine order since 0.15.3.)
                   LE u16  w
                   LE u16  h
               sub[2]        — ANIMATION table (16 bytes per record):
@@ -314,6 +318,10 @@ def parse_btl_anm(data: bytes):
     * Per sub-block: ONE field_anm-style entry, embedded inline.
       6 sub-section offsets + [12B header, 10B frames, 16B anims,
                                 6B loop, 8B keyframes, 20B parts].
+      Frame records are ``tex, u (x), v (y), w, h`` -- engine order
+      (``MtxAnmData::Draw``; ``ffd.effects.archive.AnmRecord``).  Before
+      FFOracle 0.15.3 this parser reported x and y swapped, like
+      ``parse_field_anm`` still does.
 
     Each sub-block is functionally equivalent to a single
     ``field_anm.dat`` entry. The total picture is therefore: each
@@ -426,8 +434,10 @@ def parse_btl_anm(data: bytes):
                 if fo + 10 > len(data):
                     break
                 tex = le_u16(data, fo)
-                src_y = le_u16(data, fo + 2)
-                src_x = le_u16(data, fo + 4)
+                # u (x) then v (y): MtxAnmData::Draw / ffd.effects.archive.AnmRecord
+                # (FFOracle 0.15.3; parse_field_anm still reports them swapped, see there)
+                src_x = le_u16(data, fo + 2)
+                src_y = le_u16(data, fo + 4)
                 w = le_u16(data, fo + 6)
                 h = le_u16(data, fo + 8)
                 frames.append({"tex_id": tex, "x": src_x, "y": src_y,
