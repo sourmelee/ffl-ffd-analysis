@@ -141,6 +141,35 @@ With the weapon port in the set, effect items convert their Mobile weapon layers
 
 **Verification** (`tests/test_weapon_port.py`): the 36 swing effects of Gladiator Hall, each with an ordinary item and, where one exists, an Android-only one (54 runs), drawn by FFOracle's Android effect model with the item's Android picture equal the Mobile model holding the same item: **0 differing pixels in every frame** (2026-10-06). In-game runs are pending (M10).
 
+## Battle UI (kind `battle_ui`, `ffd/ports/battle_ui.py`)
+
+Decided with Jack (2026-10-06): damage / heal numbers, cursors and the target hand, status icons, windows and gauges, as one item.
+
+```json
+{"kind": "battle_ui", "source": {"slot": "Gladiator Hall"}, "target": {"mode": "replace"},
+ "options": {"groups": ["numbers", "cursors", "status", "windows"]}}
+```
+
+**Sources.** The Mobile UI lives in the jar (`icon_all.bmp`, `btl_system.bmp`; `../formats/mobile_graphics.md` §7). The workbench reads them from the jar it opened, else `$FFL_MOBILE_JAR` or `Mobile/Final_Fantasy_Legends.jar` (`tools/ports.py --jar`). Only those two files are read. The slot gives the status-overlay animations (`btlanm.dat` bank 6 entry 0).
+
+**What it writes:** `sysimg0_0`, `sysimg1_0` (in their own containers, header filter and logical size kept; ICP falls back to INP past 256 colours) and `sysanm.dat`. Android's layout and code stay; the Mobile art is painted into the rectangles Android reads.
+
+| Group | Android | Mobile | Scale |
+|---|---|---|---|
+| numbers | the four digit rows of `sysimg1` (`PlayDamageEfc` rectangles) | `btl_system` digits | 2× |
+| cursors | the hand, record-0 sprite 0 (menus and the battle target cursor) | `icon_all` hand 16 × 16 | 2×; the sprite grows from 30 × 30 to 32 × 32 over free sheet space |
+| | the act cursor, record-1 sprites 4–6 | `btl_system` y 56 | 1× (Android kept Mobile's size) |
+| status | status icons, record-0 sprites 112–130; ailment icons 52–57 | `icon_all` rows 3–4, row 0 | 2× (Android spaces them 14 = 2 × 7) |
+| | the eleven status overlays, record 3 | `btlanm.dat` bank 6 entry 0 over `btl_system` | **rebuilt**: Mobile sprites at 2× packed where Android's were, parts and offsets 2×, durations 2× (30 Hz), loops kept |
+| windows | the window frame, record-0 sprites 20–27 (`DrawWindow`) | `method_989`: the corner ring quadrants, three border lines | 2×; the corners in place, the edges on strips of their own (free 8 × 8 blocks at (160..184, 64)): the Mobile corners do not tile the way Android's edges overlap them |
+| | the gauge frame, record-0 sprite 136 | `btl_system` (0, 64) | 1× |
+
+**Not ported:** window bodies and the gauge fill (colours in code), the MISS / STUN popups (one picture per language; Mobile has only Japanese).
+
+**UI Ports view** (Workbench → Ports): the source chapter, whether the jar was found, the groups; *Sheets* (original | ported), *Status overlays* (Mobile above converted, frame by frame, 15 fps), *Windows* (Android original, ported frame with Android's body, Mobile).
+
+**Verification** (`tests/test_battle_ui.py`): the eleven rebuilt status overlays drawn by FFOracle's Android animation model equal the jar's drawing at 2× in every frame (24 ticks each, 0 differing pixels, 2026-10-06); the digit cells equal the Mobile digits at 2×; `sysanm.dat` round-trips byte for byte and only the edited sprites / record 3 change. In-game runs are pending (M10).
+
 ## Options ("how", `ffd/ports/convert.py`)
 
 | Option | Values | Meaning |
@@ -192,6 +221,7 @@ Without an extracted folder, `AndroidBase` gives a lazily decoded proper view of
 python tools/ports.py list     --sp-dir ../Mobile/Scratchpads --obb ../Android/main.obb --kind battle_bg
 python tools/ports.py template --sp-dir ../Mobile/Scratchpads --kind monster --slot "Chapter 3" -o monsters.json
 python tools/ports.py template --sp-dir ../Mobile/Scratchpads --kind weapons -o weapons.json   # one item
+python tools/ports.py template --sp-dir ../Mobile/Scratchpads --jar ../Mobile/Final_Fantasy_Legends.jar --kind battle_ui -o ui.json
 python tools/ports.py preview  monsters.json --sp-dir … --obb … --out previews/
 python tools/ports.py build    monsters.json --sp-dir … --obb ../Android/main.obb \
        --android out/main.obb --ffseraph out/ffseraph --ffseraph-base ../Android/proper_obb --ffsmith out/bundle
@@ -206,7 +236,6 @@ python tools/ports.py build    monsters.json --sp-dir … --obb ../Android/main.
 
 ## Not in this batch (roadmap)
 
-- **Rectangle-read sheets** (`feimg` 3–4, `sysimg`, `efcimg`): whole-image replacement only. A region mapper like the character converter's is the next step.
-- **Battle UI:** damage numbers, cursors, status icons, windows and gauges into the `sysimg` sheets — next batch.
+- **Rectangle-read sheets** (`feimg` 3–4, `sysimg`, `efcimg`): whole-image replacement only, except the battle-UI regions above and the weapon pictures. Menu icons and the other `sysimg` regions are not mapped yet.
 - **Party battle sprites:** derive `character_battle.json` from Mobile's own battle animations — next batch.
 - **Maps + events, text + game data, MFi audio:** chosen as later batches.

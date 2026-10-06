@@ -113,7 +113,9 @@ class PortSession:
                     except Exception:
                         pass
             base = self.base()
-            self._sources = MobileSources(slots, base.raw if base.raw is not None else base.proper)
+            from .sources import jar_files
+            jar = jar_files(getattr(self.data, "jar_path", None), getattr(self.data, "jar_files", None))
+            self._sources = MobileSources(slots, base.raw if base.raw is not None else base.proper, jar)
         return self._sources
 
     def base(self) -> AndroidBase:

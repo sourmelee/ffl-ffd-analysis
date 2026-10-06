@@ -102,7 +102,8 @@ part  = u8 flags; flags & 3 = kind
 |---|---|---|
 | `feimg.dat` 0–4 | 0 dot, 1–2 small field sprites, 3 sky gradient (3 palettes), 4 clouds (3 palettes). 3 and 4 are world-map textures (`class_10` loads entry `field_437[8]` as a 3-D texture) | `feimg{e}_{v}`: 1 and 2 are exactly 2×; 3 (320 × 120) and 4 (142 × 96) were redrawn at other sizes; 5–6 are Android-only |
 | `img_etc.dat` | title logo (entry 1, 216 × 168), chapter title strips, "To be continued…" | entry 1 ↔ `TitleLogo.png` (398 × 274, plain PNG); the strips have no Android file |
-| `bip.dat` | battle icons, cursors, numbers, effect sprites (3 groups) | redrawn into `sysimg*` / `efcimg*` sheets read by rectangle |
+| `bip.dat` | group 0 weapon pictures, groups 1–2 effect sprites | `efcimg0_*` (weapons, `mobile_effects.md` §6) / `efcimg1–2_*` |
+| jar `icon_all.bmp`, `btl_system.bmp` | the UI: icons, cursors, digits, status overlays, window corners (§7) | redrawn into `sysimg0_0` / `sysimg1_0`, read by rectangle |
 | `chpk.dat` / `cpk*.dat` | characters / tilesets | `fldchr` / `mc`, through the existing mapping specs and tileset builds (`formats/sprites.md`, `formats/tilesets.md`) |
 
 ## 6. The Android OBB's Mobile leftovers — HIGH
@@ -114,3 +115,29 @@ The Android OBB ships four Mobile-format packs that the Android game never reads
 - Where a chapter has the same entry, `bganm` is byte-identical. Some `bg.dat` entries differ (later revisions).
 
 FFOracle offers them as the source "Android leftovers" (`ffd.ports.sources`).
+
+## 7. Battle UI: the jar's bitmaps and Android's UI sheets — HIGH (data), MEDIUM (Android draw code)
+
+*Added 2026-10-06 (FFOracle 0.15.2). Code: `ffd/ports/battle_ui.py`; porting: `../development/ports.md` §"Battle UI".*
+
+**Mobile.** The UI is not in the scratchpads but in the jar: `class_20` loads `icon_all.bmp` (208 × 56) into `field_1033[0]` and `btl_system.bmp` (80 × 72) into `[1]`, paletted, index 0 transparent.
+
+| Bitmap | Contents |
+|---|---|
+| `icon_all.bmp` | row 0: ailment icons (poison, blind, silence, mini, toad, stone, …), arrow cursors; rows 1–2 item icons; row 3–4 status (buff) icons 7 × 7, HP / MP; (0, 40) the window corner ring (`method_989` draws its 4 × 4 quadrants); (8, 40) the hand, 16 × 16 |
+| `btl_system.bmp` | rows 16–47: digits 8 × 8 in white, green, magenta, cyan (`class_16` c:8818 picks `digit << 3` and the row); the status-overlay sprites (`btlanm.dat` bank 6 entry 0 is drawn over it, c:6136); y 56: the act cursor (3 frames); y 64: the gauge frame 48 × 7; ミス!! and スタン |
+
+**Windows** are drawn by code (`class_20.method_989`): eight vertical bands from (56, 56, 160) to (16, 16, 88), three border lines (180, 248 and 120 grey, outermost first; the bottom / right sides end on the dark one), then the four corner quadrants.
+
+**Android** redrew both into `sysimg0_0` (INP) and `sysimg1_0` (ICP), texture slots 1 and 2 (`GameClass` init, c:132425), read by rectangle:
+
+- `sysanm.dat` = i32 count, offsets, four `MtxAnmData` records (bindings `(0, n)` → texture `n + 1`):
+  - **record 0**, a sprite atlas of 183 rectangles. `DrawIcon` / `DrawUVData` draw one at natural size (status icons 112–130 and 180, ailments from a table, the gauge frame 136), `DrawCursor` sprite 0 (the hand — also the battle target cursor, `DrawTargetCursor`), `DrawWindowFrame(first)` sprites `first..first+7` (four corners at natural size, top / bottom / left / right edges stretched; `DrawWindow` uses 20, c:136399);
+  - **record 1**, the act cursor (animation 1) and the damage popups (also in `btlanm_sp` bank 6 entry 0);
+  - **record 2**, the crystal pictures of `sysimg2`;
+  - **record 3**, the eleven status overlays (`DrawBtlStatusAnime`) — the same animations as Mobile's bank 6 entry 0, redrawn and re-timed.
+- **Fixed rectangles in code:** damage digits `(digit · 16, row, 15, 15)` of `sysimg1` (`PlayDamageEfc`), MISS `(8, 176 + 16 · language, 56, 16)`.
+- **Window bodies** are two gradient `FillRect`s (`GameClass::DrawWindow`, c:136353), the gauge fill a `FillRect` (`DrawPlayerParamWindow`): colours in code.
+
+**Sizes.** Android drew digits, status icons and status overlays at exactly Mobile 2× (digit cells 16, icons spaced 14 = 2 × 7). It kept Mobile's pixel size for the act cursor (24 × 14 vs 24 × 8) and the gauge frame (52 × 10 vs 48 × 7), and drew a smaller hand (23 × 22 in a 30 × 30 cell vs 16 × 16 → 32 × 32).
+

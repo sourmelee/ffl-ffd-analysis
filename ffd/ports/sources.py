@@ -22,6 +22,26 @@ from ..mobile.images import (bip_groups, entry_image, iter_entries, battle_backg
 from .model import LEFTOVER_SLOT
 
 LEFTOVER_FILES = ("bg.dat", "bganm.dat", "bip.dat", "feimg.dat")
+#: what the ports read from the Mobile jar itself (the battle UI bitmaps)
+JAR_FILES = ("icon_all.bmp", "btl_system.bmp")
+
+
+def jar_files(path=None, loaded: Optional[Mapping[str, bytes]] = None) -> Dict[str, bytes]:
+    """The :data:`JAR_FILES` of the user's jar: ``loaded`` (a jar the workbench opened), else
+    ``path``, else ``$FFL_MOBILE_JAR`` / ``<project>/Mobile/Final_Fantasy_Legends.jar``."""
+    if loaded:
+        return {n: bytes(loaded[n]) for n in JAR_FILES if n in loaded}
+    import os
+    import zipfile
+    if path is None:
+        from ..mobile.jvm import DEFAULT_JAR
+        path = os.environ.get("FFL_MOBILE_JAR") or str(DEFAULT_JAR)
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+            return {n: z.read(n) for n in JAR_FILES if n in names}
+    except (OSError, zipfile.BadZipFile):
+        return {}
 
 #: Mobile picture packs offered as whole pictures (kind "picture")
 PICTURE_PACKS = ("ene.dat", "bg.dat", "feimg.dat", "img_etc.dat", "chpk.dat",
@@ -31,12 +51,15 @@ PICTURE_PACKS = ("ene.dat", "bg.dat", "feimg.dat", "img_etc.dat", "chpk.dat",
 class MobileSources:
     """Slot label -> Mobile file dict, plus image access with the jar's rules."""
 
-    def __init__(self, slots: Mapping[str, Mapping[str, bytes]], leftovers: Optional[Mapping[str, bytes]] = None):
+    def __init__(self, slots: Mapping[str, Mapping[str, bytes]], leftovers: Optional[Mapping[str, bytes]] = None,
+                 jar: Optional[Mapping[str, bytes]] = None):
         self.slots: Dict[str, Mapping[str, bytes]] = {k: v for k, v in slots.items() if v}
         if leftovers:
             lo = {n: leftovers[n] for n in LEFTOVER_FILES if n in leftovers}
             if lo:
                 self.slots[LEFTOVER_SLOT] = lo
+        #: the UI bitmaps of the Mobile jar (``icon_all.bmp``, ``btl_system.bmp``), or {}
+        self.jar: Dict[str, bytes] = {n: bytes(jar[n]) for n in JAR_FILES if jar and n in jar}
         self._tile_resolvers = {}
 
     # ---- construction -------------------------------------------------------------
@@ -49,13 +72,14 @@ class MobileSources:
         return cls(getattr(data, "sp_slots", {}) or {}, leftovers)
 
     @classmethod
-    def from_paths(cls, sp_paths: Mapping[str, str], android_files: Optional[Mapping[str, bytes]] = None):
+    def from_paths(cls, sp_paths: Mapping[str, str], android_files: Optional[Mapping[str, bytes]] = None,
+                   jar: Optional[Mapping[str, bytes]] = None):
         from ..containers import parse_sp
         slots = {label: parse_sp(p) for label, p in sp_paths.items() if p}
         lo = None
         if android_files is not None:
             lo = {n: android_files[n] for n in LEFTOVER_FILES if n in android_files}
-        return cls(slots, lo)
+        return cls(slots, lo, jar)
 
     # ---- access -----------------------------------------------------------------------
     def labels(self) -> List[str]:
@@ -145,6 +169,10 @@ class MobileSources:
 
 def iter_assets(src: MobileSources, kinds: Iterable[str] = ("monster", "battle_bg", "picture", "character", "tileset")):
     """(kind, slot, pack, entry, palettes) for the asset browser."""
+    if "battle_ui" in kinds:
+        for k, name in enumerate(JAR_FILES):
+            if name in src.jar:
+                yield "battle_ui", "Mobile jar", name, k, 1
     for slot in src.labels():
         files = src.files(slot)
         for kind in kinds:
@@ -173,4 +201,5 @@ def iter_assets(src: MobileSources, kinds: Iterable[str] = ("monster", "battle_b
                             yield kind, slot, pk, e, n
 
 
-__all__ = ["MobileSources", "iter_assets", "LEFTOVER_FILES", "PICTURE_PACKS", "BATTLE_BG_SIZE"]
+__all__ = ["MobileSources", "iter_assets", "jar_files", "LEFTOVER_FILES", "JAR_FILES", "PICTURE_PACKS",
+           "BATTLE_BG_SIZE"]

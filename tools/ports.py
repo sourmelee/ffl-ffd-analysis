@@ -15,6 +15,9 @@ Examples (paths are the user's own files; nothing here is shipped)::
     # every battle effect of Gladiator Hall over its Android counterpart (Mobile look, Android timing)
     python tools/ports.py template --sp-dir ../Mobile/Scratchpads --kind effect --slot ChapterGladiatorHall -o effects.json
 
+    # the battle UI: digits, cursors, status icons / overlays, window and gauge frames
+    python tools/ports.py template --sp-dir ../Mobile/Scratchpads --jar ../Mobile/Final_Fantasy_Legends.jar --kind battle_ui -o ui.json
+
     # every weapon picture, the swing animations and the swing effects from Gladiator Hall
     python tools/ports.py template --sp-dir ../Mobile/Scratchpads --kind weapons --slot ChapterGladiatorHall -o weapons.json
 
@@ -74,8 +77,9 @@ def _base(args) -> AndroidBase:
 
 
 def _sources(args, base, ps=None) -> MobileSources:
+    from ffd.ports.sources import jar_files
     files = base.raw if base.raw is not None else base.proper
-    return MobileSources.from_paths(_sp_paths(args, ps), files)
+    return MobileSources.from_paths(_sp_paths(args, ps), files, jar_files(getattr(args, "jar", None)))
 
 
 def _ctx():
@@ -113,6 +117,16 @@ def cmd_template(args):
     fam = KINDS[args.kind][0]
     if args.kind == "effect":
         return _template_effects(args, base, src, ps)
+    if args.kind == "battle_ui":
+        if not src.jar:
+            print("the battle UI needs the Mobile jar (--jar)", file=sys.stderr)
+            return 2
+        slots = [sl for sl in src.labels() if "btlanm.dat" in src.files(sl) and (not args.slot or sl == args.slot)]
+        pick = next((sl for sl in slots if "gladiator" in sl.lower()), (slots or [None])[-1])
+        ps.items.append(PortItem("battle_ui", {"slot": pick} if pick else {}, {"mode": "replace"}))
+        save_portset(ps, args.output)
+        print(f"1 item ({pick or 'no chapter: status overlays skipped'}) -> {args.output}")
+        return 0
     if args.kind == "weapons":
         slots = [sl for sl in src.labels() if "btlanm.dat" in src.files(sl) and "bip.dat" in src.files(sl)
                  and (not args.slot or sl == args.slot)]
@@ -203,6 +217,13 @@ def cmd_preview(args):
                               orig if it.target.get("mode") == "replace" else None,
                               frames=range(0, tr.length, step))
             PE.contact_sheet(rows).save(out / f"{iid}_effect_{r.target[0]}_{r.target[1]}.png")
+    if p.ui is not None:
+        from ffd.ports import battle_ui as BU
+        iid, u = p.ui
+        for stem, im in u.sheets.items():
+            orig = base.original_image(stem)
+            if orig is not None:
+                BU.sheet_preview(orig, im).save(out / f"{iid}_{stem}.png")
     if p.weapons is not None:
         from ffd.ports import weapons as PW
         iid, w = p.weapons
@@ -256,6 +277,8 @@ def main(argv=None):
         p.add_argument("--obb", help="the Android main.obb (raw entries + metadata)")
         p.add_argument("--raw-dir", help="a raw OBB extraction folder (instead of --obb)")
         p.add_argument("--proper", help="an extracted proper_obb folder")
+        p.add_argument("--jar", help="the Mobile jar (battle UI bitmaps; default $FFL_MOBILE_JAR or "
+                                     "<project>/Mobile/Final_Fantasy_Legends.jar)")
     l = sub.add_parser("list"); common(l)
     l.add_argument("--kind", help=",".join(KINDS)); l.add_argument("--slot")
     t = sub.add_parser("template"); common(t)

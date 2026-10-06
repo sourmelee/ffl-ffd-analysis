@@ -18,6 +18,35 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-10-06
+
+**The Mobile battle UI, painted into Android's UI sheets.**
+
+One port item brings the Mobile damage / heal numbers, the hand and act cursor, the status icons and overlays, and the window and gauge frames into `sysimg0_0` / `sysimg1_0` / `sysanm.dat`. Android's layout and code stay (`docs/development/ports.md` "Battle UI", `docs/formats/mobile_graphics.md` §7).
+
+### Added
+
+- **`ffd/ports/battle_ui.py`** — the battle UI port:
+  - `jar_bitmap`: the jar's paletted BMPs with index 0 transparent;
+  - `SysAnm`: `sysanm.dat` read / write (every record round-trips byte for byte);
+  - `pieces()`: the map from Android rectangles to Mobile art — 40 digits, the hand (2×, its sprite grown to 32 × 32), the act cursor (1×), 25 status / ailment icons (2×), the gauge frame (1×), the window corners (2×);
+  - `edge_strips`: the window edges as `method_989` draws them, on sprites of their own;
+  - `status_record`: `sysanm.dat` record 3 rebuilt from Mobile `btlanm.dat` bank 6 entry 0 (sprites packed, offsets and durations 2×, loops kept);
+  - previews: `sheet_preview`, `status_frames`, `android_window` (`DrawWindow`'s body + `DrawWindowFrame`), `mobile_window` (`method_989`).
+- **Port kind `battle_ui`** (one per set; option `groups`); Port Builder lists it, Port Output writes it, `tools/ports.py list / template / preview` know it (`--jar`).
+- **The Mobile jar as a source** of the two UI bitmaps (`MobileSources.jar`, `ffd.ports.sources.jar_files`): the jar the workbench opened, else `$FFL_MOBILE_JAR` or `Mobile/Final_Fantasy_Legends.jar`.
+- **UI Ports view** (Workbench → Ports): source, groups, both sheets original | ported, the status overlays frame by frame (Mobile above converted), windows compared.
+- **`tests/test_battle_ui.py`**: transparency, `sysanm.dat` round trip, the piece table, the edge strips, a synthetic overlay record against the jar's drawing; retail: record edits, digits, all eleven overlays.
+
+### Verified
+
+- The eleven rebuilt status overlays drawn by FFOracle's Android animation model equal the jar's drawing at 2×: 11 × 24 frames, 0 differing pixels.
+- The ported sheets decode back from their containers to the painted pixels (INP `sysimg0_0`, ICP `sysimg1_0`).
+
+### Not ported
+
+- Window body and gauge fill colours (drawn by code), the MISS / STUN popups (one picture per language; Mobile has only Japanese).
+
 ## [0.15.1] - 2026-10-06
 
 **Mobile weapon art, ported as a whole.**

@@ -22,6 +22,12 @@ Weapon art (``kind`` ``weapons``, at most one item) replaces every weapon at onc
         {"kind": "weapons", "source": {"slot": "Gladiator Hall"}, "target": {"mode": "replace"},
          "options": {"swings": true}}
 
+The battle UI (``kind`` ``battle_ui``, at most one item) paints the jar's UI bitmaps into the
+Android UI sheets; the slot gives the status-overlay animations (``btlanm.dat`` bank 6)::
+
+        {"kind": "battle_ui", "source": {"slot": "Gladiator Hall"}, "target": {"mode": "replace"},
+         "options": {"groups": ["numbers", "cursors", "status", "windows"]}}
+
 ``kind`` picks the converter (:data:`KINDS`).  ``target.mode`` is ``replace`` (write the
 Android file of that id) or ``add`` (write a new id; :mod:`.build` picks a free one when
 ``id`` is null and rewires the references it knows — monster records for ``monster``).
@@ -54,6 +60,8 @@ KINDS = {
     "effect":    (None,     "btlefc.dat",  "Battle effect (btlefc bank/entry -> btlefc_sp + btlanm_sp + efcimg)"),
     "weapons":   ("efcimg0_", "bip.dat",   "Weapon art (bip.dat group 0 + btlanm bank 2 -> efcimg0_* + "
                                            "btlanm_sp bank 2 + the swing effects)"),
+    "battle_ui": ("sysimg",  "jar",        "Battle UI (jar icon_all / btl_system + btlanm bank 6 -> sysimg0 / 1 "
+                                           "+ sysanm.dat)"),
 }
 
 #: per-kind default options (see ffd.ports.convert for the meaning of each key)
@@ -77,6 +85,9 @@ DEFAULTS: Dict[str, dict] = {
     # swings: also convert every Android effect with a weapon layer (else only the pictures and
     # the swing animations change, and the Android swing effects show the Mobile art)
     "weapons": {"swings": True},
+    # groups: numbers (damage / heal digits), cursors (hand, act cursor), status (status
+    # icons and overlays), windows (window frame, gauge frame)
+    "battle_ui": {"groups": ["numbers", "cursors", "status", "windows"]},
 }
 
 
@@ -104,6 +115,9 @@ class PortItem:
 
     def label(self) -> str:
         s, t = self.source, self.target
+        if self.kind == "battle_ui":
+            o = effective_options(self)
+            return f"[battle_ui] Mobile jar + {s.get('slot', '?')}: {', '.join(o.get('groups') or [])}"
         if self.kind == "weapons":
             o = effective_options(self)
             return (f"[weapons] {s.get('slot', '?')}: every weapon picture (efcimg0_*) + swing animations"
@@ -156,11 +170,11 @@ class PortSet:
                 out.append(f"{it.id}: target mode must be replace or add")
             if it.kind == "picture" and not it.target.get("stem"):
                 out.append(f"{it.id}: picture items need target.stem (an Android image name)")
-            if it.kind == "weapons":
+            if it.kind in ("weapons", "battle_ui"):
                 if it.enabled:
-                    if "weapons" in seen:
-                        out.append(f"{it.id}: a second weapons item (only the last one is used)")
-                    seen["weapons"] = it.id
+                    if it.kind in seen:
+                        out.append(f"{it.id}: a second {it.kind} item (only the last one is used)")
+                    seen[it.kind] = it.id
                 continue
             if it.kind == "effect":
                 if it.target.get("bank") is None or (mode == "replace" and it.target.get("entry") is None):

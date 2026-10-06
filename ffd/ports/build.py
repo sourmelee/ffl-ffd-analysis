@@ -47,6 +47,7 @@ class Plan:
     warnings: List[str] = field(default_factory=list)
     effects: List[tuple] = field(default_factory=list)          # (item id, EffectPortResult)
     weapons: Optional[tuple] = None                             # (item id, WeaponPortResult)
+    ui: Optional[tuple] = None                                  # (item id, UIPortResult)
 
     def report(self) -> List[str]:
         out = []
@@ -76,6 +77,14 @@ class Plan:
                 else:
                     c = r.conversion
                     out.append(f"{iid}:   swing effect {c.trace.bank}:{c.trace.entry} -> btlefc_sp {tgt[0]}:{tgt[1]}")
+        if self.ui is not None:
+            iid, u = self.ui
+            groups = sorted({pc.group for pc in u.pieces} | ({"status"} if u.status is not None else set()))
+            out.append(f"{iid}: battle UI -> {', '.join(sorted(u.sheets)) or 'no sheet'}"
+                       f"{' + sysanm.dat' if u.sysanm else ''} [{', '.join(groups)}; {len(u.pieces)} pictures"
+                       f"{', status overlays rebuilt' if u.status is not None else ''}]")
+            for n in u.notes:
+                out.append(f"{iid}:   {n}")
         for mid, (m, v) in sorted(self.rewired.items()):
             out.append(f"monster {mid} -> mon{m}_{v}")
         out += [f"WARNING {w}" for w in self.warnings]
@@ -90,7 +99,7 @@ def plan(ps: PortSet, sources, base: AndroidBase, ctx: Optional[dict] = None, lo
     p.warnings += ps.problems()
     taken: Dict[str, set] = {}
     effect_items = []
-    weapons_item = None
+    weapons_item = ui_item = None
     for it in ps.items:
         if not it.enabled:
             continue
@@ -99,6 +108,9 @@ def plan(ps: PortSet, sources, base: AndroidBase, ctx: Optional[dict] = None, lo
             continue
         if it.kind == "weapons":
             weapons_item = it                        # the last one wins (problems() warns)
+            continue
+        if it.kind == "battle_ui":
+            ui_item = it
             continue
         fam = KINDS.get(it.kind, (None,))[0]
         stem = target_stem(it)
@@ -135,6 +147,8 @@ def plan(ps: PortSet, sources, base: AndroidBase, ctx: Optional[dict] = None, lo
                 p.rewired[int(mid)] = (model, var)
     if effect_items or weapons_item is not None:
         _plan_effects(p, effect_items, sources, base, log, strict, weapons_item)
+    if ui_item is not None:
+        _plan_battle_ui(p, ui_item, sources, base, log, strict)
     if p.rewired:
         boot = base.file("boot_data.dat")
         if boot is None:
@@ -224,6 +238,49 @@ def _plan_effects(p: Plan, items, sources, base: AndroidBase, log, strict: bool,
             p.proper[base.proper_name(name)] = png_bytes(_clean_transparent(v))
     log(f"effects: {len(p.effects)} records, {len(porter.textures.images)} new textures"
         + (f", {len(porter.weapon_textures)} weapon pictures" if porter.weapon_textures else ""))
+
+
+def _plan_battle_ui(p: Plan, it, sources, base: AndroidBase, log, strict: bool) -> None:
+    """The battle UI (``ffd.ports.battle_ui``): the two UI sheets in their own containers
+    (header filter and logical size kept; ICP falls back to INP past 256 colours) and
+    ``sysanm.dat``."""
+    from .battle_ui import port_battle_ui, SHEETS
+    from .android import container_meta
+    from .convert import encode, png_bytes, _clean_transparent
+    from .model import effective_options
+    try:
+        sheets = {}
+        for k, stem in SHEETS.items():
+            im = base.original_image(stem)
+            if im is None:
+                raise LookupError(f"the Android base has no {stem}")
+            sheets[k] = im
+        sa = base.file("sysanm.dat")
+        if sa is None:
+            raise LookupError("the Android base has no sysanm.dat")
+        files = sources.files(it.source["slot"]) if it.source.get("slot") else {}
+        res = port_battle_ui(sources.jar, sheets, sa, files.get("btlanm.dat"),
+                             effective_options(it).get("groups") or ())
+    except Exception as e:
+        msg = f"{it.id} ({it.label()}): {e}"
+        if strict:
+            raise
+        p.errors.append(msg)
+        log("ERROR " + msg)
+        return
+    for stem, im in res.sheets.items():
+        meta = container_meta(base.original_raw(stem) or b"")
+        cont = meta.get("container") if meta.get("container") in ("ICP", "INP", "PNG") else "INP"
+        raw, used, notes = encode(im, cont, meta.get("filter", 0), meta.get("logical") or im.size)
+        res.notes += [f"{stem}: {n}" for n in notes]
+        p.raw[base.raw_name(stem)] = raw
+        p.proper[base.proper_name(stem)] = png_bytes(_clean_transparent(im))
+    if res.sysanm is not None:
+        p.raw["sysanm.dat"] = res.sysanm
+        p.proper["sysanm.dat"] = res.sysanm
+    p.ui = (it.id, res)
+    p.stems[it.id] = " + ".join(list(res.sheets) + (["sysanm.dat"] if res.sysanm else []))
+    log(f"{it.id}: battle UI -> {p.stems[it.id]}")
 
 
 def rewire_candidates(base: AndroidBase, model: int, variant: int) -> list:

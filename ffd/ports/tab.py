@@ -585,6 +585,9 @@ class PortBuilderTab(TabBase):
                 src_txt = f"{s.get('slot')} · btlefc {s.get('bank')}:{s.get('entry')}" + (
                     f" v{s.get('variant')}" if (s.get("variant") or -1) >= 0 else "")
                 tgt_txt = f"btlefc_sp {effect_target_label(it)}"
+            elif it.kind == "battle_ui":
+                src_txt = f"Mobile jar + {s.get('slot')} · icon_all / btl_system + btlanm bank 6"
+                tgt_txt = "sysimg0_0 + sysimg1_0 + sysanm.dat"
             elif it.kind == "weapons":
                 src_txt = f"{s.get('slot')} · bip.dat#0 + btlanm bank 2"
                 tgt_txt = "efcimg0_* + btlanm_sp 2:*" + (" + swings" if (it.options or {}).get("swings", True) else "")
@@ -609,8 +612,9 @@ class PortBuilderTab(TabBase):
             return
         it = sel[0]
         if it.kind not in dict(KIND_LABELS):
-            self.msg.configure(text="weapon art is edited in the Weapon Ports view" if it.kind == "weapons"
-                               else "battle effects are edited in the Effect Ports view")
+            self.msg.configure(text={"weapons": "weapon art is edited in the Weapon Ports view",
+                                     "battle_ui": "the battle UI is edited in the UI Ports view"}.get(
+                                         it.kind, "battle effects are edited in the Effect Ports view"))
             return
         self.kind_var.set(dict(KIND_LABELS)[it.kind])
         self.editing = it.id
