@@ -163,6 +163,9 @@ def iter_assets(src: MobileSources, kinds: Iterable[str] = ("monster", "battle_b
             elif kind == "effect":
                 for b, e, n in src.effects(slot):
                     yield kind, slot, "btlefc.dat", (b, e), n
+            elif kind == "weapons" and "bip.dat" in files and "btlanm.dat" in files:
+                for e, n, _k in src.entries(slot, "bip.dat#0"):
+                    yield kind, slot, "bip.dat#0", e, n
             elif kind == "picture":
                 for pk in PICTURE_PACKS:
                     if pk.split("#")[0] in files:

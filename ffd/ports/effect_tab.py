@@ -24,7 +24,7 @@ from .model import PortItem, DEFAULTS
 from .session import get_session
 
 KEEP = (("events", "event layers (sound, hits)"), ("actors", "character / target movement"),
-        ("weapons", "weapon swings"))
+        ("weapons", "weapon swings (the Mobile ones when the weapon port is in the set)"))
 
 
 class EffectPortTab(TabBase):
@@ -287,9 +287,23 @@ class EffectPortTab(TabBase):
             efc, anm = base.file("btlefc_sp.dat"), base.file("btlanm_sp.dat")
             if efc is None or anm is None:
                 raise LookupError("the Android base has no btlefc_sp.dat / btlanm_sp.dat")
-            tr = PE.trace_effect(files, int(it.source["bank"]), int(it.source["entry"]),
-                                 int(it.source.get("variant", -1)), render=True)
             porter = PE.EffectPorter(efc, anm)
+            item, wpic = -1, None
+            wit = next((i for i in reversed(self.sess.portset.items) if i.kind == "weapons" and i.enabled), None)
+            if wit is not None:
+                # the weapon port is in the set: the Mobile weapon layers are converted too
+                from . import weapons as PW
+                PW.port_weapons(porter, src.files(wit.source["slot"]), base.stems(), base.file("boot_data.dat"),
+                                base.original_image)
+                rec0 = PE.trace_effect(files, int(it.source["bank"]), int(it.source["entry"]),
+                                       int(it.source.get("variant", -1))).record
+                ents = sorted({L.entry for L in rec0.layers if L.type == 1 and L.kind == 2})
+                if ents and files.get("boot_data.dat") and base.file("boot_data.dat"):
+                    cands = PW.sample_items(files["boot_data.dat"], base.file("boot_data.dat"), ents[0])
+                    if cands:
+                        item, wpic = cands[0]
+            tr = PE.trace_effect(files, int(it.source["bank"]), int(it.source["entry"]),
+                                 int(it.source.get("variant", -1)), render=True, weapon=item)
             t = it.target
             bank = int(t["bank"])
             target = (bank, porter.efc.entry_count(bank)) if t.get("entry") is None else (bank, int(t["entry"]))
@@ -298,7 +312,7 @@ class EffectPortTab(TabBase):
                             keep_variants=o.get("keep_variants", "auto"), smooth=o.get("smooth", False))
             orig = PE.BaseAssets(base)
             rows = PE.preview(tr, PE.OverlayAssets(porter.files(), orig), target, len(r.conversion.kept_layers),
-                              orig if t.get("entry") is not None else None, bg=(24, 24, 30))
+                              orig if t.get("entry") is not None else None, bg=(24, 24, 30), weapon=wpic)
             notes = list(r.conversion.notes)
             notes.insert(0, f"{len(r.conversion.mobile_layers)} Mobile layers, "
                             f"{len(r.conversion.kept_layers)} Android layers kept, "
@@ -335,7 +349,7 @@ class EffectPortTab(TabBase):
         self.view.delete("all")
         self._photos = []
         y = 4
-        w = h = 0
+        w = 0
         for key, title in self.TITLES:
             self.view.create_text(6, y, text=title, anchor="nw", fill="#ccc")
             y += 18
@@ -347,7 +361,7 @@ class EffectPortTab(TabBase):
                 ph = ImageTk.PhotoImage(im)
                 self._photos.append(ph)
                 self.view.create_image(4, y, anchor="nw", image=ph)
-                w, h = max(w, im.width), im.height
+                w = max(w, im.width)
                 y += im.height + 8
             else:
                 self.view.create_text(10, y, anchor="nw", fill="#888",

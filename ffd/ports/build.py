@@ -46,6 +46,7 @@ class Plan:
     errors: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     effects: List[tuple] = field(default_factory=list)          # (item id, EffectPortResult)
+    weapons: Optional[tuple] = None                             # (item id, WeaponPortResult)
 
     def report(self) -> List[str]:
         out = []
@@ -59,6 +60,22 @@ class Plan:
             out.append(f"{iid}: effect {c.trace.bank}:{c.trace.entry} -> btlefc_sp {r.target[0]}:{r.target[1]} "
                        f"[{len(c.mobile_layers)} Mobile layers, {len(c.kept_layers)} Android layers kept, "
                        f"btlanm_sp 4:{sorted(r.anim_entries.values())}, {c.record.duration} ticks]{n}")
+        if self.weapons is not None:
+            iid, w = self.weapons
+            hows = {}
+            for t in w.textures.values():
+                hows[t.how] = hows.get(t.how, 0) + 1
+            out.append(f"{iid}: weapons -> {len(w.textures)} efcimg0 pictures "
+                       f"({', '.join(f'{n} {h}' for h, n in sorted(hows.items()))}), "
+                       f"btlanm_sp 2:{sorted(w.layouts)}")
+            for n in w.notes:
+                out.append(f"{iid}:   {n}")
+            for tgt, r in w.swings:
+                if isinstance(r, str):
+                    out.append(f"{iid}:   swing effect {tgt[0]}:{tgt[1]} kept (Android, Mobile art): {r}")
+                else:
+                    c = r.conversion
+                    out.append(f"{iid}:   swing effect {c.trace.bank}:{c.trace.entry} -> btlefc_sp {tgt[0]}:{tgt[1]}")
         for mid, (m, v) in sorted(self.rewired.items()):
             out.append(f"monster {mid} -> mon{m}_{v}")
         out += [f"WARNING {w}" for w in self.warnings]
@@ -73,11 +90,15 @@ def plan(ps: PortSet, sources, base: AndroidBase, ctx: Optional[dict] = None, lo
     p.warnings += ps.problems()
     taken: Dict[str, set] = {}
     effect_items = []
+    weapons_item = None
     for it in ps.items:
         if not it.enabled:
             continue
         if it.kind == "effect":
             effect_items.append(it)
+            continue
+        if it.kind == "weapons":
+            weapons_item = it                        # the last one wins (problems() warns)
             continue
         fam = KINDS.get(it.kind, (None,))[0]
         stem = target_stem(it)
@@ -112,8 +133,8 @@ def plan(ps: PortSet, sources, base: AndroidBase, ctx: Optional[dict] = None, lo
                 p.errors.append(f"{it.id}: monster model {model} >= {MONSTER_MODEL_LIMIT} (party-sheet namespace)")
             for mid in it.target.get("rewire") or []:
                 p.rewired[int(mid)] = (model, var)
-    if effect_items:
-        _plan_effects(p, effect_items, sources, base, log, strict)
+    if effect_items or weapons_item is not None:
+        _plan_effects(p, effect_items, sources, base, log, strict, weapons_item)
     if p.rewired:
         boot = base.file("boot_data.dat")
         if boot is None:
@@ -128,8 +149,11 @@ def plan(ps: PortSet, sources, base: AndroidBase, ctx: Optional[dict] = None, lo
     return p
 
 
-def _plan_effects(p: Plan, items, sources, base: AndroidBase, log, strict: bool) -> None:
-    """Battle effects: every item edits the same two archives (``ffd.ports.effects``)."""
+def _plan_effects(p: Plan, items, sources, base: AndroidBase, log, strict: bool, weapons_item=None) -> None:
+    """Battle effects: every item edits the same two archives (``ffd.ports.effects``).  The
+    weapon port goes first (swing animations), so the effects converted after it draw their
+    Mobile weapon layers over the new animations; its swing effects come last and skip the
+    targets an effect item already wrote."""
     from .effects import EffectPorter, trace_effect, TEX_GROUP
     from .convert import encode, png_bytes, _clean_transparent
     from .model import effective_options
@@ -140,6 +164,24 @@ def _plan_effects(p: Plan, items, sources, base: AndroidBase, log, strict: bool)
     pat = re.compile(rf"^efcimg{TEX_GROUP}_(\d+)_\d+$")
     taken = {int(m.group(1)) for m in map(pat.match, base.stems()) if m}
     porter = EffectPorter(efc, anm, taken_textures=taken)
+    wres = None
+    if weapons_item is not None:
+        from .weapons import port_weapons
+        it = weapons_item
+        try:
+            files = sources.files(it.source["slot"])
+            wres = port_weapons(porter, files, base.stems(), base.file("boot_data.dat"), base.original_image)
+            p.weapons = (it.id, wres)
+            p.stems[it.id] = "efcimg0_* + btlanm_sp 2:*"
+            log(f"{it.id}: weapons -> {len(wres.textures)} pictures, swing animations {sorted(wres.layouts)}")
+        except Exception as e:
+            msg = f"{it.id} ({it.label()}): {e}"
+            if strict:
+                raise
+            p.errors.append(msg)
+            log("ERROR " + msg)
+            weapons_item = None
+    done = set()
     for it in items:
         s, t, o = it.source, it.target, effective_options(it)
         try:
@@ -160,9 +202,17 @@ def _plan_effects(p: Plan, items, sources, base: AndroidBase, log, strict: bool)
             log("ERROR " + msg)
             continue
         p.effects.append((it.id, r))
+        done.add(tuple(r.target))
         p.stems[it.id] = f"btlefc_sp {r.target[0]}:{r.target[1]}"
         log(f"{it.id}: effect {s['bank']}:{s['entry']} -> btlefc_sp {r.target[0]}:{r.target[1]}")
-    if not p.effects:
+    if weapons_item is not None and effective_options(weapons_item).get("swings", True):
+        from .weapons import port_swings
+        it = weapons_item
+        wres.swings = port_swings(porter, sources.files(it.source["slot"]), it.source["slot"],
+                                  base.file("boot_data.dat"), skip=done,
+                                  log=lambda t, r: log(f"{it.id}: swing effect {t[0]}:{t[1]}"
+                                                       f"{'' if not isinstance(r, str) else ' kept: ' + r}"))
+    if not p.effects and wres is None:
         return
     for name, v in porter.files().items():
         if isinstance(v, (bytes, bytearray)):
@@ -172,7 +222,8 @@ def _plan_effects(p: Plan, items, sources, base: AndroidBase, log, strict: bool)
             raw, _cont, _notes = encode(v, "ICP", 1, v.size)
             p.raw[name + ".dat"] = raw                   # efcimg{g}_{e}_{v}.dat (ReadPackBufferImage)
             p.proper[base.proper_name(name)] = png_bytes(_clean_transparent(v))
-    log(f"effects: {len(p.effects)} records, {len(porter.textures.images)} new textures")
+    log(f"effects: {len(p.effects)} records, {len(porter.textures.images)} new textures"
+        + (f", {len(porter.weapon_textures)} weapon pictures" if porter.weapon_textures else ""))
 
 
 def rewire_candidates(base: AndroidBase, model: int, variant: int) -> list:

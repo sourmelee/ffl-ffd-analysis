@@ -78,5 +78,6 @@
 | Mobile `btlefc.dat` / battle-effect engine | HIGH | HIGH | n/a | **JVM oracle `effects`: 6 176 runs, 128 488 frames pixel-exact** (`formats/mobile_effects.md`) |
 | Android `btlefc_sp` / `btlanm_sp` writing | HIGH (bytes) | HIGH | n/a | every retail record rebuilds byte-identically (`ffd/effects/archive.py`) |
 | Mobile → Android effect conversion | MEDIUM | MEDIUM | n/a | Android effect model vs Mobile model at 2×: 1 501 / 1 531 effects of all five chapters match (rest: weapon / after-image layers, one frame the jar cannot draw); not yet run in the game (M10) |
+| Mobile → Android weapon art (pictures, swing animations, swing effects) | MEDIUM | MEDIUM | n/a | Android effect model with the item's Android picture vs Mobile model holding the item: 54 runs over the 35 convertible swing effects of Gladiator Hall, 0 differing pixels (`tests/test_weapon_port.py`); not yet run in the game (M10) |
 | ICP header (logical size, marker pixel) | HIGH | HIGH | n/a | census of 1 798 retail ICPs + FFSeraph's engine reading; encoder fixed (contradictions #60) |
 | Mobile → Android ports (`ffd/ports`) | n/a (tooling) | HIGH (files) | n/a | containers verified by two decoders and OBB read-back; in-game placement eyeball-verified (M8) |

@@ -15,6 +15,9 @@ Examples (paths are the user's own files; nothing here is shipped)::
     # every battle effect of Gladiator Hall over its Android counterpart (Mobile look, Android timing)
     python tools/ports.py template --sp-dir ../Mobile/Scratchpads --kind effect --slot ChapterGladiatorHall -o effects.json
 
+    # every weapon picture, the swing animations and the swing effects from Gladiator Hall
+    python tools/ports.py template --sp-dir ../Mobile/Scratchpads --kind weapons --slot ChapterGladiatorHall -o weapons.json
+
     # build: a ported OBB, an FFSeraph folder and an FFSmith bundle
     python tools/ports.py build mobile_monsters.json --sp-dir ../Mobile/Scratchpads --obb ../Android/main.obb \
         --android out/main.obb --ffseraph out/ffseraph --ffseraph-base ../Android/proper_obb --ffsmith out/bundle
@@ -94,6 +97,8 @@ def cmd_list(args):
             continue
         if kind == "effect":
             print(f"{kind:9s} {slot:20s} {pack:12s} {entry[0]}:{entry[1]:<4d} variants={pals}")
+        elif kind == "weapons":
+            print(f"{kind:9s} {slot:20s} {pack:12s} picture {entry:<3d} palettes={pals}")
         else:
             print(f"{kind:9s} {slot:20s} {pack:12s} {entry:4d}  palettes={pals}")
         n += 1
@@ -108,6 +113,18 @@ def cmd_template(args):
     fam = KINDS[args.kind][0]
     if args.kind == "effect":
         return _template_effects(args, base, src, ps)
+    if args.kind == "weapons":
+        slots = [sl for sl in src.labels() if "btlanm.dat" in src.files(sl) and "bip.dat" in src.files(sl)
+                 and (not args.slot or sl == args.slot)]
+        if not slots:
+            print("no Mobile source with bip.dat and btlanm.dat", file=sys.stderr)
+            return 2
+        # the last chapter by default: Gladiator Hall's item table is the one Android follows
+        pick = next((sl for sl in slots if "gladiator" in sl.lower()), slots[-1])
+        ps.items.append(PortItem("weapons", {"slot": pick}, {"mode": "replace"}))
+        save_portset(ps, args.output)
+        print(f"1 item ({pick}) -> {args.output}")
+        return 0
     for kind, slot, pack, entry, pals in iter_assets(src, [args.kind]):
         if args.slot and slot != args.slot:
             continue
@@ -186,6 +203,20 @@ def cmd_preview(args):
                               orig if it.target.get("mode") == "replace" else None,
                               frames=range(0, tr.length, step))
             PE.contact_sheet(rows).save(out / f"{iid}_effect_{r.target[0]}_{r.target[1]}.png")
+    if p.weapons is not None:
+        from ffd.ports import weapons as PW
+        iid, w = p.weapons
+        PW.texture_sheet(w, base.original_image).save(out / f"{iid}_weapons.png")
+        it = ps.find(iid)
+        files = src.files(it.source["slot"])
+        conv = PW.preview_assets(p, base)
+        for tgt, r in w.swings:
+            if isinstance(r, str):
+                continue
+            rows = PW.swing_preview(files, base, r, conv, frames_max=args.frames)
+            if rows:
+                from ffd.ports import effects as PE
+                PE.contact_sheet(rows).save(out / f"{iid}_swing_{tgt[0]}_{tgt[1]}.png")
     print("\n".join(p.report()))
     return 1 if p.errors else 0
 

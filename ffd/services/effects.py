@@ -118,6 +118,10 @@ class EffectSession:
         self.obj_size = (32.0, 48.0)
         self.flip, self.color = 0, 0xffffffff
         self.bg = (0.10, 0.10, 0.12)
+        # the acting character's weapon picture (image, palette): weapon layers (kind 3, a = 2)
+        # draw btlanm_sp bank 2 over efcimg0_{image}_{palette} (BattleClass::ReadWeaponImage);
+        # None leaves them out, as the battle does without a weapon
+        self.weapon = None
         self._tex = {}
         self._cache = OrderedDict()          # rendered frames (LRU), keyed by frame + settings
         self.cache_limit = 160
@@ -151,6 +155,13 @@ class EffectSession:
             if L[0] == 0 and L[1] in (2, 3) and L[2] not in (0, 1, 2, 5) and L[2] >= 0 and self.anm:
                 try:
                     li.anime = AnimeData.from_archive(self.anm, L[2], L[3])
+                except (struct.error, IndexError):
+                    li.anime = None
+            elif L[0] == 0 and L[1] in (2, 3) and L[2] == 2 and self.weapon is not None and self.anm:
+                try:
+                    li.anime = AnimeData.from_archive(self.anm, 2, L[3])
+                    img, pal = self.weapon
+                    li.anime.bindings = [(0, int(img), int(pal))] * max(1, li.anime.n_images)
                 except (struct.error, IndexError):
                     li.anime = None
             self.layers.append(li)
@@ -187,10 +198,10 @@ class EffectSession:
             if self._frame % 16 == 0:
                 self._snap[self._frame] = [bytes(k.b) for k in self._kps]
 
-    def texture(self, group: int, entry: int):
-        key = (group, entry)
+    def texture(self, group: int, entry: int, variant: int = 0):
+        key = (group, entry, variant)
         if key not in self._tex:
-            im = self.assets.image(f'efcimg{group}_{entry}_0')
+            im = self.assets.image(f'efcimg{group}_{entry}_{variant}')
             self._tex[key] = None if im is None else np.asarray(im, np.float32) / 255.0
         return self._tex[key]
 

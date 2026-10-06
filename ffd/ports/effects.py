@@ -28,9 +28,11 @@ How a Mobile effect is converted (:func:`convert_effect`):
    animations into new ``btlanm_sp`` records, so the Android originals that other effects use
    are never touched.
 
-What is not carried over: Mobile screen flashes and sounds (the Android event layers do
-their own), weapon layers (they draw the equipped weapon's own Android swing), and
-after-images of the actors.  Each conversion lists what it dropped in its notes.
+Weapon layers become Android weapon layers over the ported swing animations when the weapon
+port is part of the conversion (``weapons=``, :mod:`.weapons`); otherwise the Android record's
+own weapon layers stay.  What is not carried over: Mobile screen flashes and sounds (the
+Android event layers do their own) and after-images of the actors.  Each conversion lists
+what it dropped in its notes.
 """
 from __future__ import annotations
 
@@ -40,7 +42,7 @@ from typing import Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from ..effects.archive import Archive, EfcRecord, AnmRecord, anm_record_end
+from ..effects.archive import Archive, EfcRecord, AnmRecord
 from ..mobile import effects as ME
 
 SCALE = 2                     # Android pixels per Mobile pixel
@@ -120,28 +122,30 @@ def _snapshot(o: Optional[ME.Obj]) -> Optional[LayerState]:
 
 def trace_effect(files, bank: int, entry: int, variant: int = -1, monster: Optional[int] = None,
                  party: Tuple[int, int] = (0, 0), base_pos=CANON_BASE, target_pos=CANON_TARGET,
-                 prio: int = 7, render: bool = False) -> Trace:
+                 prio: int = 7, render: bool = False, weapon: int = -1) -> Trace:
     """Play Mobile effect (bank, entry) with a party member acting on a monster and record
     every layer per frame.  ``party`` = (chpk sheet, btlanm bank-0 animation set);
     ``render`` also keeps every frame as drawn by the Mobile model without the actors and the
-    background flash (``Trace.pictures``, 240 x 184, transparent background).
+    background flash (``Trace.pictures``, 240 x 184, transparent background); ``weapon`` is the
+    acting character's weapon item (swing layers show its picture; -1: none — the layers are
+    traced all the same).
 
     Some effects pose the acting character with animations its animation set lacks (the jar
     throws as well); those are traced with a plain, unanimated party member — the
     character's own layers are not converted anyway."""
     if party is not None:
         try:
-            return _trace(files, bank, entry, variant, monster, party, base_pos, target_pos, prio, render)
+            return _trace(files, bank, entry, variant, monster, party, base_pos, target_pos, prio, render, weapon)
         except IndexError:
             pass
     try:
-        return _trace(files, bank, entry, variant, monster, None, base_pos, target_pos, prio, render)
+        return _trace(files, bank, entry, variant, monster, None, base_pos, target_pos, prio, render, weapon)
     except IndexError:
         raise ME.EffectUnavailable(f"effect {bank}:{entry} reads animation data past its end in this chapter "
                                    f"(the handset throws too); port it from another chapter") from None
 
 
-def _trace(files, bank, entry, variant, monster, party, base_pos, target_pos, prio, render) -> Trace:
+def _trace(files, bank, entry, variant, monster, party, base_pos, target_pos, prio, render, weapon=-1) -> Trace:
     efc, anm = files["btlefc.dat"], files["btlanm.dat"]
     eng = ME.Engine(efc, anm, weapon=ME.weapon_lookup(files["boot_data.dat"]) if "boot_data.dat" in files else None)
     imgs = ME.PackImages(files, eng)
@@ -166,7 +170,7 @@ def _trace(files, bank, entry, variant, monster, party, base_pos, target_pos, pr
         base.pic.rw, base.pic.rh, base.pic.prio = 16, 24, 2
     tgt = eng.monster_actor(target_pos[0], target_pos[1], monster or 0, 0, msize)
     eng.step()
-    ef = eng.start(bank, entry, base, tgt, variant, prio, -1)
+    ef = eng.start(bank, entry, base, tgt, variant, prio, weapon)
     if ef is None:
         raise LookupError(f"Mobile effect {bank}:{entry} is not in this chapter")
     ef.trace = []
@@ -466,13 +470,15 @@ def _anchor_point(tr: Trace, src: int, ha: int, va: int, lf: int, k: int) -> Tup
 
 def convert_effect(tr: Trace, android: Optional[EfcRecord], textures: TextureBank, slot_label: str,
                    keep: Tuple[str, ...] = ("events", "actors", "weapons"), keep_variants="auto",
-                   smooth: bool = False) -> EffectConversion:
+                   smooth: bool = False, weapons: Optional[dict] = None) -> EffectConversion:
     """Build the Android record for a traced Mobile effect (see the module docstring).
 
     ``android`` is the record being replaced (its event / actor / weapon layers are kept per
     ``keep``); ``keep_variants`` keeps its variant colour transforms (``"auto"``: only when no
     Mobile palette is baked in); ``smooth`` interpolates offsets between Mobile frames instead
-    of stepping."""
+    of stepping.  ``weapons`` (``{bank-2 entry: ffd.ports.weapons.WeaponLayout}``, when the
+    Mobile swing animations are ported too) converts the Mobile weapon layers into Android
+    weapon layers over those animations; the Android weapon layers are then dropped."""
     if keep_variants in ("auto", None):
         keep_variants = tr.variant < 0
     notes: List[str] = []
@@ -493,7 +499,7 @@ def convert_effect(tr: Trace, android: Optional[EfcRecord], textures: TextureBan
                 bound[a] = True
                 take = "actors" in keep
             elif kind in (2, 3) and a == 2:
-                take = "weapons" in keep
+                take = "weapons" in keep and not weapons
             if take:
                 kept.append(li)
                 nl = list(L)
@@ -517,7 +523,7 @@ def convert_effect(tr: Trace, android: Optional[EfcRecord], textures: TextureBan
                 continue                     # the acting character / target itself
             notes.append(f"layer {li}: after-image of the {'base' if L.kind == 0 else 'target'} not converted")
             continue
-        if L.type == 1 and L.kind == 2:
+        if L.type == 1 and L.kind == 2 and not (weapons and L.entry in weapons):
             notes.append(f"layer {li}: weapon swing left to the Android weapon layer")
             continue
         if L.type == 3:
@@ -539,7 +545,7 @@ def convert_effect(tr: Trace, android: Optional[EfcRecord], textures: TextureBan
     apics: Dict[tuple, ME.Picture] = {}
     for _prio, li in order:
         L = tr.record.layers[li]
-        if L.type != 1:
+        if L.type != 1 or L.kind == 2:            # weapon layers use the ported swing records
             continue
         pic = ef.objs[li].pic
         binds, refs = [], []
@@ -575,7 +581,11 @@ def convert_effect(tr: Trace, android: Optional[EfcRecord], textures: TextureBan
         states = [fr[li] for fr in tr.frames]
         pic = o.pic
         times = block = None
-        if L.type == 1:
+        if L.type == 1 and L.kind == 2:
+            lay = weapons[L.entry]
+            times, block = lay.times, lay.blocks
+            kind, a, b = 3, 2, L.entry                 # the equipped weapon's picture (ReadWeaponImage)
+        elif L.type == 1:
             key = akeys[li]
             times, block = atimes[key], blocks[key]
             kind, a, b = 3, ANM_BANK, alocal[key]     # b is fixed when the record is appended
@@ -590,7 +600,7 @@ def convert_effect(tr: Trace, android: Optional[EfcRecord], textures: TextureBan
             kind, a, b = 5, 0, 0
         ai = len(rec.layers)
         mobile_layers[ai] = li
-        if kind == 3:
+        if kind == 3 and a == ANM_BANK:
             layer_anims[ai] = b
         tracks = [_Track() for _ in range(5)]
         _content_track(tracks[0], kind, states, times, block)
@@ -728,6 +738,8 @@ class EffectPorter:
         self.textures = TextureBank(taken=taken_textures)
         self.results: List[EffectPortResult] = []
         self._anm_ids: Dict[bytes, int] = {}         # identical converted records are shared
+        self.weapons: Optional[dict] = None          # bank-2 entry -> WeaponLayout (ffd.ports.weapons)
+        self.weapon_textures: Dict[str, Image.Image] = {}
 
     def android_record(self, bank: int, entry: int) -> Optional[EfcRecord]:
         if not (0 <= bank < self.efc.bank_count() and 0 <= entry < self.efc.entry_count(bank)):
@@ -738,6 +750,7 @@ class EffectPorter:
     def port(self, tr: Trace, slot_label: str, target: Tuple[int, int], **kw) -> EffectPortResult:
         bank, entry = target
         android = self.android_record(bank, entry)
+        kw.setdefault("weapons", self.weapons)
         conv = convert_effect(tr, android, self.textures, slot_label, **kw)
         ids = {}
         for local, arec in conv.anims:
@@ -763,6 +776,7 @@ class EffectPorter:
         out: Dict[str, object] = {"btlefc_sp.dat": self.efc.to_bytes(), "btlanm_sp.dat": self.anm.to_bytes()}
         for e, im in self.textures.images.items():
             out[self.textures.stem(e)] = im
+        out.update(self.weapon_textures)
         return out
 
 
@@ -800,28 +814,45 @@ class OverlayAssets:
         return "converted effects"
 
 
-def android_frames(assets, bank: int, entry: int, ticks, tr: Trace, bg=(0.0, 0.0, 0.0), hide=frozenset()):
+def android_frames(assets, bank: int, entry: int, ticks, tr: Trace, bg=(0.0, 0.0, 0.0), hide=frozenset(),
+                   weapon: Optional[Tuple[int, int]] = None):
     """Render ticks of an Android record with FFOracle's Android effect model, the base and
-    target objects placed where the traced Mobile actors stand (``android_point``)."""
+    target objects placed where the traced Mobile actors stand (``android_point``);
+    ``weapon`` = the (picture, palette) the weapon layers show (``ReadWeaponImage``)."""
     from ..effects import keyframe as K
     from ..services.effects import EffectSession
 
     class _S(EffectSession):
-        def _view(self):
-            b, t = android_point(tr.base_start), android_point(tr.target_start)
+        def _view(self, frame: int = 0):
+            # the objects stand where the Mobile actors stand at that frame (so layers that
+            # follow a moving actor are compared against the same spot); start positions are
+            # the captured ones (anchors 3 / 4)
+            k = min(max(frame, 0) // TICKS, len(tr.actor_pos) - 1) if tr.actor_pos else -1
+            bp, tp = (tr.actor_pos[k] if k >= 0 else (tr.base_start, tr.target_start))
+            b, t = android_point(bp), android_point(tp)
+            b0, t0 = android_point(tr.base_start), android_point(tr.target_start)
             bs = (tr.base.pic.rw * SCALE, tr.base.pic.rh * SCALE)
             ts = (tr.target.pic.rw * SCALE, tr.target.pic.rh * SCALE)
             return K.View(self.w, self.h, K.ObjView(b[0], b[1], *bs), K.ObjView(t[0], t[1], *ts),
-                          b, t, False, self.sine)
+                          b0, t0, False, self.sine)
+
+        def _advance_to(self, n: int):
+            if n < self._frame:
+                self.reset()
+            while self._frame < n:
+                self._frame += 1
+                K.set_view_param(self.data, self._kps, self._frame, self._view(self._frame))
 
     s = _S(assets)
     s.bg = bg
+    s.weapon = weapon
     s.load(bank, entry)
     s.base_pos, s.target_pos = list(android_point(tr.base_start)), list(android_point(tr.target_start))
     return [s.render(n, hide=set(hide)).image for n in ticks]
 
 
-def compare(tr: Trace, assets, bank: int, entry: int, threshold: int = 48, hide=frozenset(), save=None):
+def compare(tr: Trace, assets, bank: int, entry: int, threshold: int = 48, hide=frozenset(), save=None,
+            weapon: Optional[Tuple[int, int]] = None):
     """Per Mobile frame k: the Mobile picture (2x, centred on 640 x 384) against the Android
     model at tick 2k.  Returns [(k, IoU of the drawn pixels, share of drawn pixels whose
     colour differs by more than ``threshold``)].  ``tr`` must be traced with ``render=True``."""
@@ -831,7 +862,8 @@ def compare(tr: Trace, assets, bank: int, entry: int, threshold: int = 48, hide=
     out = []
     ox = ANDROID_VIEW[0] // 2 - SCALE * MOBILE_AREA[0] // 2
     oy = ANDROID_VIEW[1] // 2 - SCALE * MOBILE_AREA[1] // 2
-    frames = android_frames(assets, bank, entry, [TICKS * k for k in range(len(tr.pictures))], tr, hide=hide)
+    frames = android_frames(assets, bank, entry, [TICKS * k for k in range(len(tr.pictures))], tr, hide=hide,
+                            weapon=weapon)
     for k, (mp, ap) in enumerate(zip(tr.pictures, frames)):
         big = mp.resize((mp.width * SCALE, mp.height * SCALE), Image.NEAREST)
         can = Image.new("RGBA", ANDROID_VIEW, (0, 0, 0, 0))
@@ -899,7 +931,8 @@ def _mark_actors(im: Image.Image, tr: Trace) -> Image.Image:
 
 
 def preview(tr: Trace, converted_assets, target: Tuple[int, int], kept: int, original_assets=None,
-            frames=None, bg=(0, 0, 0), marks: bool = True):
+            frames=None, bg=(0, 0, 0), marks: bool = True, weapon: Optional[Tuple[int, int]] = None,
+            original_weapon: Optional[Tuple[int, int]] = None):
     """Rows of frames for a converted effect: Mobile (2x), the converted record and the Android
     original, both rendered by FFOracle's Android effect model (the kept Android layers are
     left out of the converted row; actors are not drawn).  ``tr`` must be traced with
@@ -908,12 +941,12 @@ def preview(tr: Trace, converted_assets, target: Tuple[int, int], kept: int, ori
     out = {"mobile": [mobile_frame(tr.pictures[k], bg) for k in frames if k < len(tr.pictures)]}
     fbg = tuple(c / 255.0 for c in bg)
     out["converted"] = android_frames(converted_assets, target[0], target[1], [TICKS * k for k in frames], tr,
-                                      bg=fbg, hide=set(range(kept)))
+                                      bg=fbg, hide=set(range(kept)), weapon=weapon)
     out["android"] = []
     if original_assets is not None:
         try:
             out["android"] = android_frames(original_assets, target[0], target[1], [TICKS * k for k in frames], tr,
-                                            bg=fbg)
+                                            bg=fbg, weapon=original_weapon or weapon)
         except Exception:
             out["android"] = []
     if marks:

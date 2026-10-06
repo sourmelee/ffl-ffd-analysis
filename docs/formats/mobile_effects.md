@@ -1,6 +1,6 @@
 # Format & behaviour: Mobile battle effects (`btlefc.dat`) and their Android counterparts
 
-*Added 2026-10-06 (FFOracle 0.15.0). Code: `ffd/mobile/effects.py` (the Mobile engine), `ffd/effects/archive.py` (Android archives), `ffd/ports/effects.py` (conversion). Verified with the JVM oracle (`../development/jvm_oracle.md`, family `effects`). Porting: `../development/ports.md` §"Battle effects". Android side: `effects.md`.*
+*Added 2026-10-06 (FFOracle 0.15.0; weapon swings §6 0.15.1). Code: `ffd/mobile/effects.py` (the Mobile engine), `ffd/effects/archive.py` (Android archives), `ffd/ports/effects.py` (conversion). Verified with the JVM oracle (`../development/jvm_oracle.md`, family `effects`). Porting: `../development/ports.md` §"Battle effects". Android side: `effects.md`.*
 
 Mobile is the authority for nothing here except Mobile itself. The Android pairing is stated with its evidence.
 
@@ -76,8 +76,39 @@ The Android battle effects were made from these:
 - **Variants differ.** `EffectPlay` loads every texture with variant 0 and turns the effect variant into a colour transform (§23, 36 bytes, applied in `MtxEfcData::Draw`). Mobile swaps palettes. Weapon pictures are the exception: `ReadWeaponImage` uses the item's palette.
 - **Party battle sprites** are `fldchr` sheets under `btlanm_sp` bank 0 (`GameClass::ReadPlayerJobModel`), like Mobile's `chpk` + `btlanm` bank 0.
 
-## 6. Open
+## 6. Weapon swings — HIGH (data, Mobile), MEDIUM (Android runtime)
 
-- Mobile's after-images, weapon layers and background flashes have Android equivalents (child animation controllers, `a = 2`, event layers), but they are not converted yet (`../development/ports.md`).
+*Added 2026-10-06 (FFOracle 0.15.1). Code: `ffd/ports/weapons.py`. Porting: `../development/ports.md` §"Weapon art".*
+
+**Mobile.** `method_637` case 2 loads `btlanm.dat` bank 2 entry *e* and binds `bip.dat` group 0 picture `item.field_275[11]`, palette `[12]`, when boot_data §13 lists that picture for *e* (`weapon_lookup`). Without a weapon (item ≤ 0) it checks picture 0, palette 0 — so the knife / rod swing (entry 0, pictures 0, 6, 16) shows picture 0 unarmed.
+
+**Android.** `BattleClass::EffectPlay` case 2 (c:77163–77212):
+- loads `btlanm_sp` bank 2 entry *b* (`MtxAnmCtrl::SetAnimeData`);
+- without a weapon (`param_7 < 1`) binds nothing: unarmed swings draw no picture;
+- else `IsWeaponAnimeSetOK(b, item+0x4e)` reads the same §13 table (byte-identical to Mobile in every chapter) and `ReadWeaponImage(item+0x4e, item+0x50)` loads `efcimg0_{image}_{palette}` (texture key `0x1000000 | palette << 16 | image`) into **every** image slot of the animation.
+
+The default case skips image binding for bank 6 entry 0 (c:77240; the status-effect sheet the caller binds), and `LoadBtlEffectImageData` is never called. So `efcimg0_*` and `btlanm_sp` bank 2 have no other reader.
+
+**The nine swing animations** (Gladiator Hall), by §13 row:
+
+| Entry | Pictures (§13) | Mobile animations | Android animations |
+|---|---|---|---|
+| 0 | 0, 6, 16 | 2 (held, attr 7 / attr 0) | 1 |
+| 1 | 1, 2, 3, 7, 14, 15 | 2 | 1 |
+| 2 | 4 | 1 | 1 |
+| 3 | 5, 13 | 3 (+ a 4-frame spin) | 1 |
+| 4 | 8 | 4 (bow, drawn bow, two arrows) | 3 |
+| 5 | 9 | 3 (harp, two note bursts) | 3 |
+| 6 | 10 | 2 (coiled, lashed) | 2 |
+| 7 | 11 | 1 (2-frame loop) | 1 |
+| 8 | 12 | 2 | 1 |
+
+Android poses fewer animations and flips them with the layer. Mobile poses the flipped variants through the jar's non-rigid layer flips.
+
+**Pictures.** Mobile has 1 palette for pictures 0 and 12 and 12 for the rest. Android keeps the same palette numbering (index *k* ↔ palette *k*; several Android variants reuse one drawing) and adds eleven drawings as palettes 12–14 of pictures 2, 3, 4, 8, 9, 15 and 16, for fourteen items: Ultima Weapon, Excalibur, Ragnarok, both Grams, Apocalypse, Mutsunokami, Abel's Lance, Longinus, God Hand, Artemis Bow, Loki's Harp, Galatine and item 470. On Mobile these items use ordinary palettes (e.g. Excalibur `2/5`, Ragnarok `2/2`); the other 216 items with a weapon picture have the same picture and palette on both platforms.
+
+## 7. Open
+
+- Mobile's after-images and background flashes have Android equivalents (child animation controllers, event layers), but they are not converted yet (`../development/ports.md`). Weapon layers are converted when the weapon port is in the set (§6).
 - How the Android battle treats a record whose layer count, textures and animations all changed is verified only through FFOracle's Android effect model (MEDIUM). In-game runs are pending (M10).
 - Five Chapter 4 bank-1 effects (1:57, 1:58, 1:72, 1:73, 1:79) animate past the end of their `btlanm` data; the jar throws on them (`method_840`). The other chapters' copies play.

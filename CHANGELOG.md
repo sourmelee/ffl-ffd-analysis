@@ -18,6 +18,35 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-10-06
+
+**Mobile weapon art, ported as a whole.**
+
+One new port item replaces every weapon at once: the pictures, the swing animations and the effects that swing them, with the Mobile look and Android's timing (`docs/development/ports.md` "Weapon art").
+
+### Added
+
+- **`ffd/ports/weapons.py`** — the weapon port:
+  - `weapon_textures`: every `efcimg0_{e}_{v}` of the base from Mobile `bip.dat` group 0 at 2× (ICP, nearest neighbour). The eleven pictures Android drew for fourteen items (Excalibur, Ragnarok, …) take the picture the same item shows on Mobile, read from both item tables; a nearest-colour palette is the fallback;
+  - `weapon_record`: the nine `btlanm_sp` bank-2 swing animations from Mobile, one static pose per Android animation first (`compat_poses`), then the Mobile animations once per layer flip, baked;
+  - `port_weapons` / `port_swings`: the archives and textures, then every Android effect with a weapon layer converted from its Mobile counterpart (36 in retail);
+  - previews: `texture_sheet`, `swing_preview`, `sample_items`.
+- **Port kind `weapons`** (at most one per set; option `swings`). Port Builder lists it, Port Output writes it with the effects, `tools/ports.py list / template / preview` know it.
+- **Weapon Ports view** (Workbench → Ports): source and options; every ported picture under its Android original; any swing effect frame by frame (Mobile / converted / Android) with a chosen held item.
+- **`tests/test_weapon_port.py`**: swing-record layout and flip blocks, weapon-layer conversion (synthetic); pictures and 6 swing / item pairs against the Mobile model (retail).
+
+### Changed
+
+- **`convert_effect(weapons=…)`** converts Mobile weapon layers into Android weapon layers (kind 3, source 2) over the ported swing animations and drops the Android ones. With the weapon port in the set, effect items do this too, and their previews in Effect Ports show it.
+- **`trace_effect(weapon=item)`**: the acting character holds an item (swing layers show its picture).
+- **FFOracle's Android effect model** (`ffd.services.effects.EffectSession`) draws weapon layers when given `weapon = (picture, palette)`: `btlanm_sp` bank 2 over `efcimg0_{picture}_{palette}`, like `ReadWeaponImage`. `texture()` takes a variant.
+- **Effect comparisons** move the base and target objects with the traced Mobile actors, so layers that follow a moving actor are compared at the same spot (unchanged results for the effect set: 364 of 372 Gladiator Hall effects within 3 %).
+
+### Verified
+
+- The 35 convertible swing effects of Gladiator Hall, held with an ordinary item and, where one exists, an Android-only one (54 runs): the Android effect model with the item's Android picture equals the Mobile model holding the same item, **0 differing pixels in every frame**.
+- Android `EffectPlay` case 2 / `ReadWeaponImage` / `IsWeaponAnimeSetOK` read (decompile, MEDIUM): `efcimg0_*` and `btlanm_sp` bank 2 have no other reader (`docs/formats/mobile_effects.md` §6).
+
 ## [0.15.0] - 2026-10-06
 
 **Mobile battle effects, run exactly and ported.**

@@ -86,12 +86,12 @@ Decided with Jack (2026-10-05): the Mobile animations replace the Android *drawi
 5. **What the Android record keeps** (`keep`):
    - its event layers (sound, hits, flashes);
    - the first layer bound to the base / target object (character movement and poses);
-   - its weapon layers;
+   - its weapon layers — unless the weapon port is in the set: then the Mobile weapon layers are converted instead (next section);
    - its variant colours — `keep_variants: auto` keeps them unless a Mobile palette is baked in.
 
    The duration is the longer of the two.
 
-**Not converted (listed in each item's notes):** Mobile weapon layers (the equipped weapon is drawn by the kept Android layer), after-images of the acting characters, and Mobile background flashes and sounds (the Android event layers do theirs).
+**Not converted (listed in each item's notes):** Mobile weapon layers when the weapon port is not in the set (the equipped weapon is drawn by the kept Android layer), after-images of the acting characters, and Mobile background flashes and sounds (the Android event layers do theirs).
 
 **Pairing.** Most Android records are the same id as their Mobile source. For the Android records split off a Mobile record + palette, `effect_pairs` pairs them through the spells both games share (`mobile_source_for`; 22 records in Gladiator Hall). *Add this bank* / *Add all shared ids* and `tools/ports.py template --kind effect` use it.
 
@@ -107,8 +107,39 @@ Port Output writes effects with everything else: the two archives as whole files
 - `compare` renders the converted record with FFOracle's Android effect model and the Mobile model at 2× inside the Mobile battle area.
 - Effects whose layers are all converted match: 2026-10-06, 1 501 of the 1 531 effects of the five chapters within 3 % differing pixels, most exactly.
 - The other 30 are weapon / after-image layers (29) and the one Prologue frame the jar cannot draw.
+- The comparison moves the base and target objects with the traced Mobile actors, so layers that follow a moving actor are judged at the same spot (in the game they follow the actor the kept Android layer moves).
 - Five Chapter 4 effects (bank 1) read animation data past its end. The handset throws on them too; they are reported as unavailable — port them from another chapter.
 - The Android effect model itself is MEDIUM (decompile; the title logo and retail renders reproduce). The converted records have not run in the game yet (M10).
+
+## Weapon art (kind `weapons`, `ffd/ports/weapons.py`)
+
+Decided with Jack (2026-10-06): one global port replaces every weapon at once — the pictures, the swing animations and (option `swings`) the effects that swing them.
+
+```json
+{"kind": "weapons", "source": {"slot": "Gladiator Hall"}, "target": {"mode": "replace"}, "options": {"swings": true}}
+```
+
+**How a swing is drawn** (both platforms, `../formats/mobile_effects.md` §6): an effect layer names a swing animation (`btlanm` / `btlanm_sp` bank 2, nine records) and borrows the equipped item's picture when boot_data §13 lists the picture for that animation. Android reads `efcimg0_{item+0x4e}_{item+0x50}` (`ReadWeaponImage`). Nothing else reads `efcimg0_*` or bank 2, so replacing them all at once is safe.
+
+**What the port writes:**
+
+1. **Pictures.** Every `efcimg0_{e}_{v}` of the Android base becomes Mobile `bip.dat` group 0 picture *e*, palette *v*: 2× nearest neighbour on a power-of-two canvas, ICP, GL_NEAREST (193 files).
+   - Android drew eleven pictures of its own for fourteen items (`v` past the Mobile palettes: Excalibur `2_12`, Ragnarok `2_13`, Ultima Weapon `2_14`, …). They get the picture the **same item** shows on Mobile, read from both item tables (Mobile `field_275[11]` / `[12]`, Android +0x4e / +0x50). A picture no item explains takes the Mobile palette nearest in colour.
+2. **Swing animations.** The nine bank-2 records become the Mobile ones at 2×. Each record holds:
+   - first, one static pose per Android animation (the Mobile animation + flip whose first frame matches best), so an Android effect that is not converted still finds its animation ids;
+   - then the Mobile animations once per layer flip (8 blocks), the flip baked into the parts — the jar's flips are not rigid (`flip_part`).
+   The binding stays a placeholder: `ReadWeaponImage` binds the item's picture.
+3. **Swing effects** (`swings: true`). Every Android effect with a weapon layer (36 in retail: bank 1 weapon skills, bank 2 swings, bank 4 #128) is converted from its Mobile counterpart, keeping the Android event and actor layers. The Mobile weapon layers become Android weapon layers (kind 3, source 2) over the new animations, with fixed frames like every other converted animation. Targets an effect item already writes are left to that item.
+
+With the weapon port in the set, effect items convert their Mobile weapon layers too (the `weapons` keep option then has nothing to keep).
+
+**Source:** Gladiator Hall by default. Its item table is the one the Android items follow (in the story chapters some items show other pictures, e.g. God Hand). Chapters 4, 5 and Gladiator Hall carry identical weapon pictures; so does the `bip.dat` the Android OBB still ships.
+
+**Not converted:** effects whose Mobile counterpart is missing or unplayable in the source (1:72 in Gladiator Hall). They stay Android and swing the Mobile pictures in the compat poses.
+
+**Weapon Ports view** (Workbench → Ports): the source and options, Add / Update / Remove; *Pictures* — every ported picture under its Android original (a gold line marks Android-only items); *Swing* — any swing effect, frame by frame (Mobile / converted / Android), the character holding a chosen item. The Effect Ports previews use the weapon port when it is in the set.
+
+**Verification** (`tests/test_weapon_port.py`): the 36 swing effects of Gladiator Hall, each with an ordinary item and, where one exists, an Android-only one (54 runs), drawn by FFOracle's Android effect model with the item's Android picture equal the Mobile model holding the same item: **0 differing pixels in every frame** (2026-10-06). In-game runs are pending (M10).
 
 ## Options ("how", `ffd/ports/convert.py`)
 
@@ -160,6 +191,7 @@ Without an extracted folder, `AndroidBase` gives a lazily decoded proper view of
 ```
 python tools/ports.py list     --sp-dir ../Mobile/Scratchpads --obb ../Android/main.obb --kind battle_bg
 python tools/ports.py template --sp-dir ../Mobile/Scratchpads --kind monster --slot "Chapter 3" -o monsters.json
+python tools/ports.py template --sp-dir ../Mobile/Scratchpads --kind weapons -o weapons.json   # one item
 python tools/ports.py preview  monsters.json --sp-dir … --obb … --out previews/
 python tools/ports.py build    monsters.json --sp-dir … --obb ../Android/main.obb \
        --android out/main.obb --ffseraph out/ffseraph --ffseraph-base ../Android/proper_obb --ffsmith out/bundle
@@ -175,7 +207,6 @@ python tools/ports.py build    monsters.json --sp-dir … --obb ../Android/main.
 ## Not in this batch (roadmap)
 
 - **Rectangle-read sheets** (`feimg` 3–4, `sysimg`, `efcimg`): whole-image replacement only. A region mapper like the character converter's is the next step.
-- **Weapon art:** Mobile weapon pictures (`bip` group 0) and swing animations (`btlanm` bank 2) as a global replacement of `efcimg0_*` and `btlanm_sp` bank 2 — next batch.
 - **Battle UI:** damage numbers, cursors, status icons, windows and gauges into the `sysimg` sheets — next batch.
 - **Party battle sprites:** derive `character_battle.json` from Mobile's own battle animations — next batch.
 - **Maps + events, text + game data, MFi audio:** chosen as later batches.

@@ -17,6 +17,11 @@ Battle effects (``kind`` ``effect``) name records instead of files::
          "target": {"bank": 4, "entry": 18, "mode": "replace"},
          "options": {"keep": ["events", "actors", "weapons"], "keep_variants": "auto", "smooth": false}}
 
+Weapon art (``kind`` ``weapons``, at most one item) replaces every weapon at once::
+
+        {"kind": "weapons", "source": {"slot": "Gladiator Hall"}, "target": {"mode": "replace"},
+         "options": {"swings": true}}
+
 ``kind`` picks the converter (:data:`KINDS`).  ``target.mode`` is ``replace`` (write the
 Android file of that id) or ``add`` (write a new id; :mod:`.build` picks a free one when
 ``id`` is null and rewires the references it knows — monster records for ``monster``).
@@ -47,6 +52,8 @@ KINDS = {
     "character": ("fldchr", "chpk.dat",    "Character sheet (chpk -> fldchr via a mapping spec)"),
     "tileset":   ("mc",     "cpk",         "Map tileset (cpk -> mc{id}_{variant}, honours saved builds)"),
     "effect":    (None,     "btlefc.dat",  "Battle effect (btlefc bank/entry -> btlefc_sp + btlanm_sp + efcimg)"),
+    "weapons":   ("efcimg0_", "bip.dat",   "Weapon art (bip.dat group 0 + btlanm bank 2 -> efcimg0_* + "
+                                           "btlanm_sp bank 2 + the swing effects)"),
 }
 
 #: per-kind default options (see ffd.ports.convert for the meaning of each key)
@@ -67,6 +74,9 @@ DEFAULTS: Dict[str, dict] = {
                 "filter": "auto", "logical": "canvas"},
     "effect": {"keep": ["events", "actors", "weapons"], "keep_variants": "auto", "smooth": False,
                "monster": None},
+    # swings: also convert every Android effect with a weapon layer (else only the pictures and
+    # the swing animations change, and the Android swing effects show the Mobile art)
+    "weapons": {"swings": True},
 }
 
 
@@ -94,6 +104,10 @@ class PortItem:
 
     def label(self) -> str:
         s, t = self.source, self.target
+        if self.kind == "weapons":
+            o = effective_options(self)
+            return (f"[weapons] {s.get('slot', '?')}: every weapon picture (efcimg0_*) + swing animations"
+                    f"{' + swing effects' if o.get('swings') else ''}")
         if self.kind == "effect":
             v = s.get("variant", -1)
             return (f"[effect] {s.get('slot', '?')}:btlefc {s.get('bank', '?')}:{s.get('entry', '?')}"
@@ -142,6 +156,12 @@ class PortSet:
                 out.append(f"{it.id}: target mode must be replace or add")
             if it.kind == "picture" and not it.target.get("stem"):
                 out.append(f"{it.id}: picture items need target.stem (an Android image name)")
+            if it.kind == "weapons":
+                if it.enabled:
+                    if "weapons" in seen:
+                        out.append(f"{it.id}: a second weapons item (only the last one is used)")
+                    seen["weapons"] = it.id
+                continue
             if it.kind == "effect":
                 if it.target.get("bank") is None or (mode == "replace" and it.target.get("entry") is None):
                     out.append(f"{it.id}: effect items need target.bank (and target.entry to replace)")
