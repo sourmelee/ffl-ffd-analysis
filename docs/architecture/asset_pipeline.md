@@ -12,7 +12,7 @@ out_dir/
   maps/g{G}_p{P}_m{M}.ffmap     FFM6 baked maps
   data/common_events.ffmap      map 10000 (CallEvent pool, 26 routines) as a 1×1 FFM6 shell
   tex/mc{N}_{V}.tex             FTEX tilesheets (only those referenced by baked maps)
-  sprites/fldchr{IMG}_{VAR}.tex FTEX character/object sheets (only those referenced by events)
+  sprites/fldchr{IMG}_{VAR}.tex FTEX character/object sheets (those referenced by events, plus the battle sheets of data/btlchr.bin)
   text/msg{N}.bin               FMSG dialogue banks (one per map group seen)
   text/font.tex + font.meta     FTEX atlas + FMET metrics (DejaVuSansMono, ASCII 32+95)
   ui/title.tex, ui/btlbg.tex    title logo (currently FFL logo) + battle background
@@ -60,6 +60,20 @@ Known omission: per-map **wrap flags** were in the FFM0 draft spec but never bak
 **FENC** encounters (0.7.26; from `form.bin` via `parse_form_bin_android`): `"FENC" u8 n_banks`; per bank: bank u8, n_recs u16; per record: formation_id u16, no_escape u8, battle_script i16 (bsc.dat id — unimplemented engine-side), n_enemies u8 × { enemy_id u16, x i16, y i16, flags u8 }, n_entries u8 × { slot u8, value u8, param i16 }.
 **FSPL** spells (0.7.27 — gained an `element` byte): `"FSPL" u32 n`; per: id u16, type u8 (0 dmg / 1 heal), mp u16, power u16, **element u8**, name pstr16. Decoded from the magic body (`decode_magic_body`): mp = body[7], power = body[19], type from effect_cat body[16], element = body[31]. 251 real damage/heal spells (was an 11-entry hardcoded `CAST` list); status spells (effect_cat 5–8) are skipped pending an engine status system.
 **FJOB** jobs (0.7.27, new): `"FJOB" u32 n`; per: job_id u16, hp_pct u8, mp_pct u8, str/spd/vit/int/mnd 5×u8. Per-job growth multipliers (percent of the FLVL base) from `decode_job_body` (body[9]/[10]/[11..15]); the engine scales `memberMaxHp`/`memberMaxMp` and level-up deltas by these (`SetJobStatus` @152572).
+**FBCH** battle characters (0.16.1, new; `_bake_battle_chars`; reader `Engine/src/data/battle_chr.cpp`, FFSmith 0.4.1): what draws a party member or a party-style monster in battle (`docs/development/engine_notes_0_16.md` §3).
+```
+"FBCH"; version u16 (= 1); n_records u16                 btlanm_sp.dat bank 0, by entry
+  per record: n_sprites u16 × (u u16, v u16, w u16, h u16)  rectangles on the bound fldchr sheet
+              n_anims u16; per animation:
+                n_loops u8 × (start i16, end i16, limit i16)       MtxAnmData loop table
+                n_keys u16 × (duration i16, n_parts u8 × (sprite i16, x i16, y i16, orientation u8))
+n_jobs u16 × (job_id u16, model0 u8, record0 u8, model1 u8, record1 u8)
+                                                          boot §6 body[1..4] = struct +0x11 / +0x14 / +0x12 / +0x15
+n_chars u16 × (chara_set id u16, own model u16, own palette u8, own record u8, job palette u8, variant u8)
+                                                          chara_set bytes 186 / 187 / 189 / 190 / 173
+n_monsters u16 × (monster id u16, sub u8)                  models >= 512 only; record = sub - 1 (body[59])
+```
+Not carried: each part's two unread shorts, colour and rotation, and the record's image bindings (retail bank 0: every part opaque white at 0°, one image bound) — an engine draws each record over the one sheet the rules choose. Battle sheets baked alongside, each only when its PNG exists (`LoadCharaImage` and FFSmith's `spriteTex` fall back to palette 0): every palette file of every job model, each member's own sheet (else palette 0), the Toad / Mini models 2 / 4 in each member's job palette (else palette 0), and `fldchr{model − 512}_{variant}` of every party-style monster (else palette 0). `manifest.json` counts them as `battle_sheets`. Additive: an older FFSmith ignores the file.
 **FLVL** levels: `"FLVL" u16 n_thr` + n×u32 cumulative EXP thresholds (boot §8 `[0x10+9i]` BE), `u16 n_rows` + n×(maxHP u16, maxMP u16) (§8 rows `[L*9+2]`/`+4`), then (0.7.28) `u16 n_stat` + n×u16 per-level **base-stat** (§8 row `[L*9+6]`). 98 thresholds + 143 rows. The base-stat block is a back-tolerant trailer (older loaders stop after HP/MP). The five attributes (STR/SPD/VIT/INT/MND) all derive from this single base via `SetJobStatus` per-job stat% (FJOB body[11..15]); see `formats/jobs.md`.
 **FSG2** sprite geometry (was `FSGE`): `"FSG2" u16 n`; per sprite: img u16, mode u8 (0 char / 1 static / 2 grid / 3 multifile / 4 special / 5 battlechar / 6 directional), isObject u8 (0 not-object / 1 object-frame-0 / 2 object-loops), anchor px i16, py i16, nframes u16, then nframes × (x i16, y i16, w u16, h u16). Keyed by **sprite img id** (fldchrN) from `data/sheet_anim.json` (per-sheet classification), NOT by field_anm entry index. `static`/`grid` frames crop the bound `fldchr{img}_0` sheet; `multifile` frames are sibling `fldchr{img}_{k}` textures. Manual `sprite_grid.json` overrides still merge on top. Loader keeps `FSGE` back-compat. _Bundle-format bump: requires an FFSmith rebuild before re-baking._
 **FCAN** chip animation: `"FCAN" u32 n_tilesets`; per tileset: mc u16, cnt u16; per chip: inner u16, type u8 (loop/ping-pong), frames u8, speed u8.
@@ -77,7 +91,7 @@ Known omission: per-map **wrap flags** were in the FFM0 draft spec but never bak
 
 ## Bake pipeline order (`bake()`)
 
-capk → chipanim/chipfloor → per-map (parse chunk + engine header + pass grid + events + areas → FFM6; collect needed tilesheets/sprites) → tilesheets (variant-fallback, tolerates truncated mc34/mc60 sources) → sprites → messages (groups seen) → font → ui → menu data tables → intro → start → encounters (FENC) → common events → sprite geo → audio → field_constant → manifest. `--proper DIR` (fast, extracted folder) or `--obb FILE`; `--limit N`, `--only KEY`.
+capk → chipanim/chipfloor → per-map (parse chunk + engine header + pass grid + events + areas → FFM6; collect needed tilesheets/sprites) → tilesheets (variant-fallback, tolerates truncated mc34/mc60 sources) → battle characters (FBCH + the battle sheets it names) → sprites → messages (groups seen) → font → ui → menu data tables → intro → start → encounters (FENC) → common events → sprite geo → audio → field_constant → manifest. `--proper DIR` (fast, extracted folder) or `--obb FILE`; `--limit N`, `--only KEY`.
 
 ## Invariants
 

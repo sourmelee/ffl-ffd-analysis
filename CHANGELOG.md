@@ -18,6 +18,21 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-10-06
+
+### Added
+
+- **FFSmith bundle: party battle characters.** `--bake-ffsmith` writes `data/btlchr.bin` (**FBCH** v1, `docs/architecture/asset_pipeline.md`): the `btlanm_sp.dat` bank-0 records (sprite rectangles, loops, keys, parts), the job graphics columns (boot §6 body[1..4] = struct `+0x11 / +0x14 / +0x12 / +0x15`), each member's own sheet / palettes / record / variant (chara_set bytes 186 / 187 / 189 / 190 / 173) and the record of the 19 party-style monsters (models ≥ 512, body[59]). The battle sheets those rules can load are baked with it, each only when its PNG exists (palette-0 fallback otherwise): job sheets, own sheets, Toad / Mini models, party-style monster sheets. FFSmith 0.4.1 draws the party and those monsters from it (`docs/development/engine_notes_0_16.md` §3).
+- `tests/test_ffsmith_btlchr.py` — the FBCH layout through stand-in parsers, the sheet list, missing inputs; a retail tier over the proper OBB folder.
+
+### Fixed
+
+- Animation tab, *Seed from field_anm*: the seeded frame is no longer transposed (`parse_field_anm` keeps its frame x / y swapped, contradictions #63; the seed swaps them back). Test in `tests/test_party_spec.py`.
+
+### Changed
+
+- Docs: `ReadBtlPlayerModel`'s gating written out — a knocked-out member drops to the own sheet; `+0xba` = chara_set byte 189 is record 0 for the eight members (record 4 only for Edward's model-2 entry); `LoadJobData` writes only the v = 0 / 1 job columns (`engine_notes_0_16.md` §3, `formats/animations.md`, unresolved M11 narrowed, `development/ports.md`).
+
 ## [0.16.0] - 2026-10-06
 
 **Release: Mobile battle graphics in the Android game, FFSeraph and FFSmith.**

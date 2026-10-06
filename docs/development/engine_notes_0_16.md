@@ -23,18 +23,19 @@ FFSeraph's `prepareFieldEffect` throws for animation layers with bank < 3, bank 
 
 `LoadBtlEffectImageData` is never called; nothing else reads `efcimg0_*` or bank 2. Details: `formats/mobile_effects.md` §5–6.
 
-## 3. Party battle sprites — FIDELITY (FFSeraph next, FFSmith TODO)
+## 3. Party battle sprites — FIDELITY (FFSeraph next; FFSmith since 0.4.1)
 
 `BattleClass::ReadBtlPlayerModel` (c:79170, **DEC**), `GameClass::LoadCharaImage` (c:150468, **DEC**), retail job / chara tables (**DATA**):
 
 - **Job sheets.** Job table (boot §6, 0x98-byte struct): model = `+0x11 + v`, record = `+0x14 + v`, with v = `MEMBER_STATUS +0x31` (chara_set byte 173). Every job uses **bank-0 record 1**; Android's table repeats the first model for v = 1 (Mobile has separate sheets there).
 - **Palette = member** (`MEMBER_STATUS +0xbb`, chara_set byte 190: 0 Sol, 1 Aigis, 2 Dusk, 3 Sarah, 4 Nacht, 5 Alba, 6 Diana, 7 Glaive). `fldchr{job}_{palette}` is a **separate drawing per member** (`fldchr30_3` is Sarah's own body), not a recolour. Light-only / Dark-only jobs ship their side's files plus `_0`; `LoadCharaImage` falls back to palette 0 when the file is missing.
-- **No job model** (Freelancer): the member's own `+0xb6` model, `+0xb8` palette, `+0xba` record (`+0xb2 / +0xb4 / +0xb5` when `+0xb0` is set). These are the field sheets; records 0, 2–6. Flag bits force model 2 / record 3 (0x20) and model 4 / record 0 (0x10). The exact gating of the job branch (`param_7 & 1`, bit 7 with `param_6`) is at c:79186–79215.
+- **No job model** (Freelancer): the member's own `+0xb6` model, `+0xb8` palette, `+0xba` record (`+0xb2 / +0xb4 / +0xb5` when `+0xb0` is set). These are the field sheets; records 0, 2–6. `+0xba` is chara_set byte 189: **record 0** for the eight members and every guest except Edward's model-2 entry (record 4) (**DATA**, 0.16.1). Flag bits force model 2 / record 3 (0x20) and model 4 / record 0 (0x10).
+- **Gating (c:79186–79215, DEC, 0.16.1):** the battle passes `param_6 = param_7 = 1` and the member's status as `param_8`. Toad (0x20) wins over Mini (0x10); otherwise the job model is used when it is non-zero **unless the member is knocked out** (status bit 7 with `param_6` set) — a KO'd member drops to the own sheet, whose KO animation (record 0 anim 9) is a lying drawing on the field sheet, not a turned cell. `LoadJobData` (c:133867) writes only `+0x11 / +0x12` (models) and `+0x14 / +0x15` (records), so a variant `v ≥ 2` (two guests) reads an unwritten `+0x13`: FFSmith takes that as "no job model".
 - **Menus** (`GameClass::ReadPlayerJobModel` with its last argument set: `ReadMenuImage2`, `ReadPartyEditImage`, `CreateMemoryList`) load `fldchr{model}_{palette}_1` (256 × 64, no palette fallback) with **record 9**. `DrawStatus` (c:167040) plays 9 when HP is 0 or the status sign bit is set, else 0 or 3; `ReadMenuImage2` plays 16.
 - **Record 1 geometry:** 48 × 48 cells at pitch 50 from (1, 1) on a 512 × 512 sheet, parts at (−24, −24) from the actor anchor; sprite 14 (9, 3, 32 × 24) is a head crop used only by animation 18. Animation ids from the code: 0 wait, 1 and 3 status waits, 9 KO, 13 (`SetChrWaitAnim`, c:66786); by their poses 13 is the walk cycle, 14 the victory loop, 15 the chant loop.
 - **Monsters with model ≥ 512** are drawn the same way: `fldchr{model − 512}_{variant}` with bank-0 record `sub − 1` (`SetBtlEnemyModel`; FFSeraph `NATIVE_PREVIEW.md`). **DATA:** 19 of 645 Android monster records (models 516, 532, 534, 535, 538, 540, 541, 563, 569, 578, 695 …).
 
-**For FFSmith:** its battle draws `mon{g}_{v}` only and lists character battle sprites as TODO. The rules above are the recipe; FFOracle's `ffd.effects.archive.AnmRecord` / `ffd.effects.anime.AnimeData` read and evaluate the records if the baker should export them. The 19 model ≥ 512 monsters have no `mon` file at all.
+**FFSmith (0.4.1, with FFOracle 0.16.1):** the baker exports the records and both rule tables as `data/btlchr.bin` ("FBCH", `architecture/asset_pipeline.md`) plus every battle sheet they can name; FFSmith draws the party, and the 19 model ≥ 512 monsters (which have no `mon` file), from them in the original 640 × 384 battle coordinates. Which animation plays when is still FFSmith's labelled approximation (Engine `docs/systems/ui.md`).
 
 ## 4. Android data quirks to keep — PRESERVATION
 
@@ -59,8 +60,8 @@ Android changed a few party poses against Mobile. They are Android's data, so en
 - Every ported image is written as the raw container **and** a PNG; FFSeraph reads `.dat` first (`image_assets.cpp`). ICPs carry the retail channel-marker pixel, which FFSeraph's permutation table accepts.
 - Converted pixel art sets the filter bit (byte 3 = 1 → nearest); FFSeraph honours it (`nearest = b[3] & 1`). Retail UI sheets keep their own bit.
 - Ported `btlanm_sp` records always give every animation ≥ 1 key (FFSeraph rejects zero-key animations; 17 ported records checked). Weapon records have up to 35 animations; converted effects append bank-4 records and textures from `efcimg2_1000_*` upward — no engine should cap those counts or ids.
-- Ported effects / weapons / UI change `btlefc_sp.dat`, `btlanm_sp.dat`, `sysanm.dat`, `efcimg*`, `sysimg*`. **FFSmith's bake reads none of these** (it bakes `mon*`, `fldchr*`, `mc*`, `TitleLogo`, `btlbg0_0`), so only monster, background, tileset and character ports reach FFSmith today.
+- Ported effects / weapons / UI change `btlefc_sp.dat`, `btlanm_sp.dat`, `sysanm.dat`, `efcimg*`, `sysimg*`. **FFSmith's bake reads none of these except `btlanm_sp.dat` bank 0** (since 0.16.1, for the party records; it also bakes `mon*`, `fldchr*`, `mc*`, `TitleLogo`, `btlbg0_0`), so monster, background, tileset, character and party-sprite ports reach FFSmith; effects, weapons and the battle UI do not.
 
 ## 7. FFOracle parser note — CONTRACT CORRECTION (FFOracle side)
 
-`parse_btl_anm` reported frame rectangles transposed (fixed in 0.15.3); `parse_field_anm` still does, by design (contradictions #63). FFSeraph reads the engine order already. FFSmith's bake is unaffected: `sheet_anim` uses frame sizes and part offsets only. The Animation tab's *Seed from field_anm* would seed one static entry (57) transposed; no `sprite_grid.json` override exists.
+`parse_btl_anm` reported frame rectangles transposed (fixed in 0.15.3); `parse_field_anm` still does, by design (contradictions #63). FFSeraph reads the engine order already. FFSmith's bake is unaffected: `sheet_anim` uses frame sizes and part offsets only. The Animation tab's *Seed from field_anm* seeded one static entry (57) transposed; fixed in 0.16.1 (it swaps the pair back). No `sprite_grid.json` override had been written from it.

@@ -273,5 +273,5 @@ python tools/ports.py build    monsters.json --sp-dir … --obb ../Android/main.
 ## Not in this batch (roadmap)
 
 - **Rectangle-read sheets** (`feimg` 3–4, `sysimg`, `efcimg`): whole-image replacement only, except the battle-UI regions above and the weapon pictures. Menu icons and the other `sysimg` regions are not mapped yet.
-- **Freelancer battle poses:** the field sheets' battle cells follow `character_main.json` (Jack's annotations). `party --freelancer` lists where they pose unlike Mobile; deriving them per record (0, 2–6) is open (M11).
+- **Freelancer battle poses:** the field sheets' battle cells follow `character_main.json` (Jack's annotations). `party --freelancer` lists where they pose unlike Mobile; deriving them per record is open (M11; the eight members all play record 0).
 - **Maps + events, text + game data, MFi audio:** chosen as later batches.

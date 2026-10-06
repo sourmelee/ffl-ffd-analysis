@@ -74,9 +74,11 @@ def seed_geo_from_fa_entry(fa_entry):
     subs = fa_entry.get("sub_anims") or []
     kf = subs[0]["keyframes"][0] if subs and subs[0].get("keyframes") else None
     fr = (kf.get("frame") if kf else None) or frames[0]
+    # parse_field_anm keeps its frame "x" / "y" transposed (contradictions #63): the
+    # engine reads the first coordinate as u (x), the second as v (y) -- swap them back.
     return {
         "isObject": 0,
-        "fx": int(fr.get("x", 0)), "fy": int(fr.get("y", 0)),
+        "fx": int(fr.get("y", 0)), "fy": int(fr.get("x", 0)),
         "fw": int(fr.get("w", 0)), "fh": int(fr.get("h", 0)),
         "px": int(kf.get("part_x", 0)) if kf else 0,
         "py": int(kf.get("part_y", 0)) if kf else 0,

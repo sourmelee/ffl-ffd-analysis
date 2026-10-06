@@ -188,6 +188,17 @@ class TestParseBtlAnm(unittest.TestCase):
         self.assertEqual([(f["x"], f["y"], f["w"], f["h"]) for f in e["frames"]],
                          [(51, 1, 48, 48), (9, 3, 32, 24)])
 
+    def test_animation_tab_seed_in_engine_order(self):
+        # parse_field_anm keeps its frame x / y transposed (contradictions #63); the
+        # Animation tab's "Seed from field_anm" must swap them back.
+        from ffd.animation.parser import parse_field_anm
+        from ffd.animation.sprite_grid import seed_geo_from_fa_entry
+        rec = android_rec([(51, 1, 48, 32)], [[(0, -24, -16, 0)]]).build()
+        e = parse_field_anm(struct.pack("<II", 1, 8) + rec)[0]
+        self.assertEqual((e["frames"][0]["x"], e["frames"][0]["y"]), (1, 51))   # the kept swap
+        g = seed_geo_from_fa_entry(e)
+        self.assertEqual((g["fx"], g["fy"], g["fw"], g["fh"]), (51, 1, 48, 32))
+
 
 def _retail():
     return os.path.isfile(os.path.join(SP_DIR, "ChapterGladiatorHall.sp")) and all(

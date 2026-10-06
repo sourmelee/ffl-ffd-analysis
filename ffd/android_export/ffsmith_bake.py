@@ -31,6 +31,8 @@ Output (under ``out_dir``):
 
 Maps: parse_android_map_chunk + parse_android_map_engine. Collision: capk.dat
 (see ffd/maps/capk.py). Tilesheets: decoded from the OBB's mc*.png via PIL.
+Battle characters: data/btlchr.bin (FBCH) + the fldchr battle sheets
+(``_bake_battle_chars``).
 """
 
 from __future__ import annotations
@@ -541,6 +543,103 @@ def _bake_menu_data(files, out_dir):
     return counts
 
 
+def _bake_battle_chars(files, out_dir):
+    """Bake ``data/btlchr.bin`` ("FBCH" v1) and return the battle sheets it needs.
+
+    What draws a party member or a party-style monster in battle (DEC, FFOracle
+    ``docs/formats/animations.md``, ``docs/development/engine_notes_0_16.md`` §3):
+
+    * the ``btlanm_sp.dat`` bank-0 records (``MtxAnmData``: sprite rectangles,
+      animations of loops and keys of parts) -- the engine evaluates them like
+      ``MtxAnmData::Draw``;
+    * per job (boot §6 ``+0x11 + v`` model, ``+0x14 + v`` record; v = chara_set byte
+      173) and per character (chara_set byte 186 own model, 187 own palette, 189
+      own record, 190 job palette, 173 variant) -- ``BattleClass::ReadBtlPlayerModel``
+      c:79170;
+    * per monster the bank-0 record + 1 for party-style models >= 512
+      (body[59]; ``SetBtlEnemyModel`` c:79285).
+
+    Returns ``{(img, palette)}``: every ``fldchr`` sheet those rules can load
+    (job sheets with every palette file present, own sheets, the Toad / Mini
+    models 2 / 4, party-style monsters)."""
+    sheets = set()
+
+    def _get(nm):
+        return files.get(nm) if hasattr(files, "get") else (files[nm] if nm in files else None)
+
+    def _sheet(model, pal):
+        # LoadCharaImage falls back to palette 0 when fldchr{model}_{pal} is missing;
+        # FFSmith's spriteTex does the same, so only bake the files that exist.
+        if f"fldchr{model}_{pal}.png" in files:
+            sheets.add((model, pal))
+        elif f"fldchr{model}_0.png" in files:
+            sheets.add((model, 0))
+    try:
+        from ..effects.archive import Archive, AnmRecord, anm_record_end
+        from ..jobs.parser import parse_jobs_android
+        from ..characters.parser import parse_chara_set_android
+        from ..ports.android import monster_records
+        anm, boot, cs = _get("btlanm_sp.dat"), _get("boot_data.dat"), _get("chara_set.dat")
+        if not (anm and boot and cs):
+            print("[bake] battle characters skipped: needs btlanm_sp.dat, boot_data.dat, chara_set.dat")
+            return sheets
+        arc = Archive(anm)
+        recs = []
+        for e in range(arc.entry_count(0)):
+            raw, off = arc.record(0, e)
+            recs.append(AnmRecord.parse(raw, off, anm_record_end(arc, 0, e)))
+        jobs = [(j.get("id", i), j.get("body", b"")) for i, j in enumerate(parse_jobs_android(boot)) if j]
+        chars = [c for c in parse_chara_set_android(cs) if c]
+        mons = [(r["id"], boot[r["body_offset"] + 59]) for r in monster_records(boot) if r["model"] >= 512]
+
+        out = bytearray(b"FBCH")
+        out += struct.pack("<HH", 1, len(recs))
+        for r in recs:
+            out += struct.pack("<H", len(r.sprites))
+            for _img, u, v, w, h in r.sprites:
+                out += struct.pack("<HHHH", u & 0xffff, v & 0xffff, w & 0xffff, h & 0xffff)
+            out += struct.pack("<H", len(r.anims))
+            for nk, fk, nl, fl in r.anims:
+                out += struct.pack("<B", nl)
+                for st, en, lim in r.loops[fl:fl + nl]:
+                    out += struct.pack("<hhh", st, en, lim)
+                out += struct.pack("<H", nk)
+                for dur, np_, fp in r.keys[fk:fk + nk]:
+                    out += struct.pack("<hB", dur, max(0, np_))
+                    for spr, x, y, _u6, _u8, orient, _col, _rot in r.parts[fp:fp + max(0, np_)]:
+                        out += struct.pack("<hhhB", spr, x, y, orient & 0xff)
+        out += struct.pack("<H", len(jobs))
+        for jid, b in jobs:
+            g = tuple(b[1:5]) if len(b) >= 5 else (0, 0, 0, 0)
+            out += struct.pack("<HBBBB", jid & 0xffff, *g)
+            for m in (g[0], g[2]):
+                if m:
+                    for p in range(16):
+                        if f"fldchr{m}_{p}.png" in files:
+                            sheets.add((m, p))
+        out += struct.pack("<H", len(chars))
+        for c in chars:
+            model, pal_own, rec_own, pal_job, var = (c.get("f186", 0), c.get("f187", 0), c.get("f189", 0),
+                                                     c.get("f190", 0), c.get("f173", 0))
+            out += struct.pack("<HHBBBB", c["id"] & 0xffff, model & 0xffff, pal_own & 0xff, rec_own & 0xff,
+                               pal_job & 0xff, var & 0xff)
+            if model:
+                _sheet(model, pal_own)
+            for m in (2, 4):                                  # Toad / Mini (status 0x20 / 0x10)
+                _sheet(m, pal_job)
+        out += struct.pack("<H", len(mons))
+        for mid, sub in mons:
+            out += struct.pack("<HB", mid & 0xffff, sub & 0xff)
+        for r in monster_records(boot):
+            if r["model"] >= 512:
+                _sheet(r["model"] - 512, r["variant"])
+        with open(Path(out_dir) / "data" / "btlchr.bin", "wb") as f:
+            f.write(bytes(out))
+    except Exception as e:
+        print("[bake] battle characters skipped:", e)
+    return sheets
+
+
 def _bake_messages(files, out_dir, banks):
     """Bake text/msg{N}.bin for each area bank N (= map group)."""
     total = 0
@@ -934,6 +1033,11 @@ def bake(obb_path=None, out_dir=".", *, proper_dir=None, limit=None, only=None,
         _write_tex(out / "tex" / f"{stem}.tex", w, h, rgba)
         baked_tex.add(stem)
         manifest["tilesheets"].append({"stem": stem, "w": w, "h": h})
+
+    # battle: party / party-style monster sheets + data/btlchr.bin (FBCH)
+    battle_sheets = _bake_battle_chars(files, out)
+    needed_sprites |= battle_sheets
+    manifest["battle_sheets"] = len(battle_sheets)
 
     baked_sprites = set()
     for (img, var) in sorted(needed_sprites):
