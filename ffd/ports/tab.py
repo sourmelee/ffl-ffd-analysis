@@ -580,10 +580,16 @@ class PortBuilderTab(TabBase):
         self.set_tree.delete(*self.set_tree.get_children())
         for it in ps.items:
             s = it.source
+            if it.kind == "effect":
+                from .model import effect_target_label
+                src_txt = f"{s.get('slot')} · btlefc {s.get('bank')}:{s.get('entry')}" + (
+                    f" v{s.get('variant')}" if (s.get("variant") or -1) >= 0 else "")
+                tgt_txt = f"btlefc_sp {effect_target_label(it)}"
+            else:
+                src_txt = f"{s.get('slot')} · {s.get('pack')} #{s.get('entry')} p{s.get('palette', 0)}"
+                tgt_txt = target_stem(it) or f"{KINDS[it.kind][0]}(new)_{it.target.get('variant', 0)}"
             self.set_tree.insert("", "end", iid=it.id, values=(
-                "✓" if it.enabled else "–", it.kind,
-                f"{s.get('slot')} · {s.get('pack')} #{s.get('entry')} p{s.get('palette', 0)}",
-                target_stem(it) or f"{KINDS[it.kind][0]}(new)_{it.target.get('variant', 0)}",
+                "✓" if it.enabled else "–", it.kind, src_txt, tgt_txt,
                 it.target.get("mode", "replace"), it.note))
 
     def _select_in_set(self, iid):
@@ -599,6 +605,9 @@ class PortBuilderTab(TabBase):
         if not sel:
             return
         it = sel[0]
+        if it.kind not in dict(KIND_LABELS):
+            self.msg.configure(text="battle effects are edited in the Effect Ports view")
+            return
         self.kind_var.set(dict(KIND_LABELS)[it.kind])
         self.editing = it.id
         self.update_btn.configure(state="normal")

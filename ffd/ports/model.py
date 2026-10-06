@@ -11,6 +11,12 @@
          "options": {"scale": 2, "filter": 1},
          "note": ""}]}
 
+Battle effects (``kind`` ``effect``) name records instead of files::
+
+        {"kind": "effect", "source": {"slot": "Chapter 3", "bank": 4, "entry": 18, "variant": -1},
+         "target": {"bank": 4, "entry": 18, "mode": "replace"},
+         "options": {"keep": ["events", "actors", "weapons"], "keep_variants": "auto", "smooth": false}}
+
 ``kind`` picks the converter (:data:`KINDS`).  ``target.mode`` is ``replace`` (write the
 Android file of that id) or ``add`` (write a new id; :mod:`.build` picks a free one when
 ``id`` is null and rewires the references it knows — monster records for ``monster``).
@@ -40,6 +46,7 @@ KINDS = {
     "picture":   (None,     None,          "Any Mobile picture -> any Android image (whole-image)"),
     "character": ("fldchr", "chpk.dat",    "Character sheet (chpk -> fldchr via a mapping spec)"),
     "tileset":   ("mc",     "cpk",         "Map tileset (cpk -> mc{id}_{variant}, honours saved builds)"),
+    "effect":    (None,     "btlefc.dat",  "Battle effect (btlefc bank/entry -> btlefc_sp + btlanm_sp + efcimg)"),
 }
 
 #: per-kind default options (see ffd.ports.convert for the meaning of each key)
@@ -58,6 +65,8 @@ DEFAULTS: Dict[str, dict] = {
     "character": {"spec": "auto", "container": "auto", "filter": "auto", "logical": "original"},
     "tileset": {"use_build": True, "fill_from_android": True, "container": "auto",
                 "filter": "auto", "logical": "canvas"},
+    "effect": {"keep": ["events", "actors", "weapons"], "keep_variants": "auto", "smooth": False,
+               "monster": None},
 }
 
 
@@ -85,6 +94,11 @@ class PortItem:
 
     def label(self) -> str:
         s, t = self.source, self.target
+        if self.kind == "effect":
+            v = s.get("variant", -1)
+            return (f"[effect] {s.get('slot', '?')}:btlefc {s.get('bank', '?')}:{s.get('entry', '?')}"
+                    f"{'' if v is None or v < 0 else f' v{v}'} -> btlefc_sp {effect_target_label(self)}"
+                    f" ({t.get('mode', 'replace')})")
         src = f"{s.get('slot', '?')}:{s.get('pack', '?')}#{s.get('entry', '?')}/p{s.get('palette', 0)}"
         tgt = t.get("stem") or (f"{KINDS.get(self.kind, (None,))[0] or '?'}"
                                 f"{t.get('id') if t.get('id') is not None else '*'}_{t.get('variant', 0)}")
@@ -128,9 +142,13 @@ class PortSet:
                 out.append(f"{it.id}: target mode must be replace or add")
             if it.kind == "picture" and not it.target.get("stem"):
                 out.append(f"{it.id}: picture items need target.stem (an Android image name)")
-            if mode == "replace" and it.kind != "picture" and it.target.get("id") is None:
+            if it.kind == "effect":
+                if it.target.get("bank") is None or (mode == "replace" and it.target.get("entry") is None):
+                    out.append(f"{it.id}: effect items need target.bank (and target.entry to replace)")
+            elif mode == "replace" and it.kind != "picture" and it.target.get("id") is None:
                 out.append(f"{it.id}: replace needs target.id")
-            key = target_stem(it)
+            key = target_stem(it) if it.kind != "effect" else (
+                f"btlefc_sp {effect_target_label(it)}" if mode == "replace" else None)
             if it.enabled and key:
                 if key in seen:
                     out.append(f"{it.id}: same target {key} as {seen[key]} (the later item wins)")
@@ -147,6 +165,12 @@ def target_stem(it: PortItem) -> Optional[str]:
     if fam is None or t.get("id") is None:
         return None
     return f"{fam}{int(t['id'])}_{int(t.get('variant', 0))}"
+
+
+def effect_target_label(it: PortItem) -> str:
+    t = it.target
+    e = t.get("entry")
+    return f"{t.get('bank', '?')}:{'new' if e is None or t.get('mode') == 'add' else e}"
 
 
 def effective_options(it: PortItem) -> dict:

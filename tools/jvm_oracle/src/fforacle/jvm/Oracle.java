@@ -108,6 +108,47 @@ public final class Oracle {
                 com.nttdocomo.ui.Image im = (com.nttdocomo.ui.Image) handles.get((String) q.get("store"));
                 return imageDump(im, (String) q.get("path"));
             }
+            case "pixels": {   // a stored DoJa Image as base64 RGB bytes (row-major, w*h*3)
+                com.nttdocomo.ui.Image im = (com.nttdocomo.ui.Image) handles.get((String) q.get("store"));
+                int w = im.getWidth(), h = im.getHeight();
+                int[] px = com.nttdocomo.ui.Image.argbOf(im);
+                byte[] b = new byte[w * h * 3];
+                for (int i = 0; i < w * h; i++) { b[3 * i] = (byte) (px[i] >> 16); b[3 * i + 1] = (byte) (px[i] >> 8); b[3 * i + 2] = (byte) px[i]; }
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("w", w); m.put("h", h);
+                if (Boolean.TRUE.equals(q.get("digest"))) {   // MD5 of the RGB bytes only
+                    StringBuilder hx = new StringBuilder();
+                    for (byte x : java.security.MessageDigest.getInstance("MD5").digest(b)) hx.append(String.format("%02x", x & 255));
+                    m.put("md5", hx.toString());
+                } else m.put("rgb", java.util.Base64.getEncoder().encodeToString(b));
+                return m;
+            }
+            case "batch": {   // run several requests in one round trip; results in order
+                List<Object> out = new ArrayList<>();
+                for (Object r : (List<Object>) q.get("ops")) out.add(dispatch((Map<String, Object>) r));
+                return out;
+            }
+            case "clear": {   // null the elements [from, to) of the object array at "path"
+                Object a = resolve((List<Object>) q.get("path"));
+                int n = java.lang.reflect.Array.getLength(a);
+                int lo = q.get("from") == null ? 0 : ((Number) q.get("from")).intValue();
+                int hi = q.get("to") == null ? n : Math.min(n, ((Number) q.get("to")).intValue());
+                for (int i = lo; i < hi; i++) java.lang.reflect.Array.set(a, i, null);
+                return Math.max(0, hi - lo);
+            }
+            case "renew": {   // replace every element of the object array at "path" with a fresh no-arg instance
+                Object a = resolve((List<Object>) q.get("path"));
+                int n = java.lang.reflect.Array.getLength(a), k = 0;
+                for (int i = 0; i < n; i++) {
+                    Object e = java.lang.reflect.Array.get(a, i);
+                    if (e == null) continue;
+                    java.lang.reflect.Constructor<?> c = e.getClass().getDeclaredConstructor();
+                    c.setAccessible(true);
+                    java.lang.reflect.Array.set(a, i, c.newInstance());
+                    k++;
+                }
+                return k;
+            }
             case "trace": {
                 synchronized (Host.class) { List<Object> t = new ArrayList<>(Host.trace); Host.trace.clear(); return t; }
             }

@@ -33,6 +33,7 @@ compiles its sources on first use with ``javac`` or, on a JRE that ships the
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -311,6 +312,32 @@ class MobileJVM:
     def image(self, store: str, path) -> str:
         """Write the DoJa ``Image`` held as ``store`` (a ``createImage`` target) to an ARGB PNG."""
         return self.request("image", store=store, path=str(path))
+
+    def pixels(self, store: str):
+        """The DoJa ``Image`` held as ``store`` as ``(w, h, rgb bytes)`` (no file round trip)."""
+        r = self.request("pixels", store=store)
+        return r["w"], r["h"], base64.b64decode(r["rgb"])
+
+    def batch(self, ops: Sequence[dict]) -> list:
+        """Run several requests (``{"op": ..., ...}`` dicts, e.g. from :meth:`op_call`) in one
+        round trip; returns their results in order."""
+        return self.request("batch", ops=list(ops))
+
+    @staticmethod
+    def op_call(cls: str, name: str, desc: str, *args, self_obj=None, store: Optional[str] = None,
+                depth: int = 0) -> dict:
+        """A ``call`` request for :meth:`batch`."""
+        kw = dict(op="call", cls=cls, name=name, desc=desc, args=list(args), depth=depth)
+        if self_obj is not None:
+            kw["self"] = self_obj
+        if store:
+            kw["store"] = store
+        return kw
+
+    def renew(self, path: Sequence) -> int:
+        """Replace every element of the object array at ``path`` with a fresh instance
+        (pooled objects keep stale fields across uses; this gives a clean pool)."""
+        return self.request("renew", path=list(path))
 
     def fill(self, path: Sequence, values: dict):
         """Write several fields (``{"name:desc": value}``) of the object at ``path`` in place."""

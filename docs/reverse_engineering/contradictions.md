@@ -248,3 +248,6 @@
 **Evidence:** `sprites.md` and the exporter treated the Chapter1 / Online monster GIFs as single images, but the jar applies palette variants to them (`class_2.method_45`). The unknowns list called the OBB's Mobile-format packs vestigial material of unknown purpose; they are the complete final Mobile sets.
 **Resolution:** `ffd.mobile.images.entry_image` (jar-exact, family `images`); `sprites.md` unknowns updated; the packs are the "Android leftovers" port source.
 
+## 62. "Only some `btlefc.dat` sub-blobs are `class_18` animations" (`mobile_graphics.md` §2) (found 2026-10-06)
+**Evidence:** none of them are. `class_16.method_637` parses every record with `class_12.method_533` as an effect record (duration, param / motion / event / variant tables, layers with key tracks). Effects drive `btlanm.dat` animations. The resemblance came from the shared offset-table framing.
+**Resolution:** `mobile_graphics.md` §2 now points to `formats/mobile_effects.md`; M7 is closed.

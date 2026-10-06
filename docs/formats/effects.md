@@ -277,7 +277,20 @@ Every record evaluates; 196 btlanm records parse and draw at every frame. Part o
 use: 0 (most), 1, 2, 3, 4, 6; 29 parts rotate; 11 parts carry a non-white colour. Nested effect
 layers (kind 4) are skipped by the preview (§5).
 
-## 5. Seams and open points
+## 5. Writing effects; the Mobile originals
+
+* `ffd/effects/archive.py` reads and writes both archives. `Archive` keeps every bank's original
+  bytes and appends edited or new records at the end of their bank. An unedited archive writes
+  back byte for byte; some entries share another entry's bytes. `EfcRecord` / `AnmRecord`
+  are the two record formats as editable structures; every retail record rebuilds
+  byte-identically (`tests/test_battle_effects.py`). Sections are padded to four bytes, as in
+  the retail files.
+* The retail effects were made from the Mobile `btlefc.dat`. Ids, banks, layer kinds and
+  texture keys correspond; Android splits some palette variants into ids of their own
+  (`mobile_effects.md` §5). `ffd/ports/effects.py` converts Mobile effects into these records
+  (`../development/ports.md`).
+
+## 6. Seams and open points
 
 * **Presentation-only, not modelled**: event layers (battle's MtxEfcEventCtrl), nested-effect
   (kind 4) drawing, variant environment colours, the MtxObjCtrl updates `SetViewParam` makes for

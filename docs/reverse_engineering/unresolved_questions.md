@@ -47,9 +47,10 @@ M3. (T) **Semantics of the Mobile-only event ops** 0x0c / 0x15 / 0x3e / 0x5c (la
 M4. (T) **16 maps the loader cannot open from a title-screen state** (party NPC state) — parse verified by bytes, not through the loader.
 M5. (T) **Android widths of event ops 0x22 / 0x23 / 0x2f / 0x43 / 0x50 / 0x55 / 0x64 / 0x69 / 0x72 / 0x74 / 0x79** — the Android fmt strings disagree with Mobile; check against Android retail packet lengths (not ARM-verified).
 M6. (E) **Android GetReference target 0** reads an .so table (`s_Operators`); Mobile's equivalent is the constant table {0..9} — confirm the Android table holds the same.
-M7. (T) **`btlefc.dat` record types** — 8 entries of sub-blobs; only some are `class_18` animations (`formats/mobile_graphics.md` §2). Needed before Mobile battle effects can be ported.
+M7. ~~(T) **`btlefc.dat` record types**~~ — **resolved 2026-10-06**: effect records (`class_12`), decoded and jar-exact (`formats/mobile_effects.md`).
 M8. (T) **How the Android engine places the 650 × 398 `btlbg` and draws monster textures** — which part of the background is on screen, and whether the ICP / INP filter bit applies to these textures (known for map chips). Ports' placement and filter defaults are eyeball choices until then (`development/ports.md`).
 M9. (T) **Rectangle maps for redrawn sheets** — Mobile `feimg` 3–4, `img_etc` and `bip` against the Android `feimg` / `sysimg` / `efcimg` sheets that `feanm` / `layout` / `btlefc_sp` read by rectangle. Only whole-image replacement is supported now.
+M10. (T) **Converted battle effects in the running Android game** — the records `ffd.ports.effects` writes are verified through FFOracle's Android effect model (MEDIUM, decompile). Not yet checked in the game: the battle's event controller with the new layers, the bound-object updates, texture-pool limits with many new textures, draw order against actors (`development/ports.md` "Battle effects").
 
 ## Low / curiosity
 

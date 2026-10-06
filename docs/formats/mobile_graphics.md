@@ -21,7 +21,7 @@ The loader is `class_2.method_45` .. `method_47` (jar `r.a([BIIII)Z` / `r.b([BII
 | `BM` | a BMP |
 | `PK` | a zip whose member `"0"` holds the entry. No shipped pack uses it |
 
-Index 0 is always transparent (`setTransparentIndex(0)`). The toolkit's old GIF path (`extract_hidden_gifs`) ignored the palette variants; `entry_image` applies them.
+Index 0 is always transparent (`setTransparentIndex(0)`). An **empty** entry is not skipped by the loader: `method_45` checks the sub-table at the entry's offset, which is the next entry's, so the next non-empty entry's picture loads (`ffd.mobile.effects.jar_entry`; jar-exact in family `effects`). The toolkit's old GIF path (`extract_hidden_gifs`) ignored the palette variants; `entry_image` applies them.
 
 `bip.dat` is three such packs back to back: four BE u32 offsets (group 0, 1, 2, end). It is read by `method_558(bip, group, entry, palette, slot)`.
 
@@ -67,9 +67,9 @@ part  = u8 flags; flags & 3 = kind
 - `id & 0xfff` is the entry. Bit 0x800 means "no picture".
 - Monster-effect animations (type 5) instead name `ene.dat` models (`method_655`).
 
-### `btlefc.dat` — LOW (structure only)
+### `btlefc.dat` — HIGH (jar-exact)
 
-`btlefc.dat` is a pack of 8 entries, each an offset table of sub-blobs. Only some sub-blobs are `class_18` animations; the others have other record headers. This file is not decoded (M7 in `../reverse_engineering/unresolved_questions.md`).
+`btlefc.dat` is a pack of 8 banks of **effect records** (`class_12`), not animations; the effects drive `btlanm.dat` animations, pictures and fills. Decoded and verified frame by frame in `mobile_effects.md`. (Earlier versions of this page said some sub-blobs were `class_18` animations — contradictions #62.)
 
 ## 3. Battle backgrounds — HIGH (jar-exact)
 

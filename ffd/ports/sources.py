@@ -92,6 +92,21 @@ class MobileSources:
         data = self.pack(slot, pack)
         return list(iter_entries(data)) if data else []
 
+    # ---- battle effects ---------------------------------------------------------------
+    def effects(self, slot: str) -> List[Tuple[int, int, int]]:
+        """(bank, entry, palette variants) of every btlefc.dat record of a slot."""
+        files = self.files(slot)
+        if "btlefc.dat" not in files or "btlanm.dat" not in files:
+            return []
+        from ..mobile.effects import iter_records, parse_record
+        out = []
+        for b, e in iter_records(files["btlefc.dat"]):
+            try:
+                out.append((b, e, parse_record(files["btlefc.dat"], b, e).n_variants))
+            except Exception:
+                continue
+        return out
+
     # ---- battle backgrounds --------------------------------------------------------
     def battle_backgrounds(self, slot: str) -> List[Tuple[int, int]]:
         return battle_background_ids(self.files(slot))
@@ -145,6 +160,9 @@ def iter_assets(src: MobileSources, kinds: Iterable[str] = ("monster", "battle_b
             elif kind == "tileset":
                 for e, n in src.tilesets(slot):
                     yield kind, slot, "cpk", e, n
+            elif kind == "effect":
+                for b, e, n in src.effects(slot):
+                    yield kind, slot, "btlefc.dat", (b, e), n
             elif kind == "picture":
                 for pk in PICTURE_PACKS:
                     if pk.split("#")[0] in files:

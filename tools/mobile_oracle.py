@@ -23,6 +23,9 @@ Families
 ``maps``     map records + the map loader + capk.dat vs :mod:`ffd.mobile.maps`
 ``fieldvm``  field event dispatcher, data / flow ops vs :mod:`ffd.mobile.field_vm`
 ``text``     sysmes.dat + tag expansion vs :mod:`ffd.mobile.text`
+``images``   every picture of every pack vs :mod:`ffd.mobile.images`
+``bganm``    battle backgrounds vs :func:`ffd.mobile.images.battle_background`
+``effects``  battle effects frame by frame vs :mod:`ffd.mobile.effects` (``--random`` caller sweeps)
 ``xplat``    no JVM: Mobile model vs Android model on the same inputs (:mod:`ffd.mobile.xplat`)
 ``export-vectors`` the Rand fixture (battle / fieldvm export with their ``--export``)
 
@@ -1163,6 +1166,194 @@ def cmd_bganm(args):
     return 1 if bad else 0
 
 
+# --------------------------------------------------------- battle effects
+# jar identities (decompile names in comments)
+EF_START = ("c", "a", "(IILp;Lp;III)Lg;")           # class_16.method_637
+EF_FLAGS = ("g", "a", "(I)V")                       # class_12.method_534
+EF_POOL_OBJ = ["c", "a:[Lp;"]                       # class_16.field_652 (258 class_4)
+EF_POOL_EFC = ["c", "b:[Lg;"]                       # class_16.field_656 (64 class_12)
+EF_IMAGES = ["j", "a:[Lcom/nttdocomo/ui/PalettedImage;"]   # class_20.field_1033
+EF_FLASH = ["c", "h:[I"]                            # class_16.field_534
+EF_SIDE = ["c", "f:I"]                              # class_16.field_607
+
+
+def _ef_setup_ops(spec):
+    """Battle reset with fresh pools, a party member (base) and a monster (target)."""
+    oc = J.MobileJVM.op_call
+    (bx, by), (tx, ty) = spec["base"], spec["target"]
+    mw, mh = spec["monster_size"]
+    return [
+        {"op": "renew", "path": EF_POOL_OBJ}, {"op": "renew", "path": EF_POOL_EFC},
+        {"op": "clear", "path": EF_IMAGES, "from": 5, "to": 128},
+        oc("c", "a", "()V"),                                            # method_551 (battle reset)
+        {"op": "set", "path": EF_SIDE, "value": 4 if spec["party_left"] else 0},
+        oc("c", "a", "()Lp;", store="base"), oc("c", "a", "()Lp;", store="tgt"),   # method_624
+        {"op": "fill", "path": ["@base"], "value": {"b:Z": True}},      # field_53: actor objects
+        {"op": "fill", "path": ["@tgt"], "value": {"b:Z": True}},
+        oc("p", "b", "(II)V", bx, by, self_obj={"h": "base"}), oc("p", "a", "(II)V", bx, by, self_obj={"h": "base"}),
+        oc("p", "b", "(II)V", tx, ty, self_obj={"h": "tgt"}), oc("p", "a", "(II)V", tx, ty, self_obj={"h": "tgt"}),
+        {"op": "hold", "path": ["@base", "a:La;"], "store": "bpic"},
+        {"op": "hold", "path": ["@tgt", "a:La;"], "store": "tpic"},
+        oc("c", "a", "(III)Z", 5, spec["chpk"], 0),                     # method_646: party sheet -> slot 5
+        oc("c", "a", "(La;II)V", {"h": "bpic"}, 0, spec["anim"]),       # method_633: btlanm bank 0
+        oc("a", "a", "(II)V", 0, 5, self_obj={"h": "bpic"}),            # method_828
+        {"op": "fill", "path": ["@bpic"], "value": {"f:I": 16, "g:I": 24, "v:I": 2,
+                                                     "w:I": 1 if spec["party_left"] else 0}},
+        oc("c", "b", "(III)Z", 10, spec["monster"], 0),                 # method_655: monster -> slot 10
+        {"op": "fill", "path": ["@tpic"], "value": {"a:Z": True}},
+        oc("a", "a", "(IIII)V", 0, 0, mw, mh, self_obj={"h": "tpic"}),
+        oc("a", "a", "(II)V", 0, 10, self_obj={"h": "tpic"}),
+        {"op": "fill", "path": ["@tpic"], "value": {"v:I": 1, "w:I": 1 if spec["party_left"] else 0}},
+    ]
+
+
+def _ef_model(files, spec, look):
+    from ffd.mobile import effects as E
+    eng = E.Engine(files["btlefc.dat"], files["btlanm.dat"], party_left=spec["party_left"], weapon=look)
+    imgs = E.PackImages(files, eng)
+    eng.exists = imgs.exists
+    base = eng.party_actor(*spec["base"], spec["chpk"], 0, spec["anim"], 0)
+    tgt = eng.monster_actor(*spec["target"], spec["monster"], 0, spec["monster_size"])
+    return eng, imgs, base, tgt
+
+
+def _ef_specs(files, records, g: random.Random, extra: int):
+    """One plain run per record, then ``extra`` runs with random caller parameters."""
+    from ffd.mobile import effects as E
+    from ffd.mobile.images import entry_image, entry_count
+    ene = files["ene.dat"]
+    models = [e for e in range(entry_count(ene)) if E._has_entry(ene, e)]
+    items = T.parse_table(files["boot_data.dat"], "items")
+    weapons = [i for i, it in enumerate(items) if it and it["field_275"][11] > 0]
+    size = {}
+    for bank, entry in records:
+        rec = E.parse_record(files["btlefc.dat"], bank, entry)
+        for k in range(1 + extra):
+            m = models[0] if k == 0 else g.choice(models)
+            if m not in size:
+                size[m] = entry_image(ene, m, 0).size
+            spec = dict(bank=bank, entry=entry, variant=-1, eflags=0, party_left=False, weapon=-1,
+                        prio=7, base=(60, 100), target=(180, 90), chpk=0, anim=0, monster=m,
+                        monster_size=size[m], margins=(0, 0))
+            if k:
+                spec.update(variant=g.randrange(-1, max(rec.n_variants, 1)),
+                            eflags=g.choice((0, 2, 8, 10, 4, 16, 20, 30, 512, 522, 256)),
+                            party_left=g.random() < 0.3,
+                            weapon=g.choice(weapons) if weapons and g.random() < 0.8 else -1,
+                            prio=g.randrange(1, 12),
+                            base=(g.randrange(-20, 260), g.randrange(-20, 200)),
+                            target=(g.randrange(-20, 260), g.randrange(-20, 200)),
+                            margins=(g.randrange(0, 40), g.randrange(0, 30)))
+            yield spec
+
+
+def cmd_effects(args):
+    """Battle effects: class_16.method_637 + the frame loop (method_631 / 626 / 632 / 598) and
+    the draw (method_599 + method_627 + class_0.method_3) vs ffd.mobile.effects, frame by frame
+    (MD5 of the 240x184 frame; mismatching frames saved with --save)."""
+    import hashlib
+    from ffd.containers.sp import parse_sp
+    from ffd.mobile import effects as E
+    oc = J.MobileJVM.op_call
+    BG = (24, 40, 72)
+    color = 0xff000000 | BG[0] << 16 | BG[1] << 8 | BG[2]
+    g = random.Random(args.seed)
+    runs = frames = bad = crashes = 0
+    for ch in (args.sp.split(",") if args.sp else BOOTABLE):
+        files = parse_sp(_sp(ch))
+        look = E.weapon_lookup(files["boot_data.dat"])
+        records = list(E.iter_records(files["btlefc.dat"]))
+        if args.records:
+            want = set()
+            for part in args.records.split(";"):
+                b, e = part.split(":")
+                lo, hi = (e.split("-") + [None])[:2]
+                want.update((int(b), k) for k in range(int(lo), int(hi or lo) + 1))
+            records = [r for r in records if r in want]
+        with _jvm(args) as jvm:
+            jvm.boot(_sp(ch), seed=1)
+            jvm.step(TABLES_READY)
+            jvm.hold(EF_IMAGES, "imgs")
+            jvm.hold(EF_FLASH, "f534")
+            jvm.call("com.nttdocomo.ui.Image", "createImage", "(II)Lcom/nttdocomo/ui/Image;", 240, 184, store="img", depth=0)
+            jvm.call("com.nttdocomo.ui.Image", "getGraphics", "()Lcom/nttdocomo/ui/Graphics;",
+                     self_obj={"h": "img"}, store="g", depth=0)
+            jvm.call("j", "a", "(Lcom/nttdocomo/ui/Graphics;)V", {"h": "g"}, depth=0)   # method_970: field_1032 = g
+            update = [oc("c", "g", "()V"), oc("c", "e", "()V"), oc("c", "h", "()V"), oc("c", "a", "([I)V", {"h": "f534"})]
+            draw = [oc("com.nttdocomo.ui.Graphics", "setColor", "(I)V", color, self_obj={"h": "g"}),
+                    oc("com.nttdocomo.ui.Graphics", "fillRect", "(IIII)V", 0, 0, 240, 184, self_obj={"h": "g"}),
+                    oc("t", "a", "()V"), oc("c", "a", "([III)V", {"h": "f534"}, 184, 0), oc("c", "f", "()V"),
+                    oc("t", "a", "(Lcom/nttdocomo/ui/Graphics;[Lcom/nttdocomo/ui/PalettedImage;)V", {"h": "g"}, {"h": "imgs"}),
+                    {"op": "pixels", "store": "img", "digest": True},
+                    {"op": "get", "path": ["@ef", "d:Z"], "depth": 0}]
+            n_ch = 0
+            for spec in _ef_specs(files, records, g, args.random):
+                runs += 1
+                n_ch += 1
+                tag = (f"{ch} {spec['bank']}:{spec['entry']} var {spec['variant']} flags {spec['eflags']} "
+                       f"side {int(spec['party_left'])} weapon {spec['weapon']}")
+                jvm.batch(_ef_setup_ops(spec) + update)
+                eng, imgs, base, tgt = _ef_model(files, spec, look)
+                eng.step()
+                try:
+                    jvm.batch([oc(*EF_START, spec["bank"], spec["entry"], {"h": "base"}, {"h": "tgt"},
+                                  spec["variant"], spec["prio"], spec["weapon"], store="ef"),
+                               oc(*EF_FLAGS, spec["eflags"], self_obj={"h": "ef"}),
+                               {"op": "fill", "path": ["@ef"], "value": {"e:I": spec["margins"][0], "f:I": spec["margins"][1]}}])
+                    jerr = None
+                except J.OracleError as ex:
+                    jerr = str(ex).split("\n")[0]
+                try:
+                    ef = eng.start(spec["bank"], spec["entry"], base, tgt, spec["variant"], spec["prio"],
+                                   spec["weapon"], eflags=spec["eflags"])
+                    ef.margin_x, ef.margin_y = spec["margins"]
+                except E.EffectUnavailable:
+                    ef = None
+                if jerr or ef is None:
+                    crashes += 1
+                    if bool(jerr) != (ef is None):
+                        bad += 1
+                        print(f"{tag}: start differs: jar {jerr} / model {'ok' if ef else 'unavailable'}")
+                    continue
+                for f in range(args.max_frames):
+                    try:
+                        res = jvm.batch(update + draw)
+                        jerr = None
+                    except J.OracleError as ex:
+                        res, jerr = None, str(ex).split("\n")[0]
+                    try:
+                        eng.step()
+                        cv = E.render(eng, imgs, BG, as_canvas=True, strict=True)
+                        merr = None
+                    except (E.JarCrash, IndexError) as ex:     # Java: an exception (AIOOBE) as well
+                        merr = repr(ex)
+                    frames += 1
+                    if jerr or merr:
+                        crashes += 1
+                        if bool(jerr) != bool(merr):
+                            bad += 1
+                            print(f"{tag} frame {f}: jar {jerr or 'ok'} / model {merr or 'ok'}")
+                        break
+                    if res[-2]["md5"] != hashlib.md5(cv.rgb_bytes()).hexdigest():
+                        bad += 1
+                        print(f"{tag}: frame {f} differs")
+                        if args.save:
+                            out = Path(args.save)
+                            out.mkdir(parents=True, exist_ok=True)
+                            stem = f"{ch}_{spec['bank']}_{spec['entry']}_{runs}_{f}"
+                            jvm.image("img", out / f"{stem}_jar.png")
+                            cv.image().save(out / f"{stem}_model.png")
+                        break
+                    if not res[-1] or not ef.alive:
+                        if bool(res[-1]) != bool(ef.alive):
+                            bad += 1
+                            print(f"{tag}: frame {f}: alive jar {res[-1]} / model {ef.alive}")
+                        break
+            print(f"{ch}: {n_ch} runs ({len(records)} records)")
+    print(f"effects: {runs} runs, {frames} frames, {crashes} jar crashes reproduced, {bad} mismatches")
+    return 1 if bad else 0
+
+
 # ------------------------------------------------- Mobile <-> Android
 
 
@@ -1243,12 +1434,18 @@ def main(argv=None):
     im = sub.add_parser("images"); im.add_argument("--sp", default=None); im.add_argument("--packs", default=None)
     im.add_argument("--show", type=int, default=6)
     bga = sub.add_parser("bganm"); bga.add_argument("--sp", default=None)
+    efx = sub.add_parser("effects"); efx.add_argument("--sp", default=None)
+    efx.add_argument("--records", default=None, help='e.g. "4:0-40;2:5"')
+    efx.add_argument("--random", type=int, default=1, help="extra runs per record with random caller parameters")
+    efx.add_argument("--seed", type=int, default=20261009); efx.add_argument("--max-frames", type=int, default=400)
+    efx.add_argument("--save", default=None, help="folder for mismatching frames (jar / model PNG)")
     a = ap.parse_args(argv)
     return {"boot": cmd_boot, "rand": cmd_rand, "tables": cmd_tables, "saves": cmd_saves,
             "export-vectors": cmd_export, "symbols": cmd_symbols,
             "progression": cmd_progression, "battle": cmd_battle, "xplat": cmd_xplat,
             "maps": cmd_maps, "fieldvm": cmd_fieldvm, "text": cmd_text,
-            "ap": cmd_ap, "images": cmd_images, "bganm": cmd_bganm}[a.cmd](a)
+            "ap": cmd_ap, "images": cmd_images, "bganm": cmd_bganm,
+            "effects": cmd_effects}[a.cmd](a)
 
 
 if __name__ == "__main__":

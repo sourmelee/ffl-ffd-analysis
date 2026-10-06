@@ -61,7 +61,7 @@ Python/
 │   ├── bsc/                  # bsc.dat battle-script VM: container, opcodes, disassembler, reference VM
 │   ├── battle/               # battle models: resolution, targeting, actor setup, command menu, scheduler, KO lifecycle, action layer + reactions, escape
 │   ├── shops/                # op 0x4f shops, money, bag, buy/sell rules (ARM-verified models)
-│   ├── effects/              # image effects: field lifecycle (0x25 / wait 15 / 0x26) + per-tick layer evaluation and draw (ARM-verified); anime.py (MtxAnmData), render.py (software MtxGraphics3D), tab.py (Effect Player)
+│   ├── effects/              # image effects: field lifecycle (0x25 / wait 15 / 0x26) + per-tick layer evaluation and draw (ARM-verified); anime.py (MtxAnmData), render.py (software MtxGraphics3D), archive.py (btlefc_sp / btlanm_sp read + write), tab.py (Effect Player)
 │   ├── services/             # headless services behind the GUI views (assets.py: file sources + image decoding; effects.py: effect player; tables.py: data browser tables, byte maps, engine structs, AP calc; scripts.py: bsc stepper + event links / usage index; battle.py: vector library + step-by-step sessions + probe; encounter.py: retail encounter builder)
 │   ├── browser/              # Data Browser view
 │   ├── sandbox/              # Battle Sandbox view
@@ -106,11 +106,12 @@ The legacy mega-module pattern is preserved: `from ffd_toolkit import parse_ic` 
 
 ## GUI views
 
-The window is a **grouped sidebar** — *Project* (Files, Extract, Save Editor), *Ports* (Port Builder, Port Output, Sprite Converter, Android Export), *World* (Maps, Map Annotations, Script Tools, Event Scripts, Tilesets, Backgrounds), *Graphics* (Characters, Animation, Battle Effects, Effect Player), *Game data* (Data Browser, Items, Abilities, Jobs, Monsters), *Battle* (Battle Sandbox), *Text & audio* (Text, Music), *Analysis* (Cross-Ref, Comparison). Each view is a `TabBase` subclass with a `LABEL`, built the first time it is opened (`FFDApp.show_view`). The overhaul plan (data browsers, script tools, battle sandbox) is in `docs/development/gui_overhaul.md`. (Two views not detailed below: **Android Export** — batch Mobile→Android asset export + ICP re-encode, see `ffd/android_export/`; **Comparison** — side-by-side Mobile/Android record diffing, see `ffd/comparison/` and `--compare`.)
+The window is a **grouped sidebar** — *Project* (Files, Extract, Save Editor), *Ports* (Port Builder, Effect Ports, Port Output, Sprite Converter, Android Export), *World* (Maps, Map Annotations, Script Tools, Event Scripts, Tilesets, Backgrounds), *Graphics* (Characters, Animation, Battle Effects, Effect Player), *Game data* (Data Browser, Items, Abilities, Jobs, Monsters), *Battle* (Battle Sandbox), *Text & audio* (Text, Music), *Analysis* (Cross-Ref, Comparison). Each view is a `TabBase` subclass with a `LABEL`, built the first time it is opened (`FFDApp.show_view`). The overhaul plan (data browsers, script tools, battle sandbox) is in `docs/development/gui_overhaul.md`. (Two views not detailed below: **Android Export** — batch Mobile→Android asset export + ICP re-encode, see `ffd/android_export/`; **Comparison** — side-by-side Mobile/Android record diffing, see `ffd/comparison/` and `--compare`.)
 
-**Ports (Port Builder, Port Output).** Bring Mobile assets into the Android game, FFSeraph or FFSmith, choosing which ones and how (`ffd/ports/`, `docs/development/ports.md`).
+**Ports (Port Builder, Effect Ports, Port Output).** Bring Mobile assets into the Android game, FFSeraph or FFSmith, choosing which ones and how (`ffd/ports/`, `docs/development/ports.md`).
 
 - *Port Builder.* Browse the Mobile assets per kind (monsters, battle backgrounds, characters, tilesets, any picture) and per source: the chapter scratchpads, plus "Android leftovers", the Mobile packs inside the OBB with all 20 battle backgrounds. Set the target (replace an Android id, or add one; added monsters can be wired to chosen monster records) and the conversion: whole-number scale, canvas, alignment / offset, fill, container (ICP / INP / PNG), GL filter and logical size. Three previews show the Mobile source, exactly what will be written, and the Android original with its header. Collect items into a port set (JSON).
+- *Effect Ports.* Battle effects with the Mobile look and Android's timing. Browse the Mobile effects of a source next to the Android record each one replaces (the same id, or the id Android split off for a palette, paired through the spells). Play Mobile, converted and the Android original side by side at 15 fps with a frame scrubber. Choose the palette and what the Android record keeps (event layers, character movement, weapon swings, variant colours). Add one effect, a whole bank or every shared id to the port set.
 - *Port Output.* Check the set, then write a repacked `main.obb` (verified by reading it back), an FFSeraph data folder, and/or an FFSmith bundle.
 - Pixel art is only ever scaled by whole numbers.
 
@@ -309,6 +310,7 @@ The original Mobile game (FFL i-appli), transcribed from the user's own jar and 
 - **`bsc.py`** — Mobile `bsc.dat` (BE header; EFFECT has 6 operand bytes).
 - **`xplat.py`** — Mobile ↔ Android struct mapping and the model differential.
 - **`fuzz.py`** / **`vectors.py`** — input generators and fixture replay.
+- **`effects.py`** — the Mobile battle-effect engine (`class_12` effects, `class_4` objects, `class_18` pictures, `class_16`'s frame loop and draw list), jar-exact frame by frame. Spec: `docs/formats/mobile_effects.md`.
 - **`images.py`** — every Mobile picture pack as the jar loads it (ic / GIF / BMP / zip entries, palette variants, `bip` groups) and the battle-background composition; `anim.py` — the `class_18` animation format (parse, clock, render, the eight transforms). Spec: `docs/formats/mobile_graphics.md`.
 
 ### `ports/`
@@ -319,7 +321,8 @@ Mobile assets into the Android data set, then into FFSeraph and FFSmith (`docs/d
 - **`android.py`** — the Android base (raw OBB entries, extracted names), image metadata, free ids, monster-record rewiring, an engine-rule ICP decoder.
 - **`convert.py`** — placement and container encoding.
 - **`build.py`** — plan + the OBB / FFSeraph / FFSmith writers.
-- **`session.py`** / **`tab.py`** — the Workbench views.
+- **`effects.py`** — Mobile battle effects -> Android `btlefc_sp` / `btlanm_sp` records + `efcimg` textures (trace, conversion, the spell pairing, previews, the Android-model comparison).
+- **`session.py`** / **`tab.py`** / **`effect_tab.py`** — the Workbench views.
 
 ### `cross_ref/tab.py`
 Cross-reference browser. Subject = enemies or characters, filtered live, with sprite render, stat dump, and "appears in formations" list pulled from `form.bin`.
@@ -361,7 +364,7 @@ The level-2 oracle: builds a synthetic battle with an action, a script action, a
 The field image-effect oracle. `diff` / `export-vectors`: synthetic event scripts (0x25 / 0x26 / 0x32 / 0x57) on a synthetic FieldClass + GameClass, run through the **original** `MoveEvent` → trigger-queue clear → `MoveEffect` frame after frame and compared with `ffd.effects.lifecycle` (records, borrowed actors, pools, controller clocks, triggers, event PC / wait, object positions, texture references). `keyframe` / `draw` / `export-keyframe-vectors`: random effect records through the original `MtxEfcData::SetViewParam` (every KeyFrameParam byte) and `MtxEfcData::Draw` (every graphics call with its float arguments) vs `ffd.effects.keyframe`. `retail` / `retail-trace`: the real opening packet on your `btlefc_sp.dat` / `btlanm_sp.dat`. `trigger-clear`: `MoveMainProcess`'s inlined queue clear. Needs `pip install unicorn pyelftools`.
 
 ### `tools/ports.py`
-Command-line twin of the Ports views. `list` shows what can be ported, `template` writes a starter port set, `preview` writes Mobile | converted | Android PNGs, and `build` writes `--android out.obb` (needs `--obb` base), `--ffseraph DIR` (`--ffseraph-base` to copy an extracted folder underneath) and `--ffsmith DIR`. Sources come from `--sp-dir` / `--sp LABEL=path` or the paths recorded in the port set.
+Command-line twin of the Ports views. `list` shows what can be ported, `template` writes a starter port set, `preview` writes Mobile | converted | Android PNGs (contact sheets of frames for effects), and `build` writes `--android out.obb` (needs `--obb` base), `--ffseraph DIR` (`--ffseraph-base` to copy an extracted folder underneath) and `--ffsmith DIR`. Sources come from `--sp-dir` / `--sp LABEL=path` or the paths recorded in the port set.
 
 ### `tools/mobile_oracle.py`
 Runs the user's own Mobile jar under the JVM oracle (`tools/jvm_oracle/`: stub DoJa runtime, virtual clock, scripted keys, seedable RNG, offline) and compares it with `ffd/mobile`. Families:
@@ -369,6 +372,7 @@ Runs the user's own Mobile jar under the JVM oracle (`tools/jvm_oracle/`: stub D
 - `boot`, `rand`, `tables`, `saves`, `symbols`;
 - `progression`, `ap`, `battle`, `maps`, `fieldvm`, `text`;
 - `images`, `bganm` — every Mobile picture and battle background, pixel-exact;
+- `effects` — every battle effect frame by frame (plus random caller sweeps), pixel-exact;
 - `xplat` — Mobile vs Android models, no Java needed;
 - `export-vectors`.
 
@@ -521,7 +525,7 @@ A 2026-06-10 repository audit produced an authoritative documentation tree under
 - **The Android map parser is at 73% strict match.** The remaining 27% are mostly "engine says no tileset" (renderer correctly falls back) plus a small tail of disagreements that need eyeball verification before promoting either interpretation.
 - **ICP is still partially undecoded.** The current `decode_icp` ports Colmines92's logic and produces the right output for most files, but there's a long tail of variant prefixes whose semantics aren't pinned down. See `MEMORY.md` (`ffd_obb_container_formats.md`).
 - **Only 6 of the 14 mobile chapters have been scratchpad-dumped** so far (Ch1, Ch3, Ch4, Ch5, GladiatorHall, Online). The rest are considered lost media until a dump appears.
-- **Automated tests cover the decoded battle / progression / field / save systems.** `python -m unittest discover -s tests` (from `Python/`) runs the `bsc`, job-progression, battle-resolution (incl. the whole-action / escape vectors), command-menu, shop, field event-VM (VM ops, scheduler, whole frames, producers), effect, save, Mobile and ports suites (412 cases in 0.14.0): synthetic fixtures and ARM-derived vectors always, retail invariants when `../Android/raw_obb/{bsc,boot_data}.dat` exist, and live ARM64-oracle checks when `unicorn`/`pyelftools` and your `libjniproxy.so` are present (override paths with `FFD_BSC`, `FFD_BOOT`, `FFD_FORM`, `FFD_LIBJNIPROXY`). The Mobile suite (`tests/test_mobile.py`) replays its jar-recorded vectors always, checks the retail chapter scratchpads when `../Mobile/Scratchpads/*.sp` exist (or `FFL_MOBILE_SP`), and runs the JVM oracle against `../Mobile/Final_Fantasy_Legends.jar` with `FFL_JVM_TESTS=1`. Everything else is still eyeball-verified.
+- **Automated tests cover the decoded battle / progression / field / save systems.** `python -m unittest discover -s tests` (from `Python/`) runs the `bsc`, job-progression, battle-resolution (incl. the whole-action / escape vectors), command-menu, shop, field event-VM (VM ops, scheduler, whole frames, producers), effect, save, Mobile, ports and battle-effect suites: synthetic fixtures and ARM-derived vectors always, retail invariants when `../Android/raw_obb/{bsc,boot_data}.dat` exist, and live ARM64-oracle checks when `unicorn`/`pyelftools` and your `libjniproxy.so` are present (override paths with `FFD_BSC`, `FFD_BOOT`, `FFD_FORM`, `FFD_LIBJNIPROXY`). The Mobile suite (`tests/test_mobile.py`) replays its jar-recorded vectors always, checks the retail chapter scratchpads when `../Mobile/Scratchpads/*.sp` exist (or `FFL_MOBILE_SP`), and runs the JVM oracle against `../Mobile/Final_Fantasy_Legends.jar` with `FFL_JVM_TESTS=1`. Everything else is still eyeball-verified.
 
 ---
 

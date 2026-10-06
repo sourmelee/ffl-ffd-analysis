@@ -18,6 +18,53 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-10-06
+
+**Mobile battle effects, run exactly and ported.**
+
+- **Decoded and jar-exact.** The Mobile battle-effect engine is transcribed from the jar and equals it frame by frame on every effect of every chapter (`docs/formats/mobile_effects.md`).
+- **Writable Android archives.** FFOracle can now write the Android effect archives.
+- **Ported with Android's timing.** A new **Effect Ports** view converts Mobile effects into Android effect data: the Mobile look, with Android still deciding when an effect plays, on whom, and its sound and hit timing (`docs/development/ports.md` "Battle effects").
+
+### Added
+
+- **`ffd/mobile/effects.py`** — the effect engine of the jar:
+  - `class_12` effect records: parse, key tracks with loops, events, palette variants;
+  - `class_4` objects: linear / curved moves, wobble, orbit;
+  - `class_18` pictures: image / animation / fill, tweens, the animation clock, drawing;
+  - `class_16`'s pools, frame loop, image slots, background flash and priority draw list;
+  - party / monster actors set up as the battle does, the weapon-picture lookup (boot_data §13);
+  - a numpy renderer with the stub's integer blending.
+- **`tools/mobile_oracle.py effects`.** Every record of the five bootable chapters, plus random caller sweeps (palette, mirroring, margins, weapon, priority, side, positions), compared by frame MD5 against the jar. 6 176 runs, 128 488 frames, 0 mismatches; the jar's own crashes are reproduced.
+- **JVM oracle operations** `pixels` (RGB or MD5), `batch` (many requests per round trip), `renew` (fresh pooled objects) and `clear` (null array ranges); client methods `MobileJVM.pixels`, `batch`, `op_call`, `renew`.
+- **`ffd/effects/archive.py`** — `btlefc_sp.dat` / `btlanm_sp.dat` read and write:
+  - `Archive`: copy-on-write banks, append and replace; unedited archives write back byte for byte;
+  - `EfcRecord` / `AnmRecord`: editable records; every retail record rebuilds byte-identically.
+- **`ffd/ports/effects.py`** — Mobile effect → Android record:
+  - traced per Mobile frame and laid out as content / anchor / offset / colour keys (two Android ticks per Mobile frame);
+  - Mobile animations become new `btlanm_sp` records with the jar's layer flips baked in, shared between effects;
+  - Mobile pictures become new `efcimg2_1000+` textures (2× nearest neighbour);
+  - the Android record's event, character and weapon layers and its variant colours are kept;
+  - `effect_pairs` pairs Android ids with Mobile records + palettes through the spells both games share;
+  - previews and `compare` (the Android effect model against the Mobile model at 2×): 1 501 of the 1 531 effects of the five chapters match; the rest are weapon / after-image layers and one frame the jar cannot draw;
+  - effects the handset itself cannot play in a chapter (five Chapter 4 bank-1 records) are reported as unavailable.
+- **Port kind `effect`** in port sets, the build plan (`Plan.effects`), `tools/ports.py list / template / preview --kind effect` (frame contact sheets).
+- **Workbench → Ports → Effect Ports** (`ffd/ports/effect_tab.py`):
+  - an effect browser with the Android counterpart of each effect;
+  - three-row playback (Mobile / converted / Android original) at 15 fps with a scrubber;
+  - options, and adding one effect, a bank, or every shared id.
+- `tests/test_battle_effects.py`:
+  - synthetic: engine, archives, conversion; every sprite attribute under every layer flip against the Android renderer;
+  - retail: archive round trips, conversions matching, the spell pairing;
+  - JVM: the `effects` family.
+- Docs: `docs/formats/mobile_effects.md`; `development/ports.md` "Battle effects"; `formats/effects.md` §5 (writing archives, the Mobile originals); `development/jvm_oracle.md` (new operations, family, gotchas).
+
+### Changed
+
+- `ffd/mobile/effects.PackImages` and the converter load an *empty* Mobile pack entry the way the handset does: the next entry's picture (`class_2.method_45`); `docs/formats/mobile_graphics.md` §1.
+- `mobile_graphics.md` §2: `btlefc.dat` holds effect records, not animations (contradictions #62; unresolved M7 closed, M10 opened for in-game checks of converted effects).
+- The Port Builder lists effect items in the port set and sends them to Effect Ports for editing.
+
 ## [0.14.0] - 2026-10-05
 
 **The original Mobile game, run, preserved — and ported.** FFOracle now runs the user's own *Final Fantasy

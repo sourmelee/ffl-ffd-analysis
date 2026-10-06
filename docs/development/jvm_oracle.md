@@ -35,7 +35,8 @@ This is the Mobile twin of the ARM oracle (`arm_oracle.md`). It executes the use
    - lifecycle: `load`, `boot`, `step`, `quit`;
    - access: `get` / `set` (paths like `["j","a:[Lm;",3,"c:[I"]`), `call` (any method by name + descriptor, args from JSON, optional `args_out` to read mutated arrays back), `new` / `fill` / `drop` (game objects as handles `{"h": name}`), `statics`, `snapshot`;
    - inspection: `rng`, `screenshot`, `trace`, `state`, `spdump` / `sp`, `audio`;
-   - pictures: `hold` (keep the object at a path as a handle), `image` (write a `createImage` target as an ARGB PNG).
+   - pictures: `hold` (keep the object at a path as a handle), `image` (write a `createImage` target as an ARGB PNG), `pixels` (an image's RGB bytes, or with `digest` only their MD5);
+   - throughput and hygiene: `batch` (several requests in one round trip, results in order), `renew` (replace every element of an object array with a fresh instance — pooled objects keep stale fields), `clear` (null a range of an object array, e.g. image slots).
 
    The default charset is MS932, so SJIS text decodes as on the handset.
 6. **Scratchpad quirks.**
@@ -69,6 +70,7 @@ For reading the jar's own code, an exact decompile (Vineflower, one class per pr
 | `text` | sysmes + tags |
 | `images` | every entry × palette of every picture pack (`ene`, `bg`, `feimg`, `img_etc`, `chpk`, the 3 `bip` groups): `class_2.method_46` into an image slot, drawn by the stub Graphics, vs `ffd.mobile.images.entry_image` — 4 756 pictures, 0 mismatches |
 | `bganm` | every battle background × palette: `class_16.method_608` + `method_609` vs `ffd.mobile.images.battle_background` — 83 backgrounds, 0 mismatches |
+| `effects` | battle effects frame by frame: fresh pools (`renew`), cleared image slots, a party member and a monster set up as the battle does, then `class_16.method_637` and the frame loop / draw (`method_631`, `626`, `632`, `598`, `599`, `627`, `class_0.method_3`) vs `ffd.mobile.effects` — every record of every chapter plus `--random N` runs with random caller parameters; each frame compared by MD5 (`--save DIR` writes mismatching frames). 2026-10-06: 6 176 runs, 128 488 frames, 0 mismatches, 56 jar crashes reproduced |
 | `xplat` | Mobile vs Android models, no JVM |
 | `export-vectors` / `--export` | fixtures |
 
@@ -91,3 +93,4 @@ Running the families against the jar is the acceptance test for any change to `f
 - Several routines read the global member array `j.a[]` by actor id (not the actor's own member pointer). Install party actors with ids that match their member.
 - The event dispatcher's interpreter state is an `int[17]` (words 14..16 are the mode request). Pass a 17-word frame.
 - Loading maps in sequence can leave stale party NPC state, so a failed load restarts the JVM session.
+- Effect runs: renew the `class_4` / `class_12` pools and clear the image slots before every run, or stale tween fields and leftover pictures show up. Point `class_20.field_1032` at the drawing target (`method_970`): fills set their colour there. Hand actor objects `field_53 = true`, or the effect's end frees them.

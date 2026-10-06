@@ -12,6 +12,9 @@ Examples (paths are the user's own files; nothing here is shipped)::
     # previews (Mobile | converted | Android original) without writing any game file
     python tools/ports.py preview mobile_monsters.json --sp-dir ../Mobile/Scratchpads --obb ../Android/main.obb --out previews/
 
+    # every battle effect of Gladiator Hall over its Android counterpart (Mobile look, Android timing)
+    python tools/ports.py template --sp-dir ../Mobile/Scratchpads --kind effect --slot ChapterGladiatorHall -o effects.json
+
     # build: a ported OBB, an FFSeraph folder and an FFSmith bundle
     python tools/ports.py build mobile_monsters.json --sp-dir ../Mobile/Scratchpads --obb ../Android/main.obb \
         --android out/main.obb --ffseraph out/ffseraph --ffseraph-base ../Android/proper_obb --ffsmith out/bundle
@@ -89,7 +92,10 @@ def cmd_list(args):
     for kind, slot, pack, entry, pals in iter_assets(src, kinds):
         if args.slot and slot != args.slot:
             continue
-        print(f"{kind:9s} {slot:20s} {pack:12s} {entry:4d}  palettes={pals}")
+        if kind == "effect":
+            print(f"{kind:9s} {slot:20s} {pack:12s} {entry[0]}:{entry[1]:<4d} variants={pals}")
+        else:
+            print(f"{kind:9s} {slot:20s} {pack:12s} {entry:4d}  palettes={pals}")
         n += 1
     print(f"{n} assets", file=sys.stderr)
     return 0
@@ -100,6 +106,8 @@ def cmd_template(args):
     src = _sources(args, base)
     ps = PortSet(name=args.name or f"Mobile {args.kind}", sources=_sp_paths(args))
     fam = KINDS[args.kind][0]
+    if args.kind == "effect":
+        return _template_effects(args, base, src, ps)
     for kind, slot, pack, entry, pals in iter_assets(src, [args.kind]):
         if args.slot and slot != args.slot:
             continue
@@ -108,6 +116,38 @@ def cmd_template(args):
             if kind == "picture":
                 tgt = {"stem": f"{fam or 'mobile'}_{Path(pack).stem}{entry}_{pal}", "mode": "add"}
             ps.items.append(PortItem(kind, {"slot": slot, "pack": pack, "entry": entry, "palette": pal}, tgt))
+    save_portset(ps, args.output)
+    print(f"{len(ps.items)} items -> {args.output}")
+    return 0
+
+
+def _template_effects(args, base, src, ps):
+    """Every Android effect a Mobile effect of the slot pairs with (same id, or the Mobile
+    record + palette the same spell plays: ffd.ports.effects.effect_pairs)."""
+    from ffd.effects.archive import Archive
+    from ffd.ports import effects as PE
+    efc = base.file("btlefc_sp.dat")
+    if efc is None:
+        print("effects need btlefc_sp.dat in the Android base (--obb / --raw-dir)", file=sys.stderr)
+        return 2
+    arc = Archive(efc)
+    for slot in src.labels():
+        if args.slot and slot != args.slot:
+            continue
+        files = src.files(slot)
+        mobile = {(b, e) for b, e, _n in src.effects(slot)}
+        if not mobile:
+            continue
+        pairs = PE.effect_pairs(files["boot_data.dat"], base.file("boot_data.dat")) \
+            if files.get("boot_data.dat") and base.file("boot_data.dat") else {}
+        for b in range(arc.bank_count()):
+            for e in range(arc.entry_count(b)):
+                mb, me, mv = PE.mobile_source_for(pairs, b, e)
+                if (mb, me) in mobile:
+                    ps.items.append(PortItem("effect", {"slot": slot, "bank": mb, "entry": me, "variant": mv},
+                                             {"bank": b, "entry": e, "mode": "replace"}))
+        if not args.slot:
+            break                                   # one source is enough for a template
     save_portset(ps, args.output)
     print(f"{len(ps.items)} items -> {args.output}")
     return 0
@@ -132,6 +172,20 @@ def cmd_preview(args):
             can.alpha_composite(im.convert("RGBA"), (x, 0))
             x += im.width + 8
         can.save(out / f"{c.item_id}_{c.stem}.png")
+    if p.effects:
+        from ffd.ports import effects as PE
+        conv = PE.OverlayAssets(p.raw, PE.BaseAssets(base))
+        orig = PE.BaseAssets(base)
+        for iid, r in p.effects:
+            it = ps.find(iid)
+            s = it.source
+            tr = PE.trace_effect(src.files(s["slot"]), int(s["bank"]), int(s["entry"]), int(s.get("variant", -1)),
+                                 render=True)
+            step = max(1, tr.length // args.frames)
+            rows = PE.preview(tr, conv, r.target, len(r.conversion.kept_layers),
+                              orig if it.target.get("mode") == "replace" else None,
+                              frames=range(0, tr.length, step))
+            PE.contact_sheet(rows).save(out / f"{iid}_effect_{r.target[0]}_{r.target[1]}.png")
     print("\n".join(p.report()))
     return 1 if p.errors else 0
 
@@ -179,6 +233,7 @@ def main(argv=None):
     t.add_argument("-o", "--output", required=True)
     pv = sub.add_parser("preview"); common(pv)
     pv.add_argument("portset"); pv.add_argument("--out", required=True)
+    pv.add_argument("--frames", type=int, default=12, help="frames per effect contact sheet")
     b = sub.add_parser("build"); common(b)
     b.add_argument("portset")
     b.add_argument("--android", help="write the ported OBB here (needs --obb)")

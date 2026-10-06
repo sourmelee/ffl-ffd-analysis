@@ -22,6 +22,7 @@ Writers:
 
 from __future__ import annotations
 
+import re
 import shutil
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -44,6 +45,7 @@ class Plan:
     rewired: Dict[int, tuple] = field(default_factory=dict)    # monster id -> (model, variant)
     errors: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
+    effects: List[tuple] = field(default_factory=list)          # (item id, EffectPortResult)
 
     def report(self) -> List[str]:
         out = []
@@ -51,6 +53,12 @@ class Plan:
             n = f" — {'; '.join(c.notes)}" if c.notes else ""
             out.append(f"{c.item_id}: {c.kind} -> {c.stem} [{c.container} filter {c.filter} "
                        f"{c.image.width}x{c.image.height} logical {c.logical[0]}x{c.logical[1]}]{n}")
+        for iid, r in self.effects:
+            c = r.conversion
+            n = f" — {'; '.join(c.notes)}" if c.notes else ""
+            out.append(f"{iid}: effect {c.trace.bank}:{c.trace.entry} -> btlefc_sp {r.target[0]}:{r.target[1]} "
+                       f"[{len(c.mobile_layers)} Mobile layers, {len(c.kept_layers)} Android layers kept, "
+                       f"btlanm_sp 4:{sorted(r.anim_entries.values())}, {c.record.duration} ticks]{n}")
         for mid, (m, v) in sorted(self.rewired.items()):
             out.append(f"monster {mid} -> mon{m}_{v}")
         out += [f"WARNING {w}" for w in self.warnings]
@@ -64,8 +72,12 @@ def plan(ps: PortSet, sources, base: AndroidBase, ctx: Optional[dict] = None, lo
     p = Plan()
     p.warnings += ps.problems()
     taken: Dict[str, set] = {}
+    effect_items = []
     for it in ps.items:
         if not it.enabled:
+            continue
+        if it.kind == "effect":
+            effect_items.append(it)
             continue
         fam = KINDS.get(it.kind, (None,))[0]
         stem = target_stem(it)
@@ -100,6 +112,8 @@ def plan(ps: PortSet, sources, base: AndroidBase, ctx: Optional[dict] = None, lo
                 p.errors.append(f"{it.id}: monster model {model} >= {MONSTER_MODEL_LIMIT} (party-sheet namespace)")
             for mid in it.target.get("rewire") or []:
                 p.rewired[int(mid)] = (model, var)
+    if effect_items:
+        _plan_effects(p, effect_items, sources, base, log, strict)
     if p.rewired:
         boot = base.file("boot_data.dat")
         if boot is None:
@@ -112,6 +126,53 @@ def plan(ps: PortSet, sources, base: AndroidBase, ctx: Optional[dict] = None, lo
             except Exception as e:
                 p.errors.append(f"monster rewiring: {e}")
     return p
+
+
+def _plan_effects(p: Plan, items, sources, base: AndroidBase, log, strict: bool) -> None:
+    """Battle effects: every item edits the same two archives (``ffd.ports.effects``)."""
+    from .effects import EffectPorter, trace_effect, TEX_GROUP
+    from .convert import encode, png_bytes, _clean_transparent
+    from .model import effective_options
+    efc, anm = base.file("btlefc_sp.dat"), base.file("btlanm_sp.dat")
+    if efc is None or anm is None:
+        p.errors.append("battle effects need btlefc_sp.dat and btlanm_sp.dat in the Android base")
+        return
+    pat = re.compile(rf"^efcimg{TEX_GROUP}_(\d+)_\d+$")
+    taken = {int(m.group(1)) for m in map(pat.match, base.stems()) if m}
+    porter = EffectPorter(efc, anm, taken_textures=taken)
+    for it in items:
+        s, t, o = it.source, it.target, effective_options(it)
+        try:
+            files = sources.files(s["slot"])
+            tr = trace_effect(files, int(s["bank"]), int(s["entry"]), int(s.get("variant", -1)),
+                              monster=o.get("monster"))
+            if t.get("mode") == "add" or t.get("entry") is None:
+                target = (int(t["bank"]), porter.efc.entry_count(int(t["bank"])))
+            else:
+                target = (int(t["bank"]), int(t["entry"]))
+            r = porter.port(tr, s["slot"], target, keep=tuple(o.get("keep") or ()),
+                            keep_variants=o.get("keep_variants", "auto"), smooth=bool(o.get("smooth", False)))
+        except Exception as e:
+            msg = f"{it.id} ({it.label()}): {e}"
+            if strict:
+                raise
+            p.errors.append(msg)
+            log("ERROR " + msg)
+            continue
+        p.effects.append((it.id, r))
+        p.stems[it.id] = f"btlefc_sp {r.target[0]}:{r.target[1]}"
+        log(f"{it.id}: effect {s['bank']}:{s['entry']} -> btlefc_sp {r.target[0]}:{r.target[1]}")
+    if not p.effects:
+        return
+    for name, v in porter.files().items():
+        if isinstance(v, (bytes, bytearray)):
+            p.raw[name] = bytes(v)
+            p.proper[name] = bytes(v)
+        else:
+            raw, _cont, _notes = encode(v, "ICP", 1, v.size)
+            p.raw[name + ".dat"] = raw                   # efcimg{g}_{e}_{v}.dat (ReadPackBufferImage)
+            p.proper[base.proper_name(name)] = png_bytes(_clean_transparent(v))
+    log(f"effects: {len(p.effects)} records, {len(porter.textures.images)} new textures")
 
 
 def rewire_candidates(base: AndroidBase, model: int, variant: int) -> list:

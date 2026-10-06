@@ -1,6 +1,6 @@
 # Ports — Mobile assets in the Android game, FFSeraph and FFSmith
 
-*Added 2026-10-05 (FFOracle 0.14.0). Code: `ffd/ports/`, CLI `tools/ports.py`, Workbench section **Ports** (Port Builder, Port Output). Formats of the Mobile side: `../formats/mobile_graphics.md`.*
+*Added 2026-10-05 (FFOracle 0.14.0; battle effects 0.15.0). Code: `ffd/ports/`, CLI `tools/ports.py`, Workbench section **Ports** (Port Builder, Effect Ports, Port Output). Formats of the Mobile side: `../formats/mobile_graphics.md`, `../formats/mobile_effects.md`.*
 
 ## Design (decided with Jack, 2026-10-05)
 
@@ -45,6 +45,70 @@
 - The id is the smallest one the family does not use (or `target.start` and up). Monster models stay below 512, the party-sheet namespace.
 - `monster` items rewire the listed monster records (`target.rewire`, Android monster ids). This patches body[56..58] of boot_data §9 in place.
 - Other kinds add the file only. The game will not show it until something references it; the Port Builder says so.
+
+## Battle effects (kind `effect`, `ffd/ports/effects.py`)
+
+Decided with Jack (2026-10-05): the Mobile animations replace the Android *drawing*; Android keeps deciding when an effect plays, on whom, its sound and its damage timing.
+
+```json
+{"kind": "effect", "source": {"slot": "Chapter 3", "bank": 4, "entry": 18, "variant": -1},
+ "target": {"bank": 4, "entry": 18, "mode": "replace"},
+ "options": {"keep": ["events", "actors", "weapons"], "keep_variants": "auto", "smooth": false}}
+```
+
+**What a conversion does:**
+
+1. **Trace.** The jar-exact model (`../formats/mobile_effects.md`) plays the Mobile effect with a party member (Mobile front row, x 200) acting on a monster (x 70). It records every layer per Mobile frame: picture, animation frame, flips, rectangle, colour, alpha, priority, position. Curves, wobbles, orbits, tweens, loops and the animation clocks are resolved here.
+2. **Layers.** Each drawn Mobile layer becomes an Android drawable layer, ordered by Mobile priority:
+
+   | Mobile layer | Android layer |
+   |---|---|
+   | animation | kind 3 over a new `btlanm_sp` record in bank 4 |
+   | image | kind 1 |
+   | fill | kind 5 rectangle |
+
+   Channels:
+   - **0, content:** a key whenever the shown frame, picture or visibility changes. Animations use fixed frames, so the Mobile clock is exact.
+   - **1, anchor:** a key per Mobile motion key. Screen, or the base / target object with the Mobile alignment (Mobile mode 0 / 1 / 2 → Android 1 / 0 / 2). Positions held at key time map to the objects' at-start positions (sources 3 / 4); followers map to their current positions (1 / 2). The anchor is linear while the layer moves to the next key.
+   - **2, offset:** from the anchor, per Mobile frame, 2×.
+   - **4, colour / alpha.**
+
+   Every Mobile frame lasts two Android ticks. *smooth* interpolates offsets between them.
+3. **Animations.**
+   - Sprite rectangles, offsets and durations are doubled.
+   - Part attributes become `DrawImageEx` orientations: Mobile attribute 0–7 → 0, 1, 2, 3, 4, 7, 5, 6.
+   - Fill parts become white sprites tinted by their colour.
+   - The jar's layer flips are baked into the parts, one block of animations per flip used (the jar's flips are not rigid).
+   - Identical records are shared between effects.
+4. **Pictures** become new textures `efcimg2_{1000+}_0`: 2× nearest neighbour on a power-of-two canvas, ICP, GL_NEAREST.
+   - Empty Mobile entries resolve the way the jar resolves them.
+   - Retail textures, animations and the records other effects use are never overwritten.
+5. **What the Android record keeps** (`keep`):
+   - its event layers (sound, hits, flashes);
+   - the first layer bound to the base / target object (character movement and poses);
+   - its weapon layers;
+   - its variant colours — `keep_variants: auto` keeps them unless a Mobile palette is baked in.
+
+   The duration is the longer of the two.
+
+**Not converted (listed in each item's notes):** Mobile weapon layers (the equipped weapon is drawn by the kept Android layer), after-images of the acting characters, and Mobile background flashes and sounds (the Android event layers do theirs).
+
+**Pairing.** Most Android records are the same id as their Mobile source. For the Android records split off a Mobile record + palette, `effect_pairs` pairs them through the spells both games share (`mobile_source_for`; 22 records in Gladiator Hall). *Add this bank* / *Add all shared ids* and `tools/ports.py template --kind effect` use it.
+
+**Effect Ports view** (Workbench → Ports):
+- **Browser:** the Mobile records per source, with the Android id they replace.
+- **Playback:** 15 fps with a frame scrubber. Three rows: Mobile (2×), the converted record, the Android original (both through FFOracle's Android effect model). Outlines mark where the base and target stand.
+- **Options:** target, palette, what to keep, smoothing.
+- **Bulk add:** one effect, a bank, or every shared id.
+
+Port Output writes effects with everything else: the two archives as whole files, plus the new textures (raw `.dat` + PNG for FFSeraph). FFSmith's baker does not bake effects yet.
+
+**Verification** (`tests/test_battle_effects.py`, `/tmp`-free tooling in the module):
+- `compare` renders the converted record with FFOracle's Android effect model and the Mobile model at 2× inside the Mobile battle area.
+- Effects whose layers are all converted match: 2026-10-06, 1 501 of the 1 531 effects of the five chapters within 3 % differing pixels, most exactly.
+- The other 30 are weapon / after-image layers (29) and the one Prologue frame the jar cannot draw.
+- Five Chapter 4 effects (bank 1) read animation data past its end. The handset throws on them too; they are reported as unavailable — port them from another chapter.
+- The Android effect model itself is MEDIUM (decompile; the title logo and retail renders reproduce). The converted records have not run in the game yet (M10).
 
 ## Options ("how", `ffd/ports/convert.py`)
 
@@ -111,5 +175,7 @@ python tools/ports.py build    monsters.json --sp-dir … --obb ../Android/main.
 ## Not in this batch (roadmap)
 
 - **Rectangle-read sheets** (`feimg` 3–4, `sysimg`, `efcimg`): whole-image replacement only. A region mapper like the character converter's is the next step.
-- **Battle animations:** `btlanm` parses; `btlefc` is undecoded (M7). Converting animations to `btlanm_sp` / `btlefc_sp` is not done.
+- **Weapon art:** Mobile weapon pictures (`bip` group 0) and swing animations (`btlanm` bank 2) as a global replacement of `efcimg0_*` and `btlanm_sp` bank 2 — next batch.
+- **Battle UI:** damage numbers, cursors, status icons, windows and gauges into the `sysimg` sheets — next batch.
+- **Party battle sprites:** derive `character_battle.json` from Mobile's own battle animations — next batch.
 - **Maps + events, text + game data, MFi audio:** chosen as later batches.

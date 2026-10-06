@@ -47,6 +47,7 @@ from ..scripts_view.tab import ScriptToolsTab
 from ..sandbox.tab import BattleSandboxTab
 from ..saves_view.tab import SaveEditorTab
 from ..ports.tab import PortBuilderTab, PortOutputTab
+from ..ports.effect_tab import EffectPortTab
 
 
 class FFDApp(tk.Tk):
@@ -55,7 +56,7 @@ class FFDApp(tk.Tk):
 
     NAV = [
         ("Project", [FilesTab, ExtractTab, SaveEditorTab]),
-        ("Ports", [PortBuilderTab, PortOutputTab, SpriteConverterTab, AndroidExportTab]),
+        ("Ports", [PortBuilderTab, EffectPortTab, PortOutputTab, SpriteConverterTab, AndroidExportTab]),
         ("World", [MapTab, MapAnnotationTab, ScriptToolsTab, EventScriptTab, TilesetTab, BackgroundTab]),
         ("Graphics", [CharacterTab, AnimationTab, BattleEffectTab, EffectPlayerTab]),
         ("Game data", [DataBrowserTab, ItemTab, AbilityTab, JobTab, MonsterTab]),
