@@ -18,6 +18,30 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-10-06
+
+**Release: Mobile battle graphics in the Android game, FFSeraph and FFSmith.**
+
+The battle batch Jack chose on 2026-10-05, released as one milestone. Every piece carries the Mobile look and keeps Android's timing, layout and code (`docs/development/ports.md`):
+
+- **0.15.0** — the Mobile battle-effect engine, jar-exact (6 176 runs, 128 488 frames); Android effect archives read and written byte for byte; Effect Ports (1 501 / 1 531 effects match Mobile through FFOracle's Android effect model).
+- **0.15.1** — weapon art as one port: every weapon picture, the nine swing animations, the swing effects (54 swing / item runs, 0 differing pixels).
+- **0.15.2** — the battle UI: digits, hand and act cursor, status icons and overlays, window and gauge frames (overlays 11 × 24 frames, 0 differing pixels).
+- **0.15.3** — the party's job sheets posed like Mobile, with their menu sheets; `parse_btl_anm` frame order fixed.
+
+### Added
+
+- **`docs/development/engine_notes_0_16.md`** — what this batch found that matters to FFSeraph and FFSmith, labelled as FFOracle results are (CONTRACT CORRECTION / FIDELITY / PRESERVATION), with the confidence of each item.
+
+### Changed
+
+- Contradictions #63 cites FFSeraph's ARM64-verified sprite reader (`+2` = source X) as a second witness.
+- `docs/architecture/toolkit_status.md`: the battle-graphics section; 447 unittest cases.
+
+### Open
+
+- Nothing in this batch has run in the Android game yet (M10). Freelancer battle poses stay as annotated (M11).
+
 ## [0.15.3] - 2026-10-06
 
 **The party's job sheets in battle, posed like Mobile.**
