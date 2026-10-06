@@ -1,6 +1,6 @@
 # FFOracle
 
-[![version](https://img.shields.io/badge/version-0.16.1-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.16.2-blue.svg)](CHANGELOG.md)
 
 **FFOracle** is the authoritative reverse-engineering, executable-specification, validation, import/conversion and (eventually) modding layer for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. It decodes the original asset and data formats, documents recovered engine behaviour, executes reference models of that behaviour (`ffd/battle`, `ffd/bsc`, `ffd/jobs`, `ffd/shops`, …), runs the original Android ARM64 routines under Unicorn as an oracle and differentially verifies the models against them, exports redistribution-safe conformance vectors, validates the retail corpus, imports / converts / bakes game data, and supplies the specifications that the **FFSmith** and **FFSeraph** engines implement. Which project is authoritative for what: [`docs/architecture/repository_relationships.md`](docs/architecture/repository_relationships.md).
 
@@ -461,7 +461,7 @@ tilesheets), `data/common_events.ffmap` (the shared CallEvent pool, map 10000),
 `data/start.bin` (`FSTR` — the New Game start table from boot_data scenario
 section 1; record 0 = the retail opening map), and (0.16.1) `data/btlchr.bin`
 (`FBCH` — the party battle animations of `btlanm_sp.dat` bank 0 with the job /
-member sheet rules) plus the battle sheets it names, which FFSmith 0.4.1 uses to
+member sheet rules) plus the battle sheets it names, which FFSmith 0.5.0 uses to
 draw the party and the party-style monsters in battle.
 The engine's map renderer mirrors `ExtractTab._render_android_map` and is
 verified byte-identical to the toolkit render. Format spec:

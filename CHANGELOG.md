@@ -18,11 +18,17 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-10-06
+
+### Changed
+
+- Docs: FFSmith's party-sprite release is **0.5.0** (first committed as 0.4.1, re-versioned as a MINOR change; there is no FFSmith 0.4.1 release). `README.md`, `docs/architecture/asset_pipeline.md`, `docs/development/engine_notes_0_16.md` and the 0.16.1 entry below name it.
+
 ## [0.16.1] - 2026-10-06
 
 ### Added
 
-- **FFSmith bundle: party battle characters.** `--bake-ffsmith` writes `data/btlchr.bin` (**FBCH** v1, `docs/architecture/asset_pipeline.md`): the `btlanm_sp.dat` bank-0 records (sprite rectangles, loops, keys, parts), the job graphics columns (boot §6 body[1..4] = struct `+0x11 / +0x14 / +0x12 / +0x15`), each member's own sheet / palettes / record / variant (chara_set bytes 186 / 187 / 189 / 190 / 173) and the record of the 19 party-style monsters (models ≥ 512, body[59]). The battle sheets those rules can load are baked with it, each only when its PNG exists (palette-0 fallback otherwise): job sheets, own sheets, Toad / Mini models, party-style monster sheets. FFSmith 0.4.1 draws the party and those monsters from it (`docs/development/engine_notes_0_16.md` §3).
+- **FFSmith bundle: party battle characters.** `--bake-ffsmith` writes `data/btlchr.bin` (**FBCH** v1, `docs/architecture/asset_pipeline.md`): the `btlanm_sp.dat` bank-0 records (sprite rectangles, loops, keys, parts), the job graphics columns (boot §6 body[1..4] = struct `+0x11 / +0x14 / +0x12 / +0x15`), each member's own sheet / palettes / record / variant (chara_set bytes 186 / 187 / 189 / 190 / 173) and the record of the 19 party-style monsters (models ≥ 512, body[59]). The battle sheets those rules can load are baked with it, each only when its PNG exists (palette-0 fallback otherwise): job sheets, own sheets, Toad / Mini models, party-style monster sheets. FFSmith 0.5.0 draws the party and those monsters from it (`docs/development/engine_notes_0_16.md` §3).
 - `tests/test_ffsmith_btlchr.py` — the FBCH layout through stand-in parsers, the sheet list, missing inputs; a retail tier over the proper OBB folder.
 
 ### Fixed

@@ -23,7 +23,7 @@ FFSeraph's `prepareFieldEffect` throws for animation layers with bank < 3, bank 
 
 `LoadBtlEffectImageData` is never called; nothing else reads `efcimg0_*` or bank 2. Details: `formats/mobile_effects.md` §5–6.
 
-## 3. Party battle sprites — FIDELITY (FFSeraph next; FFSmith since 0.4.1)
+## 3. Party battle sprites — FIDELITY (FFSeraph next; FFSmith since 0.5.0)
 
 `BattleClass::ReadBtlPlayerModel` (c:79170, **DEC**), `GameClass::LoadCharaImage` (c:150468, **DEC**), retail job / chara tables (**DATA**):
 
@@ -35,7 +35,7 @@ FFSeraph's `prepareFieldEffect` throws for animation layers with bank < 3, bank 
 - **Record 1 geometry:** 48 × 48 cells at pitch 50 from (1, 1) on a 512 × 512 sheet, parts at (−24, −24) from the actor anchor; sprite 14 (9, 3, 32 × 24) is a head crop used only by animation 18. Animation ids from the code: 0 wait, 1 and 3 status waits, 9 KO, 13 (`SetChrWaitAnim`, c:66786); by their poses 13 is the walk cycle, 14 the victory loop, 15 the chant loop.
 - **Monsters with model ≥ 512** are drawn the same way: `fldchr{model − 512}_{variant}` with bank-0 record `sub − 1` (`SetBtlEnemyModel`; FFSeraph `NATIVE_PREVIEW.md`). **DATA:** 19 of 645 Android monster records (models 516, 532, 534, 535, 538, 540, 541, 563, 569, 578, 695 …).
 
-**FFSmith (0.4.1, with FFOracle 0.16.1):** the baker exports the records and both rule tables as `data/btlchr.bin` ("FBCH", `architecture/asset_pipeline.md`) plus every battle sheet they can name; FFSmith draws the party, and the 19 model ≥ 512 monsters (which have no `mon` file), from them in the original 640 × 384 battle coordinates. Which animation plays when is still FFSmith's labelled approximation (Engine `docs/systems/ui.md`).
+**FFSmith (0.5.0, with FFOracle 0.16.1):** the baker exports the records and both rule tables as `data/btlchr.bin` ("FBCH", `architecture/asset_pipeline.md`) plus every battle sheet they can name; FFSmith draws the party, and the 19 model ≥ 512 monsters (which have no `mon` file), from them in the original 640 × 384 battle coordinates. Which animation plays when is still FFSmith's labelled approximation (Engine `docs/systems/ui.md`).
 
 ## 4. Android data quirks to keep — PRESERVATION
 
