@@ -32,7 +32,8 @@ Output (under ``out_dir``):
 Maps: parse_android_map_chunk + parse_android_map_engine. Collision: capk.dat
 (see ffd/maps/capk.py). Tilesheets: decoded from the OBB's mc*.png via PIL.
 Battle characters: data/btlchr.bin (FBCH) + the fldchr battle sheets
-(``_bake_battle_chars``).
+(``_bake_battle_chars``).  Battle effects: data/btlefc.bin (btlefc_sp.dat verbatim) +
+data/btlact.bin (FBAC; ``_bake_battle_effects``).
 """
 
 from __future__ import annotations
@@ -640,6 +641,61 @@ def _bake_battle_chars(files, out_dir):
     return sheets
 
 
+def _bake_battle_effects(files, out_dir):
+    """Bake what FFSmith needs to pose actors with the original battle effects
+    (FFOracle ``docs/formats/battle_presentation.md``):
+
+    * ``data/btlefc.bin`` -- ``btlefc_sp.dat`` byte for byte (the effect archive;
+      layout ``docs/formats/effects.md`` §1.1).  FFSmith evaluates the layers bound to
+      actors (``SetViewParam``'s object writes, ARM-verified);
+    * ``data/btlact.bin`` ("FBAC" v1) -- per item ``+0x56`` motion, ``+0x58`` hit effect,
+      ``+0x5a`` variant (``PlayAttackMotion`` / ``PlayAttackEffect``) and per spell
+      ``+0x10`` start effect, ``+0x46`` target effect, ``+0x4e`` variant, ``+0x56`` flags
+      (``PlayMagicStartEffect`` / ``PlayTargetMagicEffect``), from the
+      ``GameClass::LoadItemData`` / ``LoadMagicData`` structs.
+
+    Returns ``{"effects": bytes written, "items": n, "magic": n}``."""
+    counts = {"effects": 0, "items": 0, "magic": 0}
+
+    def _get(nm):
+        return files.get(nm) if hasattr(files, "get") else (files[nm] if nm in files else None)
+    try:
+        efc = _get("btlefc_sp.dat")
+        if efc:
+            with open(Path(out_dir) / "data" / "btlefc.bin", "wb") as f:
+                f.write(bytes(efc))
+            counts["effects"] = len(efc)
+        boot = _get("boot_data.dat")
+        if not boot:
+            print("[bake] battle effect tables skipped: needs boot_data.dat")
+            return counts
+        from ..items.parser import parse_items_android
+        from ..abilities.parser import parse_magic_android
+        from ..battle.actor import Item, Magic
+        items, magic = [], []
+        for iid, it in enumerate(parse_items_android(boot)):
+            if it and it.get("body"):
+                x = Item.from_body(it["body"])
+                items.append((iid, x.get(0x56, "i16"), x.get(0x58, "i16"), x.get(0x5a, "i16")))
+        for mid, m in enumerate(parse_magic_android(boot)):
+            if m and m.get("body"):
+                x = Magic.from_body(m["body"])
+                magic.append((mid, x.b[0x10], x.get(0x46, "i16"), x.b[0x4e], x.get(0x56, "u16")))
+        out = bytearray(b"FBAC")
+        out += struct.pack("<HH", 1, len(items))
+        for iid, mot, hit, var in items:
+            out += struct.pack("<Hhhh", iid & 0xffff, mot, hit, var)
+        out += struct.pack("<H", len(magic))
+        for mid, start, tgt, var, flags in magic:
+            out += struct.pack("<HBhBH", mid & 0xffff, start & 0xff, tgt, var & 0xff, flags & 0xffff)
+        with open(Path(out_dir) / "data" / "btlact.bin", "wb") as f:
+            f.write(bytes(out))
+        counts["items"], counts["magic"] = len(items), len(magic)
+    except Exception as e:
+        print("[bake] battle effects skipped:", e)
+    return counts
+
+
 def _bake_messages(files, out_dir, banks):
     """Bake text/msg{N}.bin for each area bank N (= map group)."""
     total = 0
@@ -1038,6 +1094,8 @@ def bake(obb_path=None, out_dir=".", *, proper_dir=None, limit=None, only=None,
     battle_sheets = _bake_battle_chars(files, out)
     needed_sprites |= battle_sheets
     manifest["battle_sheets"] = len(battle_sheets)
+    efc_counts = _bake_battle_effects(files, out)
+    manifest["battle_effects"] = efc_counts
 
     baked_sprites = set()
     for (img, var) in sorted(needed_sprites):

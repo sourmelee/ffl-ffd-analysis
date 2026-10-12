@@ -186,6 +186,12 @@ now, 3/4 base / target *at start* (+0x140/+0x14c, captured **before** MoveEffect
 coordinates); object references add `−view/2` and use the object's size (+0x64/+0x68 = 32 × 48);
 alignment is a signed byte; a NULL object gives `−view/2`.
 
+**Bound objects** (battle): after the layers are evaluated, a layer whose reference-table entry holds an
+`MtxObjCtrl` (the base / target object `EffectPlay` bound to it) writes its position, colour, rotation,
+scale and — for animation layers — the animation id, time and facing into that object, on ticks where
+its channel 0 found a key. That is how battle effects pose actors: `formats/battle_presentation.md` §5
+(ARM-verified, `ffd.battle.presentation.bound_layer_writes`).
+
 ### 3.2 `MtxEfcData::Draw` (c:39570, ELF 0x36c590)
 
 Field effects are drawn inside `DrawMapAll` (c:109567), sorted with map layers and characters;

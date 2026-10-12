@@ -1,6 +1,6 @@
 # FFOracle
 
-[![version](https://img.shields.io/badge/version-0.16.2-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.17.0-blue.svg)](CHANGELOG.md)
 
 **FFOracle** is the authoritative reverse-engineering, executable-specification, validation, import/conversion and (eventually) modding layer for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. It decodes the original asset and data formats, documents recovered engine behaviour, executes reference models of that behaviour (`ffd/battle`, `ffd/bsc`, `ffd/jobs`, `ffd/shops`, …), runs the original Android ARM64 routines under Unicorn as an oracle and differentially verifies the models against them, exports redistribution-safe conformance vectors, validates the retail corpus, imports / converts / bakes game data, and supplies the specifications that the **FFSmith** and **FFSeraph** engines implement. Which project is authoritative for what: [`docs/architecture/repository_relationships.md`](docs/architecture/repository_relationships.md).
 
@@ -366,6 +366,9 @@ The level-2 oracle: builds a synthetic battle with an action, a script action, a
 ### `tools/effect_oracle.py`
 The field image-effect oracle. `diff` / `export-vectors`: synthetic event scripts (0x25 / 0x26 / 0x32 / 0x57) on a synthetic FieldClass + GameClass, run through the **original** `MoveEvent` → trigger-queue clear → `MoveEffect` frame after frame and compared with `ffd.effects.lifecycle` (records, borrowed actors, pools, controller clocks, triggers, event PC / wait, object positions, texture references). `keyframe` / `draw` / `export-keyframe-vectors`: random effect records through the original `MtxEfcData::SetViewParam` (every KeyFrameParam byte) and `MtxEfcData::Draw` (every graphics call with its float arguments) vs `ffd.effects.keyframe`. `retail` / `retail-trace`: the real opening packet on your `btlefc_sp.dat` / `btlanm_sp.dat`. `trigger-clear`: `MoveMainProcess`'s inlined queue clear. Needs `pip install unicorn pyelftools`.
 
+### `tools/presentation_oracle.py`
+The battle-presentation oracle (`docs/formats/battle_presentation.md`). `diff` / `export-vectors`: synthetic actors, objects and effect records through the **original** `SetChrWaitAnim` (+ `SetChrStatusDisp` / `NoDisp`; family `wait`), `MovePos` + `MtxObjCtrl::Exec` (family `move`) and `MtxEfcData::SetViewParam` with objects bound to layers (family `objlayer`), compared byte for byte with `ffd.battle.presentation`; `tests/fixtures/battle_presentation_vectors.json`. `trace --kind attack|attack_unarmed|attack_dual|enemy_attack|ko|magic|cure|item|defend|victory|escape|entry --efc btlefc_sp.dat --anm btlanm_sp.dat` (with `FFD_RAW_OBB`): a curated action run frame by frame through `BattleScadule` with the presentation layer native — each actor's animation, time, position and facing and the effects playing (research; nothing exported). Needs `pip install unicorn pyelftools`.
+
 ### `tools/ports.py`
 Command-line twin of the Ports views. `list` shows what can be ported, `template` writes a starter port set, `preview` writes Mobile | converted | Android PNGs (contact sheets of frames for effects and swings, a picture sheet for weapons, the UI sheets original | ported), and `build` writes `--android out.obb` (needs `--obb` base), `--ffseraph DIR` (`--ffseraph-base` to copy an extracted folder underneath) and `--ffsmith DIR`. Sources come from `--sp-dir` / `--sp LABEL=path` or the paths recorded in the port set; `--jar` names the Mobile jar for the battle UI. `template --kind character --jobs` lists every job sheet of the party; `party` shows the job-sheet derivation, pose-checks every job sheet (`--check`, `--strips DIR`, `--freelancer`) and regenerates the two battle specs (`--write-specs`).
 
@@ -462,7 +465,10 @@ tilesheets), `data/common_events.ffmap` (the shared CallEvent pool, map 10000),
 section 1; record 0 = the retail opening map), and (0.16.1) `data/btlchr.bin`
 (`FBCH` — the party battle animations of `btlanm_sp.dat` bank 0 with the job /
 member sheet rules) plus the battle sheets it names, which FFSmith 0.5.0 uses to
-draw the party and the party-style monsters in battle.
+draw the party and the party-style monsters in battle, and (0.17.0)
+`data/btlefc.bin` (`btlefc_sp.dat` verbatim) with `data/btlact.bin` (`FBAC` — the
+item / spell effect ids), from which FFSmith 0.6.0 poses and moves the actors like
+the original (`docs/formats/battle_presentation.md`).
 The engine's map renderer mirrors `ExtractTab._render_android_map` and is
 verified byte-identical to the toolkit render. Format spec:
 `docs/architecture/asset_pipeline.md` (supersedes `../Engine/docs/ASSET_PIPELINE.md`).

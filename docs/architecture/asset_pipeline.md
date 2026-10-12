@@ -18,7 +18,7 @@ out_dir/
   ui/title.tex, ui/btlbg.tex    title logo (currently FFL logo) + battle background
   audio/snd0_{id}.wav           BGM, IMA-ADPCM (ffmpeg transcode of OGG bank 0)
   audio/snd2_{id}.wav           SFX (bank 2)
-  data/*.bin                    tables below
+  data/*.bin                    tables below (data/btlefc.bin: btlefc_sp.dat verbatim)
 ```
 
 ## Per-file formats
@@ -74,6 +74,15 @@ n_chars u16 × (chara_set id u16, own model u16, own palette u8, own record u8, 
 n_monsters u16 × (monster id u16, sub u8)                  models >= 512 only; record = sub - 1 (body[59])
 ```
 Not carried: each part's two unread shorts, colour and rotation, and the record's image bindings (retail bank 0: every part opaque white at 0°, one image bound) — an engine draws each record over the one sheet the rules choose. Battle sheets baked alongside, each only when its PNG exists (`LoadCharaImage` and FFSmith's `spriteTex` fall back to palette 0): every palette file of every job model, each member's own sheet (else palette 0), the Toad / Mini models 2 / 4 in each member's job palette (else palette 0), and `fldchr{model − 512}_{variant}` of every party-style monster (else palette 0). `manifest.json` counts them as `battle_sheets`. Additive: an older FFSmith ignores the file.
+**btlefc.bin** battle effects (0.17.0, new; `_bake_battle_effects`; reader `Engine/src/data/btl_effect.cpp`, FFSmith 0.6.0): `btlefc_sp.dat` **byte for byte** (layout `docs/formats/effects.md` §1.1). FFSmith plays the layers of the action effects that are bound to actors (`docs/formats/battle_presentation.md` §5–§6); it does not draw the effects' own images yet.
+**FBAC** battle action ids (0.17.0, new; `_bake_battle_effects`; reader `load_btlact`, FFSmith 0.6.0): which effects an action plays (`docs/formats/battle_presentation.md` §6), from the `LoadItemData` / `LoadMagicData` structs (`ffd/battle/actor.py` `Item.from_body` / `Magic.from_body`).
+```
+"FBAC"; version u16 (= 1); n_items u16
+  n_items × (item id u16, motion i16 (+0x56), hit effect i16 (+0x58), variant i16 (+0x5a))
+n_magic u16
+  n_magic × (magic id u16, start effect u8 (+0x10), target effect i16 (+0x46), variant u8 (+0x4e), flags u16 (+0x56))
+```
+Every item / magic record with a body is listed (retail: 640 / 512). The engine uses `bank 2 / hand + 2 + 2·motion` (swing), `bank 4 / hit − 1` (hit flash; `hit < 1` none), `bank 3 / start − 1` (cast, when < 16) and `bank 4 / target − 1` (the spell on its target). `manifest.json` records both as `battle_effects` (`effects` = bytes, `items`, `magic`). Additive: an older FFSmith ignores both files; FFSmith keeps its 0.5.0 battle view without them.
 **FLVL** levels: `"FLVL" u16 n_thr` + n×u32 cumulative EXP thresholds (boot §8 `[0x10+9i]` BE), `u16 n_rows` + n×(maxHP u16, maxMP u16) (§8 rows `[L*9+2]`/`+4`), then (0.7.28) `u16 n_stat` + n×u16 per-level **base-stat** (§8 row `[L*9+6]`). 98 thresholds + 143 rows. The base-stat block is a back-tolerant trailer (older loaders stop after HP/MP). The five attributes (STR/SPD/VIT/INT/MND) all derive from this single base via `SetJobStatus` per-job stat% (FJOB body[11..15]); see `formats/jobs.md`.
 **FSG2** sprite geometry (was `FSGE`): `"FSG2" u16 n`; per sprite: img u16, mode u8 (0 char / 1 static / 2 grid / 3 multifile / 4 special / 5 battlechar / 6 directional), isObject u8 (0 not-object / 1 object-frame-0 / 2 object-loops), anchor px i16, py i16, nframes u16, then nframes × (x i16, y i16, w u16, h u16). Keyed by **sprite img id** (fldchrN) from `data/sheet_anim.json` (per-sheet classification), NOT by field_anm entry index. `static`/`grid` frames crop the bound `fldchr{img}_0` sheet; `multifile` frames are sibling `fldchr{img}_{k}` textures. Manual `sprite_grid.json` overrides still merge on top. Loader keeps `FSGE` back-compat. _Bundle-format bump: requires an FFSmith rebuild before re-baking._
 **FCAN** chip animation: `"FCAN" u32 n_tilesets`; per tileset: mc u16, cnt u16; per chip: inner u16, type u8 (loop/ping-pong), frames u8, speed u8.
@@ -91,7 +100,7 @@ Not carried: each part's two unread shorts, colour and rotation, and the record'
 
 ## Bake pipeline order (`bake()`)
 
-capk → chipanim/chipfloor → per-map (parse chunk + engine header + pass grid + events + areas → FFM6; collect needed tilesheets/sprites) → tilesheets (variant-fallback, tolerates truncated mc34/mc60 sources) → battle characters (FBCH + the battle sheets it names) → sprites → messages (groups seen) → font → ui → menu data tables → intro → start → encounters (FENC) → common events → sprite geo → audio → field_constant → manifest. `--proper DIR` (fast, extracted folder) or `--obb FILE`; `--limit N`, `--only KEY`.
+capk → chipanim/chipfloor → per-map (parse chunk + engine header + pass grid + events + areas → FFM6; collect needed tilesheets/sprites) → tilesheets (variant-fallback, tolerates truncated mc34/mc60 sources) → battle characters (FBCH + the battle sheets it names) → battle effects (btlefc.bin + FBAC) → sprites → messages (groups seen) → font → ui → menu data tables → intro → start → encounters (FENC) → common events → sprite geo → audio → field_constant → manifest. `--proper DIR` (fast, extracted folder) or `--obb FILE`; `--limit N`, `--only KEY`.
 
 ## Invariants
 

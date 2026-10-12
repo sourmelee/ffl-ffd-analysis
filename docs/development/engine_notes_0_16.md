@@ -35,7 +35,7 @@ FFSeraph's `prepareFieldEffect` throws for animation layers with bank < 3, bank 
 - **Record 1 geometry:** 48 × 48 cells at pitch 50 from (1, 1) on a 512 × 512 sheet, parts at (−24, −24) from the actor anchor; sprite 14 (9, 3, 32 × 24) is a head crop used only by animation 18. Animation ids from the code: 0 wait, 1 and 3 status waits, 9 KO, 13 (`SetChrWaitAnim`, c:66786); by their poses 13 is the walk cycle, 14 the victory loop, 15 the chant loop.
 - **Monsters with model ≥ 512** are drawn the same way: `fldchr{model − 512}_{variant}` with bank-0 record `sub − 1` (`SetBtlEnemyModel`; FFSeraph `NATIVE_PREVIEW.md`). **DATA:** 19 of 645 Android monster records (models 516, 532, 534, 535, 538, 540, 541, 563, 569, 578, 695 …).
 
-**FFSmith (0.5.0, with FFOracle 0.16.1):** the baker exports the records and both rule tables as `data/btlchr.bin` ("FBCH", `architecture/asset_pipeline.md`) plus every battle sheet they can name; FFSmith draws the party, and the 19 model ≥ 512 monsters (which have no `mon` file), from them in the original 640 × 384 battle coordinates. Which animation plays when is still FFSmith's labelled approximation (Engine `docs/systems/ui.md`).
+**FFSmith (0.5.0, with FFOracle 0.16.1):** the baker exports the records and both rule tables as `data/btlchr.bin` ("FBCH", `architecture/asset_pipeline.md`) plus every battle sheet they can name; FFSmith draws the party, and the 19 model ≥ 512 monsters (which have no `mon` file), from them in the original 640 × 384 battle coordinates. Which animation plays when was FFSmith's labelled approximation until 0.6.0; since then it follows the original (§8).
 
 ## 4. Android data quirks to keep — PRESERVATION
 
@@ -60,8 +60,21 @@ Android changed a few party poses against Mobile. They are Android's data, so en
 - Every ported image is written as the raw container **and** a PNG; FFSeraph reads `.dat` first (`image_assets.cpp`). ICPs carry the retail channel-marker pixel, which FFSeraph's permutation table accepts.
 - Converted pixel art sets the filter bit (byte 3 = 1 → nearest); FFSeraph honours it (`nearest = b[3] & 1`). Retail UI sheets keep their own bit.
 - Ported `btlanm_sp` records always give every animation ≥ 1 key (FFSeraph rejects zero-key animations; 17 ported records checked). Weapon records have up to 35 animations; converted effects append bank-4 records and textures from `efcimg2_1000_*` upward — no engine should cap those counts or ids.
-- Ported effects / weapons / UI change `btlefc_sp.dat`, `btlanm_sp.dat`, `sysanm.dat`, `efcimg*`, `sysimg*`. **FFSmith's bake reads none of these except `btlanm_sp.dat` bank 0** (since 0.16.1, for the party records; it also bakes `mon*`, `fldchr*`, `mc*`, `TitleLogo`, `btlbg0_0`), so monster, background, tileset, character and party-sprite ports reach FFSmith; effects, weapons and the battle UI do not.
+- Ported effects / weapons / UI change `btlefc_sp.dat`, `btlanm_sp.dat`, `sysanm.dat`, `efcimg*`, `sysimg*`. **FFSmith's bake reads none of these except `btlanm_sp.dat` bank 0** (since 0.16.1, for the party records) **and `btlefc_sp.dat`** (since 0.17.0, verbatim, for the actor-bound layers — §8; it also bakes `mon*`, `fldchr*`, `mc*`, `TitleLogo`, `btlbg0_0`), so monster, background, tileset, character and party-sprite ports reach FFSmith, and so do ported effects' actor poses; the effects' images, weapons and the battle UI do not.
 
 ## 7. FFOracle parser note — CONTRACT CORRECTION (FFOracle side)
 
 `parse_btl_anm` reported frame rectangles transposed (fixed in 0.15.3); `parse_field_anm` still does, by design (contradictions #63). FFSeraph reads the engine order already. FFSmith's bake is unaffected: `sheet_anim` uses frame sizes and part offsets only. The Animation tab's *Seed from field_anm* seeded one static entry (57) transposed; fixed in 0.16.1 (it swaps the pair back). No `sprite_grid.json` override had been written from it.
+
+## 8. Battle presentation: which pose plays when — FIDELITY (both engines; FFOracle 0.17.0)
+
+Full write-up: **`formats/battle_presentation.md`** (ARM-verified models `ffd/battle/presentation.py`, vectors `battle_presentation_vectors.json`). What matters for an engine:
+
+- **Most action poses are effect keys, not gameplay calls.** The swing (4 → 10 → 0, facing 8), the cast (8), the hit reaction (7) and its shake are written into the actor's object by the layers of `btlefc_sp.dat` effects bound to it (`SetViewParam`'s object block: position from the layer's anchors, animation id, time = start + speed · (frame − key), facing XOR the mirrored side, colour, rotation, scale). Gameplay itself sets only 0, 1 (Defend), 8 (item), 9 (KO), 13 (every move) and 14 (victory). **ARM.**
+- **The resting pose** (`SetChrWaitAnim`): KO 9 → weak 3 (`+0xb4 & 0x594f`, `+0xb8 & 0x20000001`) → 1 (`+0xb8 & 0x13900000`, `+0xc1` bit 0) → the `+0x638` override; 10 / 0 when `+0xb8` bit 17; the party's run-away pose 13 while Escape is held. FFSeraph's `EnemyWaitAppearance` matches it for every case it covers. **ARM.**
+- **Moves:** 12 px per frame (`|dx| / 12` frames, signed truncation), the walk cycle 13, the end pose one frame after the last step, the drawn position one frame behind; the step forward is `376 + 12·slot` and **stays 13** until the swing / cast replaces it; walking back faces left; entry runs in from home + 272 in 12 frames; escape runs to x 680. **ARM** (MovePos / Exec), **DEC + DATA** (the callers).
+- **Pacing:** one action step per frame `IsBtlWait` leaves free (moves, checked effects, the frame counter); §7.1 lists the steps of each traced action. **DATA.**
+- **Facing values 8 / 9 draw unmirrored** (`Flip` acts on 1..7 only): an attacker keeps facing 8 from the swing until it walks back. **DEC.**
+
+**FFSmith 0.6.0** ports §2–§5 and replays §7.1 (bake from FFOracle 0.17.0: `data/btlefc.bin`, `data/btlact.bin`). **FFSeraph:** §1 (frame order and wait bits) and §5 (the bound-object writes; its effect player already evaluates the layers) are the next pieces for appearance, ATB and action presentation.
+

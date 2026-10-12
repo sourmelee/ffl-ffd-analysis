@@ -61,9 +61,15 @@ A Tk GUI (**20 tabs** — note README says "18 tabs", stale) over a headless par
 - `ffd/sprites/battle_spec.py` derives the battle mapping specs from both platforms' party animations.
 - Not yet run in the game (M10). Notes for the engines: `development/engine_notes_0_16.md`.
 
+## Battle presentation (2026-10-12, 0.17.0)
+
+- `ffd/battle/presentation.py`: `SetChrWaitAnim` / `SetChrStatusDisp` (resting poses, facing, the run-away pose, the status overlay and effect), `MovePos` + `MtxObjCtrl::Exec` (moves, the drawn lag), and `SetViewParam`'s writes into the objects an effect's layers are bound to (how attacks, spells and hit reactions pose actors). ARM-verified by `tools/presentation_oracle.py` (families `wait`, `move`, `objlayer`; 600 vectors, `battle_presentation_vectors.json`; mutation-checked: signed dx, the fused steps, overlay order, masks).
+- `presentation_oracle.py trace`: whole curated actions (attack one / two hands / unarmed, enemy attack, KO, Fire, Cure, Potion, Defend, victory, escape, entry) on the user's archives with the presentation layer native — the retail timelines and step lists in `formats/battle_presentation.md` §7 (research; nothing exported).
+- The baker writes `data/btlefc.bin` (the archive verbatim) and `data/btlact.bin` (FBAC: item / spell effect ids); FFSmith 0.6.0 plays the actor-bound layers from them (`tests/test_ffsmith_btlefc.py`). 470 unittest cases.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
-Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).
+Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).
 
 ## Comparison framework
 

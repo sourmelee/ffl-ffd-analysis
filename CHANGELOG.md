@@ -18,6 +18,23 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+
+## [0.17.0] - 2026-10-12
+
+**Battle presentation: which pose plays when, from the original code** (`docs/formats/battle_presentation.md`).
+
+### Added
+
+- **`ffd/battle/presentation.py`** — executable models of `SetChrWaitAnim` / `SetChrStatusDisp` / `SetChrStatusNoDisp` (the resting pose 0 / 1 / 3 / 9 / 10 / 13, the `+0x638` override and the lock, facing and the mirrored side, the party's run-away pose, the status overlay priority, the looping status effect's start and release), `MovePos` + `MtxObjCtrl::SetMove` / `Exec` / `UpdateParam` (signed dx, `|dx| / 12` frames, jumps, the walk cycle, the end pose one frame after arrival, the drawn copy one frame behind, fused multiply-adds) and **`SetViewParam`'s writes into the objects an effect's layers are bound to** — how swings, casts and hit reactions pose the actors (position from the layer's anchors and parent chain, colour, rotation, scale, animation id / time / facing / draw, the immediate `UpdateParam`).
+- **`tools/presentation_oracle.py`** — families `wait`, `move`, `objlayer` run the original routines on synthetic states and compare every byte (600 / 600; mutation-checked: the unsigned-dx, unfused-step, overlay-order and mask mutants are all caught); `export-vectors`; `trace` runs curated whole actions on the user's archives with the presentation layer native in `BattleMain`'s order (attack one hand / unarmed / two hands, enemy attack, KO, Fire, Cure, Potion, Defend, victory, escape, entry; research only).
+- **`tests/fixtures/battle_presentation_vectors.json`** (`fforacle.battle.presentation/1`, 600 synthetic vectors, frames delta-packed) and `tests/test_battle_presentation.py` (hand-built model cases, replay, coverage, a live differential).
+- **FFSmith bundle:** `--bake-ffsmith` writes `data/btlefc.bin` (`btlefc_sp.dat` verbatim) and `data/btlact.bin` (**FBAC** v1: item `+0x56 / +0x58 / +0x5a`, magic `+0x10 / +0x46 / +0x4e / +0x56`; `docs/architecture/asset_pipeline.md`); `tests/test_ffsmith_btlefc.py`. FFSmith 0.6.0 plays the actor-bound layers from them.
+- **`docs/formats/battle_presentation.md`** — the frame order and `IsBtlWait` bits, the actor object, moves and their callers (step forward, back, entry, victory, escape), the resting pose, the bound-layer writes, which effects each action plays (bank / entry rules), the retail timelines and the per-action step lists (DATA).
+
+### Changed
+
+- `docs/formats/effects.md` §3 points to the bound-object writes; `docs/development/engine_notes_0_16.md` §8 summarises the batch for FFSeraph and FFSmith (FFSeraph's `EnemyWaitAppearance` matches the ARM for every case it covers); `arm_oracle.md`, `conformance_vectors.md`, `toolkit_status.md`, `docs/README.md`.
+
 ## [0.16.2] - 2026-10-06
 
 ### Changed
