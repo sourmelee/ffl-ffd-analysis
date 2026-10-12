@@ -19,6 +19,25 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.19.0] - 2026-10-13
+
+**The menus and UI surveyed; the equipment rules decoded and ARM-verified.**
+
+### Added
+
+- `docs/development/menus_ui_survey.md`: what is decoded and what is not in the Android menus and UI — 13 areas ranked by engine need, with their original routines, data and the Mobile counterparts.
+- `ffd/ui/layout.py`: `layout.dat`, the element table of the field menus, save slots and member panels (big-endian `u16 count` + 14-byte records: kind 1–13, parameter, x, y, u, v, w, h, anchor / alignment flags; records past the count are never drawn — retail 467 of 558). `tests/test_ui_layout.py`.
+- `ffd/menus/equip.py`: the equipment rules — `is_equip` (slot by type, locks, two-handed / Two-Handed grip / Dual Wield, job masks), `equip` / `unequip` through the bag, *Remove all*, `make_sort` (the equipment list and its three-pass sort, both `.so` flag tables), *Optimal* (`set_equip_strong`, incl. the Dual Wield refinement), the stat preview (`calc_view_atc`, `calc_after_equip_status`), the Equip screen (`equip_func`: states 0 / 1 / 2 / 10 / 11, keys, touch buttons, member switching, dialogs), the equip-ability helpers, the battle Equip list (`battle_equip_list`, decompile-read) and `event_equip_result` (event op 0x09 on the real rules).
+- `tools/menu_oracle.py`: the original equipment routines and `EquipFunc` under Unicorn — 18 families byte-exact (every GameClass byte, the return value, sound effects, dialogs, debug prints, widget calls); `export-vectors` → `tests/fixtures/menu_equip_vectors.json` (`fforacle.menus.equip/1`, 248 synthetic vectors); `export-engine` projects them onto engine-level fields. In the Tool Runner as *Equipment oracle*.
+- `docs/formats/equipment.md` (spec, incl. the Mobile differences and the retail census) and `docs/development/contract_equipment.md` (the FFSmith / FFSeraph hand-off).
+- The FFSmith bake writes `data/equip.bin` (**FEQP** v1: item type / flags / job mask / sort stats / granted ability, job equip masks / classes / innate abilities, character dominant hand / lock mask, ability cost / equip types / flags); spec in `docs/architecture/asset_pipeline.md`.
+- `tests/test_menus_equip.py` (30 cases): hand-worked rules, the vectors, the oracle tier.
+
+### Changed
+
+- `ffd.characters.parser`: chara_set records also give `hand` (MEMBER_STATUS +0x33, the dominant hand) and `equip_lock` (+0x58, the equipment lock mask).
+- Docs: `events.md` (op 0x09 points at the rules), `jobs.md` (the two chara_set bytes), `arm_oracle.md`, `conformance_vectors.md`, the confidence matrix, the discoveries log, the roadmap.
+
 ## [0.18.0] - 2026-10-12
 
 **Every command-line tool in the workbench.**

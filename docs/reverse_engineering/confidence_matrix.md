@@ -1,6 +1,6 @@
 # Confidence Matrix
 
-*Audit 2026-06-10; battle-script, job-progression and battle-resolution rows 2026-09-21; command-menu / Memorandom / Recollect and shops rows 2026-09-22; KO lifecycle / automatic actions / frame driver rows 2026-09-22 (0.10.0); action layer / reactions / escape rows 2026-09-28. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
+*Audit 2026-06-10; battle-script, job-progression and battle-resolution rows 2026-09-21; command-menu / Memorandom / Recollect and shops rows 2026-09-22; KO lifecycle / automatic actions / frame driver rows 2026-09-22 (0.10.0); action layer / reactions / escape rows 2026-09-28; equipment / layout rows 2026-10-13. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
 
 | Area | Decode | FFOracle impl | Engine impl | Verified how |
 |---|---|---|---|---|
@@ -63,6 +63,8 @@
 | Frame driver (BattleScadule, CheckActionWait, StartBattleScript, SetStartAction; sequence numbers) | HIGH (2026-09-22) | HIGH (`ffd/battle/scheduler.py`) | — | **ARM oracle**: `scadule`, `actwait`, `startscript`, `startaction` (1 500/1 500). ChrActionExec / BattleScriptExec stubbed in `scadule`; both run natively in the whole-action oracle since 2026-09-28 |
 | Item use-effect link + heal amount | HIGH / HIGH (2026-09-21) | HIGH (`decode_item_body.use_magic` + `ffd.battle`) | approximated (desc text) | ARM CalcMagicDmg/CalcMagicHpDamage + retail: Potion 100 … Dry Ether 150 |
 | Battle command menu, Memorandom, command sub-lists, Recollect Memory pool | HIGH (2026-09-22) | HIGH (`ffd/battle/commands.py`) | — | **ARM oracle** `tools/command_oracle.py`: 10 routine families byte-exact at 1 500 states each, mutation-tested; retail command/ability/job/item tables; static Memory census. MEDIUM: Memory-screen press rules, ClearCommand mask, member +0xac writer (none found) |
+| Equipment rules, Optimal, equipment list, Equip screen (`MenuClass::IsEquip` … `EquipFunc`) | HIGH (2026-10-13) | HIGH (`ffd/menus/equip.py`) | HIGH (FFSmith 0.7.0 `src/core/equip.*`, vectors replayed) | **ARM oracle** `tools/menu_oracle.py`: 18 families byte-exact at 400 states; the battle Equip list and the Ability-screen hand-off DEC |
+| `layout.dat` (menu element table) | HIGH (2026-10-13) | HIGH (`ffd/ui/layout.py`) | — | `DrawLayoutData` / `GetLayoutParam` decompile + retail parse (467 / 558 records); per-screen record ranges open |
 | Shops, money, bag (buy / sell rules, op 0x4f) | HIGH (2026-09-22) | HIGH (`ffd/shops/`) | — | **ARM oracle** `tools/shop_oracle.py`: 12 routine families byte-exact at 1 500 states, mutation-tested; static census of 190 op-0x4f blocks (104 shops); retail item/magic prices. MEDIUM: item flags bit3/bit4 names (code + distribution) |
 | Original save.bin | — | — | n/a | open |
 | FSAV/SST (engine-own) | n/a | n/a | HIGH | round-trips + independent parser |

@@ -55,6 +55,7 @@ def _parse_chara_set_records(data: bytes, start: int):
             # job/level/stat fields align) -- confirms the positions above.
             job = data[p]; level = data[p + 1]
             attrs = [data[p + 2 + k] for k in range(7)]
+            hand = data[p + 9]                          # MEMBER_STATUS +0x33: 1 = left-handed (ReadStartData)
             p += 10                                     # f173,f174,job,level (4) + 7 attr bytes (offset 4..10) + 1 flag (offset 11)
             # EQUIPMENT = 5 BE-u16 slots (R.Hand, L.Hand, Head, Body, Accessory),
             # offset 12..21.  Confirmed against GameClass::ReadStartData (libjniproxy
@@ -67,7 +68,7 @@ def _parse_chara_set_records(data: bytes, start: int):
             for _ in range(5):
                 if p + 2 > len(data): break
                 equip.append(be_u16(data, p)); p += 2
-            f182 = data[p]; p += 1                      # flag byte (MEMBER_STATUS +0x1a1d8)
+            f182 = data[p]; p += 1                      # MEMBER_STATUS +0x58: equipment lock mask
             # ABILITY slots = up to 7 BE-u16 (AddMemberSlotAbility, libjniproxy
             # 151860-151899); the engine doesn't consume these yet.
             abilities = []
@@ -90,6 +91,8 @@ def _parse_chara_set_records(data: bytes, start: int):
                 "attrs": attrs,
                 "f173": f173, "f174": f174,
                 "f182": f182,
+                "hand": hand,              # +0x33 dominant hand (1 = slot 1, the left hand)
+                "equip_lock": f182,        # +0x58 equipment lock mask (bit k = slot k fixed)
                 "f186": f186, "f187": f187, "f188": f188,
                 "f189": f189, "f190": f190, "f191": f191,
                 "equipment": equip,        # 5 real slots: R.Hand, L.Hand, Head, Body, Accessory

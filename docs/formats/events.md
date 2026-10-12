@@ -337,6 +337,8 @@ Model: `ffd/field/progression_ops.py` `run_prog_op`. Verified by `tools/field_or
    2. the equipment word becomes the item;
    3. the **hands rule** applies to slots 0 and 1: if the new item or the item in the other hand is two-handed (bit 0 of the item's flag word at GameClass+0x253a6 + id·0x60), the other hand is unequipped. If `UnEquip` returns 0 there, the op zeroes that hand's word itself.
 
+`Equip` / `UnEquip` themselves (what makes them return 0: the slot rules, the bag, a full stack, key items) are `equipment.md` §2–§3 (ARM, 2026-10-13); `ffd.menus.equip.event_equip_result(World.wrap(gc))` plugs them into the model's `equip_result` hook.
+
 **Retail:**
 
 | op | uses |

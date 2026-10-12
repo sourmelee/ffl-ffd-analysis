@@ -1,6 +1,6 @@
 # Asset Pipeline — Authoritative Baked-Bundle Specification
 
-*Audit 2026-06-10 (rev. 2026-07-11, toolkit 0.9.0 / map format **FFM6**). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
+*Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.19.0: FEQP; map format **FFM6**). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
 
 All baked integers are **little-endian** unless noted. `pstr16` = u16 length + bytes (UTF-8).
 
@@ -18,7 +18,7 @@ out_dir/
   ui/title.tex, ui/btlbg.tex    title logo (currently FFL logo) + battle background
   audio/snd0_{id}.wav           BGM, IMA-ADPCM (ffmpeg transcode of OGG bank 0)
   audio/snd2_{id}.wav           SFX (bank 2)
-  data/*.bin                    tables below (data/btlefc.bin: btlefc_sp.dat verbatim)
+  data/*.bin                    tables below (data/btlefc.bin: btlefc_sp.dat verbatim; data/equip.bin: FEQP)
 ```
 
 ## Per-file formats
@@ -60,6 +60,16 @@ Known omission: per-map **wrap flags** were in the FFM0 draft spec but never bak
 **FENC** encounters (0.7.26; from `form.bin` via `parse_form_bin_android`): `"FENC" u8 n_banks`; per bank: bank u8, n_recs u16; per record: formation_id u16, no_escape u8, battle_script i16 (bsc.dat id — unimplemented engine-side), n_enemies u8 × { enemy_id u16, x i16, y i16, flags u8 }, n_entries u8 × { slot u8, value u8, param i16 }.
 **FSPL** spells (0.7.27 — gained an `element` byte): `"FSPL" u32 n`; per: id u16, type u8 (0 dmg / 1 heal), mp u16, power u16, **element u8**, name pstr16. Decoded from the magic body (`decode_magic_body`): mp = body[7], power = body[19], type from effect_cat body[16], element = body[31]. 251 real damage/heal spells (was an 11-entry hardcoded `CAST` list); status spells (effect_cat 5–8) are skipped pending an engine status system.
 **FJOB** jobs (0.7.27, new): `"FJOB" u32 n`; per: job_id u16, hp_pct u8, mp_pct u8, str/spd/vit/int/mnd 5×u8. Per-job growth multipliers (percent of the FLVL base) from `decode_job_body` (body[9]/[10]/[11..15]); the engine scales `memberMaxHp`/`memberMaxMp` and level-up deltas by these (`SetJobStatus` @152572).
+**FEQP** equipment rules (0.19.0, new; `_bake_equip_rules`; reader `Engine/src/data/bundle.cpp` `load_equip`, FFSmith 0.7.0): what the equipment rules read (`formats/equipment.md` §1). An absent file is fine (older engines ignore it; FFSmith then falls back to FITM's type and primary stat).
+```
+"FEQP"; version u32 (= 1)
+u16 n_items;  per: id u16, type u8, flags u16 (item +0x26), job_mask u32 (+0x5c), stat 4×u8 (body 32..35 = +0x38..+0x3e), ability u8 (+0x19)
+              -- items of type 1..0x17 and 0x19
+u16 n_jobs;   per: id u16, equip_type_mask u32 (body 5..8), equip_class u8 (body 16), innate 6×u16 (body 18..23)
+u16 n_chars;  per: id u16 (chara_set record), hand u8 (+0x33), lock u8 (+0x58)
+u16 n_abil;   per: id u16, cost u8 (+0x10), equip_types u32 (+0x1c), flags12c u16 (+0x22)
+```
+Retail: 586 items, 33 jobs, 21 characters, 113 abilities (9.5 KB).
 **FBCH** battle characters (0.16.1, new; `_bake_battle_chars`; reader `Engine/src/data/battle_chr.cpp`, FFSmith 0.5.0): what draws a party member or a party-style monster in battle (`docs/development/engine_notes_0_16.md` §3).
 ```
 "FBCH"; version u16 (= 1); n_records u16                 btlanm_sp.dat bank 0, by entry
@@ -100,7 +110,7 @@ Every item / magic record with a body is listed (retail: 640 / 512). The engine 
 
 ## Bake pipeline order (`bake()`)
 
-capk → chipanim/chipfloor → per-map (parse chunk + engine header + pass grid + events + areas → FFM6; collect needed tilesheets/sprites) → tilesheets (variant-fallback, tolerates truncated mc34/mc60 sources) → battle characters (FBCH + the battle sheets it names) → battle effects (btlefc.bin + FBAC) → sprites → messages (groups seen) → font → ui → menu data tables → intro → start → encounters (FENC) → common events → sprite geo → audio → field_constant → manifest. `--proper DIR` (fast, extracted folder) or `--obb FILE`; `--limit N`, `--only KEY`.
+capk → chipanim/chipfloor → per-map (parse chunk + engine header + pass grid + events + areas → FFM6; collect needed tilesheets/sprites) → tilesheets (variant-fallback, tolerates truncated mc34/mc60 sources) → battle characters (FBCH + the battle sheets it names) → battle effects (btlefc.bin + FBAC) → sprites → messages (groups seen) → font → ui → menu data tables (incl. FEQP) → intro → start → encounters (FENC) → common events → sprite geo → audio → field_constant → manifest. `--proper DIR` (fast, extracted folder) or `--obb FILE`; `--limit N`, `--only KEY`.
 
 ## Invariants
 

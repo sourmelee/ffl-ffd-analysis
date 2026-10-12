@@ -539,9 +539,51 @@ def _bake_menu_data(files, out_dir):
                 f.write(struct.pack("<H", rec[0]))
                 f.write(struct.pack("<BBBBBBB", *(min(255, v) for v in rec[1:])))
         counts["jobs"] = len(jrecs)
+        counts["equip"] = _bake_equip_rules(boot, chars, out_dir)
     except Exception as e:
         print("[bake] menu data skipped:", e)
     return counts
+
+
+def _bake_equip_rules(boot, chars, out_dir):
+    """Bake ``data/equip.bin`` ("FEQP" v1): the data the equipment rules read
+    (``docs/formats/equipment.md`` §1; asset_pipeline.md "FEQP").  Items of type 1..0x17
+    and 0x19 (type, flags, job mask, the four sort stats, granted ability), every job's
+    equip-type mask, equip class and six innate abilities, every character's dominant hand and lock mask
+    (chara_set), every ability's slot cost, granted equip types and +0x12c flags."""
+    from ..battle.actor import Item
+    from ..items.parser import parse_items_android
+    from ..jobs.progression import parse_job_records, parse_ability_defs
+    if not boot:
+        return 0
+    irecs = []
+    for iid, it in enumerate(parse_items_android(boot)):
+        if not it or not it.get("body"):
+            continue
+        ib = Item.from_body(bytes(it["body"]))
+        if not (1 <= ib.type <= 0x17 or ib.type == 0x19):
+            continue
+        irecs.append((iid, ib.type, ib.flags, ib.job_mask,
+                      [ib.get(0x38 + 2 * k, "u16") & 0xff for k in range(4)], ib.ability))
+    jobs = parse_job_records(boot)
+    abil = parse_ability_defs(boot)
+    with open(Path(out_dir) / "data" / "equip.bin", "wb") as f:
+        f.write(b"FEQP"); f.write(struct.pack("<I", 1))
+        f.write(struct.pack("<H", len(irecs)))
+        for iid, typ, flags, jm, st, ab in irecs:
+            f.write(struct.pack("<HBHI4BB", iid, typ, flags & 0xffff, jm & 0xffffffff, *st, ab & 0xff))
+        f.write(struct.pack("<H", len(jobs)))
+        for j in jobs:
+            inn = (list(j.innate) + [0] * 6)[:6]
+            f.write(struct.pack("<HIB6H", j.id, j.equip_type_mask & 0xffffffff, j.equip_class & 0xff,
+                                *(a & 0xffff for a in inn)))
+        f.write(struct.pack("<H", len(chars)))
+        for c in chars:
+            f.write(struct.pack("<HBB", c["id"], c.get("hand", 0) & 0xff, c.get("equip_lock", 0) & 0xff))
+        f.write(struct.pack("<H", len(abil)))
+        for a in abil:
+            f.write(struct.pack("<HBIH", a.id, a.cost & 0xff, a.equip_types & 0xffffffff, a.flags12c & 0xffff))
+    return len(irecs)
 
 
 def _bake_battle_chars(files, out_dir):

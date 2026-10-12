@@ -73,6 +73,18 @@ A Tk GUI (**20 tabs** — note README says "18 tabs", stale) over a headless par
 - `ffd_obb_extractor.py` / `ffd.containers.obb.main` run again (the function had been truncated since a728b60).
 - `tests/test_tools_view.py`; 492 unittest cases.
 
+
+## Menus and the equipment rules (2026-10-13, 0.19.0)
+
+A survey of what remains undecoded in the menus and UI (`development/menus_ui_survey.md`,
+13 areas ranked), the `layout.dat` element table decoded (`ffd/ui/layout.py`, HIGH), and the top
+item taken all the way: **the equipment rules** — `ffd/menus/equip.py` (IsEquip, Equip /
+UnEquip, Remove all, the equipment list and its sort orders, Optimal with the Dual Wield rule,
+the stat preview, the whole Equip screen, the battle Equip list, the equip-ability helpers),
+ARM-verified by `tools/menu_oracle.py` (18 families byte-exact, 248 vectors
+`menu_equip_vectors.json`, `fforacle.menus.equip/1`); spec `formats/equipment.md`, engine contract
+`development/contract_equipment.md`; event op 0x09 can run the real rules
+(`event_equip_result`). The FFSmith bake writes `data/equip.bin` (FEQP). HIGH.
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).

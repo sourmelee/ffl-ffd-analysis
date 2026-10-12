@@ -1,4 +1,4 @@
-# FFOracle Roadmap (post-audit, 2026-06-10; updated 2026-10-01 for 0.13.0)
+# FFOracle Roadmap (post-audit, 2026-06-10; updated 2026-10-13 for 0.19.0)
 
 ## Phase change (2026-10-01, 0.13.0): frozen upstream authority
 
@@ -23,6 +23,19 @@ mechanics are not reopened because they are not yet implemented. Every result is
 `BLOCKER CLOSED`, `CONTRACT CORRECTION`, `NEW VECTOR COVERAGE`, `FIDELITY` or `PRESERVATION`.
 
 *FFOracle work is driven by what the engines (FFSmith, FFSeraph) need specified plus its own format-completeness goals (Engine/docs/development/roadmap.md). Versioning: PATCH freely, ask before 0.8.0+.*
+
+## Menus and UI (2026-10-12 survey, `menus_ui_survey.md`)
+
+Report class `NEW VECTOR COVERAGE` / `PRESERVATION`. Taken one area at a time, each all the way
+(model, ARM oracle, vectors, contract, FFSmith):
+
+1. ~~Equipment rules, Optimal, the Equip screen~~ **DONE 2026-10-13** (0.19.0; `equipment.md`,
+   `contract_equipment.md`; FFSmith 0.7.0).
+2. **Field item and magic use** (`MenuClass::ItemFunc` / `UseItem` / `ItemEffect` / `MagicFunc` /
+   `UseMagic`) — next.
+3. Ability / job / formation screens; battle target selection; presentation (`layout.dat` screen
+   map, text pipeline, primitives); title / save / config; world-map menu; Memory; name entry;
+   Mobile menus alongside each.
 
 ## Engine-driven (near-term)
 

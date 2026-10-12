@@ -60,7 +60,7 @@ class TestCatalog(unittest.TestCase):
                 self.assertIn(d, D.DEPS, t.key)
             self.assertTrue(t.available(), t.key)
         arm = [t for t in self.tools if t.group == 'Oracles (ARM)']
-        self.assertEqual(len(arm), 12)
+        self.assertEqual(len(arm), 13)
         self.assertTrue(all(t.deps == D.ARM for t in arm))
         mc = C.by_key(self.tools)['tools/mutation_check.py']
         self.assertEqual(mc.deps_for('run'), ())

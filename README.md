@@ -1,8 +1,8 @@
 # FFOracle
 
-[![version](https://img.shields.io/badge/version-0.18.0-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.19.0-blue.svg)](CHANGELOG.md)
 
-**FFOracle** is the authoritative reverse-engineering, executable-specification, validation, import/conversion and (eventually) modding layer for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. It decodes the original asset and data formats, documents recovered engine behaviour, executes reference models of that behaviour (`ffd/battle`, `ffd/bsc`, `ffd/jobs`, `ffd/shops`, …), runs the original Android ARM64 routines under Unicorn as an oracle and differentially verifies the models against them, exports redistribution-safe conformance vectors, validates the retail corpus, imports / converts / bakes game data, and supplies the specifications that the **FFSmith** and **FFSeraph** engines implement. Which project is authoritative for what: [`docs/architecture/repository_relationships.md`](docs/architecture/repository_relationships.md).
+**FFOracle** is the authoritative reverse-engineering, executable-specification, validation, import/conversion and (eventually) modding layer for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. It decodes the original asset and data formats, documents recovered engine behaviour, executes reference models of that behaviour (`ffd/battle`, `ffd/bsc`, `ffd/jobs`, `ffd/shops`, `ffd/menus`, …), runs the original Android ARM64 routines under Unicorn as an oracle and differentially verifies the models against them, exports redistribution-safe conformance vectors, validates the retail corpus, imports / converts / bakes game data, and supplies the specifications that the **FFSmith** and **FFSeraph** engines implement. Which project is authoritative for what: [`docs/architecture/repository_relationships.md`](docs/architecture/repository_relationships.md).
 
 *Formerly the "FFL / FFD Toolkit" (renamed 2026-09-22, after 0.10.0; older CHANGELOG entries keep the old name). The rename is project identity only: the Python package is still `ffd`, the launcher is still `ffd_toolkit.py`, and every import, CLI flag, file format (`.ffdproj`, baked bundles) and path is unchanged.*
 
@@ -61,6 +61,8 @@ Python/
 │   ├── bsc/                  # bsc.dat battle-script VM: container, opcodes, disassembler, reference VM
 │   ├── battle/               # battle models: resolution, targeting, actor setup, command menu, scheduler, KO lifecycle, action layer + reactions, escape
 │   ├── shops/                # op 0x4f shops, money, bag, buy/sell rules (ARM-verified models)
+│   ├── menus/                # menu gameplay rules: equipment (IsEquip, Equip / UnEquip, Remove all, the equipment list, Optimal, the preview, the Equip screen, the battle Equip list; ARM-verified)
+│   ├── ui/                   # the original UI's data: layout.dat (the menus' element table)
 │   ├── effects/              # image effects: field lifecycle (0x25 / wait 15 / 0x26) + per-tick layer evaluation and draw (ARM-verified); anime.py (MtxAnmData), render.py (software MtxGraphics3D), archive.py (btlefc_sp / btlanm_sp read + write), tab.py (Effect Player)
 │   ├── services/             # headless services behind the GUI views (assets.py: file sources + image decoding; effects.py: effect player; tables.py: data browser tables, byte maps, engine structs, AP calc; scripts.py: bsc stepper + event links / usage index; battle.py: vector library + step-by-step sessions + probe; encounter.py: retail encounter builder)
 │   ├── browser/              # Data Browser view
@@ -89,6 +91,7 @@ Python/
 │   ├── bsc_oracle.py         # runs the original ARM64 BattleScriptExec (optional deps)
 │   ├── job_progression.py    # job learn tables / ability sources / --validate
 │   ├── shop_oracle.py        # runs the original money / bag / shop routines (optional deps)
+│   ├── menu_oracle.py        # runs the original equipment routines and the Equip screen (optional deps); export-engine projects the vectors for an engine
 │   ├── field_oracle.py       # runs the original event-VM ops / references / hazards through MoveScript (optional deps)
 │   ├── event_oracle.py       # runs WHOLE field frames: scheduler, references, map load, pause modes, producers; `retail` / `retail --whole` on your own maps (optional deps)
 │   ├── handover_oracle.py    # runs the original op 0x50 / ModeBattlePause battle hand-over (optional deps)
@@ -403,6 +406,9 @@ Runs the original command-menu / Memorandom / Memory routines against `ffd.battl
 
 ### `shops/`
 Shops, money and the bag (spec: `docs/formats/shops.md`). `parser.py` — `parse_shop_block` (event op 0x4f: type, title message id, up to 64 ids) and `iter_shops(files)` (census over your OBB's event packs; `python -m ffd.shops.parser --obb DIR [--boot boot_data.dat]` lists every shop with names and prices; nothing is stored). `model.py` — `Economy` / `ShopMenu`, money per side (99,999,999 cap), `add_item` (stacks of 99, type-0x19 items never stored), `sell_price` / `sellable`, the sell list, `script_shop`, `shop_item_num`, and the buy / sell screen steps. `vectors.py` — vector replay. ARM-verified byte-for-byte.
+
+### `tools/menu_oracle.py`
+Runs the original equipment routines — IsEquip, Equip / UnEquip, Remove all, MakeSort, Optimal (SetEquipStrong), the stat preview, the equip-ability helpers and the whole Equip screen (EquipFunc) — against `ffd.menus.equip` (`diff`, 18 families; `export-vectors` writes `tests/fixtures/menu_equip_vectors.json`, synthetic data only; `export-engine --out FILE` projects it onto engine-level fields for FFSmith / FFSeraph, no Unicorn needed). Spec `docs/formats/equipment.md`, engine contract `docs/development/contract_equipment.md`. Needs `pip install unicorn pyelftools`.
 
 ### `tools/shop_oracle.py`
 Runs the original money / bag / shop routines against `ffd.shops.model` (`diff`, 12 routine families; `export-vectors` writes `tests/fixtures/shop_oracle_vectors.json`, synthetic data only). Needs `pip install unicorn pyelftools`.
