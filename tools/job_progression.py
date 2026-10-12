@@ -94,6 +94,14 @@ def ability_sources(jobs, defs):
     return src, innate
 
 
+def json_data(jobs, names: Names) -> dict:
+    """The ``--json`` export: every job's header fields and its 20 learn entries."""
+    return {'jobs': [{'id': j.id, 'name': names.get('Job', j.id, j.name), 'side': j.side_mask,
+                      'flags': j.flags, 'menu_order': j.menu_order, 'base_slots': j.base_slots,
+                      'innate': [x for x in j.innate if x],
+                      'learn': [[e.threshold, e.kind, e.ident] for e in j.learn]} for j in jobs]}
+
+
 def validate(jobs, defs, cmds, magic):
     """Structural invariants of the retail tables. Returns list of (check, ok, detail)."""
     res = []
@@ -159,12 +167,8 @@ def main(argv=None):
             bad += not ok
         return 1 if bad else 0
     if a.json:
-        data = {'jobs': [{'id': j.id, 'name': names.get('Job', j.id, j.name), 'side': j.side_mask,
-                          'flags': j.flags, 'menu_order': j.menu_order, 'base_slots': j.base_slots,
-                          'innate': [x for x in j.innate if x],
-                          'learn': [[e.threshold, e.kind, e.ident] for e in j.learn]} for j in jobs]}
         with open(a.json, 'w', encoding='utf-8') as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=1)
+            json.dump(json_data(jobs, names), fh, ensure_ascii=False, indent=1)
         print(f'wrote {a.json}')
         return 0
     if a.abilities:

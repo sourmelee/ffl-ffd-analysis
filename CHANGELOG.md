@@ -19,6 +19,27 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.18.0] - 2026-10-12
+
+**Every command-line tool in the workbench.**
+
+### Added
+
+- **Tools > Tool Runner** (`ffd/tools_view/tab.py`): the 12 ARM oracles, the Mobile JVM oracle, `mutation_check`, the analyzers (`boot_data_analyze`, `bsc_disasm`, `job_progression`, `battle_census`, `ffd.shops.parser`, `ffd.animation.sheet_anim`) and the packaging commands (`--bake-ffsmith`, `--pack-obb`, the OBB extractor), grouped, each with a form built from the tool's own `argparse` parser (`introspect.py`: read in a child process, Unicorn / pyelftools stood in when missing), so new options and new `tools/*.py` appear without GUI changes (*Other tools*). Live command preview with Copy, background runs on the workbench's Python with streamed output and Stop, the last values remembered per tool, *Open output folder*.
+- Requirement checks per tool (and per subcommand): Unicorn, pyelftools and NumPy with a one-click `python -m pip install …` after confirmation (with advice when the Python is externally managed); `libjniproxy.so`, the proper OBB folder, `main.obb`, the Mobile jar and a JDK set once under *Your files* (`.ffd_toolkit_config.json`, key `tool_runner`; never committed) and passed to runs as `FFD_LIBJNIPROXY`, `FFD_PROPER_OBB`, `FFD_BOOT`, `FFD_BSC`, `FFD_FORM`, `FFD_MSD`, `FFD_JAVA`. Analyzer fields are pre-filled from the proper OBB folder; an oracle's optional data inputs are not (they switch it from synthetic to retail runs).
+- **Tools > FFSmith Bake** (proper OBB folder or `main.obb`, limit / only, the bundle's `manifest.json` summarised after the run) and **Tools > OBB Pack / Extract** (extract raw or proper, *Use as the proper OBB folder*; pack a folder, read back and compared file by file).
+- **Analysis > Boot Data TOC** (section table from a file, the loaded OBB or a loaded scratchpad, verified labels, hex view, CSV export), **Job Learn Tables** (jobs, learn tables with AP totals, who teaches each ability, the 15 checks, JSON export), **BSC Checks** (corpus checks, per-opcode census with owners) and **Battle Census** (section picker).
+- `tests/test_tools_view.py` (22 cases): the catalog covers every CLI tool, every tool describes itself without Unicorn, form values parse back through argparse, path pre-fill rules, requirements and environment, streaming and Stop, pack read-back, the extractor CLI; a retail tier.
+
+### Changed
+
+- `tools/job_progression.py`: the `--json` export is `json_data(jobs, names)`, shared with the Job Learn Tables view.
+- `FFDApp.show_view` passes the app to any view with `WANTS_APP = True`.
+
+### Fixed
+
+- `ffd_obb_extractor.py main.obb [--mode raw|proper] [--out DIR]` and `ffd.containers.obb.main` work again: `main` had been cut off mid-line (`argparse.Argum`) since a728b60.
+
 ## [0.17.0] - 2026-10-12
 
 **Battle presentation: which pose plays when, from the original code** (`docs/formats/battle_presentation.md`).

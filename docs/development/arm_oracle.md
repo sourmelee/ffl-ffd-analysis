@@ -8,6 +8,8 @@ The oracle executes **one routine of the user's own Android `libjniproxy.so`** (
 
 `pip install unicorn pyelftools` (Unicorn ≥ 2). Point `FFD_LIBJNIPROXY` (or `--so`) at the `.so`; the default is `Android/FF DIMENSIONS/lib/arm64-v8a/libjniproxy.so` under the project root. Verified build: SHA-256 `4c6dec4c…93e` (every oracle records the hash it ran against in its vector file).
 
+From the workbench (0.18.0): **Tools > Tool Runner** lists every oracle with its options read from the tool, checks the three requirements (an *Install unicorn, pyelftools…* button; the `.so` under *Your files*, passed to the run as `FFD_LIBJNIPROXY`), runs it in the background and streams the output. An oracle's optional data inputs (`--boot`, `--efc`, `--anm`, …) are left empty there, so a run stays synthetic unless you fill them.
+
 ## How `ArmHarness` works
 
 1. Maps every `PT_LOAD` segment at its ELF VA and applies the dynamic relocations (`R_AARCH64_RELATIVE`, `GLOB_DAT`, `JUMP_SLOT`, `ABS64`). Imported symbols resolve to stub slots at `STUB_BASE`.

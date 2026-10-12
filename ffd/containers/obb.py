@@ -641,5 +641,20 @@ def extract(obb_path, out_dir, mode):
             print(f"          ICP decode FAILED:     {counts['icp_failed']} (left as .dat)")
 
 
-def main():
-    parser = argparse.Argum
+def main(argv=None):
+    """``python -m ffd.containers.obb main.obb [--mode raw|proper] [--out DIR]``."""
+    parser = argparse.ArgumentParser(description="Extract files from a Final Fantasy Dimensions main.obb.")
+    parser.add_argument("obb_path", help="Path to main.obb")
+    parser.add_argument("--mode", choices=("raw", "proper"), default="raw",
+                        help="raw = verbatim payloads (.dat); proper = decode into .png/.ogg/.msd")
+    parser.add_argument("--out", default=None,
+                        help="Output folder (default: obb_extracted_perfect for raw, "
+                             "obb_extracted_proper for proper)")
+    args = parser.parse_args(argv)
+    out_dir = args.out or ("obb_extracted_proper" if args.mode == "proper" else "obb_extracted_perfect")
+    extract(args.obb_path, out_dir, args.mode)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

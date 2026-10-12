@@ -104,6 +104,21 @@ party; a joining character would get a sandbox member (job 1, the party's mean l
 
 `ffd/saves_view/tab.py`, in the Project group. It opens the original game's `save.bin` and lists the 16 slots with their summaries. The field tree is built lazily and edited by double-click; every change is validated and re-encoded through `ffd/formats/save_edit.py`. It also has a JSON view with apply, import and export, plus copy slot / mark empty and Save as / Save (with `.bak`). The codec is shared with `tools/save_edit.py`. The tab needs no game data.
 
+## Tools group and the analyzer views (DONE 2026-10-12, 0.18.0)
+
+`ffd/tools_view/`. Every command-line tool now runs from the window. **Tool Runner** (*Tools*): a
+catalog (`catalog.py`; any new `tools/*.py` with a `__main__` block is discovered under *Other
+tools*) whose forms are built from each tool's own `argparse` parser, read in a child process
+with Unicorn / pyelftools stood in (`introspect.py`), so a new option needs no GUI change; values
+become the argv in `forms.py`, runs stream through `runner.py`, requirements and the pip command
+are in `deps.py`, the user's paths in `settings.py` (toolkit config). **FFSmith Bake** and
+**OBB Pack / Extract** wrap `--bake-ffsmith`, `--pack-obb` and the extractor and read the result
+back (manifest summary; pack compared file by file). Under *Analysis*: **Boot Data TOC**,
+**Job Learn Tables**, **BSC Checks** and **Battle Census** — the tables call the tools' own
+functions (`checks.tool_module`), the census reports run the tool. Principle 1 holds: the
+views lay out what the tools and `ffd.*` compute. Left out: the two `mc_overrides` /
+`cpk_to_mc` one-shots, and `ports.py` / `save_edit.py`, which have views already.
+
 ## Phase 5 — Hygiene
 
 Split the monolith tabs (Sprite Converter, Maps, Animation) into view + service; delete

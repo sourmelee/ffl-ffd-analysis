@@ -67,6 +67,12 @@ A Tk GUI (**20 tabs** — note README says "18 tabs", stale) over a headless par
 - `presentation_oracle.py trace`: whole curated actions (attack one / two hands / unarmed, enemy attack, KO, Fire, Cure, Potion, Defend, victory, escape, entry) on the user's archives with the presentation layer native — the retail timelines and step lists in `formats/battle_presentation.md` §7 (research; nothing exported).
 - The baker writes `data/btlefc.bin` (the archive verbatim) and `data/btlact.bin` (FBAC: item / spell effect ids); FFSmith 0.6.0 plays the actor-bound layers from them (`tests/test_ffsmith_btlefc.py`). 470 unittest cases.
 
+## Command-line tools in the workbench (2026-10-12, 0.18.0)
+
+- `ffd/tools_view/`: **Tools > Tool Runner** runs every CLI tool (12 ARM oracles, the Mobile JVM oracle, `mutation_check`, the analyzers, `--bake-ffsmith`, `--pack-obb`, the OBB extractor) from forms read off each tool's `argparse` parser; requirement checks with a pip install button; background runs with streamed output. **FFSmith Bake**, **OBB Pack / Extract**, and under *Analysis* **Boot Data TOC**, **Job Learn Tables**, **BSC Checks**, **Battle Census** (`development/gui_overhaul.md`).
+- `ffd_obb_extractor.py` / `ffd.containers.obb.main` run again (the function had been truncated since a728b60).
+- `tests/test_tools_view.py`; 492 unittest cases.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).

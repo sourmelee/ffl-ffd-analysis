@@ -51,6 +51,9 @@ from ..ports.effect_tab import EffectPortTab
 from ..ports.weapon_tab import WeaponPortTab
 from ..ports.ui_tab import BattleUIPortTab
 from ..ports.party_tab import PartyPortTab
+from ..tools_view.tab import ToolRunnerTab
+from ..tools_view.pipeline_tabs import FFSmithBakeTab, ObbToolsTab
+from ..tools_view.analysis_tabs import BootDataTab, JobTablesTab, BscChecksTab, BattleCensusTab
 
 
 class FFDApp(tk.Tk):
@@ -65,7 +68,8 @@ class FFDApp(tk.Tk):
         ("Game data", [DataBrowserTab, ItemTab, AbilityTab, JobTab, MonsterTab]),
         ("Battle", [BattleSandboxTab]),
         ("Text & audio", [TextTab, MusicTab]),
-        ("Analysis", [CrossRefTab, ComparisonTab]),
+        ("Analysis", [CrossRefTab, ComparisonTab, BootDataTab, JobTablesTab, BscChecksTab, BattleCensusTab]),
+        ("Tools", [ToolRunnerTab, FFSmithBakeTab, ObbToolsTab]),
     ]
     # flat order, kept for scripts that iterate the historical tab list
     TAB_ORDER = [cls for _g, group in NAV for cls in group]
@@ -203,7 +207,9 @@ class FFDApp(tk.Tk):
             frame = ttk.Frame(self.view_host)
             t0 = time.perf_counter()
             try:
-                tab = cls(frame, self) if cls in (MapAnnotationTab, EffectPlayerTab, DataBrowserTab, ScriptToolsTab) else cls(frame, self.data)
+                wants_app = getattr(cls, "WANTS_APP", False) or cls in (
+                    MapAnnotationTab, EffectPlayerTab, DataBrowserTab, ScriptToolsTab)
+                tab = cls(frame, self) if wants_app else cls(frame, self.data)
                 tab.pack(fill="both", expand=True)
                 self.tabs.append(tab)
                 self._view_obj[cls] = tab

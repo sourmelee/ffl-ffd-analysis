@@ -1,6 +1,6 @@
 # FFOracle
 
-[![version](https://img.shields.io/badge/version-0.17.0-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.18.0-blue.svg)](CHANGELOG.md)
 
 **FFOracle** is the authoritative reverse-engineering, executable-specification, validation, import/conversion and (eventually) modding layer for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. It decodes the original asset and data formats, documents recovered engine behaviour, executes reference models of that behaviour (`ffd/battle`, `ffd/bsc`, `ffd/jobs`, `ffd/shops`, …), runs the original Android ARM64 routines under Unicorn as an oracle and differentially verifies the models against them, exports redistribution-safe conformance vectors, validates the retail corpus, imports / converts / bakes game data, and supplies the specifications that the **FFSmith** and **FFSeraph** engines implement. Which project is authoritative for what: [`docs/architecture/repository_relationships.md`](docs/architecture/repository_relationships.md).
 
@@ -36,7 +36,7 @@ Once anything is loaded, every other tab pulls from the central `FFData` store; 
 ```
 Python/
 ├── ffd_toolkit.py            # Launcher + back-compat re-export shim
-├── ffd_obb_extractor.py      # Back-compat alias for ffd.containers.obb
+├── ffd_obb_extractor.py      # Back-compat alias for ffd.containers.obb; also the OBB extractor CLI
 ├── ffd/                      # The package — split by domain
 │   ├── binary.py             # BE/LE int readers + Shift-JIS pstr decoder
 │   ├── constants.py          # SP_SLOTS, KNOWN_DAT_FILES, CHARA_TABLE, …
@@ -71,6 +71,7 @@ Python/
 │   ├── ports/                # Mobile assets -> Android OBB / FFSeraph folder / FFSmith bundle (port sets, converters, writers, Ports views)
 │   ├── cross_ref/            # Cross-reference tab (enemy ↔ sprite ↔ formation)
 │   ├── files_io/             # Files + Extract tabs
+│   ├── tools_view/           # Tools views (Tool Runner, FFSmith Bake, OBB Pack / Extract) + the analyzer views; tool catalog, argparse introspection, runner
 │   └── gui_core/             # FFDApp window, TabBase, shared widgets
 ├── tools/
 │   ├── boot_data_analyze.py
@@ -106,7 +107,15 @@ The legacy mega-module pattern is preserved: `from ffd_toolkit import parse_ic` 
 
 ## GUI views
 
-The window is a **grouped sidebar** — *Project* (Files, Extract, Save Editor), *Ports* (Port Builder, Effect Ports, Weapon Ports, UI Ports, Party Ports, Port Output, Sprite Converter, Android Export), *World* (Maps, Map Annotations, Script Tools, Event Scripts, Tilesets, Backgrounds), *Graphics* (Characters, Animation, Battle Effects, Effect Player), *Game data* (Data Browser, Items, Abilities, Jobs, Monsters), *Battle* (Battle Sandbox), *Text & audio* (Text, Music), *Analysis* (Cross-Ref, Comparison). Each view is a `TabBase` subclass with a `LABEL`, built the first time it is opened (`FFDApp.show_view`). The overhaul plan (data browsers, script tools, battle sandbox) is in `docs/development/gui_overhaul.md`. (Two views not detailed below: **Android Export** — batch Mobile→Android asset export + ICP re-encode, see `ffd/android_export/`; **Comparison** — side-by-side Mobile/Android record diffing, see `ffd/comparison/` and `--compare`.)
+The window is a **grouped sidebar** — *Project* (Files, Extract, Save Editor), *Ports* (Port Builder, Effect Ports, Weapon Ports, UI Ports, Party Ports, Port Output, Sprite Converter, Android Export), *World* (Maps, Map Annotations, Script Tools, Event Scripts, Tilesets, Backgrounds), *Graphics* (Characters, Animation, Battle Effects, Effect Player), *Game data* (Data Browser, Items, Abilities, Jobs, Monsters), *Battle* (Battle Sandbox), *Text & audio* (Text, Music), *Analysis* (Cross-Ref, Comparison, Boot Data TOC, Job Learn Tables, BSC Checks, Battle Census), *Tools* (Tool Runner, FFSmith Bake, OBB Pack / Extract). Each view is a `TabBase` subclass with a `LABEL`, built the first time it is opened (`FFDApp.show_view`). The overhaul plan (data browsers, script tools, battle sandbox) is in `docs/development/gui_overhaul.md`. (Two views not detailed below: **Android Export** — batch Mobile→Android asset export + ICP re-encode, see `ffd/android_export/`; **Comparison** — side-by-side Mobile/Android record diffing, see `ffd/comparison/` and `--compare`.)
+
+**Tools (Tool Runner, FFSmith Bake, OBB Pack / Extract).** Every command-line tool of FFOracle, run from the window (`ffd/tools_view/`).
+
+- *Tool Runner.* The tools grouped as *Bake & packaging*, *Analyzers*, *Oracles (ARM)*, *Oracle (Mobile JVM)* and *Verification*; any other `tools/*.py` with a `__main__` block appears under *Other tools*. A tool's options are read from the tool itself (its `argparse` parser, in a child process, with Unicorn / pyelftools stood in when missing), so the form — subcommand, fields, defaults, help — follows the tool without changes here. The command line is shown as you type (Copy), Run starts it in the background on the workbench's Python and streams its output, Stop ends it, and the last values are remembered per tool. Each tool lists what it needs: Python packages (Unicorn, pyelftools, NumPy) get an *Install …* button (`python -m pip install …`, after confirmation); your own files and programs (`libjniproxy.so`, the proper OBB folder, `main.obb`, the Mobile jar, a JDK) are set once under *Your files* (saved in `.ffd_toolkit_config.json`, never committed; empty fields fall back to `FFD_LIBJNIPROXY` / `FFD_PROPER_OBB` / `FFD_JAVA` and the usual `../Android` / `../Mobile` places). Runs get `FFD_LIBJNIPROXY`, `FFD_PROPER_OBB`, `FFD_BOOT`, `FFD_BSC`, `FFD_FORM`, `FFD_MSD` and `FFD_JAVA` from those paths. Analyzer fields are pre-filled from the proper OBB folder; an oracle's optional data inputs (`--boot`, `--efc`, …) are not, since they switch it from synthetic to retail runs.
+- *FFSmith Bake.* `--bake-ffsmith` from the proper OBB folder or `main.obb`, with the bundle's `manifest.json` summarised afterwards.
+- *OBB Pack / Extract.* Extract `main.obb` (raw or proper; *Use as the proper OBB folder* sets it for every view) and pack a folder into an `.obb`, read back and compared file by file.
+
+**Analysis views for the command-line analyzers.** *Boot Data TOC*: the section table of a `boot_data.dat` (a file, the loaded OBB or a loaded scratchpad; endian detected) with the verified labels of `ffd.boot.sections`, a hex view per section and a CSV export. *Job Learn Tables* (`tools/job_progression.py`): the jobs, each one's 20-level learn table with AP and running totals, who teaches each ability, the 15 structural checks and the `--json` export. *BSC Checks* (`tools/bsc_disasm.py`): the corpus checks and the per-opcode census with owners. *Battle Census* (`tools/battle_census.py`) with a section picker. The tables use the tools' own functions; an empty path falls back to the loaded OBB.
 
 **Ports (Port Builder, Effect Ports, Weapon Ports, UI Ports, Party Ports, Port Output).** Bring Mobile assets into the Android game, FFSeraph or FFSmith, choosing which ones and how (`ffd/ports/`, `docs/development/ports.md`).
 
@@ -344,6 +353,8 @@ Cross-reference browser. Subject = enemies or characters, filtered live, with sp
 ---
 
 ## Standalone tools
+
+Every tool below also runs from **Tools > Tool Runner**, except `ports.py` and `save_edit.py` (the Ports views and the Save Editor cover them) and the two `mc_overrides` / `cpk_to_mc` one-shots. `ffd_obb_extractor.py main.obb [--mode raw|proper] [--out DIR]` extracts an OBB (its `main` was cut off in an earlier cleanup and is back).
 
 ### `tools/bsc_disasm.py`
 Battle-script disassembler. `--id N` (bank 0 = monster id), `--bank 1 --id N`, `--monster "Magic Pot"`, `--all`, `--json`, `--validate` (corpus invariants: no unhandled opcode reachable, every branch on an instruction boundary, all action ids inside their tables), and `--census OP [--boot boot_data.dat] [--form form.bin]` (every reachable use of an opcode, per sub-op, attributed to monsters — with formation placement —, formation scripts, spells and command abilities; `ffd.bsc.census`). Reads `../Android/raw_obb/bsc.dat` and, for names, `../Android/proper_obb/system_message.msd` by default.
