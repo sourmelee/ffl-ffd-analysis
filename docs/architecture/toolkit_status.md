@@ -99,6 +99,20 @@ non-equivalent mutant of the model is caught); spec `formats/field_use.md` (incl
 differences), engine contract `development/contract_field_use.md`. The FFSmith bake writes
 `data/use.bin` (FUSE). HIGH.
 
+## The Ability, Job and Formation screens (2026-10-13, 0.21.0)
+
+Survey item 4 taken all the way: `ffd/menus/ability.py` — the ability cells (set, add, release,
+the fit tests, the moved-up start), the innate list, the ability list and its three sort orders
+(exact `QuickSort`), the set-check bits, `SetJobStatus` / `ChangeJob` on the GameClass image,
+the Ability screen (`AbilityFunc`), the job list and the Job screen (`JobFunc`: the job change
+with its before / after preview, the cap raise, the all-master grant), the Formation screen
+(`FormationFunc`, `SwapPartyMember`) and the three openers — ARM-verified by
+`tools/ability_oracle.py` (23 families byte-exact, 546 vectors `menu_ability_vectors.json`,
+`fforacle.menus.ability/1`, random plus forced corner scenarios; every non-equivalent mutant of
+the model is caught); spec `formats/ability_job.md` (incl. the Mobile differences), engine
+contract `development/contract_ability_job.md`. The FFSmith bake writes `data/ability.bin`
+(FABJ). HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).

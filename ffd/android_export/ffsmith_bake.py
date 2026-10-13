@@ -541,6 +541,7 @@ def _bake_menu_data(files, out_dir):
         counts["jobs"] = len(jrecs)
         counts["equip"] = _bake_equip_rules(boot, chars, out_dir)
         counts["use"] = _bake_use_rules(boot, cs, out_dir, sm)
+        counts["ability"] = _bake_ability_rules(boot, out_dir, sm)
     except Exception as e:
         print("[bake] menu data skipped:", e)
     return counts
@@ -585,6 +586,48 @@ def _bake_equip_rules(boot, chars, out_dir):
         for a in abil:
             f.write(struct.pack("<HBIH", a.id, a.cost & 0xff, a.equip_types & 0xffffffff, a.flags12c & 0xffff))
     return len(irecs)
+
+
+def _bake_ability_rules(boot, out_dir, sm=None):
+    """Bake ``data/ability.bin`` ("FABJ" v1): the data the Ability / Job / Formation rules read
+    (``docs/formats/ability_job.md`` section 1; asset_pipeline.md "FABJ").  The boot section 8
+    level table as the game copies it (``*(GameClass+0x213f8)``: EXP thresholds, HP / MP /
+    stat bases), every job record's in-memory fields (side, equip types and class, growth,
+    cells, innate abilities, the 20 learn entries, menu order, flags) with its English name,
+    and every ability record's fields (cells, family, rank, command, +0x1c equip types, +0x22
+    / +0x24 flags, the two sort bytes) with its English name."""
+    from ..jobs.progression import parse_ability_defs, parse_job_records
+    if not boot or len(boot) < 68:
+        return 0
+    t = [struct.unpack_from("<I", boot, i * 4)[0] for i in range(17)]
+    levels = bytes(boot[t[8]:t[9]])
+    jobs = parse_job_records(boot)
+    abil = parse_ability_defs(boot)
+
+    def _name(kind, i, fallback):
+        nb = ((sm.name(kind, i, "en") if sm else "") or fallback or "").encode("utf-8")[:255]
+        return struct.pack("<B", len(nb)) + nb
+
+    with open(Path(out_dir) / "data" / "ability.bin", "wb") as f:
+        f.write(b"FABJ"); f.write(struct.pack("<I", 1))
+        f.write(struct.pack("<H", len(levels))); f.write(levels)
+        f.write(struct.pack("<H", len(jobs)))
+        for j in jobs:
+            f.write(struct.pack("<HBIB", j.id, j.side_mask & 0xff, j.equip_type_mask & 0xffffffff, j.equip_class & 0xff))
+            f.write(bytes((list(j.growth) + [0] * 7)[:7]))
+            f.write(struct.pack("<B", j.base_slots & 0xff))
+            f.write(bytes(((list(j.innate) + [0] * 6)[:6])))
+            for e in (list(j.learn) + [None] * 20)[:20]:
+                f.write(struct.pack("<hBh", e.threshold if e else 0, (e.kind if e else 0) & 0xff, e.ident if e else 0))
+            f.write(struct.pack("<BB", j.menu_order & 0xff, j.flags & 0xff))
+            f.write(_name("Job", j.id, j.name))
+        f.write(struct.pack("<H", len(abil)))
+        for a in abil:
+            f.write(struct.pack("<HBbBBIHBBB", a.id, a.cost & 0xff, struct.unpack("<b", bytes([a.category & 0xff]))[0],
+                                a.priority & 0xff, a.command & 0xff, a.equip_types & 0xffffffff, a.flags12c & 0xffff,
+                                a.flags130 & 0xff, a.sort_group & 0xff, a.sort_flags & 0xff))
+            f.write(_name("PassiveAbility", a.id, a.name))
+    return len(jobs)
 
 
 def _bake_use_rules(boot, cs, out_dir, sm=None):

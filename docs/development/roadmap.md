@@ -33,9 +33,11 @@ Report class `NEW VECTOR COVERAGE` / `PRESERVATION`. Taken one area at a time, e
    `contract_equipment.md`; FFSmith 0.7.0).
 2. ~~Field item and magic use~~ **DONE 2026-10-13** (0.20.0; `field_use.md`,
    `contract_field_use.md`; FFSmith 0.8.0). Item 9 of the survey (the Memory screen) came with it.
-3. Ability / job / formation screens; battle target selection; presentation (`layout.dat` screen
-   map, text pipeline, primitives); title / save / config; world-map menu; name entry; Mobile
-   menus alongside each.
+3. ~~Ability / job / formation screens~~ **DONE 2026-10-13** (0.21.0; `ability_job.md`,
+   `contract_ability_job.md`; FFSmith 0.9.0, with the event ops 0x6d LearnJob and 0x73 AddJp).
+4. Next: battle target selection; AP from battles into FFSmith (`job_progression.md` §3–§5,
+   ARM-verified, not yet in the engine); presentation (`layout.dat` screen map, text pipeline,
+   primitives); title / save / config; world-map menu; name entry; Mobile menus alongside each.
 
 ## Engine-driven (near-term)
 

@@ -1,6 +1,6 @@
 # FFOracle
 
-[![version](https://img.shields.io/badge/version-0.20.0-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.21.0-blue.svg)](CHANGELOG.md)
 
 **FFOracle** is the authoritative reverse-engineering, executable-specification, validation, import/conversion and (eventually) modding layer for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. It decodes the original asset and data formats, documents recovered engine behaviour, executes reference models of that behaviour (`ffd/battle`, `ffd/bsc`, `ffd/jobs`, `ffd/shops`, `ffd/menus`, …), runs the original Android ARM64 routines under Unicorn as an oracle and differentially verifies the models against them, exports redistribution-safe conformance vectors, validates the retail corpus, imports / converts / bakes game data, and supplies the specifications that the **FFSmith** and **FFSeraph** engines implement. Which project is authoritative for what: [`docs/architecture/repository_relationships.md`](docs/architecture/repository_relationships.md).
 
@@ -61,7 +61,7 @@ Python/
 │   ├── bsc/                  # bsc.dat battle-script VM: container, opcodes, disassembler, reference VM
 │   ├── battle/               # battle models: resolution, targeting, actor setup, command menu, scheduler, KO lifecycle, action layer + reactions, escape
 │   ├── shops/                # op 0x4f shops, money, bag, buy/sell rules (ARM-verified models)
-│   ├── menus/                # menu gameplay rules: equipment (IsEquip, Equip / UnEquip, Remove all, the equipment list, Optimal, the preview, the Equip screen, the battle Equip list) and field item / magic use (the Item and Magic screens, UseMagic, the Memory screen); ARM-verified
+│   ├── menus/                # menu gameplay rules: equipment (IsEquip, Equip / UnEquip, Remove all, the equipment list, Optimal, the preview, the Equip screen, the battle Equip list) field item / magic use (the Item and Magic screens, UseMagic, the Memory screen) and the Ability, Job and Formation screens (the ability cells, SetJobStatus / ChangeJob, the job change and cap raise); ARM-verified
 │   ├── ui/                   # the original UI's data: layout.dat (the menus' element table)
 │   ├── effects/              # image effects: field lifecycle (0x25 / wait 15 / 0x26) + per-tick layer evaluation and draw (ARM-verified); anime.py (MtxAnmData), render.py (software MtxGraphics3D), archive.py (btlefc_sp / btlanm_sp read + write), tab.py (Effect Player)
 │   ├── services/             # headless services behind the GUI views (assets.py: file sources + image decoding; effects.py: effect player; tables.py: data browser tables, byte maps, engine structs, AP calc; scripts.py: bsc stepper + event links / usage index; battle.py: vector library + step-by-step sessions + probe; encounter.py: retail encounter builder)
@@ -93,6 +93,7 @@ Python/
 │   ├── shop_oracle.py        # runs the original money / bag / shop routines (optional deps)
 │   ├── menu_oracle.py        # runs the original equipment routines and the Equip screen (optional deps); export-engine projects the vectors for an engine
 │   ├── use_oracle.py         # runs the original field item / magic use routines and the Item / Magic screens (optional deps); export-engine for an engine
+│   ├── ability_oracle.py     # runs the original ability-cell / job routines and the Ability / Job / Formation screens (optional deps); export-engine for an engine
 │   ├── field_oracle.py       # runs the original event-VM ops / references / hazards through MoveScript (optional deps)
 │   ├── event_oracle.py       # runs WHOLE field frames: scheduler, references, map load, pause modes, producers; `retail` / `retail --whole` on your own maps (optional deps)
 │   ├── handover_oracle.py    # runs the original op 0x50 / ModeBattlePause battle hand-over (optional deps)

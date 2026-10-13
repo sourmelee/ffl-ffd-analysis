@@ -19,6 +19,23 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.21.0] - 2026-10-13
+
+**The Ability, Job and Formation screens decoded and ARM-verified.**
+
+### Added
+
+- `ffd/menus/ability.py`: the ability cells (`SetMemberSlotAbility`, `AddMemberSlotAbility` — which tests only the first cell of a run —, `ReleaseMemberSlotAbility`, `IsSetMemberSlotAbility`, `IsSetMemberSlotAbilityToUpper`), the innate list (`InitMemberAbilitySlot`), the ability list and its three sort orders (`CreateMemberSelectAbilityList`, `SortMemberSelectAbilityList` with the exact `QuickSort`), the set-check bits, `SetJobStatus` and `ChangeJob` on the GameClass image (level from EXP, the cell count, the stats with the job-level bonus, the learn pass), `IsJobAllMaster` / `IsLearnJob`, the Ability screen (`AbilityFunc`: the rows, the list, the sort wait, member switching with Optimal when an equip ability changed, Remove all after a job change), the job list and the Job screen (`CreateJobList`, `JobFunc`: the before / after preview, the cap raise and its dialog, the all-master grant, the four-column cursor), the Formation screen (`FormationFunc`, `FieldClass::SwapPartyMember` / `SetPartyMember`) and the three openers (`InitMenuMode` 1 / 2 / 7, the job change happening as the Ability screen opens). The Mobile (FFL) differences are kept in the spec.
+- `tools/ability_oracle.py`: those routines under Unicorn — 23 families byte-exact (every GameClass byte, the return value, sound effects, dialogs, model reloads, widget and field calls, the Formation touch list); `diff --cases edges` runs the forced corner scenarios; `export-vectors` → `tests/fixtures/menu_ability_vectors.json` (`fforacle.menus.ability/1`, 546 synthetic vectors, random plus the corner scenarios found by mutating the model); `export-engine` projects them onto engine-level fields with the `SetMemberEquipStatus` results to apply. In the Tool Runner as *Ability and job oracle*.
+- `docs/formats/ability_job.md` (spec, incl. the Mobile differences and the quirks) and `docs/development/contract_ability_job.md` (the FFSmith / FFSeraph hand-off).
+- The FFSmith bake writes `data/ability.bin` (**FABJ** v1: the boot §8 level table as the game copies it, every job record's in-memory fields with its English name, every ability record's fields with its English name); spec in `docs/architecture/asset_pipeline.md`.
+- `tests/test_menus_ability.py`: hand-worked rules, the vectors, the engine projection, the FABJ layout on retail data, the oracle tier.
+
+### Changed
+
+- `tests/test_tools_view.py` lists the ability oracle (15 ARM oracles).
+- Docs: `menus_ui_survey.md` (item 4 done), `job_progression.md` §9 (the job menu, the job change, the cap raise and the all-master grant are ARM now), `arm_oracle.md`, `conformance_vectors.md`, `asset_pipeline.md`, the confidence matrix, the discoveries log, the roadmap, `toolkit_status.md`.
+
 ## [0.20.0] - 2026-10-13
 
 **Using items and magic from the field menu decoded and ARM-verified.**

@@ -26,8 +26,8 @@ from ffd.tools_view.settings import PY_DIR, Settings, python_exe  # noqa: E402
 
 OBB = os.environ.get("FFD_PROPER_OBB") or os.path.join(os.path.dirname(PY), "Android", "proper_obb")
 
-ARM_ORACLES = ['action', 'battle', 'bsc', 'command', 'effect', 'event', 'field', 'handover', 'job',
-               'menu', 'presentation', 'save', 'shop', 'use']
+ARM_ORACLES = ['ability', 'action', 'battle', 'bsc', 'command', 'effect', 'event', 'field',
+               'handover', 'job', 'menu', 'presentation', 'save', 'shop', 'use']
 IN_SCOPE = ([f'tools/{n}_oracle.py' for n in ARM_ORACLES]
             + ['tools/mobile_oracle.py', 'tools/mutation_check.py', 'tools/boot_data_analyze.py',
                'tools/bsc_disasm.py', 'tools/job_progression.py', 'tools/battle_census.py',

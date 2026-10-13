@@ -181,6 +181,11 @@ TOOLS: List[Tool] = [
          'Field item and magic use, the Item and Magic screens and the Memory screen vs ffd.menus.use.',
          sub_deps={'export-engine': ()},
          notes=VECTORS_NOTE + ' export-engine projects the fixture for an engine (no ARM needed).'),
+    _arm('ability_oracle', 'Ability and job oracle',
+         'The ability cells, SetJobStatus / ChangeJob and the Ability, Job and Formation screens vs '
+         'ffd.menus.ability.',
+         sub_deps={'export-engine': ()},
+         notes=VECTORS_NOTE + ' export-engine projects the fixture for an engine (no ARM needed).'),
     _arm('presentation_oracle', 'Battle presentation oracle',
          'What the original battle shows frame by frame (poses, moves, effects).', notes=VECTORS_NOTE),
     _arm('save_oracle', 'Save oracle',

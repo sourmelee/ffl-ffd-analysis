@@ -1,6 +1,6 @@
 # Asset Pipeline — Authoritative Baked-Bundle Specification
 
-*Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.20.0: FUSE; map format **FFM6**). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
+*Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.21.0: FABJ; map format **FFM6**). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
 
 All baked integers are **little-endian** unless noted. `pstr16` = u16 length + bytes (UTF-8).
 
@@ -18,7 +18,7 @@ out_dir/
   ui/title.tex, ui/btlbg.tex    title logo (currently FFL logo) + battle background
   audio/snd0_{id}.wav           BGM, IMA-ADPCM (ffmpeg transcode of OGG bank 0)
   audio/snd2_{id}.wav           SFX (bank 2)
-  data/*.bin                    tables below (data/btlefc.bin: btlefc_sp.dat verbatim; data/equip.bin: FEQP; data/use.bin: FUSE)
+  data/*.bin                    tables below (data/btlefc.bin: btlefc_sp.dat verbatim; data/equip.bin: FEQP; data/use.bin: FUSE; data/ability.bin: FABJ)
 ```
 
 ## Per-file formats
@@ -90,6 +90,21 @@ u16 n_chars;  per (chara_set id order): u8 n + n×u16 learned abilities, u8 m + 
                    u8 k + k×u16 ability cells (the record's list, non-zero)
 ```
 Retail: 640 items, a 512-spell table, 50 commands, 113 abilities, 10 links, 21 characters (31 KB).
+
+**FABJ** abilities and jobs (0.21.0, new; `_bake_ability_rules`; reader `Engine/src/data/bundle.cpp` `load_ability`, FFSmith 0.9.0): what the Ability, Job and Formation screens read (`formats/ability_job.md` §1, `development/contract_ability_job.md` §2). An absent file is fine (FFSmith then builds the screens from FEQP / FUSE / FJOB with no learn tables and keeps its older stat code).
+```
+"FABJ"; version u32 (= 1)
+u16 n; n bytes  the boot §8 level table as the game copies it (*(GameClass+0x213f8): HP / MP / stat
+                bases at 9·L + 2 / + 4 / + 6, the EXP for level k + 1 as the BE u32 at 0x10 + 9·k)
+u16 n_jobs;  per: id u16, side u8 (+0x10), equip_types u32 (+0x18), class u8 (+0x1c), growth 7×u8 (+0x1d..),
+                  cells u8 (+0x24), innate 6×u8 (+0x25..),
+                  20 × (AP threshold i16 (+0x2c), kind u8 (+0x54), id i16 (+0x68)),
+                  menu_order u8 (+0x90), flags u8 (+0x91), name u8 len + UTF-8 (English, system_message)
+u16 n_abil;  per: id u16, cost u8 (+0x10), category i8 (+0x14), priority u8 (+0x15), command u8 (+0x16),
+                  equip_types u32 (+0x1c), flags12c u16 (+0x22), flags130 u8 (+0x24), sort u8 (+0x29),
+                  sort_flags u8 (+0x2a), name u8 len + UTF-8
+```
+Retail: a 1 289-byte level table, 33 jobs, 113 abilities (8.7 KB).
 **FBCH** battle characters (0.16.1, new; `_bake_battle_chars`; reader `Engine/src/data/battle_chr.cpp`, FFSmith 0.5.0): what draws a party member or a party-style monster in battle (`docs/development/engine_notes_0_16.md` §3).
 ```
 "FBCH"; version u16 (= 1); n_records u16                 btlanm_sp.dat bank 0, by entry
@@ -125,7 +140,7 @@ Every item / magic record with a body is listed (retail: 640 / 512). The engine 
 
 ## Engine-side persistent formats (written by FFSmith, documented here for completeness)
 
-**FSAV v5** (`Engine/src/main.cpp`): `"FSAV" ver u8(5); map_key pstr16; x u16; y u16; facing u8; img i32; party_count u8 × {charIdx,hp,mp i32×3; equip i32×6; level,exp i32×2}; inv_count u16 × {id,count i32×2}; gil i32; blob_len u32 + SST blob`. Versions: v1 position only; v2 +party/inv/gil; v3 +equip; v4 +level/exp; v5 +script state.
+**FSAV v5** (`Engine/src/main.cpp`): `"FSAV" ver u8(5); map_key pstr16; x u16; y u16; facing u8; img i32; party_count u8 × {charIdx,hp,mp i32×3; equip i32×6; level,exp i32×2}; inv_count u16 × {id,count i32×2}; gil i32; blob_len u32 + SST blob`. Versions: v1 position only; v2 +party/inv/gil; v3 +equip; v4 +level/exp; v5 +script state. v6: `side u8` + both parties (`count u8` × the member record above); v7 (0.8.0): per member of both parties `status u32, hp_bonus i16, mp_bonus i16, magic 32 B, abilities 16 B, cells 7 × i16`, then the bag's magic 32 B, abilities 16 B and the Recollect pool 5 × i32; **v8** (0.9.0): per member of both parties `job i32 (−1 = the chara_set job), jp i32, job_system u8, levels 20 × i8, caps 20 × i8, row i32`, then the learned jobs (3 B, GameClass+0x21524). Older saves load with a new game's job state.
 **SST v1** (`script_state.cpp`): `"SST"+0x01` + fixed-order LE u32 dump of all flag/var banks + system specials + timer = 4,032 bytes total.
 
 ## Bake pipeline order (`bake()`)
