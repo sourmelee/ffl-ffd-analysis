@@ -103,6 +103,29 @@ def _parse_chara_set_records(data: bytes, start: int):
     return out
 
 
+def parse_chara_start_learned(data: bytes):
+    """Android chara_set.dat section 2 (offset = le_u32 @ +8): what each character knows at a
+    new game (``GameClass::ReadStartData``).  ``u8 N`` lists, then per list ``u8 n, n × BE16``;
+    list 2·k is character k's abilities (member +0x9c, ids < 128), list 2·k + 1 its spells
+    (member +0x5c, ids < 256).  Returns ``[(abilities, spells), ...]`` by character."""
+    if len(data) < 16:
+        return []
+    p = struct.unpack_from("<I", data, 8)[0]
+    if p >= len(data):
+        return []
+    n = data[p]
+    p += 1
+    lists = []
+    for _ in range(n):
+        if p >= len(data):
+            break
+        m = data[p]
+        p += 1
+        lists.append([struct.unpack_from(">H", data, p + 2 * k)[0] for k in range(m) if p + 2 * k + 2 <= len(data)])
+        p += 2 * m
+    return [(lists[i], lists[i + 1] if i + 1 < len(lists) else []) for i in range(0, len(lists), 2)]
+
+
 def parse_chara_set_mobile(data: bytes):
     """Mobile chara_set.dat: 12-byte BE header, records at be_u32(data,0)."""
     if len(data) < 6:

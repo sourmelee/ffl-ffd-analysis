@@ -19,6 +19,24 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.20.0] - 2026-10-13
+
+**Using items and magic from the field menu decoded and ARM-verified.**
+
+### Added
+
+- `ffd/menus/use.py`: the field Item and Magic screens on the original's rules — HP / MP by party position and the stat-up bonuses (`AddHitPoint` & co.), `IsItemSelect`, the list colour (`DrawMenuItem`), `IsItemDelete`, `UseItem` (event, event-only, target window, Memory screen, equipment), `ItemEffect`, `UseMagic` (restore formulas 0–8, the all-target split, variance, status set / cure, revive, full restore, the MP cost), `IsPotencialMagic`, the bag sort (`SortItem` with `g_NormalItemSortOrderTable`), the field command list (`CreateMemberMenuCommand` with the exact `QuickSort`), the spell list (`MakeList_Mgc` + `MakeListToCommand`, incl. its writes past the count), the Memory screen (`CreateMemoryList`, `SetMemory`, `UpdateMemoryParam`), `SelectMember`, `ItemFunc` (states 0–6, 10, 12, 13) and `MagicFunc` (states 0–3); `SetMemberEquipStatus`'s castable-spell pass (newly recorded). The Mobile (FFL) differences are kept in the spec.
+- `tools/use_oracle.py`: those routines under Unicorn — 17 families byte-exact (every GameClass byte, the return value, the RNG draws, sound effects, dialogs, item-event hand-offs, widget calls); `export-vectors` → `tests/fixtures/menu_use_vectors.json` (`fforacle.menus.use/1`, 326 synthetic vectors: random inputs plus forced corner scenarios found by mutating the model); `export-engine` projects them onto engine-level fields with the `SetMemberEquipStatus` results to apply. In the Tool Runner as *Field use oracle*.
+- `docs/formats/field_use.md` (spec, incl. the retail census, the Mobile differences and the quirks) and `docs/development/contract_field_use.md` (the FFSmith / FFSeraph hand-off).
+- The FFSmith bake writes `data/use.bin` (**FUSE** v1: item use fields, the magic table with English names, the commands with names, ability cost / category / priority / command / level mask / flags, the spell links, each character's starting abilities, spells and ability cells); spec in `docs/architecture/asset_pipeline.md`.
+- `ffd.characters.parser.parse_chara_start_learned`: chara_set section 2, the abilities and spells each character knows at a new game.
+- `tests/test_menus_use.py`: hand-worked rules, the vectors, the FUSE layout on retail data, the oracle tier.
+
+### Changed
+
+- `tests/test_tools_view.py` lists the equipment and field-use oracles and counts the ARM oracles from that list (14).
+- Docs: `menus_ui_survey.md` (items 2 and 9 done), `arm_oracle.md`, `conformance_vectors.md`, `asset_pipeline.md`, `field_use.md` / `contract_field_use.md` cross-reference the ARM-verified `SetMemberPassiveAbility` (`job_progression.md` §6.3), the confidence matrix (the Memory-screen press rules are ARM now), the discoveries log, the roadmap, `toolkit_status.md`.
+
 ## [0.19.0] - 2026-10-13
 
 **The menus and UI surveyed; the equipment rules decoded and ARM-verified.**

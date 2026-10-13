@@ -27,7 +27,7 @@ from ffd.tools_view.settings import PY_DIR, Settings, python_exe  # noqa: E402
 OBB = os.environ.get("FFD_PROPER_OBB") or os.path.join(os.path.dirname(PY), "Android", "proper_obb")
 
 ARM_ORACLES = ['action', 'battle', 'bsc', 'command', 'effect', 'event', 'field', 'handover', 'job',
-               'presentation', 'save', 'shop']
+               'menu', 'presentation', 'save', 'shop', 'use']
 IN_SCOPE = ([f'tools/{n}_oracle.py' for n in ARM_ORACLES]
             + ['tools/mobile_oracle.py', 'tools/mutation_check.py', 'tools/boot_data_analyze.py',
                'tools/bsc_disasm.py', 'tools/job_progression.py', 'tools/battle_census.py',
@@ -60,7 +60,7 @@ class TestCatalog(unittest.TestCase):
                 self.assertIn(d, D.DEPS, t.key)
             self.assertTrue(t.available(), t.key)
         arm = [t for t in self.tools if t.group == 'Oracles (ARM)']
-        self.assertEqual(len(arm), 13)
+        self.assertEqual(len(arm), len(ARM_ORACLES))
         self.assertTrue(all(t.deps == D.ARM for t in arm))
         mc = C.by_key(self.tools)['tools/mutation_check.py']
         self.assertEqual(mc.deps_for('run'), ())

@@ -540,6 +540,7 @@ def _bake_menu_data(files, out_dir):
                 f.write(struct.pack("<BBBBBBB", *(min(255, v) for v in rec[1:])))
         counts["jobs"] = len(jrecs)
         counts["equip"] = _bake_equip_rules(boot, chars, out_dir)
+        counts["use"] = _bake_use_rules(boot, cs, out_dir, sm)
     except Exception as e:
         print("[bake] menu data skipped:", e)
     return counts
@@ -583,6 +584,77 @@ def _bake_equip_rules(boot, chars, out_dir):
         f.write(struct.pack("<H", len(abil)))
         for a in abil:
             f.write(struct.pack("<HBIH", a.id, a.cost & 0xff, a.equip_types & 0xffffffff, a.flags12c & 0xffff))
+    return len(irecs)
+
+
+def _bake_use_rules(boot, cs, out_dir, sm=None):
+    """Bake ``data/use.bin`` ("FUSE" v1): the data the field item / magic rules read
+    (``docs/formats/field_use.md`` §1; asset_pipeline.md "FUSE").  Every item's type, use
+    category, item event, spell, use flags, +0x26 flags and +0x38 / +0x3a; the magic table
+    (its size = GameClass+0x343e0) with the fields ``UseMagic`` / ``MakeList_Mgc`` read; every
+    command's +0x1e / +0x20 / +0x2a / +0x2b / +0x2c; every ability's +0x10 / +0x16 / +0x18 /
+    +0x24 / +0x14 / +0x15; the boot §10 spell links; each character's starting abilities and
+    spells (chara_set section 2) and starting ability cells (the chara_set record's list).  Spells and commands carry their English names (the Magic page
+    lists them)."""
+    from ..abilities.parser import parse_magic_android
+    from ..battle.actor import Item, Magic
+    from ..battle.commands import parse_magic_links
+    from ..characters.parser import parse_chara_set_android, parse_chara_start_learned
+    from ..items.parser import parse_items_android
+    from ..jobs.progression import parse_ability_defs, parse_command_defs
+    if not boot:
+        return 0
+    irecs = []
+    for iid, it in enumerate(parse_items_android(boot)):
+        if not it or not it.get("body"):
+            continue
+        x = Item.from_body(bytes(it["body"]))
+        irecs.append((iid, x.type, x.use_category, x.field_event, x.get(0x1c, "u16"), x.use_flags, x.flags,
+                      x.get(0x38, "i16"), x.get(0x3a, "i16")))
+    mags = parse_magic_android(boot)
+    mrecs = []
+    for sid, m in enumerate(mags):
+        if not m or not m.get("body"):
+            continue
+        g = Magic.from_body(bytes(m["body"]))
+        nm = (sm.name("Magic", sid, "en") if sm else "") or m.get("name", "")
+        mrecs.append(((sid, g.b[0x10], g.b[0x11], g.b[0x19], g.b[0x20], g.get(0x22, "u16"))
+                      + tuple(g.get(o, "i16") for o in (0x24, 0x26, 0x28, 0x2a, 0x2c, 0x34))
+                      + (g.b[0x3c], g.b[0x3e], g.get(0x40, "u16"), g.get(0x42, "u16"), g.b[0x44]),
+                      nm.encode("utf-8")[:255]))
+    cmds = parse_command_defs(boot)
+    abil = parse_ability_defs(boot)
+    links = parse_magic_links(boot)
+    start = parse_chara_start_learned(cs) if cs else []
+    slots = [list(c.get("abilities", [])) for c in parse_chara_set_android(cs)] if cs else []   # ReadStartData's ability cells
+    with open(Path(out_dir) / "data" / "use.bin", "wb") as f:
+        f.write(b"FUSE"); f.write(struct.pack("<I", 1))
+        f.write(struct.pack("<H", len(irecs)))
+        for r in irecs:
+            f.write(struct.pack("<HBBHHHHhh", r[0], r[1] & 0xff, r[2] & 0xff, r[3] & 0xffff, r[4], r[5] & 0xffff,
+                                r[6] & 0xffff, r[7], r[8]))
+        f.write(struct.pack("<HH", len(mags), len(mrecs)))
+        for r, nb in mrecs:
+            f.write(struct.pack("<HBBBBHhhhhhhBBHHB", *r))
+            f.write(struct.pack("<B", len(nb))); f.write(nb)
+        f.write(struct.pack("<H", len(cmds)))
+        for c in cmds:
+            f.write(struct.pack("<HHIBBB", c.id, c.w1e & 0xffff, c.category_mask & 0xffffffff, c.side_mask & 0xff,
+                                c.menu_sort & 0xff, c.menu_flags & 0xff))
+            nb = ((sm.name("CommandAbility", c.id, "en") if sm else "") or c.name or "").encode("utf-8")[:255]
+            f.write(struct.pack("<B", len(nb))); f.write(nb)
+        f.write(struct.pack("<H", len(abil)))
+        for a in abil:
+            f.write(struct.pack("<HBBHBBB", a.id, a.cost & 0xff, a.command & 0xff, a.rank & 0xffff, a.flags130 & 0xff,
+                                a.category & 0xff, a.priority & 0xff))
+        f.write(struct.pack("<H", len(links)))
+        for a, b in links:
+            f.write(struct.pack("<HH", a, b))
+        f.write(struct.pack("<H", len(start)))
+        for i, (ab, mg) in enumerate(start):
+            sl = [a for a in (slots[i] if i < len(slots) else []) if a > 0]
+            for lst in (ab, mg, sl):
+                f.write(struct.pack("<B", len(lst))); f.write(struct.pack(f"<{len(lst)}H", *lst))
     return len(irecs)
 
 

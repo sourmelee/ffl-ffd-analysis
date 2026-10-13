@@ -85,6 +85,20 @@ ARM-verified by `tools/menu_oracle.py` (18 families byte-exact, 248 vectors
 `menu_equip_vectors.json`, `fforacle.menus.equip/1`); spec `formats/equipment.md`, engine contract
 `development/contract_equipment.md`; event op 0x09 can run the real rules
 (`event_equip_result`). The FFSmith bake writes `data/equip.bin` (FEQP). HIGH.
+
+## Field item and magic use (2026-10-13, 0.20.0)
+
+Survey item 2 (and item 9, the Memory screen) taken all the way: `ffd/menus/use.py` — HP / MP
+and the stat-up bonuses, which items may be used or discarded, the item hand-offs (events,
+event-only items, the target window, the Memory screen), `ItemEffect`, `UseMagic` (restore
+formulas, the all-target split, variance, status set / cure, revive, full restore, the MP cost),
+the bag sort, the field command list (exact `QuickSort`), the spell list, and the whole Item and
+Magic screens — ARM-verified by `tools/use_oracle.py` (17 families byte-exact, 326 vectors
+`menu_use_vectors.json`, `fforacle.menus.use/1`, random plus forced corner scenarios; every
+non-equivalent mutant of the model is caught); spec `formats/field_use.md` (incl. the Mobile
+differences), engine contract `development/contract_field_use.md`. The FFSmith bake writes
+`data/use.bin` (FUSE). HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).

@@ -1,6 +1,6 @@
 # Asset Pipeline — Authoritative Baked-Bundle Specification
 
-*Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.19.0: FEQP; map format **FFM6**). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
+*Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.20.0: FUSE; map format **FFM6**). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
 
 All baked integers are **little-endian** unless noted. `pstr16` = u16 length + bytes (UTF-8).
 
@@ -18,7 +18,7 @@ out_dir/
   ui/title.tex, ui/btlbg.tex    title logo (currently FFL logo) + battle background
   audio/snd0_{id}.wav           BGM, IMA-ADPCM (ffmpeg transcode of OGG bank 0)
   audio/snd2_{id}.wav           SFX (bank 2)
-  data/*.bin                    tables below (data/btlefc.bin: btlefc_sp.dat verbatim; data/equip.bin: FEQP)
+  data/*.bin                    tables below (data/btlefc.bin: btlefc_sp.dat verbatim; data/equip.bin: FEQP; data/use.bin: FUSE)
 ```
 
 ## Per-file formats
@@ -70,6 +70,26 @@ u16 n_chars;  per: id u16 (chara_set record), hand u8 (+0x33), lock u8 (+0x58)
 u16 n_abil;   per: id u16, cost u8 (+0x10), equip_types u32 (+0x1c), flags12c u16 (+0x22)
 ```
 Retail: 586 items, 33 jobs, 21 characters, 113 abilities (9.5 KB).
+
+**FUSE** field item / magic use (0.20.0, new; `_bake_use_rules`; reader `Engine/src/data/bundle.cpp` `load_use`, FFSmith 0.8.0): what the Item and Magic screens read (`formats/field_use.md` §1, `development/contract_field_use.md` §2). An absent file is fine (FFSmith then lists the bag with nothing usable and no magic).
+```
+"FUSE"; version u32 (= 1)
+u16 n_items;  per: id u16, type u8 (+0x10), category u8 (+0x18), event u16 (+0x1a), spell u16 (+0x1c),
+              use u16 (+0x20), flags u16 (+0x26), param i16 (+0x38), param2 i16 (+0x3a)   -- every item with a body
+u16 table_size (GameClass+0x343e0); u16 n_magic;
+              per: id u16, category u8 (+0x10), level u8 (+0x11), cost u8 (+0x19), use u8 (+0x20), kind u16 (+0x22),
+                   mode, src, formula, power, factor, special i16 (+0x24/+0x26/+0x28/+0x2a/+0x2c/+0x34),
+                   event u8 (+0x3c), status_mode u8 (+0x3e), status_mask u16 (+0x40), flags u16 (+0x42), target u8 (+0x44),
+                   name u8 len + UTF-8 (English, system_message)
+u16 n_cmds;   per: id u16, mode u16 (+0x1e), categories u32 (+0x20), side u8 (+0x2a), sort u8 (+0x2b), field u8 (+0x2c),
+                   name u8 len + UTF-8
+u16 n_abil;   per: id u16, cost u8 (+0x10), command u8 (+0x16), level_mask u16 (+0x18), flags u8 (+0x24),
+                   category u8 (+0x14), priority u8 (+0x15)
+u16 n_links;  per: spell u16, learned_if u16       (boot §10, IsMagicLearn)
+u16 n_chars;  per (chara_set id order): u8 n + n×u16 learned abilities, u8 m + m×u16 spells (section 2),
+                   u8 k + k×u16 ability cells (the record's list, non-zero)
+```
+Retail: 640 items, a 512-spell table, 50 commands, 113 abilities, 10 links, 21 characters (31 KB).
 **FBCH** battle characters (0.16.1, new; `_bake_battle_chars`; reader `Engine/src/data/battle_chr.cpp`, FFSmith 0.5.0): what draws a party member or a party-style monster in battle (`docs/development/engine_notes_0_16.md` §3).
 ```
 "FBCH"; version u16 (= 1); n_records u16                 btlanm_sp.dat bank 0, by entry

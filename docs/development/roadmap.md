@@ -31,11 +31,11 @@ Report class `NEW VECTOR COVERAGE` / `PRESERVATION`. Taken one area at a time, e
 
 1. ~~Equipment rules, Optimal, the Equip screen~~ **DONE 2026-10-13** (0.19.0; `equipment.md`,
    `contract_equipment.md`; FFSmith 0.7.0).
-2. **Field item and magic use** (`MenuClass::ItemFunc` / `UseItem` / `ItemEffect` / `MagicFunc` /
-   `UseMagic`) — next.
+2. ~~Field item and magic use~~ **DONE 2026-10-13** (0.20.0; `field_use.md`,
+   `contract_field_use.md`; FFSmith 0.8.0). Item 9 of the survey (the Memory screen) came with it.
 3. Ability / job / formation screens; battle target selection; presentation (`layout.dat` screen
-   map, text pipeline, primitives); title / save / config; world-map menu; Memory; name entry;
-   Mobile menus alongside each.
+   map, text pipeline, primitives); title / save / config; world-map menu; name entry; Mobile
+   menus alongside each.
 
 ## Engine-driven (near-term)
 
