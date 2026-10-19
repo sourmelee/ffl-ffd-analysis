@@ -17,7 +17,7 @@ A Tk GUI (**20 tabs** — note README says "18 tabs", stale) over a headless par
 | Mobile `.sp` scratchpads | ✅ HIGH — full directory decode (`containers/sp.py`); 6 of 14 chapters dumped (rest lost media) |
 | Android `.obb` | ✅ HIGH — XOR-0x14 container, FAT, INP/mtxs/ICP payloads; **byte-identical repack** (`dict_to_obb` round-trips) |
 | `.apk`/`.jar`/folders | ✅ HIGH — zip/folder loaders |
-| ICP images | ✅ pixel-perfect 2137/2137 decode + a working **encoder** (`android_export/icp.py`); long tail of variant prefixes still semantically unpinned (MEDIUM) |
+| ICP images | ✅ pixel-perfect 2137/2137 decode + a working **encoder** (`android_export/icp.py`); the engine's ICP / INP loaders modelled and ARM-verified (`ffd/images/texture.py`, 0.24.0) — byte 3 is a draw-nearest flag, only 0 / 1 in retail (HIGH) |
 
 ## Parsing coverage by domain (status × confidence)
 
@@ -140,6 +140,17 @@ retail chip record through the original loader; 43 equivalent mutation survivors
 `formats/maps.md` "Chips". It corrects the damage-floor reading behind FFSmith's
 `chipfloor.bin` (contradictions #64). HIGH.
 
+## Texture loading (2026-10-19, 0.24.0)
+
+`ffd/images/texture.py` covers how the engine turns ICP / INP files into GL textures:
+`LoadTextureFromICPBuffer`, `LoadICPDataBuffer` (the channel-marker permutation, the
+`GL_PALETTE8_RGBA8_OES` upload at the header's physical size), `LoadImageBuffer` (RGBA at a
+power-of-two stride), `calcUpper2Pow`, `Release`, `CreateTexture`, `SetImage2D`, `ReCreate`
+and `CalcImageDrawUV`. The Java decode (`MainActivity.loadTexture`) is the seam. ARM-verified
+by `tools/texture_oracle.py`: 9 families, 540 vectors `texture_vectors.json`
+(`fforacle.texture/1`), 58 equivalent mutation survivors. Every retail ICP / INP loads through
+the model; 1 796 ICPs are pixel-identical to `decode_icp` (the other 2 are its magenta placeholders). Spec: `formats/sprites.md` "ICP container". HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).
@@ -155,7 +166,7 @@ Item/monster/job/character record identity verified cross-platform by byte compa
 ## Known limitations (current, confirmed against code)
 
 - Android map mc_id at 73% strict; fallback chain engine→by_map→by_group→mc0_0.
-- ICP variant-prefix tail unpinned; `decode_icp` is a port of Colmines92's logic, not a from-spec decoder.
+- `decode_icp` is a port of Colmines92's logic, not a from-spec decoder; the from-spec engine model is `ffd/images/texture.py` (the "variant-prefix tail" was byte 3: only 0 / 1 occur).
 - Automated tests cover only the decoded battle/progression/shop systems (`tests/`); maps, tilesets, sprites, audio and the GUI are still eyeball-verified. (The audit's "no automated tests" was true on 2026-06-10.)
 - Only 6/14 chapters available; Mobile coverage is structurally chapter-limited.
 - MFi `trac` event stream undecoded → no MIDI conversion.

@@ -65,14 +65,13 @@ OGG_MAGIC = b"OggS"
 # ---------------------------------------------------------------------------
 # Custom Square Enix container magics (decoded from libjniproxy.so on 2026-05-13).
 #
-# INP and ICP share the same 4th-byte semantic: that byte's LSB is the texture
-# INTERPOLATION FILTER flag used at GL upload time:
-#   flag = 0 → GL_LINEAR  (smooth/blurry sampling)
-#   flag = 1 → GL_NEAREST (pixelated/sharp sampling)
-# Confirmed in MtxTexture::LoadTextureFromICPBuffer (line 57712 of
-# Decomp/Functions/libjniproxy_c.c): both INP and ICP branches store
-# `pcVar9[3] & 1` to MtxTexture+0x64, which is consulted by LoadMapChipImage
-# to decide between GL_LINEAR (0x2601) and GL_NEAREST (0x2600).
+# INP and ICP share the same 4th-byte semantic: its bit 0 is a "pixel art" flag
+# (ARM-verified 2026-10-19, ffd/images/texture.py; docs/formats/sprites.md):
+#   MtxTexture::LoadTextureFromICPBuffer stores `byte3 & 1` at MtxTexture+0x64 and
+#   always uploads with GL_LINEAR (0x2601). The field's draws (DrawMapChips, DrawChara,
+#   SetTextureFileter) switch a flagged texture to GL_NEAREST (0x2600) while the view
+#   mode (FieldClass+0xaf0) is 1; LoadCharaImage sets it right after loading.
+#   Retail: only 0 and 1 occur.
 #
 # mtxs is the audio container — 16-byte header preceding an OggS or RIFF
 # stream. Confirmed in MtxSoundDataReader::Open (line 53708) via the magic
@@ -155,7 +154,7 @@ def decode_icp(payload):
     embedded PNG malformed, etc.). Fallback handling is the caller's problem.
 
     Algorithm (ported from Colmines92's FFDimensionsTool ICP2PNG):
-      1. Header: 4 magic bytes 'ICP<flag>' + 4 bytes (unknown1, unknown2 - LE u16)
+      1. Header: 4 magic bytes 'ICP<flag>' + 4 bytes (logical width / height - LE s16)
          + 4 bytes (Width, Height - LE u16). Embedded PNG begins at offset 12.
       2. Decompress the embedded PNG's IDAT (zlib).
       3. DefilterRawImage(decompressed, width*4) - per scanline, skip the filter

@@ -19,6 +19,32 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.24.0] - 2026-10-19
+
+**The engine's ICP / INP texture loading decoded and ARM-verified; the ICP "unknown fields" are closed.**
+
+### Added
+
+- `ffd/images/texture.py` models how the Android engine turns image files into GL textures, from the Java decode (`MainActivity.loadTexture`: `BitmapFactory` → w, h, ARGB ints) on. Covered:
+  - `LoadICPDataBuffer`: the first pixel names which pixel byte carries each packed byte; 3 packed bytes per pixel.
+  - The ICP upload as `GL_PALETTE8_RGBA8_OES` at the header's physical size from stream + 4 (palette, then indices).
+  - `LoadImageBuffer`: INP rows at a power-of-two stride, sized by `calcUpper2Pow`.
+  - `LoadTextureFromICPBuffer`: the magic test (INP's byte 2 is not checked), the texture fields, the flag bit.
+  - `Release`, `CreateTexture`, `SetImage2D` (clamped to the drawn size, at the physical stride), `ReCreate` (a lost context re-uploads with clamp wrapping) and `CalcImageDrawUV` (pixel rectangles over the physical size).
+  - `java_load_texture` is the Java step for PNG bytes.
+- `tools/texture_oracle.py`: those routines under Unicorn, with the GL, allocator and JNI calls stubbed (a fake `JNIEnv` table). Nine families; `export-vectors` writes `tests/fixtures/texture_vectors.json` (`fforacle.texture/1`, 540 synthetic vectors). Mutation check: 328 mutants, 270 killed; the 58 survivors are equivalent. In the Tool Runner as *Texture oracle*.
+- `tests/test_texture.py`: hand-worked rules, the toolkit's ICP encoder read back through the engine model, the vectors, and the oracle tier.
+- Every retail ICP and INP loads through the model. 1 796 ICPs are pixel-identical to `decode_icp`; the other 2 are solid magenta, which `decode_icp` replaces with a transparent placeholder. Every INP's rows equal its PNG.
+
+### Changed
+
+- `formats/sprites.md` "ICP container" gains the load path, the flag semantics, the quirks and a retail census. Every retail file has byte 3 = 0 or 1, alpha 255 in the embedded PNG, the (2, 1, 0) marker, pad byte 3, and a stream long enough for its header. The "variant-prefix tail" was byte 3; nothing is left to pin.
+- Other docs: the confidence matrix (ICP row HIGH), unresolved question #13, `arm_oracle.md` (JNI and float-argument gotchas), `conformance_vectors.md`, `toolkit_status.md`, the discoveries log, `docs/README.md` and the Python README notes (map sheets, ICP).
+
+### Fixed
+
+- The ICP byte-3 comments (`ffd/containers/obb.py`, `ffd/android_export/icp.py`) said it picks the upload filter. Uploads are always `GL_LINEAR`; the field draws a flagged texture `GL_NEAREST` in view mode 1 (contradictions #65). `decode_icp` and the encoder docstrings name the logical size.
+
 ## [0.23.0] - 2026-10-19
 
 **Map chips decoded and ARM-verified; the damage-floor reading behind FFSmith's `chipfloor.bin` corrected.**

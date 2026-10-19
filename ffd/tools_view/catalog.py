@@ -196,6 +196,8 @@ TOOLS: List[Tool] = [
          'ffd.field.chips.',
          notes=VECTORS_NOTE + ' retail --capk runs every chip record of a capk.dat through the '
          'original loader (diff only, nothing written).'),
+    _arm('texture_oracle', 'Texture oracle',
+         'ICP / INP loading, MtxTexture and image UVs vs ffd.images.texture.', notes=VECTORS_NOTE),
     _arm('presentation_oracle', 'Battle presentation oracle',
          'What the original battle shows frame by frame (poses, moves, effects).', notes=VECTORS_NOTE),
     _arm('save_oracle', 'Save oracle',

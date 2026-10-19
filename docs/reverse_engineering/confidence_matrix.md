@@ -1,12 +1,12 @@
 # Confidence Matrix
 
-*Audit 2026-06-10; battle-script, job-progression and battle-resolution rows 2026-09-21; command-menu / Memorandom / Recollect and shops rows 2026-09-22; KO lifecycle / automatic actions / frame driver rows 2026-09-22 (0.10.0); action layer / reactions / escape rows 2026-09-28; equipment / layout / field-use rows 2026-10-13; map-chip rows 2026-10-19. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
+*Audit 2026-06-10; battle-script, job-progression and battle-resolution rows 2026-09-21; command-menu / Memorandom / Recollect and shops rows 2026-09-22; KO lifecycle / automatic actions / frame driver rows 2026-09-22 (0.10.0); action layer / reactions / escape rows 2026-09-28; equipment / layout / field-use rows 2026-10-13; map-chip and texture rows 2026-10-19. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
 
 | Area | Decode | FFOracle impl | Engine impl | Verified how |
 |---|---|---|---|---|
 | .sp container | HIGH | HIGH | n/a | full directory extraction (GuyPerfect lineage) |
 | OBB container | HIGH | HIGH | n/a | **byte-identical repack** |
-| ICP images | MEDIUM (unk fields) | HIGH | n/a | 2137/2137 pixel-perfect + symmetric encoder |
+| ICP / INP images and the engine's texture loading (header, channel marker, paletted upload, power-of-two INP, the draw-nearest flag, UVs) | HIGH (2026-10-19) | HIGH (`decode_icp` 2137/2137 pixel-perfect, symmetric encoder, engine model `ffd/images/texture.py`) | n/a | **ARM oracle** `tools/texture_oracle.py` (9 families, 540 vectors; the Java `BitmapFactory` decode is the seam); every retail ICP / INP through the model (1 796 ICPs pixel-identical to `decode_icp`, 2 magenta placeholders); byte-3 census (0 / 1 only) |
 | ic images / sprite containers | HIGH | HIGH | n/a | renders match originals (eyeball) |
 | Mobile map chunks | HIGH | HIGH | — | renders + event-region reconstruction; **jar loader byte/field-exact 2026-10-05** (`ffd/mobile/maps.py`, JVM oracle `maps`) |
 | Android map chunk structure | HIGH | HIGH | HIGH (baked) | LoadMapInfo port; byte-identical engine render |
@@ -87,5 +87,5 @@
 | Mobile → Android battle UI (digits, cursors, status icons / overlays, window / gauge frames) | MEDIUM | MEDIUM | n/a | status overlays: Android animation model vs the jar's drawing at 2×, 11 × 24 frames, 0 differing pixels; pieces painted into the rectangles the decompile reads (MEDIUM); not yet run in the game (M10) |
 | Party battle animations (`btlanm` / `btlanm_sp` bank 0, job-sheet pairing) | HIGH (data) | HIGH | n/a | records pair key for key; job / member / sheet pairing from both job tables and chara_set; `ReadBtlPlayerModel` / `LoadCharaImage` read from the decompile (MEDIUM) |
 | Mobile → Android job sheets (derived `character_battle(_menu).json`) | MEDIUM | MEDIUM | n/a | Android animation model over converted sheets vs the jar's drawing at 2×: 110 sheets × 22 keys of all six chapters, only the KO pose and (on half the sheets) the first walk frame differ; not yet run in the game (M10) |
-| ICP header (logical size, marker pixel) | HIGH | HIGH | n/a | census of 1 798 retail ICPs + FFSeraph's engine reading; encoder fixed (contradictions #60) |
+| ICP header (logical size, marker pixel) | HIGH | HIGH | n/a | census of 1 798 retail ICPs + FFSeraph's engine reading; encoder fixed (contradictions #60); ARM-verified 2026-10-19 (row above) |
 | Mobile → Android ports (`ffd/ports`) | n/a (tooling) | HIGH (files) | n/a | containers verified by two decoders and OBB read-back; in-game placement eyeball-verified (M8) |

@@ -5,7 +5,8 @@ The Square Enix ICP container wraps a paletted image inside a PNG-shaped
 byte stream with a 12-byte header::
 
     bytes  0..2   "ICP"
-    byte    3     filter flag (0 = GL_LINEAR, 1 = GL_NEAREST)
+    byte    3     bit 0: drawn GL_NEAREST by the field (view mode 1) — "pixel art" flag;
+                  uploads are always GL_LINEAR (``ffd.images.texture``)
     bytes  4..5   logical width  (LE s16) -- the drawn size; e.g. a 68x76 monster
     bytes  6..7   logical height (LE s16)    inside a 128x128 texture (MtxTexture+0x38/+0x3c;
                                              FFSeraph ``logicalSize``)
@@ -273,11 +274,11 @@ def encode_icp_dat(
         it so round-trip stays byte-faithful at the engine-relevant
         positions. Explicit kwargs override this.
     filter_flag
-        ICP byte 3 -- 0 = GL_LINEAR (smooth), 1 = GL_NEAREST (pixel art).
-        Default 1.
+        ICP byte 3 -- bit 0 set: the field draws the texture GL_NEAREST (pixel art; every
+        retail map sheet has it); 0: always GL_LINEAR. Default 1.
     unknown1, unknown2
-        ICP bytes 4..5 / 6..7 (LE u16) -- engine metadata. Default uses
-        (width, height) when no original is supplied.
+        ICP bytes 4..5 / 6..7 (LE s16) -- the logical (drawn) width / height inside the
+        physical texture. Default uses (width, height) when no original is supplied.
     """
     # ---- Step 1: normalize input to a Pillow Image -----------------------
     if isinstance(png_input, Image.Image):
