@@ -151,6 +151,18 @@ by `tools/texture_oracle.py`: 9 families, 540 vectors `texture_vectors.json`
 (`fforacle.texture/1`), 58 equivalent mutation survivors. Every retail ICP / INP loads through
 the model; 1 796 ICPs are pixel-identical to `decode_icp` (the other 2 are its magenta placeholders). Spec: `formats/sprites.md` "ICP container". HIGH.
 
+## Animation playback and party models (2026-10-20, 0.25.0)
+
+`ffd/effects/anime.py` is now the exact model of `MtxAnmData` / `MtxAnmCtrl`: loops, keys,
+parts, the colour multiply, half-texel records, the anime rectangle, the single-sprite draws and
+the controller (`SetAnimeData`, `Exec`, `Draw`). It emits the `MtxGraphics3D` calls bit for bit;
+the effect player's parts view shares the same path. ARM-verified by `tools/anm_oracle.py`
+(730 vectors `anm_playback_vectors.json`, `fforacle.anm.playback/1`, 49 equivalent mutation
+survivors). `retail` plays every retail animation of `btlanm_sp` / `field_anm` / `sysanm` /
+`feanm` with 0 differences. `ffd/battle/player_model.py` covers `ReadBtlPlayerModel` /
+`ReadPlayerJobModel` / `LoadCharaImage`, verified by `tools/player_model_oracle.py` (280
+vectors). Spec: `formats/animations.md` "Playback". HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).

@@ -198,6 +198,13 @@ TOOLS: List[Tool] = [
          'original loader (diff only, nothing written).'),
     _arm('texture_oracle', 'Texture oracle',
          'ICP / INP loading, MtxTexture and image UVs vs ffd.images.texture.', notes=VECTORS_NOTE),
+    _arm('anm_oracle', 'Animation playback oracle',
+         'MtxAnmData / MtxAnmCtrl playback vs ffd.effects.anime.',
+         notes=VECTORS_NOTE + ' retail --file runs every animation of a retail archive (diff '
+         'only, nothing written).'),
+    _arm('player_model_oracle', 'Party model oracle',
+         'Which sheet and record a member is drawn with vs ffd.battle.player_model.',
+         notes=VECTORS_NOTE),
     _arm('presentation_oracle', 'Battle presentation oracle',
          'What the original battle shows frame by frame (poses, moves, effects).', notes=VECTORS_NOTE),
     _arm('save_oracle', 'Save oracle',

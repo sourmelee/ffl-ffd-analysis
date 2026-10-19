@@ -25,7 +25,7 @@ FFSeraph's `prepareFieldEffect` throws for animation layers with bank < 3, bank 
 
 ## 3. Party battle sprites — FIDELITY (FFSeraph next; FFSmith since 0.5.0)
 
-`BattleClass::ReadBtlPlayerModel` (c:79170, **DEC**), `GameClass::LoadCharaImage` (c:150468, **DEC**), retail job / chara tables (**DATA**):
+`BattleClass::ReadBtlPlayerModel` (c:79170), `GameClass::LoadCharaImage` (c:150468) — **ARM since FFOracle 0.25.0** (`ffd/battle/player_model.py`, `tools/player_model_oracle.py`; was DEC) — retail job / chara tables (**DATA**):
 
 - **Job sheets.** Job table (boot §6, 0x98-byte struct): model = `+0x11 + v`, record = `+0x14 + v`, with v = `MEMBER_STATUS +0x31` (chara_set byte 173). Every job uses **bank-0 record 1**; Android's table repeats the first model for v = 1 (Mobile has separate sheets there).
 - **Palette = member** (`MEMBER_STATUS +0xbb`, chara_set byte 190: 0 Sol, 1 Aigis, 2 Dusk, 3 Sarah, 4 Nacht, 5 Alba, 6 Diana, 7 Glaive). `fldchr{job}_{palette}` is a **separate drawing per member** (`fldchr30_3` is Sarah's own body), not a recolour. Light-only / Dark-only jobs ship their side's files plus `_0`; `LoadCharaImage` falls back to palette 0 when the file is missing.

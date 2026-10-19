@@ -1,6 +1,6 @@
 # Confidence Matrix
 
-*Audit 2026-06-10; battle-script, job-progression and battle-resolution rows 2026-09-21; command-menu / Memorandom / Recollect and shops rows 2026-09-22; KO lifecycle / automatic actions / frame driver rows 2026-09-22 (0.10.0); action layer / reactions / escape rows 2026-09-28; equipment / layout / field-use rows 2026-10-13; map-chip and texture rows 2026-10-19. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
+*Audit 2026-06-10; battle-script, job-progression and battle-resolution rows 2026-09-21; command-menu / Memorandom / Recollect and shops rows 2026-09-22; KO lifecycle / automatic actions / frame driver rows 2026-09-22 (0.10.0); action layer / reactions / escape rows 2026-09-28; equipment / layout / field-use rows 2026-10-13; map-chip and texture rows 2026-10-19; animation playback rows 2026-10-20. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
 
 | Area | Decode | FFOracle impl | Engine impl | Verified how |
 |---|---|---|---|---|
@@ -40,7 +40,7 @@
 | MoveCharaAuto (NPC wander) / poses / jump arcs | — / partial | — | static NPCs / approx | open |
 | message.dat / msd / system_message / msg banks | HIGH | HIGH | HIGH (baked EN) | record-count cross-checks; on-screen text |
 | field_anm | HIGH | HIGH | HIGH (geo baked) | MtxAnmCtrl cite + in-engine sprites |
-| btlanm_sp | MEDIUM | MEDIUM | — | structure parses; playback unverified |
+| btlanm_sp / field_anm / sysanm / feanm playback (`MtxAnmData`, `MtxAnmCtrl`: loops, keys, parts, colour, half-texel, rect, controller draw) | HIGH (2026-10-20) | HIGH (`ffd/effects/anime.py`) | — | **ARM oracle** `tools/anm_oracle.py` (10 families, 730 vectors) + **every retail animation** over its timeline (1 047 animations, 11 690 frames, 13 728 draws, 0 differences) |
 | Mobile chpk animation layout | MEDIUM (engine-hardcoded) | MEDIUM | n/a | user-adjusted grid |
 | snd.dat MFi | HIGH (container), — (trac) | HIGH | n/a | valid .mld exports |
 | Android OGG/bgm_loop/map BGM | HIGH | HIGH | HIGH | audible per-map BGM |
@@ -85,7 +85,7 @@
 | Mobile → Android effect conversion | MEDIUM | MEDIUM | n/a | Android effect model vs Mobile model at 2×: 1 501 / 1 531 effects of all five chapters match (rest: weapon / after-image layers, one frame the jar cannot draw); not yet run in the game (M10) |
 | Mobile → Android weapon art (pictures, swing animations, swing effects) | MEDIUM | MEDIUM | n/a | Android effect model with the item's Android picture vs Mobile model holding the item: 54 runs over the 35 convertible swing effects of Gladiator Hall, 0 differing pixels (`tests/test_weapon_port.py`); not yet run in the game (M10) |
 | Mobile → Android battle UI (digits, cursors, status icons / overlays, window / gauge frames) | MEDIUM | MEDIUM | n/a | status overlays: Android animation model vs the jar's drawing at 2×, 11 × 24 frames, 0 differing pixels; pieces painted into the rectangles the decompile reads (MEDIUM); not yet run in the game (M10) |
-| Party battle animations (`btlanm` / `btlanm_sp` bank 0, job-sheet pairing) | HIGH (data) | HIGH | n/a | records pair key for key; job / member / sheet pairing from both job tables and chara_set; `ReadBtlPlayerModel` / `LoadCharaImage` read from the decompile (MEDIUM) |
+| Party battle animations (`btlanm` / `btlanm_sp` bank 0, job-sheet pairing) | HIGH (data; the model choice ARM since 2026-10-20) | HIGH (`ffd/battle/player_model.py`) | n/a | records pair key for key; job / member / sheet pairing from both job tables and chara_set; `ReadBtlPlayerModel` / `ReadPlayerJobModel` / `LoadCharaImage` **ARM** (`tools/player_model_oracle.py`, 280 vectors, every path incl. the KO rule and the menu sheet) |
 | Mobile → Android job sheets (derived `character_battle(_menu).json`) | MEDIUM | MEDIUM | n/a | Android animation model over converted sheets vs the jar's drawing at 2×: 110 sheets × 22 keys of all six chapters, only the KO pose and (on half the sheets) the first walk frame differ; not yet run in the game (M10) |
 | ICP header (logical size, marker pixel) | HIGH | HIGH | n/a | census of 1 798 retail ICPs + FFSeraph's engine reading; encoder fixed (contradictions #60); ARM-verified 2026-10-19 (row above) |
 | Mobile → Android ports (`ffd/ports`) | n/a (tooling) | HIGH (files) | n/a | containers verified by two decoders and OBB read-back; in-game placement eyeball-verified (M8) |

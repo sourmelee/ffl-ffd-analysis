@@ -19,6 +19,23 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.25.0] - 2026-10-20
+
+**Animation playback and the party-model choice decoded and ARM-verified; every retail animation replays exactly.**
+
+### Added
+
+- `ffd/effects/anime.py` is now the exact model of `MtxAnmData` and `MtxAnmCtrl`. It covers `CalcLoopFrame`, `CalcFrameIndex`, `Draw` (`draw_ops` emits every `MtxGraphics3D` call, floats as f32 bit patterns), `GetAnimeRect` (x, y, w, h), `GetUVDataSize`, `DrawUVData` / `DrawUVDataEx`, and the controller's `SetAnimeData`, `SetAnimeID`, `Exec` and `Draw`. `AnimeData.loop_frame` and `.draw` (the effect player's view) share the same path; `color4b::Mul` rounds down.
+- `tools/anm_oracle.py` runs those routines under Unicorn with every graphics call logged, including the float registers. Ten families; `export-vectors` writes `tests/fixtures/anm_playback_vectors.json` (`fforacle.anm.playback/1`, 730 vectors). `retail --file` plays every animation of a retail archive over its whole timeline: btlanm_sp, field_anm, sysanm and feanm give 1 047 animations, 11 690 frames, 13 728 draws and 0 differences. Mutation check: 339 mutants, 290 killed; the 49 survivors are equivalent or sit in helpers the vectors do not replay.
+- `ffd/battle/player_model.py` decides which `fldchr` sheet, palette and bank-0 record a member is drawn with: `ReadBtlPlayerModel` (battle), `ReadPlayerJobModel` (menus) and `LoadCharaImage` (the file name and its fallback). `tools/player_model_oracle.py` verifies it (280 vectors, `player_model_vectors.json`, `fforacle.battle.player_model/1`; 146 mutants, 5 equivalent survivors).
+- `tests/test_anm_playback.py` covers hand-worked loops, keys, draws, rectangles, controller time and model choices, plus both fixtures and the oracle tier. Both oracles are in the Tool Runner.
+
+### Changed
+
+- `formats/animations.md` gains a "Playback" section (loops, keys, parts, the controller, the texture list), and bank 0's model choice is ARM. The "event / timing streams" open item is closed: records hold no event stream.
+- `formats/effects.md` §4.1 is HIGH. `engine_notes_0_16.md` §3 notes the ARM status.
+- Other docs: the confidence matrix (btlanm_sp playback and party models HIGH), `conformance_vectors.md`, `arm_oracle.md`, `toolkit_status.md`, the discoveries log.
+
 ## [0.24.0] - 2026-10-19
 
 **The engine's ICP / INP texture loading decoded and ARM-verified; the ICP "unknown fields" are closed.**

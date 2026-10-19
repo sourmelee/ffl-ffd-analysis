@@ -227,7 +227,9 @@ What `MtxGraphics3D` does with the §3.2 stream. Not yet under a GL-trace oracle
 (`ffd/effects/anime.py`, `ffd/effects/render.py`, `ffd/services/effects.py`) implements exactly
 this and reproduces the title logo (7/72) pixel-aligned, so treat it as MEDIUM-high.
 
-### 4.1 `btlanm_sp.dat` records (`MtxAnmData::SetData` c:36066 / `Draw` c:36132)
+### 4.1 `btlanm_sp.dat` records (`MtxAnmData::SetData` c:36066 / `Draw` c:36132) — HIGH (ARM, 2026-10-20)
+
+Playback (`CalcLoopFrame`, `CalcFrameIndex`, `Draw`, `MtxAnmCtrl`) is now ARM-verified, including every retail animation (`formats/animations.md` "Playback"; `tools/anm_oracle.py`). `color4b::Mul` rounds down, and `GetAnimeRect` returns x, y, w, h. §4.2 (what `MtxGraphics3D` does with the calls) is still decompile-level.
 
 Bank/entry archive like `btlefc`; a record is 6 section offsets (from the record start):
 
@@ -241,7 +243,7 @@ Bank/entry archive like `btlefc`; a record is 6 section offsets (from the record
 | 5 | parts: sprite (i16), x, y (i16), **two i16 never read (retail 1, 1)**, orientation (i16 @+0xa), colour (4 bytes @+0xc stored **A, B, G, R**), rotation (f32 @+0x10, degrees about +z) | 20 |
 
 `Draw(anime, time, pos, flip, colour)`: push; translate(pos); `Flip(flip)`; per part of the
-key: skip sprite < 0 or ≥ sprite count, skip image < 0 or **> image count** (retail tests `<=`);
+key: skip sprite < 0 or ≥ sprite count, skip image < 0 or **> image count** (retail tests `<=`), skip a null texture;
 colour = part colour × call colour (`color4b::Mul`, skipped for −1); push; translate(x, y);
 rotate(rot°); `DrawImageEx(tex[image], 0, 0, w, h, u, v, w, h, orientation, colour, 9)`; pop.
 A per-record half-texel flag (`this[0x14]`: u, v + 0.5, w, h − 1) exists; retail effects do not
