@@ -1267,6 +1267,16 @@ def case_endmenu(o, r, edge=None):
         w.set_b32(M.B_PHASE, 2)
         args['commit'] = 1
         struct.pack_into('<i', w.gc, M.G_CURSOR_MEMORY, r.choice((0, 1, 2, -1)))
+    if edge == 'memo':                                # a Memorandom pick (act bit30) committed with
+        w.set_b8(M.B_MENU_ON, 1)                      # the memory on: only the reset is written
+        w.set_b32(M.B_PHASE, 2)
+        args['commit'] = 1
+        struct.pack_into('<i', w.gc, M.G_CURSOR_MEMORY, 1)
+        act = w.u32(a + M.A_ACT) & ~0x40000000
+        w.w32(a + M.A_ACT, act | (0x40000000 if r.random() < 0.7 else 0))
+        m = w.u64(a + M.A_MEMBER)
+        for k in range(0x494, 0x4c4):                 # a stale record, so every reset byte shows
+            w.w8(m + k, r.getrandbits(8))
     return run_case(o, 'endmenu', w, args, lambda: o.call(SYM['endmenu'], o.BC, args['commit']))
 
 
@@ -1655,13 +1665,13 @@ EDGES = (('tgtlist', 'all8'), ('tgtlist', 'oddside'), ('tgtlist', 'self'), ('mov
          ('menuskill', 'event'), ('menumain', 'swipe'), ('menumain', 'sprite'), ('menumain', 'lift'),
          ('menuskill', 'flick'), ('menuskill', 'grid'), ('menuitem', 'grid'), ('menuskill', 'lift'),
          ('menuitem', 'flick'), ('menuitem', 'lift'), ('skillstart', 'equipmem'), ('skillstart', 'counts'),
-         ('selitem', 'accept'))
+         ('selitem', 'accept'), ('endmenu', 'memo'))
 EDGE_N = {'all8': 6, 'oddside': 6, 'wrap': 6, 'switch': 10, 'flick': 10, 'allsprite': 10, 'listtap': 10,
           'confirm': 12, 'cancel': 6, 'open': 8, 'swipe': 8, 'sprite': 12, 'lift': 10, 'equipmem': 14,
           'accept': 12, 'self': 6, 'states': 10, 'vswipe': 8, 'button': 10, 'drag': 20, 'events': 12,
           'area': 10, 'odd': 12, 'toggle': 14, 'near': 12, 'axis': 12, 'order': 28, 'memory': 12,
           'bit10': 10, 'others': 10, 'magic': 16, 'equip': 14, 'keys': 10,
-          'grid': 16, 'event': 10, 'counts': 14, 'flags': 20, 'weight': 14, 'config': 12}
+          'grid': 16, 'event': 10, 'counts': 14, 'flags': 20, 'weight': 14, 'config': 12, 'memo': 12}
 
 
 def cmd_diff(o, args):

@@ -123,7 +123,7 @@ any more (a PLT-aware scan of the binary finds no reference), the command menu (
 memory), the menu queue and member switching, the spell / item lists (`StartBattleMenuSkill`,
 `CheckBattleMenuSkill`, `BattleMenuSkill`, `BattleMenuItem`, `SelectItem`) — ARM-verified by
 `tools/btlmenu_oracle.py` (32 families byte-exact over the BattleClass / GameClass images, the
-widget layer and every call with its arguments; 906 vectors `battle_menu_vectors.json`,
+widget layer and every call with its arguments; 918 vectors `battle_menu_vectors.json`,
 `fforacle.battle.menu/1`; complete instruction coverage but crash-only paths; every
 non-equivalent mutant caught); spec `formats/battle_menu.md` (incl. the Mobile differences and a
 retail target-class census), engine contract `development/contract_battle_menu.md`. HIGH.

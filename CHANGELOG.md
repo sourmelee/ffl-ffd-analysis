@@ -19,6 +19,14 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.22.1] - 2026-10-19
+
+**The Memorandom cursor-memory question answered with dedicated vectors.**
+
+### Added
+
+- `tools/btlmenu_oracle.py`: scenario `endmenu:memo` — `EndBattleMenu(1)` with the cursor memory on (GameClass+0x1a158 = 1) over a stale member record, the act bit30 (Memorandom) set in most cases. The original writes only the reset: member +0x494 = −1, +0x498…+0x49f = 0, +0x4a0 / +0x4ac / +0x4b4 = −1 (8 bytes each); +0x4a8 and +0x4bc keep their bytes; `SetCommand` is still called. 12 vectors appended to `tests/fixtures/battle_menu_vectors.json` (918; the earlier 906 are byte-identical). The 0.13.0 `record_last_command` order (command written before the bit30 test) fails 12 `endmenu` vectors.
+
 ## [0.22.0] - 2026-10-19
 
 **The battle command menu and target selection decoded and ARM-verified.**

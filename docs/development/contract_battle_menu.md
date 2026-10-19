@@ -7,7 +7,7 @@ the spell / item lists, the target cursor, member switching and the cursor memor
 original, **without reopening the Android binary**.*
 
 Canonical spec: `formats/battle_menu.md`; executable model `ffd/battle/menu.py`; vectors
-`tests/fixtures/battle_menu_vectors.json` (`fforacle.battle.menu/1`, 906 cases from the original
+`tests/fixtures/battle_menu_vectors.json` (`fforacle.battle.menu/1`, 918 cases from the original
 `libjniproxy.so` under `tools/btlmenu_oracle.py`) and their engine view (`export-engine`, §4).
 Labels **ARM** / **DEC** / **DATA** as in the battle contract. Where this guide and
 `battle_menu.md` disagree, `battle_menu.md` wins.
@@ -120,6 +120,12 @@ FFSeraph ported part of the menu from the decompile. Against the ARM-verified be
   (`StartSelectTarget` with BC+0x6e2d throws), the cancel back to the spell / item list, the
   sub-menu states 2–5, Auto-battle, member switching (the queue pass and the sprite tap), and
   the item list's Back clearing the play kind (+0x4d0).
+* **The open Memorandom question** (`docs/BATTLE_CONTROLS.md`, `endBattleMenu` throws on it):
+  yes — `EndBattleMenu(true)` with the cursor memory 1 and act bit30 set leaves member +0x494 at
+  −1. Only the reset is written (+0x494 = −1, +0x498…+0x49f = 0, +0x4a0 / +0x4ac / +0x4b4 = −1);
+  +0x4a8 / +0x4bc keep their bytes; `SetCommand` still runs. FFSeraph's copy loop only needs to
+  be skipped for bit30. Vectors: scenario `endmenu:memo` (0.22.1) plus two random `endmenu`
+  cases; the 0.13.0 `record_last_command` order fails 12 of them.
 * The keyboard adapter switches side on left / right whenever the class has *either* enemy bit
   (`flags & 12`) / ally bit (`flags & 3`); the original's side button changes side only for bit2
   / bit0 and otherwise runs the one-or-all swap (§3.1 above).

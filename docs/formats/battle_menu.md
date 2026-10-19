@@ -2,8 +2,8 @@
 
 *2026-10-19, FFOracle 0.22.0. Executable model `ffd/battle/menu.py`; ARM oracle
 `tools/btlmenu_oracle.py` (32 routine families byte-exact against the user's `libjniproxy.so`:
-300 random cases a family, plus 47 forced corner scenarios); vectors
-`tests/fixtures/battle_menu_vectors.json` (`fforacle.battle.menu/1`, 906 cases); engine hand-off
+300 random cases a family, plus 48 forced corner scenarios); vectors
+`tests/fixtures/battle_menu_vectors.json` (`fforacle.battle.menu/1`, 918 cases); engine hand-off
 `development/contract_battle_menu.md`. Labels: **ARM** = every byte of the BattleClass image (13
 actors included), the GameClass image, the list controls, their items, the widgets, the touch
 info and the objects created agree with the original under Unicorn, and so do the return value
@@ -227,9 +227,13 @@ top (int)(+0xbc + +0xc8) − h/2; checked from the last member down) passes the 
 member that is not waiting does nothing. A vertical swipe moves the highlight.
 
 **EndBattleMenu(commit)** (only while open in phase 2): the cursor closes, the menu closes,
-BC+0x6e14 = 0; with *commit*: `SetCommand(actor, command)` and, with the cursor-memory option,
-the member record of §1 — +0x494 = −1, +0x498.. = 0, picks / modes / slots = −1 first, then (not
-for a Memorandom pick) the depth's values; the target slot only where there is a target actor.
+BC+0x6e14 = 0; with *commit*: `SetCommand(actor, command)` and, with the cursor-memory option
+exactly 1 (GameClass+0x1a158; 0, 2 or −1 write nothing), the member record of §1 — +0x494 = −1,
++0x498…+0x49f = 0, picks / modes / slots (+0x4a0 / +0x4ac / +0x4b4, 8 bytes each) = −1 first;
+the hands (+0x4a8) and entries (+0x4bc) are not reset. Then, unless the pick was a Memorandom one
+(act bit30 — the record stays at that reset, so +0x494 stays −1), the command, the play kind, the
+depth and per depth the pick, hand, mode, entry and the target actor's slot (only where there is
+a target actor).
 Then no actor, command −1, BC+0x7dec bits 16–19 cleared, the six lists released.
 
 **The queue** (`AddMenuQueue`, `IsMenuQueueSetting`, `ResetMenuQueue`): a party member joins
@@ -336,7 +340,7 @@ The menu is `class_16.method_582` (one frame), the cursor start `method_587`, th
 
 ## 10. Verification
 
-`python tools/btlmenu_oracle.py diff --n 300` — 32 families, 300/300 each; `--cases edges` — 47
+`python tools/btlmenu_oracle.py diff --n 300` — 32 families, 300/300 each; `--cases edges` — 48
 scenarios (all eight monsters listed, odd sides, mode 9 without an actor, the wrap, side
 switches, flicks, "All" sprite taps, row taps, drags at the 24-pixel gate, every widget event id,
 taps on and just past the touch rectangles, odd ids for `SetSelectTarget`, the one-or-all swap
@@ -349,19 +353,20 @@ member button, lifts with and without the touch panel's own lift flag and `Selec
 the header row, grid steps in every direction (exactly 20 pixels, the last row, into the header
 row), a row count the widget reports one short, sort keys where the fused multiply-add shows,
 "everyone" rows over a sprite of a third side, a tapped member who is not waiting, the empty-row
-compaction and the count rounding, the remembered hand, every item play kind). `export-vectors`
-draws each family and each scenario from its own seeded stream, so editing one generator leaves
-the other vectors as they were. The objects the stubbed constructors return are filled with 0x5a,
-so a field the original writes into a new button or scroll bar is compared too. Instruction
-coverage: every instruction of the 32 routines except the null-actor crash paths
-(`ResetMenuSelectParam` and its inlined copies), landing pads and `__stack_chk_fail`, and two
-`SetSelectTarget` cases `SelectTargetExec` inlines for ids a touch rectangle never reports.
-Mutation check: 129 hand-written semantic mutants of the model (a mask bit, a threshold, a clamp,
-a skipped call, an operand order …) replayed against the vectors — all caught but one equivalent:
-dropping the class bit from `SelectTargetExec`'s side switch (bit2 / bit0) changes nothing
-observable, because without that bit `CreateTargetIDList` gives the other side no single entries
-and the tapped sprite never matches. The widget calls are compared with their arguments; their
-internals (scrolling, drawing, touch geometry) are not part of the model.
+compaction and the count rounding, the remembered hand, every item play kind, a committed
+Memorandom pick with the cursor memory on). `export-vectors` draws each family and each scenario
+from its own seeded stream, so editing one generator leaves the other vectors as they were. The
+objects the stubbed constructors return are filled with 0x5a, so a field the original writes into
+a new button or scroll bar is compared too. Instruction coverage: every instruction of the 32
+routines except the null-actor crash paths (`ResetMenuSelectParam` and its inlined copies),
+landing pads and `__stack_chk_fail`, and two `SetSelectTarget` cases `SelectTargetExec` inlines
+for ids a touch rectangle never reports. Mutation check: 129 hand-written semantic mutants of the
+model (a mask bit, a threshold, a clamp, a skipped call, an operand order …) replayed against the
+vectors — all caught but one equivalent: dropping the class bit from `SelectTargetExec`'s side
+switch (bit2 / bit0) changes nothing observable, because without that bit `CreateTargetIDList`
+gives the other side no single entries and the tapped sprite never matches. The widget calls are
+compared with their arguments; their internals (scrolling, drawing, touch geometry) are not part
+of the model.
 
 ## 11. Open
 
