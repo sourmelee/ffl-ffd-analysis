@@ -1,6 +1,6 @@
 # Format: Maps
 
-*Audit 2026-06-10; chips 2026-10-19. Parsers: `ffd/maps/mobile.py`, `ffd/maps/android.py`, `ffd/maps/capk.py`, `ffd/maps/mc_overrides.py`; engine-state models `ffd/field/map_header.py`, `ffd/field/chips.py`. Baked form: FFM4 (see `../architecture/asset_pipeline.md`).*
+*Audit 2026-06-10; chips 2026-10-19; draw order 2026-10-20. Parsers: `ffd/maps/mobile.py`, `ffd/maps/android.py`, `ffd/maps/capk.py`, `ffd/maps/mc_overrides.py`; engine-state models `ffd/field/map_header.py`, `ffd/field/chips.py`, `ffd/field/draw_order.py`. Baked form: FFM4 (see `../architecture/asset_pipeline.md`).*
 
 ## Mobile map chunk (BE) — HIGH
 
@@ -28,7 +28,7 @@ per layer with has_tile: w*h*2 tile words; +w*h if flag_a; +w*h if flag_b
 spawn: u8 layer, i16 x, i16 y, u8 dir          (FieldClass+0xdc48..54)
 i8 mc_id_slot0, u8 variant_slot0; i8 mc_id_slot1, u8 variant_slot1
 has_far u8 + 2 params; has_BG u8 + 2 params + 2×i16   (LoadFar/LoadBGLayerAnime consume 0 stream bytes)
-u8 overhead_threshold                          (FieldClass+0xdc2c; layers > threshold draw above chars)
+u8 overhead_threshold                          (FieldClass+0xdc2c; layers > threshold sort above weight-1 charas: "Draw order")
 3 × u8 bools: +0xdc30 teleport allowed, +0xdc31 terrain battle backgrounds,
      +0xdc32 camera clamped to the map           (decoded 2026-10-19, "Chips" below)
 u8 n_encount; n × 7-byte areas: u16BE formation-set id, u8 rate, u8 x, y, w, h
@@ -116,10 +116,12 @@ word 2. Outside the map or the layers they are 1. The table (19 entries) is
 | 0x10 | `IsDamagedFloor` | damage floor (`ffd/field/hazards.py`) |
 | 0x20 | `SelectedEvent` / `IsSelectedEvent` | counter: talk to the event one cell further |
 | 0x40 | `SortIndexOfChara` / `DrawChara` | the chara is not drawn |
+| 0x80 | `SortIndexOfChara` | draw weight 4: above overhead layer 1 ("Draw order") |
+| 0x1000 | `SortIndexOfChara` | draw weight 7: above overhead layer 2 (wins over 0x80) |
+| 0x2000 | `SortIndexOfChara` | draw weight 1 (overrides the per-layer weight of layout mode 1) |
 | 0x100 | `DrawChara` | wading: a grounded chara's lowest 16 px drawn at half alpha |
 | 0x200 | `CheckMovePass` | blocked for everyone but the player |
 | 0x400 | event 262 | water: the map's water battle background |
-| 0x80, 0x1000, 0x2000 | none found (code or retail scripts) | — |
 
 Retail planes (784 maps have one; none has the second plane): value 1 → 0x1 (25 213 cells),
 2 → 0x2 (3 103), 3 → 0x8 (713), 4 → 0x4 (723), 5 → 0x40 (360), 6 → 0x80 (26 938),
@@ -162,6 +164,71 @@ also hides the Save menu entry while the VM byte +0xdc36 is set (`IsSaveMenuEnab
 **+0xdc32** makes `GetScrollPos*` clamp the camera to the map, centred when the map is
 narrower than the screen (2 maps). `GetMapData` and `MoveScript` also read all three.
 
+## Draw order (Android) — HIGH (ARM, 2026-10-20)
+
+Reference model `ffd/field/draw_order.py`. Evidence: `tools/draworder_oracle.py` runs the
+original `FieldClass::SortIndexOfChara` (with `GameClass::IndexSort`, `IsShakeTargetOfChara`,
+`MtxGraphics3D::UnProjectRatio`, `vector4::Mul`) and `DrawMapAll` under emulation on synthetic
+FieldClass states in both view modes: 410 vectors in `tests/fixtures/draw_order_vectors.json`
+(families `indexsort`, `unproject`, `sort2d`, `sort3d`, `drawall`; edges: all 324 slots used, an
+empty field, all keys equal, draw orders past the empty key, 0 / 0 ratios, a 0-wide map, shake
+indices at the mask-word boundaries). Mutation check (`--module ffd.field.draw_order --replay
+ffd.field.draw_order`): 223 mutants, 180 killed; the 43 survivors are equivalent — 35 `Scene` /
+`Chara` constructor defaults replay never uses, the replay comparison, a quotient whose divisor
+is 0 (multiplied by that 0), the sign tests of a remainder whose divisor is always ≥ 32 or whose
+dividend is 0, `DrawMapAll`'s layer guard (the sort only lists layers that pass it) and two
+infinite operands (non-finite matrix values are outside the contract).
+
+`DrawMapAll` (each field frame) asks `SortIndexOfChara` for a list of up to **324 entries**
+(0x144 = 256 effects + 4 layers + 64 charas), sorts it by key and draws in that order.
+
+| entry | index word | key (signed 32-bit, ascending) |
+|---|---|---|
+| field effect *i* (`MtxEfcCtrl` at FieldClass+0xdc60 + 8·i, *i* < +0xe460) | `0x4000000 \| i` | `draw_order << 16`, `\| 0xffff` unless 3D view mode (+0xaf0 = 1); draw order = the controller's +0x11c (`effects.md` §3.1) |
+| layer *l* of *n* with tiles (layer byte 0) | `0x2000000 \| l` | `l − n`, plus `l · 0x30000` when *l* > the overhead threshold (+0xdc2c, header byte) |
+| chara *c* (FC+0xc68 + 200·c), shown (+0x48 has 0x400 and 0x800), cell flags without 0x40 | `0x1000000 \| c` | depth + weight · 0x10000 |
+| unused | −1 | 0x0fffffff |
+
+**Chara depth.** 2D (view mode 0): pixel y (+0x58) + 16, plus the shake's y offset (+0xda8c)
+when the chara shakes, plus `field_constant[0x52 + prio]` (signed byte; prio = +0x28, the table
+`Get3DCharaPriority` also reads). 3D (view mode 1): the screen point is unprojected — x = +0x34 +
+pixel x (+0x54) (+ shake x +0xda88), minus the layer's scroll x (`*(FC+0xdba8) + 0x30·layer`,
+read even for layer −1) and `(int)` camera x (+0xfc14); on a layer that wraps in x (byte 3) it is
+instead `((x − scroll) + W·32) % (W·32) − camera` (C remainder; a 0-wide map leaves the value
+unwrapped). y likewise from +0x58 + 16 (shake +0xda8c, byte 4, H·32, +0xfc18), then + +0x38. The
+pair (as floats) times the zoom (+0xdbb8, two floats) and z = −height (+0x14) go through
+`MtxGraphics3D::UnProjectRatio`: (x, y, z, 1) times the matrices at MtxGraphics3D+0x1c and +0x5c
+(`vector4::Mul`: `out[k] = fma(M[12+k], w, fma(M[8+k], z, fma(M[k], x, M[4+k]·y)))`, fused
+binary32). r = out.z / out.w; **a chara with r < 0 or r > 1 is not drawn** (NaN, from 0 / 0,
+is — as depth 0). Depth = `field_constant[0x52 + prio]` + `(int)((1 − r)·4096)` + layer.
+
+**Shaking**: FieldClass+0xda78 bit 1 (shake everything), or the chara's bit in the shake mask
+(`IsShakeTargetOfChara`: word FC+0xdaa4 + 4·(index / 32), C division; bit index & 31; index =
++0x50; a negative index reads the words before the mask).
+
+**Weight** from the chara's cell flags (`GetFloorAttributeOfChara`; 1 outside the map):
+0x1000 → 7, else 0x80 → 4, else 0x2000 → 1, else `3·layer + 1` when GameClass+8 = 1 (the mode
+battle calls the wide layout), else 1. What this means for depths in 0..0xffff: layers at or
+below the threshold (negative keys) are under every chara; overhead layer *l* (key
+`l · 0x30001 − n`) is under a chara of weight *w* exactly when *w* ≥ 3·l — weight 1 stays under
+every overhead layer from 1 up, 4 is above overhead layer 1, 7 above layer 2, and in layout mode 1
+a chara is above the overhead layer it stands on but under the next. An effect of draw order *k*
+is, in 2D (key `k · 0x10000 + 0xffff`), above the charas of weight ≤ *k* and under weight *k* + 1;
+in 3D (key `k · 0x10000`) under the weight-*k* charas with a positive depth. A negative depth
+(a low pixel y plus a negative priority byte) can move a chara under the layer or effect its
+weight would put it above.
+
+**Sort** (`GameClass::IndexSort(keys, 324, indices, ascending)`): an exchange sort over all 324
+slots — for i < j it swaps when `keys[i] >= keys[j]` (descending: `keys[i] < keys[j]`), so **equal
+keys swap and the order among ties is not the fill order** (e.g. keys 5, 5, 3 → entries 3, 2, 1).
+
+**Dispatch** (`DrawMapAll`): `SetDepthTest(false)`, then the entry: effect →
+`MtxEfcCtrl::Draw(ctrl, g3d, FieldClass+0xdbd0)`; layer → `DrawMapChips(l, scroll +0x28,
+scroll +0x2c)` when *l* < the layer count and it has tiles; chara → `DrawChara(chara, matrix)`;
+stop at the first −1; one more `SetDepthTest(false)` at the end. **Keys above 0x0fffffff sort
+behind the empty slots and are never drawn** (an effect with draw order ≥ 0x1000; in 2D, order
+0x0fff ties with the empty key and may or may not be reached).
+
 ## Unknowns
 
 - ~~Per-map wrap flags~~ — **pinned 2026-09-30 (ARM)**: bytes 6 / 7 of each layer's 7-byte header (record +3 / +4).
@@ -169,6 +236,6 @@ narrower than the screen (2 maps). `GetMapData` and `MoveScript` also read all t
 - ~~The 27% mc_id tail~~ — **closed 2026-10-19**: the selection is engine-defined ("Sheet selection" above). `chunk[18]`/`chunk[5]` bucket bytes' real meaning stays open; only the 15 tile-less records reach the buckets.
 - ~~Layer attribute planes flag_a/flag_b content~~ — **decoded 2026-10-19**: the attribute plane is the per-cell flag override ("Cell flags"); no retail map has the second plane and no reader was found.
 - ~~capk word B, floor values 1/8/12/15~~ — **decoded 2026-10-19**: B = flags + palette-animation bit; A >> 18 = terrain battle background (the values 1/8/12/15/18 are background ids, not floor attributes).
-- Flag bits 0x80 / 0x1000 / 0x2000: no reader found (0x80 is common in retail planes).
+- ~~Flag bits 0x80 / 0x1000 / 0x2000: no reader found~~ — **decoded 2026-10-20 (ARM)**: they are the chara draw weights of `SortIndexOfChara` ("Draw order"); plane value 6 → 0x80 (26 938 retail cells) lifts a chara above overhead layer 1, value 17 → 0x1000 (476) above layer 2.
 - `DrawMapChips` itself (projection, the ground / overhead split per chip) is not under the oracle; it consumes `GetUpdateChipID`.
 - ~~Mobile capk equivalent~~ — **located 2026-10-05**: each chapter's `capk.dat` (per tileset: s16 count, s32 + u24 per chip → 11 fields, 2 trailer bytes; `ffd.mobile.maps.parse_capk`, oracle-verified against the loader). It builds **the same eleven words** as Android `LoadChipAttribute` (2026-10-19 comparison). Mobile differs only in the TOC base (`tileset << 2`), a signed count, and an arithmetic word 9 (−8..7). Which jar code reads the fields is still unread, so the Android meanings carry over by analogy only.

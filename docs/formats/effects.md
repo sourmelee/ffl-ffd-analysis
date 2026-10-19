@@ -195,7 +195,8 @@ its channel 0 found a key. That is how battle effects pose actors: `formats/batt
 ### 3.2 `MtxEfcData::Draw` (c:39570, ELF 0x36c590)
 
 Field effects are drawn inside `DrawMapAll` (c:109567), sorted with map layers and characters;
-the effect's sort key is `draw_order << 16 | 0xffff` in 2D mode (MEDIUM, decompile). The matrix
+the effect's sort key is `draw_order << 16 | 0xffff` in 2D mode, `draw_order << 16` in 3D mode
+(**HIGH, ARM 2026-10-20**: `maps.md` "Draw order", `ffd/field/draw_order.py`). The matrix
 stack is the field's centred 2D ortho (x right, **y down**, origin = screen centre;
 `Ortho(−W/2, W/2, H/2, −H/2)`), so a world point (x, y) is screen pixel (x + W/2, y + H/2).
 Sequence (`keyframe.draw_ops`): push; translate(controller position + (320, 192)) unless nested;
@@ -302,8 +303,8 @@ layers (kind 4) are skipped by the preview (§5).
 
 * **Presentation-only, not modelled**: event layers (battle's MtxEfcEventCtrl), nested-effect
   (kind 4) drawing, variant environment colours, the MtxObjCtrl updates `SetViewParam` makes for
-  layers bound to the base / target object, the
-  full `SortIndexOfChara` order (MEDIUM formula above), 3D field mode.
+  layers bound to the base / target object, drawing in the 3D field mode (the 3D sort order
+  itself is modelled: `maps.md` "Draw order").
 * **Not part of the contract**: non-finite arithmetic (NaN payload / sign), interpolation flags
   other than 0/1 (uninitialised stack), mode-0 (character-attached) effect sides.
 * Vectors: `tests/fixtures/effect_lifecycle_vectors.json` (`fforacle.field.effect_lifecycle/1`,

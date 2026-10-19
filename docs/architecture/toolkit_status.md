@@ -163,6 +163,15 @@ survivors). `retail` plays every retail animation of `btlanm_sp` / `field_anm` /
 `ReadPlayerJobModel` / `LoadCharaImage`, verified by `tools/player_model_oracle.py` (280
 vectors). Spec: `formats/animations.md` "Playback". HIGH.
 
+## Field draw order (2026-10-20, 0.26.0)
+
+`ffd/field/draw_order.py` models `SortIndexOfChara` (effects, tiled layers and charas in one
+324-slot sort; the cell-flag weights, priority bytes, shake, the 3D unprojected depth with the
+fused `vector4::Mul`), `GameClass::IndexSort` (an exchange sort that swaps equal keys) and
+`DrawMapAll`'s dispatch. ARM-verified by `tools/draworder_oracle.py` (410 vectors
+`draw_order_vectors.json`, `fforacle.field.draw_order/1`, 43 equivalent mutation survivors).
+Spec: `formats/maps.md` "Draw order". HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).

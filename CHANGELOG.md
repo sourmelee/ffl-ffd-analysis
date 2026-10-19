@@ -19,6 +19,22 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.26.0] - 2026-10-20
+
+**The field draw order decoded and ARM-verified: effects, layers and charas in one sort, the cell-flag weights, the 3D depth cut.**
+
+### Added
+
+- `ffd/field/draw_order.py` models `FieldClass::SortIndexOfChara`, `GameClass::IndexSort` and the dispatch loop of `DrawMapAll`. Effects (`draw_order << 16`, `| 0xffff` in 2D), tiled layers (`l − n`, + `l · 0x30000` above the overhead threshold) and shown charas (depth + weight · 0x10000) share one 324-slot ascending sort. The chara weight comes from the cell flags (0x1000 → 7, 0x80 → 4, 0x2000 → 1, else 3·layer + 1 in layout mode 1, else 1). The 2D depth is pixel y + 16 + `field_constant[0x52 + prio]`. The 3D depth comes from `MtxGraphics3D::UnProjectRatio` (fused `vector4::Mul`, modelled bit for bit); charas whose z / w is outside [0, 1] are not drawn. Shake applies by byte or by mask. The exchange sort swaps equal keys, and keys past the empty slot are never drawn.
+- `tools/draworder_oracle.py` runs the original routines under Unicorn: `indexsort`, `unproject`, `sort2d`, `sort3d` (the sorted keys are read back from the routine's stack frame) and `drawall` (the draw calls logged), with forced edges. `export-vectors` writes `tests/fixtures/draw_order_vectors.json` (`fforacle.field.draw_order/1`, 410 vectors). Mutation check: 223 mutants, 180 killed; the 43 survivors are equivalent.
+- `tests/test_draw_order.py`: hand-worked keys, weights, shake, the 3D ratio cut, the sort's tie order, the dispatch and a fused-rounding case, plus the fixture and the oracle tier. The oracle is in the Tool Runner.
+
+### Changed
+
+- `formats/maps.md` gains a "Draw order" section. The cell-flag table now names the readers of 0x80 / 0x1000 / 0x2000 (the draw weights), and that unknown is closed (contradictions #66; unresolved #11 residue resolved).
+- `formats/effects.md` §3.2: the effect's sort key is HIGH; §6 no longer lists the sort as open.
+- Other docs: the confidence matrix (new "Field draw order" row; the effect row's sort key and the cell-flag row updated), `conformance_vectors.md`, `arm_oracle.md`, `toolkit_status.md`, the discoveries log.
+
 ## [0.25.0] - 2026-10-20
 
 **Animation playback and the party-model choice decoded and ARM-verified; every retail animation replays exactly.**
