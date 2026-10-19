@@ -19,6 +19,28 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.22.0] - 2026-10-19
+
+**The battle command menu and target selection decoded and ARM-verified.**
+
+### Added
+
+- `ffd/battle/menu.py`: the battle menu between "a member's ATB is full" and `SetCommand`, on a synthetic address space shared with the oracle — the target cursor (`StartSelectTarget`: the class → opening mode table and the remembered target; `InitTargetCursor`: the entries, the one-or-all and side buttons; `SelectTargetExec`: one frame of the touch cursor — the stale-list rebuild, Back, the widget events, swipes and the flick gate, list-area lifts, "All" rows covering a tapped sprite, row taps, side switches by sprite; `SetSelectTarget`, `ChangeTargetOne_or_All`; `SelectTargetDraw` / `DrawTargetCursor`, which also writes the cursor actor), the keypad-era routines nothing calls any more (`MovePlayerTargetCursor`, `MoveEnemyTargetCursor`, `GetCursorMove`, `IsTargetModeEnable`, `IsSeleTargetEnable`, the queue helpers, `ResetMenuSelectParam` with its inverted null test, `UpdateMenuCommandScript`), the menu (`StartBattleMenu`, `EndBattleMenu` with the cursor memory record, `BattleMenuExec`: the state machine, Auto-battle hand-off, passing the menu on with key 0x82, the target record — twice with command bit5, a second pick with bit4), the queue (`AddMenuQueue`, `IsMenuQueueSetting`, `ResetMenuQueue`, `GetMenuQueue`, `GetTopMenuQueue`, `IsActActionEnable`, `CheckBattleMenuStop`), the command list (`SetBtlPlayerCommand`, `BattleMenuMain`: row taps and lifts, the member button, swipes, taps on a waiting member's sprite) and the spell / item lists (`StartBattleMenuSkill`: the empty-row compaction and the ((n mod c) + n / c)·c count, the Equip header row, the remembered pick or hand; `CheckBattleMenuSkill`: which spells / items / equipment are enabled, the rows and icons; `BattleMenuSkill`, `BattleMenuItem`, `SelectItem`). The Mobile (FFL) differences are kept in the spec.
+- `ffd/battle/menu_vectors.py` and `tools/btlmenu_oracle.py`: those routines under Unicorn — 32 families byte-exact (the BattleClass image with its 13 actors, the GameClass image, the list controls and their items, the widgets, the touch info, the objects created, the return value, every widget / sound / battle call with its arguments); `diff --cases edges` runs 47 forced corner scenarios; `export-vectors` → `tests/fixtures/battle_menu_vectors.json` (`fforacle.battle.menu/1`, 906 synthetic vectors; 129 semantic mutants of the model, all caught but one equivalent); `export-engine` projects them onto named fields (`fforacle.battle.menu.engine/1`). In the Tool Runner as *Battle menu oracle*.
+- `tools/arm_harness.py`: stubs can answer with floats (`FRet` → s0 / s1, for the touch panel's `vector2` results), record up to eight argument registers (`arg_count`) and read the stack pointer and s0–s3 inside a stub.
+- `docs/formats/battle_menu.md` (spec, incl. the retail target-class census, the Mobile differences and the quirks) and `docs/development/contract_battle_menu.md` (the FFSmith / FFSeraph hand-off, with notes on FFSeraph's partial port).
+- `tests/test_battle_menu.py`: hand-worked rules, the vectors, the engine projection, the oracle tier.
+
+### Changed
+
+- `ffd.battle.auto.record_last_command` follows the ARM-verified `EndBattleMenu`: a Memorandom pick leaves the remembered command at −1 (it used to keep the command).
+- `tests/test_tools_view.py` lists the battle menu oracle (16 ARM oracles).
+- Docs: `menus_ui_survey.md` (item 3 done), `battle_resolution.md` (§10 points at the menu spec), `arm_oracle.md`, `conformance_vectors.md`, the confidence matrix, the discoveries log, the roadmap, `toolkit_status.md`.
+
+### Fixed
+
+- `tools/arm_harness.py` defines `ARG_REGS` without Unicorn too, so the oracles that import it (`effect_oracle.py`, `field_oracle.py`) load for model-only replays — `tests/test_effects.py` no longer errors on a machine without Unicorn.
+
 ## [0.21.0] - 2026-10-13
 
 **The Ability, Job and Formation screens decoded and ARM-verified.**

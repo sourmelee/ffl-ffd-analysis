@@ -113,6 +113,21 @@ the model is caught); spec `formats/ability_job.md` (incl. the Mobile difference
 contract `development/contract_ability_job.md`. The FFSmith bake writes `data/ability.bin`
 (FABJ). HIGH.
 
+## The battle menu and target selection (2026-10-19, 0.22.0)
+
+Survey item 3 taken through the FFOracle chain (no engine work this time): `ffd/battle/menu.py` —
+the target cursor (`StartSelectTarget`, `InitTargetCursor`, `SelectTargetExec`, `SetSelectTarget`,
+`ChangeTargetOne_or_All`, the cursor drawing), the keypad cursor and queue helpers nothing calls
+any more (a PLT-aware scan of the binary finds no reference), the command menu (`StartBattleMenu`,
+`BattleMenuExec`, `BattleMenuMain`, `SetBtlPlayerCommand`, `EndBattleMenu` with the cursor
+memory), the menu queue and member switching, the spell / item lists (`StartBattleMenuSkill`,
+`CheckBattleMenuSkill`, `BattleMenuSkill`, `BattleMenuItem`, `SelectItem`) — ARM-verified by
+`tools/btlmenu_oracle.py` (32 families byte-exact over the BattleClass / GameClass images, the
+widget layer and every call with its arguments; 906 vectors `battle_menu_vectors.json`,
+`fforacle.battle.menu/1`; complete instruction coverage but crash-only paths; every
+non-equivalent mutant caught); spec `formats/battle_menu.md` (incl. the Mobile differences and a
+retail target-class census), engine contract `development/contract_battle_menu.md`. HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).

@@ -1723,6 +1723,8 @@ Verified (`python tools/handover_oracle.py diff --n 450`): families `getref`, `e
 
 ## 10. Command menu, Memorandom, Recollect (HIGH — ARM, `tools/command_oracle.py`)
 
+*The menu around these routines — StartBattleMenu, BattleMenuExec, the command / spell / item lists, the target cursor, member switching, EndBattleMenu and the cursor memory — is `battle_menu.md` (ARM since 0.22.0, `ffd/battle/menu.py`).*
+
 *Decoded 2026-09-22 (toolkit 0.9.5). Model: `ffd/battle/commands.py`. Oracle: `tools/command_oracle.py` — 10 routine families byte-exact at 1 500 random states each (actor, BattleClass menu block, members, select-list pool, sub-list, Memory pool, RNG draws, call trace). Vectors: `tests/fixtures/command_oracle_vectors.json` (154, synthetic). Tests: `tests/test_commands.py`.*
 
 ### 10.1 Data flow

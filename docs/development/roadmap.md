@@ -1,4 +1,4 @@
-# FFOracle Roadmap (post-audit, 2026-06-10; updated 2026-10-13 for 0.19.0)
+# FFOracle Roadmap (post-audit, 2026-06-10; updated 2026-10-19 for 0.22.0)
 
 ## Phase change (2026-10-01, 0.13.0): frozen upstream authority
 
@@ -35,9 +35,13 @@ Report class `NEW VECTOR COVERAGE` / `PRESERVATION`. Taken one area at a time, e
    `contract_field_use.md`; FFSmith 0.8.0). Item 9 of the survey (the Memory screen) came with it.
 3. ~~Ability / job / formation screens~~ **DONE 2026-10-13** (0.21.0; `ability_job.md`,
    `contract_ability_job.md`; FFSmith 0.9.0, with the event ops 0x6d LearnJob and 0x73 AddJp).
-4. Next: battle target selection; AP from battles into FFSmith (`job_progression.md` §3–§5,
-   ARM-verified, not yet in the engine); presentation (`layout.dat` screen map, text pipeline,
-   primitives); title / save / config; world-map menu; name entry; Mobile menus alongside each.
+4. ~~Battle target selection and the battle menus~~ **DONE 2026-10-19** (0.22.0;
+   `battle_menu.md`, `contract_battle_menu.md`; FFOracle chain only — from 0.22.0 the focus is
+   decoding and FFOracle, the engines pick the contracts up later).
+5. Next (decoding): presentation (`layout.dat` screen map, text pipeline, primitives); title /
+   save / config; world-map menu; name entry; Mobile menus alongside each. Engine-side, when the
+   engines resume: AP from battles into FFSmith (`job_progression.md` §3–§5) and the battle menu
+   contract.
 
 ## Engine-driven (near-term)
 

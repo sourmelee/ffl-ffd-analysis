@@ -50,7 +50,8 @@ try:
                                      UC_ARM64_REG_X3, UC_ARM64_REG_X4, UC_ARM64_REG_X5,
                                      UC_ARM64_REG_X6, UC_ARM64_REG_X7, UC_ARM64_REG_X30,
                                      UC_ARM64_REG_PC, UC_ARM64_REG_SP, UC_ARM64_REG_TPIDR_EL0,
-                                     UC_ARM64_REG_W0)
+                                     UC_ARM64_REG_W0, UC_ARM64_REG_S0, UC_ARM64_REG_S1,
+                                     UC_ARM64_REG_S2, UC_ARM64_REG_S3)
     from elftools.elf.elffile import ELFFile
     from elftools.elf.relocation import RelocationSection
     HAVE_DEPS = True
@@ -58,6 +59,7 @@ try:
                 UC_ARM64_REG_X4, UC_ARM64_REG_X5, UC_ARM64_REG_X6, UC_ARM64_REG_X7)
 except ImportError:                                   # pragma: no cover
     HAVE_DEPS = False
+    ARG_REGS = ()                                     # importable without Unicorn (model-only replays)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_SO = os.path.join(os.path.dirname(os.path.dirname(HERE)),
@@ -77,6 +79,15 @@ GET_RAND = '_Z7GetRandv'
 # .dynstr live there; no game routine reads them), so an oracle can tell a real result from
 # a run that went through a NULL pointer.
 NULL_LIMIT = 0x10000
+
+
+class FRet(tuple):
+    """A stub's floating-point answer: ``FRet((x,))`` → s0, ``FRet((x, y))`` → s0, s1 (a
+    ``vector2`` return).  x0 is set to 0."""
+
+
+def _f32bits(v):
+    return struct.unpack('<I', struct.pack('<f', v))[0]
 
 
 def _align(x):
@@ -133,6 +144,7 @@ class ArmHarness:
         self.native = tuple(native)
         self.retval = {}
         self.calls = []
+        self.arg_count = 5                  # x0.. recorded per stub call (up to 8)
         self.target = None
         self._brk = HEAP
         uc.hook_add(UC_HOOK_CODE, self._hook)
@@ -165,11 +177,15 @@ class ArmHarness:
             name = self.stub_names.get(addr, '?')
         else:
             return
-        args = [uc.reg_read(r) for r in ARG_REGS[:5]]
+        args = [uc.reg_read(r) for r in ARG_REGS[:self.arg_count]]
         self.calls.append((name, args))
         rv = self.retval.get(name, 0)
         if callable(rv):
             rv = rv(args)
+        if isinstance(rv, FRet):
+            for reg, v in zip((UC_ARM64_REG_S0, UC_ARM64_REG_S1, UC_ARM64_REG_S2, UC_ARM64_REG_S3), rv):
+                uc.reg_write(reg, _f32bits(v))
+            rv = 0
         uc.reg_write(UC_ARM64_REG_X0, rv & 0xFFFFFFFFFFFFFFFF)
         uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
 
@@ -242,6 +258,15 @@ class ArmHarness:
     def s32(v):
         v &= 0xFFFFFFFF
         return v - 0x100000000 if v & 0x80000000 else v
+
+    def sp(self):
+        from unicorn.arm64_const import UC_ARM64_REG_SP as _SP
+        return self.uc.reg_read(_SP)
+
+    def fregs(self, n=4):
+        """s0..s(n-1) as floats (inside a stub: the float arguments of the call)."""
+        regs = (UC_ARM64_REG_S0, UC_ARM64_REG_S1, UC_ARM64_REG_S2, UC_ARM64_REG_S3)[:n]
+        return [struct.unpack('<f', struct.pack('<I', self.uc.reg_read(r) & 0xFFFFFFFF))[0] for r in regs]
 
     def call_names(self):
         return [n for n, _ in self.calls]

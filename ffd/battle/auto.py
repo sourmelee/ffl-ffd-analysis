@@ -550,16 +550,18 @@ def _member_can_cast(bt: Battle, chara: int, sp: int) -> bool:
 
 
 def record_last_command(a: Btlact, cmd: int) -> None:
-    """What EndBattleMenu (fx:66190, decompile — the menu is UI, not oracle-run) stores for
-    Auto-battle when the "remember" setting GameClass+0x1a158 == 1 and a command is confirmed:
-    member +0x494 = command, +0x498 = +0x4d0, +0x4a0 / +0x4ac / +0x4b4 = −1 first, then —
-    unless act bit30 (Memorandom pick) — +0x49c = passes (+0x478) and per pass +0x4a0 spell /
-    item (+0x47c), +0x4a8 hand byte (+0x48c), +0x4ac mode (+0x490), +0x4b4 target slot
-    (+0x4a0 → +4), +0x4bc (+0x4c0).  MEDIUM (decompile)."""
+    """What EndBattleMenu stores for Auto-battle when the "remember" setting GameClass+0x1a158
+    == 1 and a command is confirmed (ARM since 0.22.0: ``ffd.battle.menu.end_battle_menu`` is the
+    byte-exact model, ``docs/formats/battle_menu.md`` §5): member +0x494 = −1, +0x498 / +0x49c =
+    0, +0x4a0 / +0x4ac / +0x4b4 = −1 first, then — unless act bit30 (Memorandom pick: the record
+    stays cleared, +0x494 = −1) — +0x49c = passes (+0x478), +0x494 = command, +0x498 = +0x4d0 and
+    per pass +0x4a0 spell / item (+0x47c), +0x4a8 hand byte (+0x48c), +0x4ac mode (+0x490),
+    +0x4b4 target slot (+0x4a0 → +4), +0x4bc (+0x4c0).  (The original loops over every pass; this
+    helper stops at the four the record has room for.)"""
     m = a.member
     if m is None:
         return
-    m.put(0x494, cmd, 'i16')
+    m.put(0x494, -1, 'i16')
     m.set32(0x498, 0)
     m.set32(0x49c, 0)
     m.b[0x4a0:0x4a8] = b'\xff' * 8
@@ -568,6 +570,7 @@ def record_last_command(a: Btlact, cmd: int) -> None:
         return
     n = a.i32(0x478)
     m.set32(0x49c, n)
+    m.put(0x494, cmd, 'i16')
     m.set32(0x498, a.i32(0x4d0))
     for i in range(max(0, min(n, 4))):
         m.put(0x4a0 + 2 * i, a.i32(0x47c + 4 * i), 'i16')

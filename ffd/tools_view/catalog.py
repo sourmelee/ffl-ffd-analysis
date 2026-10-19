@@ -186,6 +186,11 @@ TOOLS: List[Tool] = [
          'ffd.menus.ability.',
          sub_deps={'export-engine': ()},
          notes=VECTORS_NOTE + ' export-engine projects the fixture for an engine (no ARM needed).'),
+    _arm('btlmenu_oracle', 'Battle menu oracle',
+         'The battle command menu, the spell / item lists, the target cursor and the menu queue vs '
+         'ffd.battle.menu.',
+         sub_deps={'export-engine': ()},
+         notes=VECTORS_NOTE + ' export-engine projects the fixture for an engine (no ARM needed).'),
     _arm('presentation_oracle', 'Battle presentation oracle',
          'What the original battle shows frame by frame (poses, moves, effects).', notes=VECTORS_NOTE),
     _arm('save_oracle', 'Save oracle',
