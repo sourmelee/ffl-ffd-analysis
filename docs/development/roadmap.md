@@ -38,10 +38,16 @@ Report class `NEW VECTOR COVERAGE` / `PRESERVATION`. Taken one area at a time, e
 4. ~~Battle target selection and the battle menus~~ **DONE 2026-10-19** (0.22.0;
    `battle_menu.md`, `contract_battle_menu.md`; FFOracle chain only — from 0.22.0 the focus is
    decoding and FFOracle, the engines pick the contracts up later).
-5. Next (decoding): presentation (`layout.dat` screen map, text pipeline, primitives); title /
-   save / config; world-map menu; name entry; Mobile menus alongside each. Engine-side, when the
-   engines resume: AP from battles into FFSmith (`job_progression.md` §3–§5) and the battle menu
-   contract.
+5. Next (decoding): **the Help screen** (survey #14 — FFSeraph's live story route stops on event
+   op 0x76 at Map 301), then **the battle HUD** (#17); presentation (`layout.dat` screen map, text
+   pipeline, primitives); the main menu (#15), Status (#16), title / save / config; world-map
+   menu; name entry; Mobile menus alongside each. Outside the menus: the battle *Equip* command
+   (`equipment.md` §9 is decompile-level only; the battle-menu oracle carries it), and the audio
+   runtime (`SoundCtrlClass` 28 routines, `MtxSound*` 56 — BGM change / fade / loop, SE
+   reservation; only the requests are modelled so far). Engine-side, when the engines resume: AP from
+   battles into FFSmith (`job_progression.md` §3–§5) and the battle menu contract — for FFSeraph
+   through `intake_ffseraph_battle_menu.md` (pinned evidence, replay classes, the closed
+   Memorandom question).
 
 ## Engine-driven (near-term)
 

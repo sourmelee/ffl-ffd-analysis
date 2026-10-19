@@ -19,6 +19,22 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.22.2] - 2026-10-19
+
+**An intake brief for FFSeraph; the menus survey gains the Help screen, the main menu, Status and the battle HUD.**
+
+### Added
+
+- `docs/development/intake_ffseraph_battle_menu.md`: the battle-menu intake for FFSeraph, ready for when it is scoped — evidence commit `b17a6a6` (0.22.1) with the SHA-256 of every file to freeze and of the unchanged battle-core authority, the answer to FFSeraph's open Memorandom question (`EndBattleMenu` keeps member +0x494 at −1), the 918 vectors sorted into four replay classes (state only 276, list adapter 300, touch frames 304, drawing 38), the synthetic address map, a routine-by-routine map onto FFSeraph's current port, and a suggested order.
+
+### Changed
+
+- `menus_ui_survey.md`: new rows #14 the Help screen (where event op 0x76 leads; FFSeraph's live route stops there), #15 the field main menu, #16 the Status screen, #17 the battle HUD; the recommended order puts #14 and #17 first. `roadmap.md` follows (plus the battle *Equip* command and the audio runtime as the next non-menu gaps); `contract_battle_menu.md` and `docs/README.md` point at the brief.
+
+### Fixed
+
+- `battle_menu.md` and `contract_battle_menu.md` sent the battle equipment change to `equipment.md` §8; it is §9, and decompile-level only (no ARM vectors yet) — now said so.
+
 ## [0.22.1] - 2026-10-19
 
 **The Memorandom cursor-memory question answered with dedicated vectors.**

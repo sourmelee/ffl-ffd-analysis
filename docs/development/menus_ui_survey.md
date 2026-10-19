@@ -1,4 +1,4 @@
-# Menus and UI: what is decoded, what is not (survey 2026-10-12, rev. 2026-10-19)
+# Menus and UI: what is decoded, what is not (survey 2026-10-12, rev. 2026-10-19 b)
 
 What remains undecoded in the menus and the user interface of Android FFD, ranked by what the
 engines need, with the Mobile (FFL) counterparts to preserve. Method: every `MenuClass`,
@@ -14,7 +14,7 @@ of `main.obb`, FFOracle's docs and models, and a search of FFSmith and FFSeraph 
 | Item sort (`MakeSort` / `CalcSortValue` / `SortItem`) | ARM (field family `pdata`) |
 | Job-level cap raise with JP (`MenuClass::JobFunc` part), job list (`CreateJobList`) | `formats/job_progression.md` (HIGH, decompile) |
 | Memory items and the Memory screen's point source (`GetItemMemoryParam`) | `formats/items.md`, `battle_resolution.md` §10 (press rules still open) |
-| Field message box, sentences, choices, dialogs, help-dialog op 0x76 | ARM, `ffd/field/message.py`, `sentence.py`, `dialog_ops.py` |
+| Field message box, sentences, choices, dialogs, help-dialog op 0x76 (the op and its pause mode; the Help screen itself is #14) | ARM, `ffd/field/message.py`, `sentence.py`, `dialog_ops.py`, `modes.py` |
 | Battle command menu contents (`SetBtlPlayerAbility`, `IsAbilityUse`, `CheckBattleMenuCommand`, `StartSelectCommand`, …) | ARM, `ffd/battle/commands.py` |
 | Equipment stats once equipped (`GameClass::SetMemberEquipStatus`) | ARM (battle family `equip`) |
 | **Equipment rules, Optimal, the equipment list, the Equip screen** (was #1 below; 2026-10-13) | ARM, `ffd/menus/equip.py`, `formats/equipment.md`, `contract_equipment.md` |
@@ -41,6 +41,10 @@ existing oracle infrastructure carries over.
 | 11 | **Primitives**: window frames, cursor blink, wipes, scroll bars | `GameClass::DrawWindow` 69, `DrawWindowFrame` 125, `DrawCursor*`, `SetWipe`, `DrawWipe`, `DrawScrollBar` | `sysimg0` | both (presentation) | small |
 | 12 | **Touch widgets** (lists, slide pad, buttons, scroll bars) | `JobsMenu*` (10 classes, ~4 000 lines), `MenuClass::InitMenuItemCtrl` 1 129, `ResetWidget` 1 021 | `layout.dat` | low for keyboard / pad engines | large |
 | 13 | **Mobile menus** (preservation): the FFL menu tree and its differences | jar `class_5` (89 methods, the menu class) | `message.dat` | preservation | medium |
+| 14 | **The Help screen** (`menu_pause_help`, mode 0x30004 — where event op 0x76 `ShowHelpDialog` goes; the field side, the op and the pause mode are ARM, the screen is not): column / page navigation, the return to the column list, drawing | `MenuClass::SetHelpDialog(int, int, bool)` 51, `SetHelpDialog()` 48, `SetHelp` 50 + 47, `InitHelpInfo` 15, `InitHelpReturn` 39, `HelpFunc` 62, `HelpFuncStart` 48, `HelpFuncColumn` 79, `HelpFuncPage` 47, `HelpFuncPageReturn` 12, `DrawHelp` 25, `DrawHelpColumn` 113, `DrawHelpPage` 117; `GameClass::LoadHelp` 84, `GetHelp*` 76 | the help lines of the loaded message table (GameClass+0x4de18, per-column ranges +0x4de38) | **FFSeraph now** — its live story route stops on op 0x76 at Map 301 (frame 7977) | small–medium |
+| 15 | **The field main menu** itself: opening, the command column, moving between screens, closing | `MenuClass::MenuInit` 147, `MenuFunc` 379, `DrawMenu` 102, `DrawMainMenu` 449 | `layout.dat` | both (FFSeraph gate B2) | medium |
+| 16 | **The Status screen** | `MenuClass::StatusFunc` 50, `DrawStatus` 473 | `layout.dat` | both (presentation-heavy) | small–medium |
+| 17 | **The battle HUD**: the party window (names, HP / MP, ATB gauges, the target-mode variant), status icons, the skill info window, the top / bottom message boxes as drawn, the enemy window | `BattleClass::DrawPlayerParamWindow` 259, `DrawPlayerParamWindowTargetMode` 210, `DrawPlayerMagicStatusIcon` 172, `DrawSkillInfoWindow` 163, `TopMessageDraw` 100, `TopMessageExec` 38, `StatusDispDraw` 77, `DrawPlayerErrorStatus2Msg` 72, `DrawEnemyParamWindow` 52, `DrawMenuActCursor` 25, `StartBottomMessage` 69, `EndBottomMessage` 35 | `sysimg` rectangles (`development/ports.md`) | FFSeraph (its `BattleSceneDraw` boundary) | medium |
 
 Also found: `layout.dat` holds 91 records after its declared count (never drawn); `dbgmes.msd`
 (debug messages) and `ver_debug.txt` ship in the OBB; the config screen gates a purchasable
@@ -91,6 +95,9 @@ constants in the callers).
    the Memory screen (#9). Next: the ability / job / formation screens (#4), the rest of the menu
    gameplay.
 3. ~~Battle target selection (#3)~~ — done 2026-10-19 (FFOracle 0.22.0; FFOracle chain only, the engines take it later).
-4. Presentation: the layout screen map (#5), the text pipeline (#6), primitives (#11).
-5. Title / save / config (#7), world-map menu (#8), name entry (#10).
-6. Mobile menus (#13) for preservation, alongside each Android area.
+4. **For FFSeraph's live route:** the Help screen (#14) — the next screen its story reaches —
+   then the battle HUD (#17).
+5. Presentation: the layout screen map (#5), the text pipeline (#6), primitives (#11).
+6. The main menu (#15), the Status screen (#16), title / save / config (#7), world-map menu
+   (#8), name entry (#10).
+7. Mobile menus (#13) for preservation, alongside each Android area.

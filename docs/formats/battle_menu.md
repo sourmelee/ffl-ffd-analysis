@@ -207,7 +207,7 @@ when it can act and still has bit19, the current member returns to its wait pose
   command (+0x494 > 0) is highlighted, BC+0x6e2c set when it is still in the list (entry 0
   otherwise).
 * **1** `BattleMenuMain`, **2** `BattleMenuSkill`, **3** `BattleMenuItem`, **4 / 5** the
-  equipment change (`equipment.md` §8).
+  equipment change (`equipment.md` §9 — decompile-level, not yet ARM-run).
 * **The target cursor open** — `SelectTargetExec`. Cancelled back to a spell / item list →
   `StartBattleMenuSkill(0, 0)` (the list reopens without rebuilding). Confirmed → the depth's
   record: mode (the opening mode when it is 9 or 11, else the current one), the cursor actor,
@@ -370,7 +370,9 @@ of the model.
 
 ## 11. Open
 
-* The equipment change in battle (states 4 / 5) is `equipment.md` §8; `SetAutoModeCommand` is
-  `battle_resolution.md` §8.15; `StartSelectCommand` / `CheckBattleMenuCommand` §10.
+* The equipment change in battle (states 4 / 5) is `equipment.md` §9, read from the decompile
+  only (`StartBattleMenuEquipChange`, `BattleMenuEquipChange`: next on this oracle);
+  `SetAutoModeCommand` is `battle_resolution.md` §8.15; `StartSelectCommand` /
+  `CheckBattleMenuCommand` §10.
 * The touch rectangles' geometry and the list controls' scrolling are presentation, not modelled.
 * Whether the class-0x0a / 0x8a records are ever cast from a party menu.

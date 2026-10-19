@@ -10,7 +10,9 @@ Canonical spec: `formats/battle_menu.md`; executable model `ffd/battle/menu.py`;
 `tests/fixtures/battle_menu_vectors.json` (`fforacle.battle.menu/1`, 918 cases from the original
 `libjniproxy.so` under `tools/btlmenu_oracle.py`) and their engine view (`export-engine`, §4).
 Labels **ARM** / **DEC** / **DATA** as in the battle contract. Where this guide and
-`battle_menu.md` disagree, `battle_menu.md` wins.
+`battle_menu.md` disagree, `battle_menu.md` wins. FFSeraph: the intake brief
+`intake_ffseraph_battle_menu.md` pins the evidence (commit, hashes) and sorts the vectors by what
+a replay needs.
 
 ---
 
@@ -34,7 +36,7 @@ Labels **ARM** / **DEC** / **DATA** as in the battle contract. Where this guide 
 Out of this contract (already specified): `SetBtlPlayerAbility`, `IsAbilityUse`,
 `CheckBattleMenuCommand`, `StartSelectCommand`, `MakeListToCommand` (`battle_resolution.md`
 §10), `SetCommand` / `SetAtkTargetBuf` (§8.7), `SetAutoModeCommand` (§8.15), the battle
-equipment change (`equipment.md` §8).
+equipment change (`equipment.md` §9 — decompile-level only, not ARM-run yet).
 
 ## 2. The data an engine must carry
 
