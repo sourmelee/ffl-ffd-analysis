@@ -9,6 +9,11 @@ Layout:
   * chip record = u32-BE ``A`` + u24-BE ``B``. ``A & 0x0F`` is the 4-direction
     passability mask (bit d set => the player may move in direction d). A nibble
     of 0 therefore means "blocked on all sides" = a wall / solid object.
+
+The whole record (eleven words, ARM-verified) is modelled in ``ffd.field.chips``
+(``docs/formats/maps.md`` "Chips"): ``B & 0x7fffff`` = the chip's flags (damage
+floor = 0x10 there or in the cell's attribute plane), ``(A >> 18) & 0x3f`` = the
+terrain battle background.
 """
 
 from __future__ import annotations
@@ -92,12 +97,20 @@ def parse_capk_anim(data: bytes):
 
 
 def parse_capk_floor(data: bytes):
-    """Return {mc_id: [(inner_idx, floor_attr), ...]} for chips with a non-zero
-    floor attribute. From FieldClass::GetFloorAttributeOfChara / IsDamagedFloor:
-    the 6-bit field (A >> 18) & 0x3f is the floor-attribute enum; bit 0x10 of it
-    is tested by IsAttributeEffect(.,0x10) = DAMAGE FLOOR. Verified 2026-06-08:
-    value 0x12 (damage) on 47 chips, all in tileset mc63 (a single dungeon
-    tileset) -- the lava/poison pattern.
+    """Return {mc_id: [(inner_idx, value), ...]} for chips with a non-zero
+    ``(A >> 18) & 0x3f`` — FFSmith's ``chipfloor.bin`` (FCFL).
+
+    CORRECTION 2026-10-19 (contradictions #64): this field is **not** a floor
+    attribute. It is chip word 7, the terrain battle background, which only
+    common event 262 reads, through GetReferenceMapPosition type 4, on maps
+    with header byte +0xdc31. Retail values are 1/8/12/15/18; the 47 mc63 chips
+    with 18 (0x12) are a background id, not a damage flag.
+    GetFloorAttributeOfChara / IsDamagedFloor read the cell's flags instead:
+    the attribute plane through s_AttributeEffectToFlags, else ``B & 0x7fffff``
+    (ARM, ``tools/chip_oracle.py``). The game's only damage floors are plane
+    value 7 on g6 m1504 / m1514. The output is unchanged because FFSmith's
+    bundle contract reads it; ``ffd.field.chips`` holds the engine-accurate
+    model.
     """
     def leu32(o): return int.from_bytes(data[o:o + 4], "little")
     def beu16(o): return (data[o] << 8) | data[o + 1]

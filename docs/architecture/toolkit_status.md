@@ -128,6 +128,18 @@ widget layer and every call with its arguments; 918 vectors `battle_menu_vectors
 non-equivalent mutant caught); spec `formats/battle_menu.md` (incl. the Mobile differences and a
 retail target-class census), engine contract `development/contract_battle_menu.md`. HIGH.
 
+## Map chips (2026-10-19, 0.23.0)
+
+The medium-confidence map rows taken through the FFOracle chain (no engine work): `ffd/field/chips.py`
+— the two sheet slots (a cell's high byte picks one), `LoadChipImage`, the eleven-word chip
+record of `capk.dat`, the attribute-plane flag override and the flag bits' readers, chip
+animation, `GetUpdateChipID` wrapping, the clear chip, the minimap image and the lookups
+everything else uses — ARM-verified by `tools/chip_oracle.py` (28 routines; 1 220 vectors
+`field_chips_vectors.json`, `fforacle.field.chips/1`, replay `ffd/field/chip_vectors.py`; every
+retail chip record through the original loader; 43 equivalent mutation survivors); spec
+`formats/maps.md` "Chips". It corrects the damage-floor reading behind FFSmith's
+`chipfloor.bin` (contradictions #64). HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).

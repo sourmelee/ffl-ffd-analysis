@@ -191,6 +191,11 @@ TOOLS: List[Tool] = [
          'ffd.battle.menu.',
          sub_deps={'export-engine': ()},
          notes=VECTORS_NOTE + ' export-engine projects the fixture for an engine (no ARM needed).'),
+    _arm('chip_oracle', 'Map chip oracle',
+         'Map chips (sheet loading, chip records, flags, animation, lookups, minimap) vs '
+         'ffd.field.chips.',
+         notes=VECTORS_NOTE + ' retail --capk runs every chip record of a capk.dat through the '
+         'original loader (diff only, nothing written).'),
     _arm('presentation_oracle', 'Battle presentation oracle',
          'What the original battle shows frame by frame (poses, moves, effects).', notes=VECTORS_NOTE),
     _arm('save_oracle', 'Save oracle',

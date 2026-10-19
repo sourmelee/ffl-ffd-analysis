@@ -1,6 +1,6 @@
 # Format: Tilesets
 
-*Audit 2026-06-10. Parsers: `ffd/tilesets/parser.py`, `ffd/maps/mc_overrides.py`, `ffd/sprites/mobile_tile_to_android.py`; tools `regenerate_cpk_to_mc.py`.*
+*Audit 2026-06-10; runtime loading 2026-10-19. Parsers: `ffd/tilesets/parser.py`, `ffd/maps/mc_overrides.py`, `ffd/sprites/mobile_tile_to_android.py`; tools `regenerate_cpk_to_mc.py`.*
 
 ## Mobile (cpk/mpk) — HIGH
 
@@ -8,7 +8,7 @@
 
 ## Android (mc) — HIGH
 
-Tile sheets ship as paletted PNGs in the OBB: `mc{id}_{variant}.png` (variant = palette recolor). Sheet width ≥512 ⇒ 32-px tiles else 16 (the renderer/compositor heuristic). A selector→mc_id lookup exists in boot data (`parse_android_tileset_lookup`). Two sheets (mc34, mc60) are truncated 395-byte sources — the baker tolerates them (0.7.13 fix).
+Tile sheets ship as paletted PNGs in the OBB: `mc{id}_{variant}.png` (variant = palette recolor). Sheet width ≥512 ⇒ 32-px tiles else 16 (the renderer/compositor heuristic). **Runtime (ARM 2026-10-19, `maps.md` "Chips"):** a map loads up to two sheets, slot 0 / 1 → textures 0x6c / 0x6d, through `LoadTextureFromICPFile("mc{id}_{variant}.dat")` with `mc{id}_0.dat` as the fallback (never needed in retail) and filter GL_NEAREST both ways; a cell's high byte picks the slot. 77 sheets / 141 (id, variant) pairs are referenced by maps; 171 files ship. A selector→mc_id lookup exists in boot data (`parse_android_tileset_lookup`). Two sheets (mc34, mc60) are truncated 395-byte sources — the baker tolerates them (0.7.13 fix).
 
 ## Cross-platform mapping (cpk → mc)
 
@@ -24,5 +24,5 @@ Three-layer resolution, in priority order:
 ## Confidence notes / unknowns
 
 - The cpk↔mc correspondence is **observational** (pixel matching + eyeballing), not engine-derived; the Android port's actual asset-conversion table, if one exists, was never found.
-- Android tile-sheet *palette variant selection at runtime* comes from the map header slots (maps.md); per-chip palette behavior beyond that is not modeled.
+- Android tile-sheet *palette variant selection at runtime* comes from the map header slots (maps.md, HIGH since 2026-10-19). Per-chip palette animation exists as a record bit (`capk` B bit 23, `IsCurrentChipPaletteAnime*`), but no retail chip sets it and nothing calls the tests; `LoadChipPaletteAnime` / `SetChipPaletteEffect` are empty.
 - Mobile cpk sheets sometimes ship fewer palettes than Android has variants — custom palettes exist precisely to author the missing ones (human judgment, flagged as such in the JSON).

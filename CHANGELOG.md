@@ -19,6 +19,37 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.23.0] - 2026-10-19
+
+**Map chips decoded and ARM-verified; the damage-floor reading behind FFSmith's `chipfloor.bin` corrected.**
+
+### Added
+
+- `ffd/field/chips.py`: the map chips as the field engine sees them. Covered:
+  - the two sheet slots (`LoadChipImage`: the file name, the `_0` fallback, an unused slot, the recycle rule, the GL_NEAREST filter);
+  - the chip id (high byte = slot, low byte = chip);
+  - the eleven-word chip record of `capk.dat` (`LoadChipAttribute`: pass bits, flags, animation, terrain battle background and variant, minimap class, palette animation, the trailer info);
+  - the cell flags (the attribute plane through `s_AttributeEffectToFlags`, else the chip's flags, 1 outside) and the readers of each flag bit;
+  - chip animation (loop / ping-pong from the field frame counter and `field_constant` 0x91 + speed), the clear chip, `GetUpdateChipIDOfPosition`, and `GetUpdateChipID` with its pixel offsets and wrapping;
+  - the minimap image (`CreateMiniMapImage`);
+  - every chip lookup (`GetChipIDOfPosition`, `GetChipAttributeInfo*`, `GetFloorAttributeOfPosition` / `OfChara`, `GetFieldAttributeOfPosition`, `GetLayerOfPosition`, …).
+- `ffd/field/chip_vectors.py` and `tools/chip_oracle.py`: the original routines under Unicorn on a synthetic FieldClass. 28 routines in four families (`loadattr`, `loadimg`, `lookup`, `minimap`), plus `edges` (every position routine with exactly one coordinate just outside). `export-vectors` writes `tests/fixtures/field_chips_vectors.json` (`fforacle.field.chips/1`, 1 220 synthetic vectors). `retail --capk` runs every retail chip record through the original loader (80 sections, 20 480 records, 0 differences). Mutation check: 346 mutants, 303 killed; the 43 survivors are equivalent. In the Tool Runner as *Map chip oracle*.
+- `tools/mutation_check.py run --replay MODULE`: mutation-checks any model whose package has `replay(vec) -> (ok, got)`, and reads exported fixtures (`{"vectors": […]}`) directly.
+- `tests/test_field_chips.py`: hand-worked rules from the spec, the vectors, the oracle tier.
+- `docs/formats/maps.md` "Chips" (the spec, with retail censuses of cells, sheets, records and planes).
+
+### Changed
+
+- Android sheet selection is HIGH: a cell's high byte picks one of the header's two slots. Every slot-1 cell is on a map that loads a slot-1 sheet, and every sheet load finds its variant file. The old 27 % "tail" is closed; the only overrides not derived from the engine are the 15 tile-less `m10000` records.
+- The map-header bytes are named: +0xadc / +0xae4 are the battle background variants; +0xdc30 enables Teleport; +0xdc31 turns on terrain battle backgrounds and the save-menu rule; +0xdc32 clamps the camera. Common event 262 chooses the background from the map, the water pair under a 0x400 floor, or the layer-0 chip's terrain.
+- `field_constant.md`: 0x91 + speed (frames per animation step) and the minimap palette / class bytes are HIGH.
+- Docs: `tilesets.md`, the confidence matrix (three map rows), unresolved questions #4 / #5 / #11 / #12 / #16 / #18, the discoveries log, `arm_oracle.md`, `conformance_vectors.md`, `toolkit_status.md`, `docs/README.md`.
+
+### Fixed
+
+- `ffd/maps/capk.py`: `parse_capk_floor` documented `(A >> 18) & 0x3f` as a floor attribute with bit 0x10 = damage floor. It is the terrain battle background. Damage floors come from the cell flags; no retail chip sets 0x10, and the game's 64 damage cells are attribute-plane value 7 on two maps. The function's output is unchanged because FFSmith's `chipfloor.bin` contract reads it; the correction is recorded for the FFSmith pass (contradictions #64).
+
+
 ## [0.22.2] - 2026-10-19
 
 **An intake brief for FFSeraph; the menus survey gains the Help screen, the main menu, Status and the battle HUD.**

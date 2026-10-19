@@ -1,6 +1,6 @@
 # Confidence Matrix
 
-*Audit 2026-06-10; battle-script, job-progression and battle-resolution rows 2026-09-21; command-menu / Memorandom / Recollect and shops rows 2026-09-22; KO lifecycle / automatic actions / frame driver rows 2026-09-22 (0.10.0); action layer / reactions / escape rows 2026-09-28; equipment / layout / field-use rows 2026-10-13. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
+*Audit 2026-06-10; battle-script, job-progression and battle-resolution rows 2026-09-21; command-menu / Memorandom / Recollect and shops rows 2026-09-22; KO lifecycle / automatic actions / frame driver rows 2026-09-22 (0.10.0); action layer / reactions / escape rows 2026-09-28; equipment / layout / field-use rows 2026-10-13; map-chip rows 2026-10-19. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
 
 | Area | Decode | FFOracle impl | Engine impl | Verified how |
 |---|---|---|---|---|
@@ -10,9 +10,9 @@
 | ic images / sprite containers | HIGH | HIGH | n/a | renders match originals (eyeball) |
 | Mobile map chunks | HIGH | HIGH | — | renders + event-region reconstruction; **jar loader byte/field-exact 2026-10-05** (`ffd/mobile/maps.py`, JVM oracle `maps`) |
 | Android map chunk structure | HIGH | HIGH | HIGH (baked) | LoadMapInfo port; byte-identical engine render |
-| Android mc_id selection | MEDIUM | MEDIUM | n/a | 73% strict vs 168 annotations + override system |
-| capk pass/anim/floor bits | HIGH | HIGH | HIGH | collision overlays; 22,307 water cells; mc63 hazards |
-| capk word B / floor values 1/8/12/15 | — | — | — | open |
+| Android mc_id selection (two sheet slots; cell high byte = slot) | HIGH (2026-10-19) | HIGH (renderer + bake use both slots; `ffd/field/chips.py`) | both slots baked (FFM) | **ARM oracle** `tools/chip_oracle.py` `loadimg` + the header on all 1 679 maps (`event_oracle.py retail-headers`); census: every slot-1 cell is on a map that loads a slot-1 sheet, every load finds its variant file (`maps.md` "Chips") |
+| capk chip records (all 11 words: pass, flags, animation, terrain battle background + variant, minimap class) | HIGH (2026-10-19) | HIGH (`ffd/field/chips.py`; `ffd/maps/capk.py` pass / anim) | pass / anim HIGH; **damage floors misread** (word 7 used as a floor enum — contradictions #64) | **ARM oracle** `loadattr` + every retail record (80 × 256) through the original loader; mutation-checked |
+| Cell flags (attribute plane + `s_AttributeEffectToFlags`), chip lookups, chip animation, clear chip, `GetUpdateChipID` wrap, minimap image | HIGH (2026-10-19); flag bits 0x80 / 0x1000 / 0x2000 no reader | HIGH (`ffd/field/chips.py`) | — | **ARM oracle** `lookup` (25 routines, edge positions) + `minimap`; 1 220 vectors, 346 mutants / 43 equivalent survivors; `DrawMapChips` itself not run |
 | Z-order layer threshold | HIGH | HIGH | HIGH | per-map splits verified (m500/cave/m2601) |
 | boot_data TOC + section maps | HIGH | HIGH | n/a | loader dispatch + empirical sections |
 | Items / Jobs / Monsters / Chara records | HIGH (structure) | HIGH | HIGH (baked) | cross-platform byte identity |

@@ -17,6 +17,9 @@ every vector still accepts has *survived*: either the mutation is equivalent
     # whole-action corpus (tools/action_oracle.py scenario kinds) for the action layer
     python tools/mutation_check.py corpus --action-kinds cmd,magic,escape --n 60 --out /tmp/act.json
     python tools/mutation_check.py run --module ffd.battle.escape --corpus /tmp/act.json
+    # any exported fixture whose package has a replay(vec) -> (ok, got), e.g. the map chips
+    python tools/mutation_check.py run --module ffd.field.chips \
+        --corpus tests/fixtures/field_chips_vectors.json --replay ffd.field.chip_vectors
     # field-effect lifecycle (tools/effect_oracle.py scenarios, incl. original-NULL cases)
     python tools/mutation_check.py corpus --effect-n 400 --out /tmp/fx.json
     python tools/mutation_check.py run --module ffd.effects.lifecycle --corpus /tmp/fx.json
@@ -163,6 +166,9 @@ def cmd_run(args):
     signal.signal(signal.SIGALRM, _on_alarm)
     with open(args.corpus) as fh:
         corpus = json.load(fh)
+    if isinstance(corpus, dict):                # an exported fixture
+        corpus = corpus.get('vectors') or corpus.get('cases')
+    replay = importlib.import_module(args.replay).replay if args.replay else None
     if args.cases:
         keep = set(args.cases.split(','))
         corpus = [v for v in corpus if v['case'] in keep]
@@ -198,6 +204,8 @@ def cmd_run(args):
                     elif vec['case'] == 'effect_keyframe':
                         import effect_oracle as EO
                         ok, _p = EO.replay_kf(vec, _sine())
+                    elif replay is not None:
+                        ok, _p = replay(vec)
                     else:
                         ok, _p = (V.replay_action if vec['case'] == 'action' else V.replay)(vec)
                 except Exception:
@@ -238,6 +246,7 @@ def main(argv=None):
     p.add_argument('--functions', default='')
     p.add_argument('--cases', default='', help='replay only these cases')
     p.add_argument('--corpus', required=True)
+    p.add_argument('--replay', default='', help='module whose replay(vec) checks one vector')
     args = ap.parse_args(argv)
     {'corpus': cmd_corpus, 'run': cmd_run}[args.cmd](args)
 

@@ -1,6 +1,6 @@
 # Format: Maps
 
-*Audit 2026-06-10. Parsers: `ffd/maps/mobile.py`, `ffd/maps/android.py`, `ffd/maps/capk.py`, `ffd/maps/mc_overrides.py`. Baked form: FFM4 (see `../architecture/asset_pipeline.md`).*
+*Audit 2026-06-10; chips 2026-10-19. Parsers: `ffd/maps/mobile.py`, `ffd/maps/android.py`, `ffd/maps/capk.py`, `ffd/maps/mc_overrides.py`; engine-state models `ffd/field/map_header.py`, `ffd/field/chips.py`. Baked form: FFM4 (see `../architecture/asset_pipeline.md`).*
 
 ## Mobile map chunk (BE) — HIGH
 
@@ -20,7 +20,8 @@ From `parse_mobile_map_chunk`: tileset cpk entry ids at bytes 5/6, palette indic
 
 ```
 u8 discard; u8 bool; i16 (this[0x5b4]); i16 width; i16 height; i16; i32 color
-7×u8: field_bgm, battle_bgm, battle_bg, battle_bg_water, ?, ?, encount_ratio
+7×u8: field_bgm, battle_bgm, battle_bg, battle_bg_water, battle_bg_variant (+0xadc),
+     battle_bg_water_variant (+0xae4), encount_ratio            (variants: "Chips" below)
 u8 n_layers
 per layer (7B header): has_tile, flag_b, flag_a, +4 bytes
 per layer with has_tile: w*h*2 tile words; +w*h if flag_a; +w*h if flag_b
@@ -28,26 +29,146 @@ spawn: u8 layer, i16 x, i16 y, u8 dir          (FieldClass+0xdc48..54)
 i8 mc_id_slot0, u8 variant_slot0; i8 mc_id_slot1, u8 variant_slot1
 has_far u8 + 2 params; has_BG u8 + 2 params + 2×i16   (LoadFar/LoadBGLayerAnime consume 0 stream bytes)
 u8 overhead_threshold                          (FieldClass+0xdc2c; layers > threshold draw above chars)
-3 × u8 bools (0xdc30/0xdc31/0xdc32 — meaning open)
+3 × u8 bools: +0xdc30 teleport allowed, +0xdc31 terrain battle backgrounds,
+     +0xdc32 camera clamped to the map           (decoded 2026-10-19, "Chips" below)
 u8 n_encount; n × 7-byte areas: u16BE formation-set id, u8 rate, u8 x, y, w, h
                                                (LoadEncountData c:119075; decoded 2026-06-10)
 ```
 
-**Tile word semantics (HIGH, hard-won):** high byte is the **slot selector / variant only** (observed values 0/1) — NOT part of a tile id. mc_id is implicit at map level via the slots above. The old `(hb<<1)|variant` reading was Incorrect.
+**Tile word semantics (HIGH, ARM 2026-10-19):** a tile word is a **chip id** — high byte = the **sheet slot** (0 / 1), low byte = the chip on that sheet (`ChipIDToImageID` / `ChipIDToInnerChipID`). The high byte is not a palette variant: the variant is per slot, in the header. The old `(hb<<1)|variant` reading was incorrect. Details and census: "Chips" below.
 
-**Match rate (MEDIUM):** 73% strict (mc_id+variant) vs 168 manual annotations (2026-05-13); ~15 of the misses are "engine says slot0 = −1" (no tileset — fallback correct), the rest are unverified disagreements. Resolution chain when rendering: engine parse → `by_map` user_confirmed override → `by_group["0x{chunk18}_{chunk5}"]` bucket default → mc0_0 (`mc_overrides.py:lookup_primary_mc`).
+**Sheet selection (HIGH, 2026-10-19 — was MEDIUM "73 % strict").** The engine's choice is fully determined by the header slots and the high byte; no map needs an override. The old 27 % "tail" compared the slot-0 sheet alone against annotations made before the two-slot rule was known. In `mc_overrides.json` the only entries not derived from the engine parse are the 15 tile-less `m10000` records (the global-event packs, both slots −1). Rendering resolution chain, unchanged: engine parse → `by_map` user_confirmed override → `by_group["0x{chunk18}_{chunk5}"]` bucket default → mc0_0 (`mc_overrides.py:lookup_primary_mc`); the later steps only matter for those 15 records.
 
 **Spawn x/y in the §1 scenario table are vestigial** — never read by the engine; `SetMapChange` layer = −1 consumes the map-header default instead (HIGH, RE'd 0.7.25).
 
-## Chip attributes (`capk.dat`, Android) — see also Engine/docs/systems/collision.md
+## Chips (Android) — HIGH (ARM, 2026-10-19)
 
-LE u32 TOC, section for mc_id at `TOC[mc_id+1]`; u16-BE count; 7-byte records = u32-BE A + u24-BE B.
-A bits: `&0xF` 4-dir passability (HIGH); bit8 animated, 9–10 anim type, 11–14 frames, 15–17 speed (HIGH); `(A>>18)&0x3F` floor attr, bit 0x10 damage (HIGH; only value 0x12 observed, 47 chips all in mc63). **Hypotheses:** floor values 1/8/12/15 suspected one-way/stairs/encounter markers — unmapped. Word B meaning unknown.
+Reference model `ffd/field/chips.py`; vector replay `ffd/field/chip_vectors.py`. Evidence:
+`tools/chip_oracle.py` runs the original routines under emulation on synthetic FieldClass
+states — `LoadChipAttribute`, `LoadChipImage`, `CreateMiniMapImage` and 25 lookups
+(`GetChipIDOfPosition`, `GetChipAttributeInfo*`, `GetFloorAttributeOfPosition` / `OfChara`,
+`GetFieldAttributeOfPosition`, `GetLayerOfPosition`, `GetCurrentChipAnime*`,
+`IsCurrentChip(Palette)Anime*`, `GetClearChipID`, `GetUpdateChipIDOfPosition`,
+`GetUpdateChipID`, …). 1 220 vectors in `tests/fixtures/field_chips_vectors.json`, including
+every position routine with exactly one of layer / x / y just outside. Every retail `capk.dat`
+record also goes through the original loader (`python tools/chip_oracle.py retail --capk …`:
+80 sections, 20 480 records, 0 differences). Mutation check
+(`tools/mutation_check.py run --module ffd.field.chips --corpus … --replay
+ffd.field.chip_vectors`): 346 mutants, 303 killed. All 43 survivors are equivalent: 23 are
+`ChipWorld` constructor defaults that replay never uses; the other 20 are a quotient used
+only when its divisor is 0, the sign of 0, the chip read when the override is already 1, the
+W/H ≥ 0 guards (maps are ≥ 1 × 1), a palette class ≥ the colour count (the original reads past
+its palette) and the B slice.
+
+### Two sheets per map
+
+The header's two (s8 mc id, u8 variant) pairs go to `LoadChipImage(slot, mc, variant)`:
+texture 0x6c + slot from `mc{mc}_{variant}.dat`, or `mc{mc}_0.dat` when that file is missing,
+then the interpolation filter 0x2600 / 0x2600 (GL_NEAREST). mc −1 marks an unused slot (it
+prints `chipID=%d/-1 not-use`). A pair equal to the slot's current one, with the slot's dirty
+word +0xc clear, is kept (`… recycle`). Slot words: FieldClass+0xdab0 + 0x10·slot = mc,
+variant, +8 unused here, dirty.
+
+Retail census (1 679 maps): 1 039 load two sheets, 625 one, 15 none (the `m10000` packs).
+3 845 172 tile cells: 3 497 352 on slot 0, 347 820 on slot 1, no other high byte. All 998 maps
+with slot-1 cells load a slot-1 sheet. The 2 703 loads use 77 sheets / 141 (mc, variant)
+pairs, and every one finds its variant file, so the `_0` fallback never fires in retail.
+
+### Chip records (`capk.dat`)
+
+LE u32 at 0 = the section count (80; the loader never reads it); the section of mc *n* is at
+LE u32 `4 + 4n` (the entry after the last = the file size); BE u16 count (retail: 256 in
+every section); 7-byte records = BE u32 **A** + BE u24 **B**; then 2 trailer bytes.
+`LoadChipAttribute(capk, slot, mc)` writes record *k* of the section into the slot's chip *k*
+(FieldClass+0xdaf0 → 2 slot tables → 256 pointers → eleven s32 words, 0x2c bytes); chips past
+the count keep their old contents:
+
+| word | from | meaning (reader) | retail |
+|---|---|---|---|
+| 0 | slot << 8 \| k | the chip's own id, the animation base | — |
+| 1 | A & 0xff | pass bits (`CheckMovePass`; low nibble = the 4 directions) | only the low nibble is ever set |
+| 2 | B & 0x7fffff | **flags** (table below), unless the cell's attribute plane overrides them | bits 0x1 (6 362 chips), 0x20 (55), 0x100 (1 199), 0x400 (246) |
+| 3 | A >> 8 & 1 | animated | 1 136 |
+| 4 | A >> 9 & 3 | animation type: 0 loop, 1 ping-pong, 2–3 frame 0 | 88 ping-pong |
+| 5 | A >> 11 & 15 | frame count | 3 on every animated chip (and 2 others) |
+| 6 | A >> 15 & 7 | speed: index into `field_constant.dat` 0x91.. (frames per step) | 1–3 |
+| 7 | A >> 18 & 63 | **terrain battle background** (event 262, below) | 1 (22), 8 (36), 12 (39), 15 (203), 18 (47, all mc63) |
+| 8 | A >> 24 & 15 | its variant; 15 = the map's own (+0xadc) | 15 on every chip with a terrain, and on 241 others |
+| 9 | A >> 28 (unsigned) | minimap colour class (`field_constant` 0xb8 + class) | 0–5 |
+| 10 | B >> 23 | palette animation (`IsCurrentChipPaletteAnime*`; no caller found) | never set |
+
+Trailer bytes (b0, b1) → FieldClass+0xdad0 + 0x10·slot = b0, b1 & 31, b1 >> 5 & 3, count;
+nothing reads them (retail: (0, 64) 77×, (0, 32) 3×).
+
+### Cell flags
+
+A cell's flags are `s_AttributeEffectToFlags[plane byte]` when its layer has the attribute
+plane (layer byte 2; the plane at +0x20) and that value is non-zero; otherwise the chip's
+word 2. Outside the map or the layers they are 1. The table (19 entries) is
+0, 1, 2, 8, 4, 0x40, 0x80, 0x10, 0x20, 0x500, 0x100, 0x200, 0, 0, 0x400, 0, 0x800, 0x1000,
+0x2000. A larger plane byte reads past the table: retail value 158 (175 cells) gives 0.
+
+| bit | reader | meaning |
+|---|---|---|
+| 0x1 | `CheckMovePass` | blocked |
+| 0x2 | `CheckMovePass` | passable whatever the pass bits; leaving it is allowed on any side |
+| 0x4 / 0x8 / 0x800 | `GetLayerOfPosition` (each move) | a chara standing here moves to layer 0 / 1 / 2 |
+| 0x10 | `IsDamagedFloor` | damage floor (`ffd/field/hazards.py`) |
+| 0x20 | `SelectedEvent` / `IsSelectedEvent` | counter: talk to the event one cell further |
+| 0x40 | `SortIndexOfChara` / `DrawChara` | the chara is not drawn |
+| 0x100 | `DrawChara` | wading: a grounded chara's lowest 16 px drawn at half alpha |
+| 0x200 | `CheckMovePass` | blocked for everyone but the player |
+| 0x400 | event 262 | water: the map's water battle background |
+| 0x80, 0x1000, 0x2000 | none found (code or retail scripts) | — |
+
+Retail planes (784 maps have one; none has the second plane): value 1 → 0x1 (25 213 cells),
+2 → 0x2 (3 103), 3 → 0x8 (713), 4 → 0x4 (723), 5 → 0x40 (360), 6 → 0x80 (26 938),
+**7 → 0x10 (64 cells: 32 each on layer 0 of g6 m1504 and g6 m1514 — the game's only damage
+floors; no chip record sets 0x10)**, 8 → 0x20 (139), 9 → 0x500 (548), 11 → 0x200 (754),
+12 → 0 (6), 16 → 0x800 (4), 17 → 0x1000 (476), 158 → 0 (175). Retail scripts read the flags
+through `GetReferenceMapPosition` type 3 (event 262: & 0x400; event 270: & 0x800).
+
+### Animation and the drawn chip
+
+t = field frame counter (FieldClass+0xc34) / `field_constant[0x91 + speed]` (C division;
+speed byte 0 → t = 0); loop: t mod n; ping-pong: m − |t mod 2m − m| with m = n − 1; the drawn
+id = word 0 + that. `GetUpdateChipIDOfPosition(layer, x, y)`: inside the map, the cell's chip
+(its animated id when word 3 = 1; 0 for a layer index ≥ the count); outside, the clear chip
+(FieldClass+0xdc20, also animated; 0 → 0xfffffffe) on layer 0, else 0xfffffffe.
+`GetUpdateChipID(layer, x, y, px, py)` adds the pixel offsets as floor(p / 32) cells and wraps
+each axis whose layer flag (record byte 3 / 4) is set: c = W + c − ((W + c) / W)·W.
+
+### Minimap
+
+`CreateMiniMapImage` returns texture 0x6e: rebuilt at the map's size, wrap mode 0x2901 (repeat)
+on each axis layer 0 wraps, else 0x812f (clamp); pixels for max(map, texture) size, cell (x mod
+W, y mod H) of layer 0 (chip 0 without tiles) → colour `field_constant[0xb8 + word 9]` of the
+palette `field_constant` 0xab (count), 0xac + 3k (RGB); colour 0 has alpha 0, the others 255.
+
+### Terrain battle backgrounds and the header bytes
+
+Common event 262 (map 10000, the encounter event) picks the battle background into bank-2
+variables 1 / 2 (background id / variant: `battle_resolution.md` §8.20): the map's own
+(`GetReferenceMap` 0.2 / 0.7 = +0xad8 / +0xadc); the water pair (0.3 / 0.8 = +0xae0 / +0xae4)
+when the floor flags under the player have 0x400; and on maps with **+0xdc31**
+(`GetReferenceMap` 1.0) the layer-0 chip under the player decides: word 7 / word 8
+(`GetReferenceMapPosition` types 4 / 5), variant 15 → the map's +0xadc. Retail: 57 maps set
++0xdc31 (37 of them load sheets 0 + 1); on their layer 0, 234 201 cells have terrain 0, then
+15 (218 577), 8 (13 601), 18 (8 165), 12 (4 499), 1 (493).
+
+The other header booleans: **+0xdc30** gates `IsTeleportEnabled` (848 maps); **+0xdc31**
+also hides the Save menu entry while the VM byte +0xdc36 is set (`IsSaveMenuEnabled` /
+`IsSaveMenuVisible`; every map load sets +0xdc36 = 1, scripts write it as a variable);
+**+0xdc32** makes `GetScrollPos*` clamp the camera to the map, centred when the map is
+narrower than the screen (2 maps). `GetMapData` and `MoveScript` also read all three.
 
 ## Unknowns
 
 - ~~Per-map wrap flags~~ — **pinned 2026-09-30 (ARM)**: bytes 6 / 7 of each layer's 7-byte header (record +3 / +4).
 - ~~The per-step random-encounter **roll formula**~~ **DECODED 2026-08-07** — it is not engine code at all but common event 262 (boot 4). Base chance = `encount_ratio/255` per step, doubling per step once past `255/encount_ratio` steps (cap ×256), 5-step grace period; area pick is rate-weighted among areas containing the player. Full listing in `formats/battles.md`. FFSmith's `--encounters` approximation can now be replaced.
-- The 27% mc_id tail; `chunk[18]`/`chunk[5]` bucket bytes' real meaning (the bucketing works empirically — Inferred).
-- Layer attribute planes flag_a/flag_b content (skipped over, never decoded).
-- ~~Mobile capk equivalent~~ — **located 2026-10-05**: each chapter's `capk.dat` (per tileset: s16 count, s32 + u24 per chip → 11 fields, 2 trailer bytes; `ffd.mobile.maps.parse_capk`, oracle-verified against the loader). Which field means passability is still open (Mobile maps still render without a pass grid).
+- ~~The 27% mc_id tail~~ — **closed 2026-10-19**: the selection is engine-defined ("Sheet selection" above). `chunk[18]`/`chunk[5]` bucket bytes' real meaning stays open; only the 15 tile-less records reach the buckets.
+- ~~Layer attribute planes flag_a/flag_b content~~ — **decoded 2026-10-19**: the attribute plane is the per-cell flag override ("Cell flags"); no retail map has the second plane and no reader was found.
+- ~~capk word B, floor values 1/8/12/15~~ — **decoded 2026-10-19**: B = flags + palette-animation bit; A >> 18 = terrain battle background (the values 1/8/12/15/18 are background ids, not floor attributes).
+- Flag bits 0x80 / 0x1000 / 0x2000: no reader found (0x80 is common in retail planes).
+- `DrawMapChips` itself (projection, the ground / overhead split per chip) is not under the oracle; it consumes `GetUpdateChipID`.
+- ~~Mobile capk equivalent~~ — **located 2026-10-05**: each chapter's `capk.dat` (per tileset: s16 count, s32 + u24 per chip → 11 fields, 2 trailer bytes; `ffd.mobile.maps.parse_capk`, oracle-verified against the loader). It builds **the same eleven words** as Android `LoadChipAttribute` (2026-10-19 comparison). Mobile differs only in the TOC base (`tileset << 2`), a signed count, and an arithmetic word 9 (−8..7). Which jar code reads the fields is still unread, so the Android meanings carry over by analogy only.

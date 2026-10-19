@@ -151,7 +151,7 @@ Verified: families `poison`, `floor`, `sethp` — 600 / 600 (seed 3); 180 vector
 
 | off | w | consumer | meaning | conf. |
 |---|---|---|---|---|
-| 0x91.. | B | `GetCurrentChipAnime*`, `GetClearChipID`, `GetUpdateChipIDOfPosition` | chip-animation table indexed by the chip's anim type | NAME |
+| 0x91 + speed | B | `GetCurrentChipAnime*`, `GetClearChipID`, `GetUpdateChipIDOfPosition` | field frames per animation step, indexed by the chip's **speed** (record word 6, 0–7; retail chips use 1–3 → 30 / 14 / 6); 0 = frame 0 (`maps.md` "Chips") | **HIGH (ARM 2026-10-19)** |
 | 0x98 | B | `MoveFarScroll`, `DrawFar` | far-layer scroll factor | NAME |
 | 0x9a, 0x9b | B | `SetOblique` | oblique-view clamp [b9a, b9b] | READ |
 | 0x9c | B | `Initialize`, `InitInit`, `Init3DData`, `InitObliqueInfo` | default oblique (FC+64000) | READ |
@@ -164,7 +164,7 @@ Verified: families `poison`, `floor`, `sethp` — 600 / 600 (seed 3); 180 vector
 
 | off | consumer | meaning | conf. |
 |---|---|---|---|
-| 0xab, 0xac, 0xae, 0xb8 | `CreateMiniMapImage` | minimap palette count, colours and layout | NAME |
+| 0xab, 0xac + 3k, 0xb8 + class | `CreateMiniMapImage` | minimap colour count *n* (retail 4), colour *k* = R, G, B (colour 0 transparent), then the colour of each chip minimap class (record word 9): retail classes 0–5 → colours 1, 0, 1, 0, 3, 2 (`maps.md` "Minimap") | **HIGH (ARM 2026-10-19)** |
 | 0xbf.., 0xc0.. | `MenuClass::DrawWorldMap`, `DrawMiniMapOfPoint` | per-point colours | NAME |
 | 0x11e.. | `CalcCharaAnimeSpeed`, `MoveScript`, `GameClass::InitGameData` | speed → animation-speed table (16 entries); byte 0x11e is also the player's default walk speed (GameClass+0x169cc when a script resets the player's speed; `InitGameData` reads it at a new game) | READ |
 | 0x126, 0x127 | `DrawWorldMap`, `DrawMiniMapOfEvent` | minimap / world-map parameters | NAME |
