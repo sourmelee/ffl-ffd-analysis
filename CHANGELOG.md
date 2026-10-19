@@ -19,6 +19,15 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.26.1] - 2026-10-20
+
+**Docs: stale confidence-matrix rows refreshed.**
+
+### Changed
+
+- The confidence matrix now reflects work recorded elsewhere: boot conditions 2 / 3 (ARM 2026-09-30), the random-encounter roll (common event 262, decoded 2026-08-07), NPC auto-wander (decoded 2026-07-11; FFSmith `Field::tickWander`), the original `save.bin` (HIGH, ARM 2026-09-30), the battle end phases (ARM, §8.17) and `ClearCommand`'s act mask (ARM `clrcmd`).
+- `battle_resolution.md`: the menu-cycle diagram's `ClearCommand` mask is ARM; the §10 residue no longer lists the Memory-screen press rules (ARM since 2026-10-13, `field_use.md` §6). `conformance_vectors.md`: the end phases are no longer listed as a gap.
+
 ## [0.26.0] - 2026-10-20
 
 **The field draw order decoded and ARM-verified: effects, layers and charas in one sort, the cell-flag weights, the 3D depth cut.**

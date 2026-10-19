@@ -1739,7 +1739,7 @@ SetBtlPlayerAbility(actor) ─► BTLACT +0x2b0 count · +0x2b4 int[64] command 
         c.flags bit10 → act = act & ~0x60000000 | 0x40000000; StartBattleMenu (menu rebuilt → Memorandom roll)
         c.menu_mode bit0 → StartBattleMenuSkill → MakeListToCommand(member, c, false, act bit30) → sub-list
         c.target_class ≠ 0 → StartSelectTarget(class)       else → EndBattleMenu
-   ─► action (ChrActionStart …, §5–§8) ─► ClearCommand: act &= 0x81f8071f (bits 29/30 cleared — MEDIUM, decompile)
+   ─► action (ChrActionStart …, §5–§8) ─► ClearCommand: act &= 0x81f8071f (bits 29/30 cleared — ARM `clrcmd`)
 ```
 
 ### 10.2 Command menu (**ARM**)
@@ -1816,7 +1816,7 @@ SetBtlPlayerAbility(actor) ─► BTLACT +0x2b0 count · +0x2b4 int[64] command 
 * ~~`CalcNormalMagicAttackDmg` (BSC ATTACK sub-ops 1/2)~~ — resolved in §7.7. ~~`CalcBattleFieldParam`~~ (§8.13, ARM), ~~Fusion~~ (§8.12), steal (`CalcSteal`). ~~`DeadBtlCharacter` / `ReturnBtlCharacter` internals~~ — §8.6 (ARM).
 * The target class numbers used by the command record (+0x1c) vs `SetAtkTargetBuf` classes (the menu maps them).
 * ~~Memorandom trigger~~ — resolved in §10.3 (command flags bit10, retail command 34).
-* §10 residue: a writer of member +0xac (command-slot disable mask; only zeroed); the exact Memory-screen press rules (inline in `MenuClass::ItemFunc`, decompile only); ~~ClearCommand's act mask~~ (ARM `clrcmd`: act &= 0x81f8071f, §8.6.1); where item 440 (Secret Memory) is obtained; what the bytes at BTLACT +0x48c.. are.
+* §10 residue: a writer of member +0xac (command-slot disable mask; only zeroed); ~~the exact Memory-screen press rules~~ (ARM 2026-10-13, `field_use.md` §6); ~~ClearCommand's act mask~~ (ARM `clrcmd`: act &= 0x81f8071f, §8.6.1); where item 440 (Secret Memory) is obtained; what the bytes at BTLACT +0x48c.. are.
 
 ## Mobile (preservation, 2026-10-05)
 

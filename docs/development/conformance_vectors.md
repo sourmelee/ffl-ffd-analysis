@@ -188,8 +188,8 @@ match exactly.
 
 Gaps an engine should know about: chain explosion is not
 modelled (the model raises, so no vector covers them); states in which the original dereferences NULL (§8.9.6 "stale bit2")
-are excluded; `BattleScaduleWin/Lose/End` internals are out of scope, and the frame
-*rate* is not part of the contract — only frame counts.
+are excluded (the end phases `BattleScaduleWin / Lose / End / Telepo` are covered: "End
+phases" above); the frame *rate* is not part of the contract — only frame counts.
 
 ## Pinned checkpoint for FFSeraph (FFOracle 0.13.0, 2026-10-01)
 
