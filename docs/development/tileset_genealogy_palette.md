@@ -5,6 +5,10 @@ only inside the genealogy package, CLI, its tests and its focused documentation.
 Existing parsers, converter priority, oracle expectations, manual overrides and
 palette/build JSON remain read-only inputs. No GUI or reconstruction writer.
 
+Current continuation: [milestone 3 held-out validation](tileset_genealogy_leave_one_out.md)
+is implemented as a separate `leave-one-out` command. This milestone 2 document
+remains the palette-analysis checkpoint record.
+
 ## What this milestone adds
 
 **HIGH — implemented:** deterministic per-tile colour-partition and alpha hashes,

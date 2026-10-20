@@ -268,7 +268,7 @@ def build_report(corpus: Corpus, *, inventory_only=False, min_shared=4, min_cove
         "map_context_evidence": [], "palette_relationships": [],
         "reconstruction_provenance": {"status": "vocabulary_only_no_donor_plan",
             "grades": [p.value for p in Provenance]},
-        "leave_one_out": {"status": "NOT STARTED", "results": []},
+        "leave_one_out": {"status": "NOT_REQUESTED", "results": []},
         "warnings": sorted(corpus.warnings, key=lambda w: (w["source"], w["stage"], w["message"]))}
     return (add_palette_analysis(report, corpus, min_shared=min_shared,
                                  min_coverage=min_coverage, inventory_only=inventory_only)

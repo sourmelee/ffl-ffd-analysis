@@ -14,6 +14,9 @@ def json_text(report):
 
 
 def markdown_summary(report):
+    if report.get("mode") == "leave-one-out":
+        from .leave_one_out_reporting import markdown_leave_one_out
+        return markdown_leave_one_out(report)
     s = report["summary"]
     rows = "\n".join(f"| {key.replace('_', ' ')} | {value} |" for key, value in s.items())
     chapters = "\n".join(f"- `{c['chapter']}`: {c['indexed_cpk_entries']} indexed entries; "
@@ -82,7 +85,8 @@ does not establish that every sheet in a group is the same historical environmen
 
 {palette_section}
 
-Fuzzy, map-coordinate and leave-one-chapter-out analysis are NOT STARTED.
+Fuzzy and map-coordinate analysis are NOT STARTED. Use the separate
+`leave-one-out` command for held-out donor validation.
 Map references are parsed header usage only; unobserved Android
 variants are not asserted to be unused by the whole game. Native palette counts
 follow the existing reader and are not independently format-validated here.
