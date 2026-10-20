@@ -1,0 +1,3 @@
+# Local retail evidence, cached fingerprints and safety snapshots stay untracked.
+*
+!.gitignore

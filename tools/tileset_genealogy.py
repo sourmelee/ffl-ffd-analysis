@@ -1,0 +1,147 @@
+"""Read-only, headless Cross-Chapter Tileset Family / Genealogy Analyzer.
+
+Milestone 1: native inventory, exact content identity, reordered/subset/superset
+Mobile comparisons, existing Android evidence, and optional contact sheets.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from ffd.tileset_genealogy.analyze import build_report
+from ffd.tileset_genealogy.inventory import collect
+from ffd.tileset_genealogy.reporting import (
+    contact_sheets, json_text, markdown_summary, write_reports,
+)
+
+
+def parser():
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest="command", required=True)
+    for command in ("inventory", "analyze"):
+        a = sub.add_parser(command, help="Inventory native cells" if command == "inventory"
+                           else "Infer exact-content candidate families")
+        a.add_argument("--sp-dir", type=Path, help="Folder containing any available *.sp chapters")
+        a.add_argument("--sp", action="append", default=[], metavar="[SLOT=]PATH",
+                       help="Explicit scratchpad; optional user-confirmed slot, repeatable")
+        a.add_argument("--obb", type=Path, help="Retail OBB or flat decoded Android folder")
+        a.add_argument("--data-dir", type=Path, default=ROOT / "data", help="Read-only mapping evidence")
+        a.add_argument("--out", required=True, type=Path, help="New genealogy JSON (existing files refused)")
+        a.add_argument("--summary", type=Path, help="New Markdown report; defaults beside JSON")
+        a.add_argument("--cache-dir", type=Path, help="Optional disposable content fingerprint cache")
+        a.add_argument("--min-shared", type=int, default=4, help="Minimum distinct informative exact hashes")
+        a.add_argument("--min-coverage", type=float, default=0.5, help="Partial-overlap review threshold")
+        a.add_argument("--review-dir", type=Path, help="Optional new directory for contact sheets")
+        a.add_argument("--review-limit", type=int, default=8)
+    for command in ("family", "tile", "report"):
+        a = sub.add_parser(command, help="Inspect an existing genealogy JSON")
+        a.add_argument("--input", type=Path, required=True)
+        if command != "report":
+            a.add_argument("--id", required=True, help="Exact family id or tile/<SHA-256>")
+    return p
+
+
+def _new_output(path, inputs, *, directory=False):
+    resolved = path.resolve()
+    if resolved.exists():
+        raise ValueError(f"Refusing to overwrite existing output: {path}; choose a new path")
+    protected = [ROOT / n for n in ("data", "ffd", "tests", "tools", "docs", ".git")]
+    if any(resolved == p.resolve() or p.resolve() in resolved.parents for p in protected):
+        raise ValueError(f"Output must be outside source/evidence directories: {path}")
+    for source in inputs:
+        source = source.resolve()
+        if resolved == source or (source.is_dir() and source in resolved.parents):
+            raise ValueError(f"Output would mutate an input collection: {path}")
+        if directory and resolved in source.parents:
+            raise ValueError(f"Output directory contains an input: {path}")
+    return resolved
+
+
+def main(argv=None):
+    p = parser()
+    args = p.parse_args(argv)
+    try:
+        if args.command in ("family", "tile", "report"):
+            report = json.loads(args.input.read_text(encoding="utf-8"))
+            if args.command == "report":
+                print(markdown_summary(report), end="")
+                return 0
+            key = "canonical_families" if args.command == "family" else "canonical_tiles"
+            found = [r for r in report[key] if r["id"] == args.id]
+            if not found:
+                raise ValueError(f"Unknown {args.command} id: {args.id}")
+            result = {args.command: found[0]}
+            if args.command == "tile":
+                ids = set(found[0]["occurrences"])
+                result["occurrences"] = [t for t in report["tile_occurrences"] if t["id"] in ids]
+            print(json_text(result), end="")
+            return 0
+        paths = []
+        if args.sp_dir:
+            if not args.sp_dir.is_dir():
+                raise ValueError(f"Scratchpad directory does not exist: {args.sp_dir}")
+            paths.extend((None, path) for path in sorted(args.sp_dir.glob("*.sp")))
+        for spec in args.sp:
+            if "=" in spec:
+                slot, path = spec.split("=", 1)
+                if not slot:
+                    raise ValueError("An explicit slot must have a nonempty label")
+            else:
+                slot, path = None, spec
+            paths.append((slot, Path(path)))
+        if not paths and args.obb is None:
+            raise ValueError("Supply at least one scratchpad or Android collection")
+        if args.min_shared < 1 or not 0 <= args.min_coverage <= 1 or args.review_limit < 0:
+            raise ValueError("Invalid matching/review thresholds")
+        inputs = [Path(path) for _, path in paths] + [args.data_dir]
+        if args.sp_dir:
+            inputs.append(args.sp_dir)
+        if args.obb:
+            inputs.append(args.obb)
+        out = _new_output(args.out, inputs)
+        summary = _new_output(args.summary or out.with_suffix(".md"), inputs)
+        if out == summary or out in summary.parents or summary in out.parents:
+            raise ValueError("JSON and Markdown outputs must be distinct files")
+        if args.review_dir:
+            review = _new_output(args.review_dir, inputs, directory=True)
+            if (review in out.parents or review in summary.parents or review == out
+                    or review == summary or out in review.parents or summary in review.parents):
+                raise ValueError("Review directory must be separate from report files")
+        if args.cache_dir:
+            # Cache may already exist, but must stay outside source collections.
+            cache = args.cache_dir.resolve()
+            protected = [ROOT / n for n in ("data", "ffd", "tests", "tools", "docs", ".git")]
+            if any(cache == x.resolve() or x.resolve() in cache.parents for x in inputs + protected):
+                raise ValueError("Fingerprint cache must be outside source/evidence collections")
+            if cache == out or cache == summary or out in cache.parents or summary in cache.parents:
+                raise ValueError("Cache and report files overlap")
+            if args.review_dir and (cache == review or cache in review.parents or review in cache.parents):
+                raise ValueError("Cache and review directories must be separate")
+        corpus = collect(paths, args.obb, args.data_dir, args.cache_dir,
+                         keep_images=bool(args.review_dir))
+        if not corpus.sheets:
+            raise ValueError("No readable tileset sheets; " + json_text(corpus.warnings))
+        report = build_report(corpus, inventory_only=args.command == "inventory",
+                              min_shared=args.min_shared, min_coverage=args.min_coverage)
+        write_reports(report, out, summary)
+        if args.review_dir:
+            artifacts = contact_sheets(report, corpus, review, args.review_limit)
+            print(f"Review sheets: {len(artifacts)}")
+        print(json_text(report["summary"]), end="")
+        print(f"JSON: {out}\nSummary: {summary}")
+        return 0
+    except (OSError, ValueError, KeyError) as exc:
+        p.error(str(exc))
+
+
+if __name__ == "__main__":
+    # Machine-readable queries and Markdown use UTF-8 on Windows as on disk.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    raise SystemExit(main())
