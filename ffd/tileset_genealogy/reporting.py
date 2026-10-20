@@ -14,6 +14,9 @@ def json_text(report):
 
 
 def markdown_summary(report):
+    if report.get("mode") == "map-context":
+        from .map_context_reporting import markdown_map_context
+        return markdown_map_context(report)
     if report.get("mode") == "leave-one-out":
         from .leave_one_out_reporting import markdown_leave_one_out
         return markdown_leave_one_out(report)
@@ -85,8 +88,8 @@ does not establish that every sheet in a group is the same historical environmen
 
 {palette_section}
 
-Fuzzy and map-coordinate analysis are NOT STARTED. Use the separate
-`leave-one-out` command for held-out donor validation.
+Fuzzy analysis is NOT STARTED. Use the separate `map-context` command for
+conservative map/cell correspondence and `leave-one-out` for held-out validation.
 Map references are parsed header usage only; unobserved Android
 variants are not asserted to be unused by the whole game. Native palette counts
 follow the existing reader and are not independently format-validated here.

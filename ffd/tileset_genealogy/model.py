@@ -83,6 +83,8 @@ class Corpus:
     # First-seen RGBA colours correspond to canonical topology labels. They
     # validate cross-tile palette consistency without bloating JSON occurrences.
     topology_colors: dict = field(default_factory=dict, repr=False)
+    # Optional verified map models, kept separate from legacy header inventory.
+    map_data: dict = field(default_factory=dict, repr=False)
 
 
 def record(value):

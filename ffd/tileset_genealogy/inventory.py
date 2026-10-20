@@ -125,7 +125,7 @@ def inventory_mobile_maps(corpus: Corpus, files: dict, chapter: str):
 
 
 def inventory_mobile(corpus: Corpus, path: Path, *, slot=None,
-                     cache_dir=None, keep_images=False):
+                     cache_dir=None, keep_images=False, map_context=False):
     chapter = path.stem
     try:
         source = {**source_metadata(path), "role": "mobile", "chapter": chapter,
@@ -146,6 +146,9 @@ def inventory_mobile(corpus: Corpus, path: Path, *, slot=None,
         inventory_mobile_maps(corpus, files, chapter)
     except (IndexError, ValueError, struct.error) as exc:
         warn(corpus, path, "mobile_maps", exc)
+    if map_context:
+        from .map_context_sources import capture_mobile
+        capture_mobile(corpus, files, chapter)
     for entry, (pack, offset, size) in sorted(resolver.cpk_index.items()):
         if entry == 255:
             continue
@@ -227,7 +230,7 @@ def inventory_android_maps(corpus: Corpus, files: dict):
                     "evidence": "engine_map_header", "cross_platform_identity": None})
 
 
-def inventory_android(corpus: Corpus, path: Path, *, cache_dir=None, keep_images=False):
+def inventory_android(corpus: Corpus, path: Path, *, cache_dir=None, keep_images=False, map_context=False):
     try:
         corpus.sources.append({**source_metadata(path), "role": "android"})
         # Existing adapter supports decoded folders, ZIPs, and the retail OBB.
@@ -236,6 +239,9 @@ def inventory_android(corpus: Corpus, path: Path, *, cache_dir=None, keep_images
         warn(corpus, path, "android_source", exc)
         return
     inventory_android_maps(corpus, files)
+    if map_context:
+        from .map_context_sources import capture_android
+        capture_android(corpus, files)
     found = 0
     for name, blob in sorted(files.items()):
         match = re.fullmatch(r"mc(\d+)_(\d+)\.png", name)
@@ -260,7 +266,7 @@ def inventory_android(corpus: Corpus, path: Path, *, cache_dir=None, keep_images
         warn(corpus, path, "android_source", "No flat mc{id}_{variant}.png files found")
 
 
-def collect(sp_paths=(), android=None, data_dir=None, cache_dir=None, keep_images=False):
+def collect(sp_paths=(), android=None, data_dir=None, cache_dir=None, keep_images=False, map_context=False):
     corpus = Corpus()
     if data_dir is not None:
         read_evidence(Path(data_dir), corpus)
@@ -269,9 +275,10 @@ def collect(sp_paths=(), android=None, data_dir=None, cache_dir=None, keep_image
         raise ValueError("Duplicate source filename chapter identities; use distinct stems")
     for slot, path in sorted(sp_paths, key=lambda pair: (Path(pair[1]).stem, pair[0] or "")):
         inventory_mobile(corpus, Path(path), slot=slot, cache_dir=cache_dir,
-                         keep_images=keep_images)
+                         keep_images=keep_images, map_context=map_context)
     if android is not None:
-        inventory_android(corpus, Path(android), cache_dir=cache_dir, keep_images=keep_images)
+        inventory_android(corpus, Path(android), cache_dir=cache_dir, keep_images=keep_images,
+                          map_context=map_context)
     mobile_refs, android_refs = {}, {}
     for m in corpus.maps:
         for ref in m["references"]:

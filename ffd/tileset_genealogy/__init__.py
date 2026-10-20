@@ -4,4 +4,4 @@ This package consumes existing FFOracle readers; it never changes converter
 resolution, manual evidence, or the reverse-engineering contracts.
 """
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4

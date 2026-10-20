@@ -7,7 +7,8 @@ analysis layer, not a changed reverse-engineering contract.
 **Current implementation:** milestone 2 adds deterministic palette-independent
 Mobile evidence; see [palette genealogy](tileset_genealogy_palette.md). Milestone 3
 adds [leave-one-chapter-out validation](tileset_genealogy_leave_one_out.md).
-Default analysis emits schema version 3. The
+Milestone 4 adds separate [map-context correspondence](tileset_genealogy_map_context.md).
+Current commands emit schema version 4. The
 milestone 1 design below remains the checkpoint record. `--exact-only` retains
 its exact graph behavior.
 

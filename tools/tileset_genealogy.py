@@ -1,7 +1,8 @@
 """Read-only, headless Cross-Chapter Tileset Family / Genealogy Analyzer.
 
 Native inventory, exact and palette-independent Mobile comparisons, existing
-Android evidence, and optional contact sheets. Fuzzy/map pairing are deferred.
+Android evidence, conservative map-context candidates, and optional contact
+sheets. Fuzzy image matching remains deferred.
 """
 from __future__ import annotations
 
@@ -16,6 +17,9 @@ sys.path.insert(0, str(ROOT))
 from ffd.tileset_genealogy.analyze import build_report
 from ffd.tileset_genealogy.inventory import collect
 from ffd.tileset_genealogy.leave_one_out import build_leave_one_out_report
+from ffd.tileset_genealogy.map_context import build_map_context_report
+from ffd.tileset_genealogy.map_context_reporting import write_map_reviews
+from ffd.tileset_genealogy.inventory import source_metadata
 from ffd.tileset_genealogy.reporting import (
     contact_sheets, json_text, markdown_summary, write_reports,
 )
@@ -24,10 +28,11 @@ from ffd.tileset_genealogy.reporting import (
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
-    for command in ("inventory", "analyze", "leave-one-out"):
+    for command in ("inventory", "analyze", "leave-one-out", "map-context"):
         a = sub.add_parser(command, help={"inventory": "Inventory native cells",
             "analyze": "Infer exact-content candidate families",
-            "leave-one-out": "Exclude each target chapter from donor discovery"}[command])
+            "leave-one-out": "Exclude each target chapter from donor discovery",
+            "map-context": "Review conservative map/cell correspondence evidence"}[command])
         a.add_argument("--sp-dir", type=Path, help="Folder containing any available *.sp chapters")
         a.add_argument("--sp", action="append", default=[], metavar="[SLOT=]PATH",
                        help="Explicit scratchpad; optional user-confirmed slot, repeatable")
@@ -40,6 +45,14 @@ def parser():
             a.add_argument("--chapter", action="append", help="Target source filename identity; repeatable, default all")
             a.add_argument("--mobile-only", action="store_true", help="Disable Android-derived projection candidates")
             a.set_defaults(min_shared=4, min_coverage=0.5, review_dir=None, review_limit=0, exact_only=False)
+        elif command == "map-context":
+            a.add_argument("--map-pairs", type=Path, help="Optional explicit map confirmations with evidence and layer pairs")
+            a.add_argument("--anchor-tiles", type=int, default=4)
+            a.add_argument("--anchor-positions", type=int, default=16)
+            a.add_argument("--anchor-coverage", type=float, default=0.75)
+            a.add_argument("--review-dir", type=Path, help="Optional new contact-sheet and proposal directory")
+            a.add_argument("--review-limit", type=int, default=8)
+            a.set_defaults(min_shared=4, min_coverage=0.5, exact_only=False)
         else:
             a.add_argument("--min-shared", type=int, default=4, help="Minimum distinct informative exact hashes")
             a.add_argument("--min-coverage", type=float, default=0.5, help="Partial-overlap review threshold")
@@ -111,6 +124,8 @@ def main(argv=None):
             inputs.append(args.sp_dir)
         if args.obb:
             inputs.append(args.obb)
+        if args.command == "map-context" and args.map_pairs:
+            inputs.append(args.map_pairs)
         out = _new_output(args.out, inputs)
         summary = _new_output(args.summary or out.with_suffix(".md"), inputs)
         if out == summary or out in summary.parents or summary in out.parents:
@@ -131,12 +146,23 @@ def main(argv=None):
             if args.review_dir and (cache == review or cache in review.parents or review in cache.parents):
                 raise ValueError("Cache and review directories must be separate")
         leave_one_out = args.command == "leave-one-out"
+        map_context = args.command == "map-context"
         android = None if leave_one_out and args.mobile_only else args.obb
         corpus = collect(paths, android, args.data_dir, args.cache_dir,
-                         keep_images=bool(args.review_dir) or bool(leave_one_out and android))
+                         keep_images=bool(args.review_dir) or bool(leave_one_out and android) or map_context,
+                         map_context=map_context)
         if not corpus.sheets:
             raise ValueError("No readable tileset sheets; " + json_text(corpus.warnings))
-        if leave_one_out:
+        if map_context:
+            manifest = None
+            if args.map_pairs:
+                manifest = json.loads(args.map_pairs.read_text(encoding="utf-8"))
+                if not isinstance(manifest, dict):
+                    raise ValueError("Map pair manifest must be a JSON object")
+                corpus.sources.append({**source_metadata(args.map_pairs), "role": "map_pair_manifest"})
+            report = build_map_context_report(corpus, manifest, min_anchor_tiles=args.anchor_tiles,
+                min_anchor_positions=args.anchor_positions, min_anchor_coverage=args.anchor_coverage)
+        elif leave_one_out:
             report = build_leave_one_out_report(corpus, args.chapter, include_android=not args.mobile_only)
         else:
             report = build_report(corpus, inventory_only=args.command == "inventory",
@@ -144,7 +170,8 @@ def main(argv=None):
                                   palette_independent=not args.exact_only)
         write_reports(report, out, summary)
         if args.review_dir:
-            artifacts = contact_sheets(report, corpus, review, args.review_limit)
+            artifacts = (write_map_reviews(report, corpus, review, args.review_limit) if map_context
+                         else contact_sheets(report, corpus, review, args.review_limit))
             print(f"Review sheets: {len(artifacts)}")
         print(json_text(report["summary"]), end="")
         print(f"JSON: {out}\nSummary: {summary}")

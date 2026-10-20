@@ -22,8 +22,10 @@ palette selection. A genuinely missing chapter has no ground-truth target agains
 which this command can compute coverage; unknown target names fail explicitly.
 
 **NOT STARTED:** general Android redraw/fuzzy matching, cross-platform map
-correspondence, manual reconstruction planning, palette synthesis, SP writing and
-other chapter writers. Reported unresolved coverage does not mean impossible.
+integration into donor discovery, manual reconstruction planning, palette synthesis,
+SP writing and other chapter writers. Reported unresolved coverage does not mean impossible.
+Separate conservative [map-context correspondence](tileset_genealogy_map_context.md)
+is available; it does not influence this held-out experiment.
 
 ## Commands
 

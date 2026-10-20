@@ -188,7 +188,7 @@ class TestPaletteRelationships(unittest.TestCase):
         self.assertEqual(with_palette["canonical_families"], exact_only["canonical_families"])
         self.assertEqual(exact_only["methods"]["palette_independent"], "NOT STARTED")
         self.assertEqual(with_palette["methods"]["fuzzy"], "NOT STARTED")
-        self.assertEqual(with_palette["methods"]["map_context"], "NOT STARTED")
+        self.assertEqual(with_palette["methods"]["map_context"], "NOT_REQUESTED")
 
 
 class TestNativePaletteEvidence(unittest.TestCase):
