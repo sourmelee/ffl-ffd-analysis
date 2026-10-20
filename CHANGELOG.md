@@ -19,6 +19,23 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.27.0] - 2026-10-20
+
+**What `MtxGraphics3D` hands to OpenGL ES decoded and ARM-verified, down to the bits of every matrix and vertex.**
+
+### Added
+
+- `ffd/images/graphics3d.py` models the engine's graphics layer at the OpenGL ES 1.1 boundary. The matrices live on the CPU: two current matrices and a push stack of 8 slots that saves both. Every change goes through `matrix44::Mul` (fused binary32) and reloads with `glLoadMatrixf`. `RotateRad` uses the engine's sine table. The model also covers the render-state caches (blend, env mode, alpha test, line width), `BindTexture` with the env colour modes, and the `DrawImageEx` quad with its integer-truncated UVs over the physical texture size. Lines, rectangles, circle outlines and fans, and ellipses are covered too. Each GL call is logged with its matrices, colours and vertex arrays. A fast exact binary32 fused multiply-add keeps replays quick.
+- `tools/gl_oracle.py` runs 44 original routines under Unicorn and records every `gl*` call, reading the client arrays at `glDrawArrays` through a GL shadow. It covers families `matrix`, `state`, `image`, `shape` and `anmgl` (`MtxAnmData::Draw` on top). `export-vectors` writes `tests/fixtures/graphics3d_vectors.json` (`fforacle.graphics3d/1`, 540 vectors; the ones marked `sine` need your sine table). `retail --file` draws every retail animation of `btlanm_sp`, `field_anm`, `sysanm` and `feanm` down to GL: 11 792 frames, 386 058 GL calls, 0 differences. Mutation check: 586 mutants, 498 killed, 88 equivalent survivors.
+- `tests/test_graphics3d.py`: hand-worked matrix-stack, state, image and shape cases, the fixture, and the oracle tier. The oracle is in the Tool Runner.
+
+### Changed
+
+- `formats/effects.md` §4 is HIGH for the GL calls. §4.2 is rewritten from the oracle and now covers the matrix stack, rotation, UVs, the env colour modes (mode 2 clamps with `max(1, …)`) and the shapes. A retail census found that `FillCircle` steps 22.5° whatever the point count, so circles with n = 32 cover the disc twice and n = 6 draws a wedge (contradictions #67).
+- The Effect Player (`ffd/effects/render.py`) fills circles as the original triangle fan.
+- `tools/mutation_check.py` passes the sine table to a `--replay` function that takes one.
+- Other docs: the confidence matrix (new OpenGL-stream row), `conformance_vectors.md`, `arm_oracle.md`, `toolkit_status.md`, the discoveries log, `docs/README.md`.
+
 ## [0.26.1] - 2026-10-20
 
 **Docs: stale confidence-matrix rows refreshed.**

@@ -16,8 +16,14 @@ Grounded in the decompile (MEDIUM until a GL-trace oracle exists):
   ONE), 4 (ZERO, SRC_COLOR), 5 (DST_COLOR, ZERO), 6 (DST_COLOR, ONE), 7 (DST_COLOR,
   ONE_MINUS_SRC_COLOR); alpha test GREATER 0.01.
 
-Rectangles and circles (layer kinds 5 / 7) are drawn as filled local-space shapes; the
-retail primitive tessellation (segment count) is only approximated.
+Rectangles and circle outlines (layer kinds 5 / 7) are drawn as filled / outlined local-space
+shapes.  Filled circles follow the original's triangle fan (``MtxGraphics3D::FillCircle``): n rim
+points **22.5° apart whatever n is**, closed back to the first, centre-to-rim colour, every
+triangle blended on its own — so n = 16 is a disc, n = 6 a 112.5° wedge plus a chord triangle,
+n = 32 a disc covered twice.
+
+The exact OpenGL ES stream (matrices and vertices to the bit) is ``ffd.images.graphics3d``
+(HIGH, ARM); this module remains a float64 *preview* of what GL then rasterises.
 """
 from __future__ import annotations
 
@@ -207,6 +213,37 @@ class Canvas:
         if len(iy):
             self._blend(iy + box[1], ix + box[0], src[:, :3], src[:, 3])
 
+    def fan(self, radius, rim, centre, n, step=math.pi / 8):
+        """``FillCircle(0, 0, radius, centre, rim, n)``: GL_TRIANGLE_FAN of the centre and n
+        rim points ``step`` apart (closed back to the first), Gouraud centre → rim colour."""
+        if n < 1:
+            return
+        rim_c, cen_c = rgba_floats(rim), rgba_floats(centre)
+        pts = [(radius * math.cos(k * step), radius * math.sin(k * step)) for k in range(n)]
+        for k in range(n):
+            a, b = pts[k], pts[(k + 1) % n]
+            det = a[0] * b[1] - a[1] * b[0]
+            if det == 0:
+                continue
+            tri = np.array([(self.m @ np.array([px, py, 1.0]))[:2]
+                            for px, py in ((0.0, 0.0), a, b)])
+            box = self._bbox(tri)
+            if box[0] >= box[2] or box[1] >= box[3]:
+                continue
+            try:
+                lx, ly = self._local(self.m, box)
+            except np.linalg.LinAlgError:
+                return
+            la = (lx * b[1] - ly * b[0]) / det
+            lb = (a[0] * ly - a[1] * lx) / det
+            inside = (la >= 0) & (lb > 0) & (la + lb <= 1)
+            iy, ix = np.nonzero(inside)
+            if not len(iy):
+                continue
+            t = (la + lb)[iy, ix][:, None]
+            src = cen_c * (1 - t) + rim_c * t
+            self._blend(iy + box[1], ix + box[0], src[:, :3], src[:, 3])
+
     def to_image(self, zoom: int = 1):
         from PIL import Image
         im = Image.fromarray((self.px * 255 + 0.5).astype(np.uint8), 'RGB')
@@ -276,6 +313,6 @@ def render_ops(canvas: Canvas, ops: list, layer_anime: dict, textures: TextureFn
         elif k == 'circle':
             canvas.shape('circle', op[3], radius=op[1], outline=True)
         elif k == 'circle_fill':
-            canvas.shape('circle', op[2], radius=op[1], inner=op[3])
+            canvas.fan(op[1], op[2], op[3], op[4])
         elif k == 'layer':                # optional marker some callers insert
             cur_layer = op[1]

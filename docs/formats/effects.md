@@ -222,15 +222,23 @@ frame **0.0 on even ticks, 1.0 on odd ticks** (f loops 0, 1), colour 0xffffffff,
 sprite frame shown for animation time 0/1 is `MtxAnmData::CalcFrameIndex` (FFSeraph already has
 MtxAnmData, NATIVE_PREVIEW.md).
 
-## 4. Rendering the draw stream (MEDIUM, decompile — previewed by the Effect Player)
+## 4. Rendering the draw stream (HIGH for the OpenGL calls — ARM, 2026-10-20)
 
-What `MtxGraphics3D` does with the §3.2 stream. Not yet under a GL-trace oracle; the Effect Player
-(`ffd/effects/anime.py`, `ffd/effects/render.py`, `ffd/services/effects.py`) implements exactly
-this and reproduces the title logo (7/72) pixel-aligned, so treat it as MEDIUM-high.
+What `MtxGraphics3D` does with the §3.2 stream, down to the OpenGL ES 1.1 calls: the reference
+model is `ffd/images/graphics3d.py`, verified by `tools/gl_oracle.py` (the routines run natively,
+every `gl*` import logged with the matrices, colours and vertex arrays it is handed; 5 families,
+540 vectors `tests/fixtures/graphics3d_vectors.json`; mutation check 586 mutants, 498 killed, the
+88 survivors equivalent — see §6). **Every retail animation** of `btlanm_sp` / `field_anm` /
+`sysanm` / `feanm` goes through the original `MtxAnmData::Draw` → `MtxGraphics3D` → GL and through
+`ffd.effects.anime` → `ffd.images.graphics3d` with the same result: 11 792 frames, 386 058 GL
+calls, 0 differences (`python tools/gl_oracle.py retail --file …`, diff only). What GL then
+rasterises is the OpenGL ES 1.1 specification, not game code; the Effect Player
+(`ffd/effects/render.py`, `ffd/services/effects.py`) stays a float64 preview of that step and
+reproduces the title logo (7/72) pixel-aligned.
 
 ### 4.1 `btlanm_sp.dat` records (`MtxAnmData::SetData` c:36066 / `Draw` c:36132) — HIGH (ARM, 2026-10-20)
 
-Playback (`CalcLoopFrame`, `CalcFrameIndex`, `Draw`, `MtxAnmCtrl`) is now ARM-verified, including every retail animation (`formats/animations.md` "Playback"; `tools/anm_oracle.py`). `color4b::Mul` rounds down, and `GetAnimeRect` returns x, y, w, h. §4.2 (what `MtxGraphics3D` does with the calls) is still decompile-level.
+Playback (`CalcLoopFrame`, `CalcFrameIndex`, `Draw`, `MtxAnmCtrl`) is now ARM-verified, including every retail animation (`formats/animations.md` "Playback"; `tools/anm_oracle.py`). `color4b::Mul` rounds down, and `GetAnimeRect` returns x, y, w, h. §4.2 (what `MtxGraphics3D` does with the calls) is ARM-verified too.
 
 Bank/entry archive like `btlefc`; a record is 6 section offsets (from the record start):
 
@@ -256,29 +264,76 @@ Texture binding (group, entry) → `efcimg{group}_{entry}_0.dat` (`BattleClass::
 format string `efcimg%d_%d_%d.dat`); kind-1 image layers use (a, b, 0). The shipped files come in
 three encodings: `ICP` paletted (`ffd.containers.obb.decode_icp`), plain PNG, and `INP\0` + PNG.
 
-### 4.2 `MtxGraphics3D`
+### 4.2 `MtxGraphics3D` → OpenGL ES (HIGH, ARM 2026-10-20)
 
+* **Matrices are kept on the CPU** and loaded with `glLoadMatrixf` after every change: two
+  current column-major `matrix44` at +0x1c (`GL_MODELVIEW`, index 0) and +0x5c (`GL_PROJECTION`,
+  index 1), the index in use at +0x18 (`SetMatrixMode`). Each operation multiplies the current
+  matrix on the right with `matrix44::Mul`: `out[4j+i] = fma(A[12+i], B[4j+3], fma(A[8+i],
+  B[4j+2], fma(A[4+i], B[4j+1], fma(A[i], B[4j], 0))))`, fused binary32. `Translate` skips
+  (0, 0, 0), `Scale` skips (1, 1, 1, 1), `RotateRad` skips angle 0, `Flip` skips 0.
+  `PushMatrix` copies **both** matrices into slot `depth` (+0xa0 + 0x80·depth; 8 slots — deeper
+  pushes only count) and calls `glPushMatrix`; `PopMatrix` (depth > 0) restores both from slot
+  depth − 1 when it is below 8, each reloaded under its own `glMatrixMode`, then puts the mode back
+  and calls `glPopMatrix`. `Set2DModeMatrix(w, h)`: projection = `Ortho(0, w, h, 0, 0, 1024)`,
+  modelview = identity. `SetTransposeMatrix(x, y, z, M)` multiplies in translate(x, y, z) · M.
 * **Flip** (`CalcFlipMatrix` c:35512): n in 1..7 reads four 7-entry f32 tables at ELF 0x317fc4 /
   0x317fe0 / 0x317ffc / 0x318018 into m00 / m01 / m10 / m11 (column-major GL):
   1 (−1,0,0,1) mirror x · 2 (1,0,0,−1) mirror y · 3 (−1,0,0,−1) · 4 (0,1,−1,0) · 5 (0,1,1,0) ·
-  6 (0,−1,−1,0) · 7 (0,−1,1,0); anything else identity. Post-multiplied onto the current matrix.
-* **DrawImageEx(tex, x, y, w, h, u, v, tw, th, orient, rgba, anchor)** (c:46598): anchor bit 1
-  → x −= w′/2, bit 2 → x −= w′, bit 4 → y −= h′/2, bit 5 → y −= h′ (w′, h′ = w, h swapped when
-  orient bit 2 is set; integer halves truncate toward 0); anchor 9 = top-left. Orientation
-  gives an origin shift and the two edges the texture's u and v axes run along:
-  0: e1 (w,0), e2 (0,h) · 1: x += w, e1 (−w,0) · 2: y += h, e2 (0,−h) · 3: both ·
-  4: y += w, e1 (0,−w), e2 (h,0) · 5: e1 (0,w), e2 (h,0) · 6: x += h, y += w, e1 (0,−w),
-  e2 (−h,0) · 7: x += h, e1 (0,w), e2 (−h,0). Texcoords (u, v)…(u + tw, v + th) / texture
-  size; triangle strip; GL_MODULATE by the vertex colour.
-* **SetBlendMode**: 0 blending off · 1 / 3 (SRC_ALPHA, ONE_MINUS_SRC_ALPHA) · 2 (SRC_ALPHA, ONE)
-  · 4 (ZERO, SRC_COLOR) · 5 (DST_COLOR, ZERO) · 6 (DST_COLOR, ONE) · 7 (DST_COLOR,
-  ONE_MINUS_SRC_COLOR) — **7 is visually a no-op** (s·d + d·(1 − s) = d); every enabled mode
-  also sets `glAlphaFunc(GREATER, 0.01)`.
+  6 (0,−1,−1,0) · 7 (0,−1,1,0); any other non-zero n multiplies by the identity (still loaded).
+* **RotateRad(axis, a)**: the axis is normalised (`1 / sqrt(x² + y² + z²)`, fused; a zero axis
+  gives 0), sine and cosine come from the 721-entry table at ELF 0x317480 (`Sin` / `Cos`, the
+  table `SinToDeg` uses): sin at `trunc(8·deg)`, cos at `trunc(8·(90 − deg))` with deg =
+  `a · 57.29578` (binary32). `MtxAnmData::Draw` rotates about (0, 0, 1) (ELF 0x318034).
+* **DrawImageEx(tex, x, y, w, h, u, v, tw, th, orient, rgba, anchor)** (c:46598): nothing at all
+  for a texture without a GL name. Anchor bit 1 → x −= w′/2, bit 2 → x −= w′, bit 4 → y −= h′/2,
+  bit 5 → y −= h′ (w′, h′ = `(int)w`, `(int)h`, swapped when orient bit 2 is set; halves truncate
+  toward 0; the centre bit wins); anchor 9 = top-left. Orientation gives an origin shift and the
+  two edges the texture's u and v axes run along: 0 (and anything outside 1..7): e1 (w,0), e2
+  (0,h) · 1: x += w, e1 (−w,0) · 2: y += h, e2 (0,−h) · 3: both · 4: y += w, e1 (0,−w), e2 (h,0)
+  · 5: e1 (0,w), e2 (h,0) · 6: x += h, y += w, e1 (0,−w), e2 (−h,0) · 7: x += h, e1 (0,w), e2
+  (−h,0). The quad is a 4-vertex `GL_TRIANGLE_STRIP` of 2D vertices (P, P + e1, P + e2,
+  P + e1 + e2 with fused multiply-adds, then + the anchor offset); texcoords are
+  `(int)u / pw`, `(int)(u + tw) / pw`, `(int)v / ph`, `(int)(v + th) / ph` over the
+  **physical** size (texture +0x40 / +0x44). Calls: `glEnable(TEXTURE_2D)`, `BindTexture(tex,
+  colour)`, vertex / texcoord pointers and client states (the colour array off), `glDrawArrays`,
+  the texcoord array off, `glDisable(TEXTURE_2D)`, the env mode back to `GL_MODULATE`.
+  `DrawImage` = `DrawImageEx` with white and the given alpha, anchor 9.
+* **BindTexture(tex, colour)**: `glBindTexture`; colour × the texture's colour (+0x18, RGBA). The
+  graphics' env colour mode +0x5bc: **1** mixes each channel toward +0x5c0 by +0x5cc
+  (`min(1, c·(1 − f) + e·f)`), **2** adds `e·f` and takes **`max(1, …)`** — the original clamps
+  upward, so every channel ends ≥ 1; both switch the texture env to `GL_BLEND`, pass that colour
+  (alpha 1) as `GL_TEXTURE_ENV_COLOR` and make the vertex colour the texture's additive colour
+  (+0x28 plus the graphics' +0x5d0, each `min(1, …)`) with the multiplied alpha. Otherwise the
+  env mode is the texture's own (+0x14, `GL_MODULATE` by default) and the vertex colour the
+  multiplied one. The env mode is cached at +0x4a0 (`glTexEnvi` only on a change).
+* **Shapes** take the colour register +0x4ac (`r / 255.0` …, `glColor4f`) and disable texturing:
+  `FillRect` a strip of (x, y)…(x + w, y + h) (integer sums), `DrawRect` a line loop inset by ¼
+  px ((x + 0.25, y + 0.25) … (x − 0.25 + w, y − 0.25 + h)), `DrawLine` 2 points (the integer
+  form disables the colour array twice), `DrawCircle(x, y, r, n)` a line loop of n points
+  360/n° apart, **`FillCircle(x, y, r, n)` and `FillCircle(x, y, r, centre, rim, n)` a
+  `GL_TRIANGLE_FAN` of the centre and n rim points 22.5° apart whatever n is**, closed back to
+  the first rim point (the coloured form with a float colour array, centre then rim), and
+  `FillEllipse` the same fan between two angles (start + i·(end − start) / (n − 1), integer
+  division). Every rim point is `centre + r·Cos(angle)` / `… r·Sin(angle)` (table, fused).
+  Retail: all 24 `btlefc_sp` records with kind-7 layers fill their circles (`FillCircle` with
+  colours); n = 16 in 20 of them (a disc), **n = 32 in 6/48, 7/2, 7/74 and 7/135 (a disc covered
+  twice — translucent colours blend twice)**, n = 36 in 4/30 (2¼ turns), **n = 6 in 6/57 (a
+  112.5° wedge plus the closing chord triangle, not a hexagon)**.
+* **State**: `SetBlendMode` (cached at +0x4a4): 0 blending off · 1 / 3 (SRC_ALPHA,
+  ONE_MINUS_SRC_ALPHA) · 2 (SRC_ALPHA, ONE) · 4 (ZERO, SRC_COLOR) · 5 (DST_COLOR, ZERO) · 6
+  (DST_COLOR, ONE) · 7 (DST_COLOR, ONE_MINUS_SRC_COLOR) — **7 is visually a no-op** (s·d + d·(1 −
+  s) = d); every enabled mode also sets `glAlphaFunc(GREATER, 0.01)`; other values only update
+  the cache. `SetAlphaTest` stores its bit at +0x5e0. `SetLineWidth(w)`: the scale +0x5b0 applies
+  only when w > 1.
 * **Coordinates**: object positions are screen pixels (top-left origin, y down) and the
   projection is plain top-left. The stream's `translate(W/2, H/2)` and `CalcAnchorPosition`'s
   −W/2 / −H/2 cancel: a screen anchor with alignment 0 / 1 / 2 lands on the left edge / centre /
   right edge (top / centre / bottom), an object anchor on the object's min / centre / max edge.
   §3.3's "world (0, −42) → screen (320, 150)" is the same mapping written camera-relative.
+* Not covered: `DrawArrays` / `DrawPrimitive` / the element primitives and the immediate-mode
+  emulation (`Begin` … `End`), fonts and strings, fog, scissor, render targets, `RotateHPBRad`
+  (quaternions), `Frustum` / `Perspective` / `LookAt`.
 
 ### 4.3 Retail census (Effect Player, all 692 btlefc records)
 
@@ -305,6 +360,14 @@ layers (kind 4) are skipped by the preview (§5).
   (kind 4) drawing, variant environment colours, the MtxObjCtrl updates `SetViewParam` makes for
   layers bound to the base / target object, drawing in the 3D field mode (the 3D sort order
   itself is modelled: `maps.md` "Draw order").
+* **`ffd/images/graphics3d.py` mutation check** (`tools/mutation_check.py run --module
+  ffd.images.graphics3d --corpus tests/fixtures/graphics3d_vectors.json --replay
+  ffd.images.graphics3d`): 586 mutants, 498 killed. The 88 survivors are equivalent: the fast
+  binary32 fused multiply-add's internal shortcuts (each path gives the same correctly rounded
+  value), `Graphics3D` / `Tex` constructor defaults, list lengths the slices never reach, ties in
+  `MATH_MINF` / `MATH_MAXF`, the matrix-mode writes inside `PopMatrix` (only the final mode is
+  observable), `x + 0.0` before an offset add, the n = 0 circle paths, halving 0, and the
+  vector plumbing.
 * **Not part of the contract**: non-finite arithmetic (NaN payload / sign), interpolation flags
   other than 0/1 (uninitialised stack), mode-0 (character-attached) effect sides.
 * Vectors: `tests/fixtures/effect_lifecycle_vectors.json` (`fforacle.field.effect_lifecycle/1`,

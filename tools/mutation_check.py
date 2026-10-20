@@ -37,6 +37,7 @@ import argparse
 import ast
 import copy
 import importlib
+import inspect
 import json
 import os
 import signal
@@ -169,6 +170,7 @@ def cmd_run(args):
     if isinstance(corpus, dict):                # an exported fixture
         corpus = corpus.get('vectors') or corpus.get('cases')
     replay = importlib.import_module(args.replay).replay if args.replay else None
+    takes_sine = replay is not None and 'sine' in inspect.signature(replay).parameters
     if args.cases:
         keep = set(args.cases.split(','))
         corpus = [v for v in corpus if v['case'] in keep]
@@ -205,7 +207,7 @@ def cmd_run(args):
                         import effect_oracle as EO
                         ok, _p = EO.replay_kf(vec, _sine())
                     elif replay is not None:
-                        ok, _p = replay(vec)
+                        ok, _p = replay(vec, _sine()) if takes_sine else replay(vec)
                     else:
                         ok, _p = (V.replay_action if vec['case'] == 'action' else V.replay)(vec)
                 except Exception:

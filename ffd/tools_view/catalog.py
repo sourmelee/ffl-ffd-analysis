@@ -198,6 +198,11 @@ TOOLS: List[Tool] = [
          'original loader (diff only, nothing written).'),
     _arm('texture_oracle', 'Texture oracle',
          'ICP / INP loading, MtxTexture and image UVs vs ffd.images.texture.', notes=VECTORS_NOTE),
+    _arm('gl_oracle', 'OpenGL stream oracle',
+         'What MtxGraphics3D hands to OpenGL ES (matrices, state, images, shapes, animation '
+         'draws) vs ffd.images.graphics3d.',
+         notes=VECTORS_NOTE + ' retail --file runs every animation of a retail archive through '
+         'the original down to the GL calls (diff only, nothing written).'),
     _arm('anm_oracle', 'Animation playback oracle',
          'MtxAnmData / MtxAnmCtrl playback vs ffd.effects.anime.',
          notes=VECTORS_NOTE + ' retail --file runs every animation of a retail archive (diff '

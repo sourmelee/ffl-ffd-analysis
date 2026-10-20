@@ -172,6 +172,16 @@ fused `vector4::Mul`), `GameClass::IndexSort` (an exchange sort that swaps equal
 `draw_order_vectors.json`, `fforacle.field.draw_order/1`, 43 equivalent mutation survivors).
 Spec: `formats/maps.md` "Draw order". HIGH.
 
+## OpenGL stream (2026-10-20, 0.27.0)
+
+`ffd/images/graphics3d.py` models what `MtxGraphics3D` hands to OpenGL ES: the CPU matrix stack
+(fused `matrix44::Mul`), render state and its caches, `BindTexture` with the env colour modes,
+`DrawImageEx` quads and UVs, lines, rectangles, circle fans and ellipses — every GL call with
+the bits of its matrices and vertex arrays. ARM-verified by `tools/gl_oracle.py` (540 vectors
+`graphics3d_vectors.json`, `fforacle.graphics3d/1`; `retail` draws every retail animation
+down to GL with 0 differences). The Effect Player's `render.py` stays a float64 preview of GL's
+rasterisation and now fills circles as the original fan. Spec: `formats/effects.md` §4.2. HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).
