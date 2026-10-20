@@ -259,18 +259,32 @@ def mat_set_transpose(x: float, y: float, z: float, mat: Sequence[float]) -> Lis
     return mat_mul(mat_translate(x, y, z), mat)
 
 
+def mul4(v: Sequence[float], m: Sequence[float]) -> List[float]:
+    """``vector4::Mul(matrix44)``: row vector × matrix, ``fma(M[12+k], w, fma(M[8+k], z,
+    fma(M[k], x, M[4+k]·y)))``."""
+    x, y, z, w = v
+    return [fma32(m[12 + k], w, fma32(m[8 + k], z, fma32(m[k], x, f32(m[4 + k] * y))))
+            for k in range(4)]
+
+
+def _half_int(v: float) -> float:
+    return f32(float(trunc_i32(f32(v * 0.5))))
+
+
 # ------------------------------------------------------------------ textures ---
 class Tex:
     """The ``MtxTexture`` fields the draws read: GL name (+4), env mode (+0x14), colour
     (+0x18, RGBA floats), additive colour (+0x28), physical size (+0x40 / +0x44)."""
 
-    __slots__ = ('name', 'env', 'mul', 'add', 'pw', 'ph')
+    __slots__ = ('name', 'env', 'mul', 'add', 'pw', 'ph', 'nearest', 'min_filter', 'mag_filter')
 
     def __init__(self, name=1, env=GL_MODULATE, mul=(1.0, 1.0, 1.0, 1.0),
-                 add=(0.0, 0.0, 0.0, 1.0), pw=64, ph=64):
+                 add=(0.0, 0.0, 0.0, 1.0), pw=64, ph=64, nearest=0):
         self.name, self.env = name, env
         self.mul, self.add = [f32(v) for v in mul], [f32(v) for v in add]
         self.pw, self.ph = pw, ph
+        self.nearest = nearest                  # +0x64: the ICP byte-3 draw-nearest flag
+        self.min_filter = self.mag_filter = 0   # +0x68 / +0x6c
 
     def as_dict(self):
         return {'name': self.name, 'env': self.env, 'mul': _arr(self.mul),
@@ -280,6 +294,44 @@ class Tex:
     def of(cls, d):
         return cls(d['name'], d['env'], struct.unpack('<4f', bytes.fromhex(d['mul'])),
                    struct.unpack('<4f', bytes.fromhex(d['add'])), d['pw'], d['ph'])
+
+
+# ---------------------------------------------------------------- primitives ---
+class Primitive:
+    """``MtxPrimitive`` (0x60 bytes): texture (+0), GL mode (+8), flags (+0x10: bit 0
+    texcoords, 1 colours, 2 normals), counts (+0x14 vertices, +0x18 texcoords, +0x1c colours,
+    +0x20 normals), arrays (+0x28 vertices, +0x30 normals, +0x38 texcoords, +0x40 colours), the
+    capacity (+0x48) and the colour ``DrawPrimitive`` binds the texture with (+0x4c).  Each
+    ``Vertex3f`` / ``TexCoord2f`` / ``Color4d`` / ``Normal3f`` past the capacity is dropped."""
+
+    def __init__(self, tex: Optional['Tex'] = None, mode=4, flags=1, cap=0xccc,
+                 colour=(1.0, 1.0, 1.0, 1.0)):
+        self.tex, self.mode, self.flags, self.cap = tex, mode, flags, cap
+        self.colour = [f32(v) for v in colour]
+        self.v: List[float] = []
+        self.t: List[float] = []
+        self.c: List[int] = []
+        self.n: List[float] = []
+
+    def init_count(self):
+        """``InitPrimitiveCount``: every count to 0 (the arrays keep their bytes)."""
+        self.v, self.t, self.c, self.n = [], [], [], []
+
+    def vertex3f(self, x, y, z):
+        if len(self.v) // 3 < self.cap:
+            self.v += [f32(x), f32(y), f32(z)]
+
+    def texcoord2f(self, u, v):
+        if self.flags & 1 and len(self.t) // 2 < self.cap:
+            self.t += [f32(u), f32(v)]
+
+    def color4d(self, r, g, b, a):
+        if self.flags & 2 and len(self.c) // 4 < self.cap:
+            self.c += [r & 0xff, g & 0xff, b & 0xff, a & 0xff]
+
+    def normal3f(self, x, y, z):
+        if self.flags & 4 and len(self.n) // 3 < self.cap:
+            self.n += [f32(x), f32(y), f32(z)]
 
 
 # ------------------------------------------------------------------ the object ---
@@ -300,6 +352,8 @@ class Graphics3D:
         self.env, self.blend, self.colour, self.line = env, blend, colour & 0xFFFFFFFF, line
         self.ecm, self.ec, self.ac = ecm, [f32(v) for v in ec], [f32(v) for v in ac]
         self.bound, self.alpha_test = bound, alpha_test
+        self.viewport = (640.0, 384.0)          # +0x4c8: the viewport size (floats)
+        self.dest_h = 384                       # GetDestinationHeight
         self.gl: List[list] = []
         self.client: Dict[int, bool] = {}
         self.ptr: Dict[int, tuple] = {}
@@ -679,6 +733,67 @@ class Graphics3D:
             acc = _s32(acc + _s32(a1 - a0))
         pts += pts[3:6] if n > 0 else [0.0, 0.0, 0.0]
         self._fan_c(pts, from_rgba(c_in), from_rgba(c_out), n)
+
+    # ---------------------------------------------------------------- primitives ---
+    def draw_primitive(self, p: Primitive):
+        """``DrawPrimitive``: the vertex array always, the texcoord / colour / normal arrays by
+        the flags, ``glDrawArrays(mode, 0, min of the counts in use)``."""
+        if p.tex is not None:
+            self._call('glEnable', GL_TEXTURE_2D)
+            self.bind_texture_colour(p.tex, p.colour)
+        self._enable_client(GL_VERTEX_ARRAY)
+        self._pointer('glVertexPointer', GL_VERTEX_ARRAY, 3, GL_FLOAT, p.v)
+        count = len(p.v) // 3
+        if p.flags >> 1 & 1:
+            self._enable_client(GL_COLOR_ARRAY)
+            self._pointer('glColorPointer', GL_COLOR_ARRAY, 4, GL_UNSIGNED_BYTE, p.c)
+            count = min(count, len(p.c) // 4)
+        else:
+            self._disable_client(GL_COLOR_ARRAY)
+        if p.flags & 1:
+            self._enable_client(GL_TEXTURE_COORD_ARRAY)
+            self._pointer('glTexCoordPointer', GL_TEXTURE_COORD_ARRAY, 2, GL_FLOAT, p.t)
+            count = min(count, len(p.t) // 2)
+        else:
+            self._disable_client(GL_TEXTURE_COORD_ARRAY)
+        if p.flags >> 2 & 1:
+            self._enable_client(GL_NORMAL_ARRAY)
+            self.ptr[GL_NORMAL_ARRAY] = (3, GL_FLOAT, p.n)
+            self._call('glNormalPointer', GL_FLOAT, 0)
+            count = min(count, len(p.n) // 3)
+        else:
+            self._disable_client(GL_NORMAL_ARRAY)
+        self._draw(p.mode, count)
+        self._disable_client(GL_COLOR_ARRAY)
+        self._disable_client(GL_TEXTURE_COORD_ARRAY)
+        self._disable_client(GL_NORMAL_ARRAY)
+        self._call('glDisable', GL_TEXTURE_2D)
+        self.set_texture_env_mode(GL_MODULATE)
+
+    def set_interpolate_filter(self, t: 'Tex', mn: int, mg: int):
+        """``MtxTexture::SetInterpolateFilter`` (texture +0x68 / +0x6c)."""
+        t.min_filter, t.mag_filter = mn, mg
+        self._call('glTexParameteri', GL_TEXTURE_2D, 0x2801, mn)
+        self._call('glTexParameteri', GL_TEXTURE_2D, 0x2800, mg)
+
+    # ---------------------------------------------------------------- projection ---
+    def unproject(self, v3) -> List[float]:
+        """``UnProject(vector3)``: (x, y, z, 1) × modelview × projection, then window
+        coordinates ``h + h·x/w`` with h = (int)(viewport / 2) per axis (fused), and z / w."""
+        a, b, c, d = mul4(mul4((v3[0], v3[1], v3[2], 1.0), self.m[0]), self.m[1])
+        hx, hy = _half_int(self.viewport[0]), _half_int(self.viewport[1])
+        return [fma32(hx, _div(a, d), hx), fma32(hy, _div(b, d), hy), _div(c, d)]
+
+    def unproject_ratio(self, v3) -> List[float]:
+        """``UnProjectRatio(vector3)``: the clip-space vector4."""
+        return mul4(mul4((v3[0], v3[1], v3[2], 1.0), self.m[0]), self.m[1])
+
+    @staticmethod
+    def project(v2, v4, m1, m2, m3) -> List[float]:
+        """``Project(vector2, vector4, m1, m2, m3)``: (x, y, 0, 1) × m1, x and y × v4.w, then
+        (x, y, v4.z, v4.w) × m2 × m3."""
+        p = mul4((v2[0], v2[1], 0.0, 1.0), m1)
+        return mul4(mul4((f32(p[0] * v4[3]), f32(p[1] * v4[3]), v4[2], v4[3]), m2), m3)
 
     # ---------------------------------------------------------------- snapshot ---
     def snapshot(self) -> dict:

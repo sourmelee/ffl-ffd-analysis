@@ -213,6 +213,11 @@ TOOLS: List[Tool] = [
     _arm('draworder_oracle', 'Field draw order oracle',
          'The field draw order (SortIndexOfChara, IndexSort, DrawMapAll) vs ffd.field.draw_order.',
          notes=VECTORS_NOTE),
+    _arm('mapdraw_oracle', 'Map layer drawing oracle',
+         'How the field draws a map layer (DrawMapChips, MtxPrimitive / DrawPrimitive, '
+         'UnProject / Project) vs ffd.field.map_draw.',
+         notes=VECTORS_NOTE + ' retail --obb draws every tiled layer of every retail map through '
+         'the original (diff only, nothing written).'),
     _arm('presentation_oracle', 'Battle presentation oracle',
          'What the original battle shows frame by frame (poses, moves, effects).', notes=VECTORS_NOTE),
     _arm('save_oracle', 'Save oracle',

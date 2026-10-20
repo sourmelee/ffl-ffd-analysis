@@ -8,7 +8,7 @@
 
 ## Android (mc) — HIGH
 
-Tile sheets ship as paletted PNGs in the OBB: `mc{id}_{variant}.png` (variant = palette recolor). Sheet width ≥512 ⇒ 32-px tiles else 16 (the renderer/compositor heuristic). **Runtime (ARM 2026-10-19, `maps.md` "Chips"):** a map loads up to two sheets, slot 0 / 1 → textures 0x6c / 0x6d, through `LoadTextureFromICPFile("mc{id}_{variant}.dat")` with `mc{id}_0.dat` as the fallback (never needed in retail) and filter GL_NEAREST both ways; a cell's high byte picks the slot. 77 sheets / 141 (id, variant) pairs are referenced by maps; 171 files ship. A selector→mc_id lookup exists in boot data (`parse_android_tileset_lookup`). Two sheets (mc34, mc60) are truncated 395-byte sources — the baker tolerates them (0.7.13 fix).
+Tile sheets ship as paletted PNGs in the OBB: `mc{id}_{variant}.png` (variant = palette recolor). Sheet width ≥512 ⇒ 32-px tiles else 16 (the renderer/compositor heuristic). **Runtime (ARM 2026-10-19, `maps.md` "Chips"):** a map loads up to two sheets, slot 0 / 1 → textures 0x6c / 0x6d, through `LoadTextureFromICPFile("mc{id}_{variant}.dat")` with `mc{id}_0.dat` as the fallback (never needed in retail) and filter GL_NEAREST both ways at load — `DrawMapChips` resets the filter every frame, so maps are drawn GL_LINEAR in 2D and GL_NEAREST only in 3D view mode (ARM 2026-10-20, `maps.md` "Drawing a layer"); a cell's high byte picks the slot. 77 sheets / 141 (id, variant) pairs are referenced by maps; 171 files ship. A selector→mc_id lookup exists in boot data (`parse_android_tileset_lookup`). Two sheets (mc34, mc60) are truncated 395-byte sources — the baker tolerates them (0.7.13 fix).
 
 ## Cross-platform mapping (cpk → mc)
 

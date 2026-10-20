@@ -182,6 +182,16 @@ the bits of its matrices and vertex arrays. ARM-verified by `tools/gl_oracle.py`
 down to GL with 0 differences). The Effect Player's `render.py` stays a float64 preview of GL's
 rasterisation and now fills circles as the original fan. Spec: `formats/effects.md` §4.2. HIGH.
 
+## Map-layer drawing (2026-10-20, 0.28.0)
+
+`ffd/field/map_draw.py` models `FieldClass::DrawMapChips`: the visible rows and columns (through
+`UnProject` / `Project`), wrapping, chip runs as 6-vertex quads with half-texel texcoords, one
+primitive per sheet slot and the per-frame texture filter (linear in 2D, nearest for flagged
+sheets in 3D); `ffd/images/graphics3d.py` gained `MtxPrimitive`, `DrawPrimitive`,
+`SetInterpolateFilter` and the projection helpers. ARM-verified by `tools/mapdraw_oracle.py`
+(350 vectors `map_draw_vectors.json`, `fforacle.field.map_draw/1`; `retail` draws every tiled layer of all 1 679 retail maps with 0 differences). Spec:
+`formats/maps.md` "Drawing a layer". HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).

@@ -19,6 +19,23 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.28.0] - 2026-10-20
+
+**How the field draws a map layer decoded and ARM-verified, from the chip lookups to the OpenGL ES calls.**
+
+### Added
+
+- `ffd/field/map_draw.py` models `FieldClass::DrawMapChips`. It picks the visible rows (kept when `UnProject` puts them inside the window, one row of margin on each side) and columns (the window edges taken back through `Project`, ± 32 px), wraps layers that wrap, and merges neighbouring chips on one sheet row into one quad. Each quad is 6 vertices with texcoords half a texel inside the run. There is one `GL_TRIANGLES` primitive per sheet slot, slot 0 drawn first. The texture filter is set each frame: `GL_LINEAR` in 2D, and `GL_NEAREST` for flagged sheets only in 3D view mode.
+- `ffd/images/graphics3d.py`: `Primitive` (`MtxPrimitive`, entries past the capacity dropped), `draw_primitive` (the arrays by flags; the draw count is the smallest array in use), `set_interpolate_filter`, `unproject`, `unproject_ratio` and `project`.
+- `tools/mapdraw_oracle.py` runs the original `DrawMapChips` with the chip routines, the projection helpers, `BindTexture`, `SetInterpolateFilter`, the `MtxPrimitive` routines and `DrawPrimitive` under Unicorn, logging every `gl*` call. It covers families `prim`, `proj`, `chips2d` and `chips3d`. `export-vectors` writes `tests/fixtures/map_draw_vectors.json` (`fforacle.field.map_draw/1`, 350 vectors). `retail --obb` draws every tiled layer of all 1 679 retail maps (2D at three camera positions with two frame counters, plus one 3D camera): 23 408 layer draws, 3 715 728 quads, 0 differences. Mutation check: 188 mutants, 171 killed, 17 equivalent survivors; the new `graphics3d` routines 81 / 81.
+- `tests/test_map_draw.py`: a hand-worked 64 × 64 window over a 4 × 2 map (rows, runs, vertices, half-texel texcoords, sheet order, scroll, wrap, filters, a texture without a name, an empty layer, a too-wide view), primitives, the fixture, and the oracle tier. The oracle is in the Tool Runner.
+
+### Changed
+
+- `formats/maps.md` has a new section, "Drawing a layer". It closes the unknown "`DrawMapChips` itself not under the oracle": a layer is drawn whole, with no per-chip ground / overhead split.
+- `formats/tilesets.md`: the load-time `GL_NEAREST` is replaced every frame by `DrawMapChips` (linear in 2D).
+- Other docs: the confidence matrix (new map-layer drawing row; the chip and OpenGL-stream rows point to it), `effects.md` §4.2, `conformance_vectors.md`, `arm_oracle.md`, `toolkit_status.md`, the discoveries log, `docs/README.md`.
+
 ## [0.27.0] - 2026-10-20
 
 **What `MtxGraphics3D` hands to OpenGL ES decoded and ARM-verified, down to the bits of every matrix and vertex.**

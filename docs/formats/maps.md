@@ -229,6 +229,86 @@ stop at the first −1; one more `SetDepthTest(false)` at the end. **Keys above 
 behind the empty slots and are never drawn** (an effect with draw order ≥ 0x1000; in 2D, order
 0x0fff ties with the empty key and may or may not be reached).
 
+## Drawing a layer (Android) — HIGH (ARM, 2026-10-20)
+
+Reference model `ffd/field/map_draw.py` (`draw_map_chips`), on top of `ffd/images/graphics3d.py`
+(`Primitive`, `draw_primitive`, `unproject`, `unproject_ratio`, `project`,
+`set_interpolate_filter`). Evidence: `tools/mapdraw_oracle.py` runs the original
+`FieldClass::DrawMapChips` with `GetUpdateChipIDOfPosition` (and the chip routines it calls),
+`MtxGraphics3D::UnProject` / `UnProjectRatio` / `Project`, `vector4::Mul`,
+`GetDestinationHeight`, `BindTexture`, `MtxTexture::SetInterpolateFilter`, the `MtxPrimitive`
+routines and `DrawPrimitive` natively, every `gl*` import logged (`tools/gl_oracle.py`'s
+recorders): 350 vectors in `tests/fixtures/map_draw_vectors.json` (families `prim`, `proj`,
+`chips2d`, `chips3d`; edges: 1×1 and 2×2 maps, wrapping layers, a mirrored zoom, a 64-px window,
+a row of exactly 256 cells, textures without a GL name, primitives filled past their capacity).
+Every retail map (`retail --obb`, diff only): all 1 679 maps, each tiled layer at the
+top-left, the centre and the bottom-right in 2D with two frame counters and once through a 3D
+camera — 23 408 layer draws, 3 715 728 quads, 0 differences. Mutation check (`--module
+ffd.field.map_draw --replay ffd.field.map_draw`): 188 mutants, 171 killed; the 17 survivors are equivalent — constructor defaults, the replay
+comparison, the sign tests of a C remainder whose divisor is 0 or whose dividend is 0, the
+row-range test that `used[0]` already implies, the clear-chip id (its sheet is negative either
+way) and op slices past the end of the op. The new `graphics3d` routines: 81 mutants, 81 killed.
+
+`DrawMapAll` calls `DrawMapChips(gfx, layer, sx, sy)` for each tiled layer in the draw order,
+with the layer's scroll words +0x28 / +0x2c as (sx, sy) ("Draw order"). A layer is drawn whole:
+**there is no ground / overhead split per chip** — a layer's place among the charas and effects
+is its draw-order key.
+
+1. **Two primitives per layer**, one per sheet slot: `*(FieldClass+0xdbb0) + 0xc0·layer` (slot
+   0) and `+ 0x60` (slot 1), set up by `FieldSceneInit` as `GL_TRIANGLES` with texcoords and room
+   for 3 276 vertices. The counts are reset and the textures 0x6c / 0x6d attached; 1 / width and
+   1 / height of each texture's **physical** size are kept. A texture with a GL name is bound and
+   its filter set (both min and mag): `GL_NEAREST` when its draw-nearest flag (+0x64,
+   `sprites.md`) is set **and** the field is in 3D view mode (+0xaf0 = 1), else `GL_LINEAR`.
+2. **Rows.** py = camera y (+0xfc18) + sy; rows r from `trunc((py − (H/2 + 96)) / 32)` up to (not
+   including) `trunc((py + H/2 + 32) / 32)`, H = FieldClass+0x10 (binary32 throughout). Per row,
+   y0 = 32·r − py and y1 = y0 + 32 go through `UnProject` (below) to window coordinates; the row is
+   skipped when the window y of (0, y0, 0) is below 0 or that of (0, y1, 0) is above
+   `GetDestinationHeight` (the view height, `*(gfx+8) + 4`). In 2D at zoom 1 that keeps the rows
+   with −H/2 − 32 ≤ y0 ≤ H/2: **one row of margin on each side**.
+3. **Columns.** The window points (0, y) and (W, y) of the row's top (W = FieldClass+0xc) are
+   taken back to map space with `Project` through the three inverses `DrawMapField` stores
+   (FieldClass+0xf8cc viewport, +0xf90c projection, +0xf94c modelview) and the clip-space
+   `UnProjectRatio(0, y0, 0)`; with px = camera x (+0xfc14) + sx, columns run from
+   c0 = `trunc((px + left − 32) / 32)` to c1 = `trunc((px + right + 32) / 32)` inclusive (none
+   when c0 > c1). A row wider than 256 cells overflows the routine's stack arrays (the model
+   refuses it; in 2D a 640-px window gets there below a zoom of about 1/12.6).
+4. **Cells**: `GetUpdateChipIDOfPosition(layer, x, y)` ("Chips"), x = c0 … c1; on a layer that
+   wraps (record bytes 3 / 4), x = (c0 + W + k) mod W and y = (H + r) mod H (C remainder; W, H in
+   cells). 0 and the clear-chip answer 0xfffffffe draw nothing; else sheet = id >> 8 (negative:
+   nothing), sheet column = id & 15, sheet row = id >> 4 & 15.
+5. **Runs.** Neighbouring cells on the same sheet and sheet row whose columns count up by one make
+   one quad: two triangles, 6 vertices (xL, y0) (xR, y0) (xL, y1) (xR, y0) (xR, y1) (xL, y1), z 0,
+   xL = 32·c − px, xR = xL + 32·n (fused). Texcoords **half a texel inside** the run:
+   u = (32·col + 0.5) / pw … (32·(col + n) − 0.5) / pw, v = (32·row + 0.5) / ph …
+   (32·row + 31.5) / ph.
+6. `DrawPrimitive` for slot 0 (when a row range existed and it got a quad), then slot 1 (when it
+   got a quad).
+
+**Filtering.** Every retail map sheet carries the draw-nearest flag, so in 2D (view mode 0) the
+map is drawn **`GL_LINEAR`** — the `GL_NEAREST` that `LoadChipImage` sets is replaced on the first
+frame — and in 3D `GL_NEAREST`. Because of the half-texel inset a 32-px cell spans texels
+0.5 … 31.5 (31 texels over 32 pixels): at 1:1 `GL_NEAREST` still gives pixel x texel x exactly,
+while `GL_LINEAR` mixes each pixel with its neighbour inside the cell (48 % at the cell's edges,
+under 2 % in the middle) and never samples outside the cell.
+
+**`DrawPrimitive`** (`MtxPrimitive`, 0x60 bytes: texture +0, GL mode +8, flags +0x10 — bit 0
+texcoords, 1 colours, 2 normals —, counts +0x14 vertices / +0x18 texcoords / +0x1c colours /
++0x20 normals, arrays +0x28 / +0x38 / +0x40 / +0x30, capacity +0x48, colour +0x4c; `Vertex3f`,
+`TexCoord2f`, `Color4d` (bytes) and `Normal3f` past the capacity are dropped; `InitPrimitiveCount`
+zeroes the counts): with a texture, `glEnable(GL_TEXTURE_2D)` and `BindTexture(texture, colour)`
+(`effects.md` §4.2); the vertex array (3 floats); per flag the colour (4 unsigned bytes),
+texcoord (2 floats) and normal arrays, each disabled when its flag is clear;
+`glDrawArrays(mode, 0, the smallest count in use)`; then the colour, texcoord and normal arrays
+disabled, `glDisable(GL_TEXTURE_2D)` and the env mode back to `GL_MODULATE`.
+
+**Projection helpers** (fused binary32; `vector4::Mul` as in "Draw order"):
+`UnProject(v)` = (x, y, z, 1) × modelview (MtxGraphics3D+0x1c) × projection (+0x5c) = (a, b, c, d),
+then (h<sub>x</sub> + h<sub>x</sub>·a/d, h<sub>y</sub> + h<sub>y</sub>·b/d, c/d) with
+h = `(int)(viewport / 2)` per axis (the two floats at +0x4c8); `UnProjectRatio(v)` = (a, b, c, d);
+`Project(p, v4, m1, m2, m3)` = ((p.x, p.y, 0, 1) × m1)·v4.w for x and y, then (x, y, v4.z, v4.w)
+× m2 × m3 (the MtxGraphics3D argument is unused).
+
 ## Unknowns
 
 - ~~Per-map wrap flags~~ — **pinned 2026-09-30 (ARM)**: bytes 6 / 7 of each layer's 7-byte header (record +3 / +4).
@@ -237,5 +317,5 @@ behind the empty slots and are never drawn** (an effect with draw order ≥ 0x10
 - ~~Layer attribute planes flag_a/flag_b content~~ — **decoded 2026-10-19**: the attribute plane is the per-cell flag override ("Cell flags"); no retail map has the second plane and no reader was found.
 - ~~capk word B, floor values 1/8/12/15~~ — **decoded 2026-10-19**: B = flags + palette-animation bit; A >> 18 = terrain battle background (the values 1/8/12/15/18 are background ids, not floor attributes).
 - ~~Flag bits 0x80 / 0x1000 / 0x2000: no reader found~~ — **decoded 2026-10-20 (ARM)**: they are the chara draw weights of `SortIndexOfChara` ("Draw order"); plane value 6 → 0x80 (26 938 retail cells) lifts a chara above overhead layer 1, value 17 → 0x1000 (476) above layer 2.
-- `DrawMapChips` itself (projection, the ground / overhead split per chip) is not under the oracle; it consumes `GetUpdateChipID`.
+- ~~`DrawMapChips` itself (projection, the ground / overhead split per chip) not under the oracle~~ — **decoded 2026-10-20 (ARM)**: a layer is drawn whole, with no per-chip split ("Drawing a layer"); in 2D the flagged sheets are drawn `GL_LINEAR` with half-texel insets.
 - ~~Mobile capk equivalent~~ — **located 2026-10-05**: each chapter's `capk.dat` (per tileset: s16 count, s32 + u24 per chip → 11 fields, 2 trailer bytes; `ffd.mobile.maps.parse_capk`, oracle-verified against the loader). It builds **the same eleven words** as Android `LoadChipAttribute` (2026-10-19 comparison). Mobile differs only in the TOC base (`tileset << 2`), a signed count, and an arithmetic word 9 (−8..7). Which jar code reads the fields is still unread, so the Android meanings carry over by analogy only.
