@@ -4,6 +4,11 @@ Milestone 1, 2026-10-20. Implementation: `ffd/tileset_genealogy/`;
 entry point: `tools/tileset_genealogy.py`. This document describes an additive
 analysis layer, not a changed reverse-engineering contract.
 
+**Current implementation:** milestone 2 adds deterministic palette-independent
+Mobile evidence; see [palette genealogy](tileset_genealogy_palette.md). The
+milestone 1 design below remains the checkpoint record. `--exact-only` retains
+its exact graph behavior; default analysis now emits schema version 2.
+
 ## Purpose and checkpoint
 
 **HIGH — preservation policy:** CPK-to-MC is not a one-to-one sheet identity.

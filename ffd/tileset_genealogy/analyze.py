@@ -10,6 +10,7 @@ from itertools import combinations
 
 from . import SCHEMA_VERSION
 from .model import Corpus, Provenance, record
+from .palette import add_palette_analysis
 
 
 def compare_sheets(left, right, *, min_shared=4, min_coverage=0.5):
@@ -107,7 +108,8 @@ class _Families:
         return True
 
 
-def build_report(corpus: Corpus, *, inventory_only=False, min_shared=4, min_coverage=0.5):
+def build_report(corpus: Corpus, *, inventory_only=False, min_shared=4, min_coverage=0.5,
+                 palette_independent=True):
     if min_shared < 1 or not 0 <= min_coverage <= 1:
         raise ValueError("Invalid matching thresholds")
     sheets = sorted(corpus.sheets, key=lambda s: s.id)
@@ -245,7 +247,7 @@ def build_report(corpus: Corpus, *, inventory_only=False, min_shared=4, min_cove
         "android_map_headers": sum(m["platform"] == "android" for m in corpus.maps),
         "warnings": len(corpus.warnings),
     }
-    return {"schema_version": SCHEMA_VERSION, "milestone": 1,
+    report = {"schema_version": SCHEMA_VERSION, "milestone": 1,
         "mode": "inventory" if inventory_only else "analyze",
         "methods": {"exact": "COMPLETE", "palette_independent": "NOT STARTED",
                     "fuzzy": "NOT STARTED", "map_context": "NOT STARTED"},
@@ -268,3 +270,6 @@ def build_report(corpus: Corpus, *, inventory_only=False, min_shared=4, min_cove
             "grades": [p.value for p in Provenance]},
         "leave_one_out": {"status": "NOT STARTED", "results": []},
         "warnings": sorted(corpus.warnings, key=lambda w: (w["source"], w["stage"], w["message"]))}
+    return (add_palette_analysis(report, corpus, min_shared=min_shared,
+                                 min_coverage=min_coverage, inventory_only=inventory_only)
+            if palette_independent else report)

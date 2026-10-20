@@ -1,7 +1,7 @@
 """Read-only, headless Cross-Chapter Tileset Family / Genealogy Analyzer.
 
-Milestone 1: native inventory, exact content identity, reordered/subset/superset
-Mobile comparisons, existing Android evidence, and optional contact sheets.
+Native inventory, exact and palette-independent Mobile comparisons, existing
+Android evidence, and optional contact sheets. Fuzzy/map pairing are deferred.
 """
 from __future__ import annotations
 
@@ -37,7 +37,8 @@ def parser():
         a.add_argument("--min-shared", type=int, default=4, help="Minimum distinct informative exact hashes")
         a.add_argument("--min-coverage", type=float, default=0.5, help="Partial-overlap review threshold")
         a.add_argument("--review-dir", type=Path, help="Optional new directory for contact sheets")
-        a.add_argument("--review-limit", type=int, default=8)
+        a.add_argument("--review-limit", type=int, default=8, help="Maximum images per review kind")
+        a.add_argument("--exact-only", action="store_true", help="Omit palette-independent analysis")
     for command in ("family", "tile", "report"):
         a = sub.add_parser(command, help="Inspect an existing genealogy JSON")
         a.add_argument("--input", type=Path, required=True)
@@ -127,7 +128,8 @@ def main(argv=None):
         if not corpus.sheets:
             raise ValueError("No readable tileset sheets; " + json_text(corpus.warnings))
         report = build_report(corpus, inventory_only=args.command == "inventory",
-                              min_shared=args.min_shared, min_coverage=args.min_coverage)
+                              min_shared=args.min_shared, min_coverage=args.min_coverage,
+                              palette_independent=not args.exact_only)
         write_reports(report, out, summary)
         if args.review_dir:
             artifacts = contact_sheets(report, corpus, review, args.review_limit)

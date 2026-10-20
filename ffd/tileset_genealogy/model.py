@@ -64,6 +64,9 @@ class TileOccurrence:
     exact: str
     informative: bool
     transparent: bool
+    topology: str | None = None
+    alpha: str | None = None
+    color_count: int = 0
 
 
 @dataclass
@@ -77,6 +80,9 @@ class Corpus:
     manual_evidence: dict = field(default_factory=dict)
     # Runtime-only images support optional visual review; never serialized.
     images: dict = field(default_factory=dict, repr=False)
+    # First-seen RGBA colours correspond to canonical topology labels. They
+    # validate cross-tile palette consistency without bloating JSON occurrences.
+    topology_colors: dict = field(default_factory=dict, repr=False)
 
 
 def record(value):

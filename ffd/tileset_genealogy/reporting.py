@@ -25,9 +25,21 @@ def markdown_summary(report):
         for e in relations[:12]) or "- No supported reordered/subset/superset sheet pairs."
     warnings = "\n".join(f"- `{w['source']}` ({w['stage']}): {w['message']}"
                          for w in report["warnings"][:20]) or "- None."
-    return f"""# Tileset genealogy — milestone 1
+    palette_section = "Palette-independent matching is NOT STARTED in this exact-only report."
+    if report["methods"]["palette_independent"] == "COMPLETE":
+        palette_section = """Palette-independent matching compares first-seen colour equality
+patterns plus exact alpha. Alpha-mask equality alone never creates a match.
+Recolour candidates remain separate from exact pixels and do not merge families.
+Global colour mappings are checked across shared tiles: conflicts or unresolved
+colour alternatives lower confidence and prevent a palette-only revision claim.
+Duplicate cell identities remain ambiguous even when their palette mapping agrees.
 
-Read-only exact-content analysis. A family is a reviewable candidate graph;
+Native palette table survival and colour-order differences are inventoried
+separately. An authored custom palette stays manual even when an equal native
+table exists elsewhere; no target chapter shipping is inferred."""
+    return f"""# Tileset genealogy — milestone {report['milestone']}
+
+Read-only exact-content and optional palette-pattern analysis. A family is a reviewable candidate graph;
 historical descent is not established. Native dimensions are preserved: Mobile
 16×16 and Android 32×32 hashes are not treated as equal through rescaling.
 
@@ -68,8 +80,10 @@ placements remain ambiguous. Blank/flat cells cannot seed a family. Connected
 components can contain reused modular material and require review; connectivity
 does not establish that every sheet in a group is the same historical environment.
 
-Palette-independent, fuzzy, map-coordinate and leave-one-chapter-out analysis are
-NOT STARTED. Map references are parsed header usage only; unobserved Android
+{palette_section}
+
+Fuzzy, map-coordinate and leave-one-chapter-out analysis are NOT STARTED.
+Map references are parsed header usage only; unobserved Android
 variants are not asserted to be unused by the whole game. Native palette counts
 follow the existing reader and are not independently format-validated here.
 
@@ -128,5 +142,49 @@ def contact_sheets(report, corpus, directory: Path, limit=8):
         canvas.save(path)
         artifacts.append({"family": family["id"], "file": name,
                           "sheets": members, "kind": "whole_sheet_review"})
+    artifacts.extend(palette_contact_sheets(report, corpus, directory, limit))
     (directory / "index.json").write_text(json_text(artifacts), encoding="utf-8")
+    return artifacts
+
+
+def palette_contact_sheets(report, corpus, directory, limit=8):
+    """Native tile crops make recolour candidates auditable without a GUI."""
+    sheets = {s.id: s for s in corpus.sheets}
+    edges = sorted(report.get("palette_relationships", []), key=lambda e: (
+        e["confidence"] != "MEDIUM", e["manual_family_conflict"],
+        e["source_family"] == e["destination_family"], e["source"], e["destination"]))
+    artifacts = []
+    for edge in edges[:limit]:
+        if any(s not in corpus.images for s in (edge["source"], edge["destination"])):
+            continue
+        matches = edge["matches"][:6]
+        canvas = Image.new("RGB", (780, 110 + 175 * len(matches)), "#20252d")
+        draw = ImageDraw.Draw(canvas)
+        draw.text((10, 8), "Palette-pattern candidates; historical identity requires review", fill="white")
+        draw.text((10, 26), edge["relation"] + " / " + edge["confidence"] + " / "
+                  + edge["global_color_mapping"]["status"], fill="#aabbcc")
+        for col, key in enumerate(("source", "destination")):
+            label = edge[key].encode("ascii", "backslashreplace").decode("ascii")
+            draw.text((10 + col*390, 48), label[:62], fill="white")
+            draw.text((10 + col*390, 64), label[62:124], fill="white")
+        for row, match in enumerate(matches):
+            for col, key in enumerate(("source", "destination")):
+                sheet = sheets[edge[key]]
+                cells = match[key + "_cells"]
+                cell = cells[0]  # Preview one sample; all alternatives stay labeled.
+                x, y = cell % sheet.columns * sheet.cell_width, cell // sheet.columns * sheet.cell_height
+                crop = corpus.images[sheet.id].crop((x, y, x+sheet.cell_width, y+sheet.cell_height))
+                crop = crop.resize((128, 128), Image.Resampling.NEAREST)
+                left, top = 12 + col*390, 96 + row*175
+                canvas.paste(crop, (left, top), crop)
+                draw.text((left+140, top+8), "cells " + ",".join(map(str, cells[:12])), fill="white")
+                draw.text((left+140, top+26), match["occurrence_identity"], fill="#aabbcc")
+                if len(cells) > 1:
+                    draw.text((left+140, top+44), "sample only; alternatives retained", fill="#aabbcc")
+        name = "palette-" + hashlib.sha256((edge["source"] + "|" + edge["destination"]).encode()).hexdigest()[:16] + ".png"
+        canvas.save(directory / name)
+        artifacts.append({"file": name, "kind": "palette_tile_review",
+            "source": edge["source"], "destination": edge["destination"],
+            "relation": edge["relation"], "confidence": edge["confidence"],
+            "geometry_groups": [m["canonical_geometry"] for m in matches]})
     return artifacts

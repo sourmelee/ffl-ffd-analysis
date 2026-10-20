@@ -270,7 +270,7 @@ class TestEvidenceAndProvenance(unittest.TestCase):
         r = build_report(Corpus())
         self.assertEqual(r["leave_one_out"]["status"], "NOT STARTED")
         self.assertEqual(r["methods"]["map_context"], "NOT STARTED")
-        self.assertEqual(r["methods"]["palette_independent"], "NOT STARTED")
+        self.assertEqual(r["methods"]["palette_independent"], "COMPLETE")
         self.assertEqual(r["map_context_evidence"], [])
 
 
