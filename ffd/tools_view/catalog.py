@@ -213,6 +213,12 @@ TOOLS: List[Tool] = [
     _arm('draworder_oracle', 'Field draw order oracle',
          'The field draw order (SortIndexOfChara, IndexSort, DrawMapAll) vs ffd.field.draw_order.',
          notes=VECTORS_NOTE),
+    _arm('charadraw_oracle', 'Field chara drawing oracle',
+         'How the field draws a chara (DrawChara: screen point, wrap seam, cull, alpha, shadow, '
+         'wading scissor) vs ffd.field.chara_draw.',
+         notes=VECTORS_NOTE + ' retail --obb draws every field_anm animation and a chara on the '
+         'hidden / wading cells of every retail map through the original (diff only, nothing '
+         'written).'),
     _arm('mapdraw_oracle', 'Map layer drawing oracle',
          'How the field draws a map layer (DrawMapChips, MtxPrimitive / DrawPrimitive, '
          'UnProject / Project) vs ffd.field.map_draw.',

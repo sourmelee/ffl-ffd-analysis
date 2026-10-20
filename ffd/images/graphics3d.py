@@ -56,6 +56,7 @@ from ffd.effects.keyframe import fma32 as _fma32_exact
 
 # ------------------------------------------------------------------ GL enums ---
 GL_TEXTURE_2D, GL_BLEND, GL_ALPHA_TEST, GL_DEPTH_TEST = 0xde1, 0xbe2, 0xbc0, 0xb71
+GL_SCISSOR_TEST = 0xc11
 GL_MODELVIEW, GL_PROJECTION = 0x1700, 0x1701
 GL_VERTEX_ARRAY, GL_NORMAL_ARRAY, GL_COLOR_ARRAY, GL_TEXTURE_COORD_ARRAY = \
     0x8074, 0x8075, 0x8076, 0x8078
@@ -353,7 +354,12 @@ class Graphics3D:
         self.ecm, self.ec, self.ac = ecm, [f32(v) for v in ec], [f32(v) for v in ac]
         self.bound, self.alpha_test = bound, alpha_test
         self.viewport = (640.0, 384.0)          # +0x4c8: the viewport size (floats)
+        self.vp_origin = (0.0, 0.0)             # +0x4c0: the viewport origin (floats)
+        self.ratio = (1.0, 1.0)                 # +0x5b4: SetScreenRatio (640 / 384 over the viewport)
         self.dest_h = 384                       # GetDestinationHeight
+        self.scissor_on = 0                     # +0x4e0
+        self.scissor_idx = 0                    # +0x4e4: which +0x4e8 + 16·i slot SetScissor fills
+        self.scissor_rect: Dict[int, tuple] = {}
         self.gl: List[list] = []
         self.client: Dict[int, bool] = {}
         self.ptr: Dict[int, tuple] = {}
@@ -788,12 +794,37 @@ class Graphics3D:
         """``UnProjectRatio(vector3)``: the clip-space vector4."""
         return mul4(mul4((v3[0], v3[1], v3[2], 1.0), self.m[0]), self.m[1])
 
+    def unproject_ratio1(self, v3) -> List[float]:
+        """``UnProjectRatio1(vector3)``: (a / d, b / d, c / d, d) of the clip-space vector."""
+        a, b, c, d = mul4(mul4((v3[0], v3[1], v3[2], 1.0), self.m[0]), self.m[1])
+        return [_div(a, d), _div(b, d), _div(c, d), d]
+
     @staticmethod
     def project(v2, v4, m1, m2, m3) -> List[float]:
         """``Project(vector2, vector4, m1, m2, m3)``: (x, y, 0, 1) × m1, x and y × v4.w, then
         (x, y, v4.z, v4.w) × m2 × m3."""
         p = mul4((v2[0], v2[1], 0.0, 1.0), m1)
         return mul4(mul4((f32(p[0] * v4[3]), f32(p[1] * v4[3]), v4[2], v4[3]), m2), m3)
+
+    # ---------------------------------------------------------------- scissor ---
+    def set_scissor(self, x: int, y: int, w: int, h: int):
+        """``SetScissor(x, y, w, h)`` without a render target (+0x10 null): the rectangle in
+        640 × 384 units is stored (+0x4e8 + 16·[+0x4e4]), turned into viewport pixels with the
+        screen ratio and the viewport origin (y from the bottom) and handed to ``glScissor``."""
+        fx, fy, fw, fh = (f32(float(_s32(v))) for v in (x, y, w, h))
+        self.scissor_rect[self.scissor_idx] = (fx, fy, fw, fh)
+        self._call('glEnable', GL_SCISSOR_TEST)
+        rx, ry = self.ratio
+        vh = f32(float(trunc_i32(self.viewport[1])))
+        sx = trunc_i32(f32(_div(fx, rx) + self.vp_origin[0]))
+        sy = trunc_i32(f32(self.vp_origin[1] + f32(vh - _div(f32(fy + fh), ry))))
+        self._call('glScissor', sx, sy, trunc_i32(_div(fw, rx)), trunc_i32(_div(fh, ry)))
+        self.scissor_on = 1
+
+    def reset_scissor(self):
+        """``ResetScissor``."""
+        self._call('glDisable', GL_SCISSOR_TEST)
+        self.scissor_on = 0
 
     # ---------------------------------------------------------------- snapshot ---
     def snapshot(self) -> dict:

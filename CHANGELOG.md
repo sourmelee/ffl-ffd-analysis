@@ -19,6 +19,22 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.29.0] - 2026-10-20
+
+**How the field draws a chara decoded and ARM-verified, down to the OpenGL ES calls.**
+
+### Added
+
+- `ffd/field/chara_draw.py` models both `FieldClass::DrawChara` routines. The box size comes from `GetAnimeRect` and the screen point is the draw order's. On a layer that wraps in x, a box reaching across the seam on the right is retried one map width to the left. A chara is culled only when its box is more than a screen width or height from the centre. Cell flag 0x40 hides it; flag 0x100 with height < 16 makes it wade. Alpha is the level · 255 / `field_constant[0x58]`, faded by depth in 3D view mode. The shadow (flag 0x8) is drawn at half alpha, and the zoom is undone unless flag 0x20 is set. The texture filter is set every frame. A wading chara is drawn twice under a scissor at the water line: half alpha below, full alpha above.
+- `ffd/images/graphics3d.py`: `unproject_ratio1`, `set_scissor` (in viewport pixels through the screen ratio and viewport origin) and `reset_scissor`.
+- `tools/charadraw_oracle.py` runs both originals with `GetAnimeRect`, `IsShakeTargetOfChara`, `MtxAnmCtrl::Draw` and every graphics routine they reach under Unicorn, logging every `gl*` call. It covers families `unproj1`, `scissor`, `chara2d` and `chara3d`. `export-vectors` writes `tests/fixtures/chara_draw_vectors.json` (`fforacle.field.chara_draw/1`, 420 vectors; the ones marked `sine` need your sine table). `retail --obb` draws every animation of `field_anm.dat` as a chara (4 550 draws) and a chara on the hidden and wading cells of all 1 679 retail maps (15 934 draws): 0 differences. Mutation check: 189 mutants, 176 killed, 13 equivalent survivors; the new `graphics3d` routines 14 / 14.
+- `tests/test_chara_draw.py`: hand-worked screen points, alpha levels, height, hide and wading cells, the cull boundary, the wrap seam, colours, the shadow, the zoom flag, filters, the 3D fade, the wading scissor split, `SetScissor` and `UnProjectRatio1`; the fixture; the oracle tier. The oracle is in the Tool Runner.
+
+### Changed
+
+- `formats/maps.md` has a new section, "Drawing a chara". The "Drawing a layer" section gains how the frame reaches the screen: the scale is min(width / 640, height / 384), not rounded, into a centred letterboxed viewport with no render target. With a nearest filter at an integer scale, the half-texel inset still makes a cell's edge texels narrower and two inner texels wider.
+- Other docs: the confidence matrix (new chara-drawing row), `effects.md` §4.2, `conformance_vectors.md`, `arm_oracle.md`, `toolkit_status.md`, the discoveries log, `docs/README.md`.
+
 ## [0.28.0] - 2026-10-20
 
 **How the field draws a map layer decoded and ARM-verified, from the chip lookups to the OpenGL ES calls.**

@@ -332,7 +332,9 @@ three encodings: `ICP` paletted (`ffd.containers.obb.decode_icp`), plain PNG, an
   right edge (top / centre / bottom), an object anchor on the object's min / centre / max edge.
   §3.3's "world (0, −42) → screen (320, 150)" is the same mapping written camera-relative.
 * `MtxPrimitive` / `DrawPrimitive` and `UnProject` / `UnProjectRatio` / `Project` are covered
-  with the map layers (2026-10-20, `tools/mapdraw_oracle.py`; `maps.md` "Drawing a layer").
+  with the map layers (2026-10-20, `tools/mapdraw_oracle.py`; `maps.md` "Drawing a layer"),
+  `UnProjectRatio1` / `SetScissor` / `ResetScissor` with the charas (`tools/charadraw_oracle.py`;
+  `maps.md` "Drawing a chara").
 * Not covered: `DrawArrays` and the other element primitives, the immediate-mode emulation
   (`Begin` … `End`), fonts and strings, fog, scissor, render targets, `RotateHPBRad`
   (quaternions), `Frustum` / `Perspective` / `LookAt`.

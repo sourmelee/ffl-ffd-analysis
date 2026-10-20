@@ -287,10 +287,24 @@ is its draw-order key.
 
 **Filtering.** Every retail map sheet carries the draw-nearest flag, so in 2D (view mode 0) the
 map is drawn **`GL_LINEAR`** — the `GL_NEAREST` that `LoadChipImage` sets is replaced on the first
-frame — and in 3D `GL_NEAREST`. Because of the half-texel inset a 32-px cell spans texels
-0.5 … 31.5 (31 texels over 32 pixels): at 1:1 `GL_NEAREST` still gives pixel x texel x exactly,
-while `GL_LINEAR` mixes each pixel with its neighbour inside the cell (48 % at the cell's edges,
-under 2 % in the middle) and never samples outside the cell.
+frame — and in 3D `GL_NEAREST`. Because of the half-texel inset a run of n cells spans texels
+0.5 … 32n − 0.5 (32n − 1 texels over 32n map pixels; the inset sits at the run's two ends, not
+between merged cells): at 1:1 `GL_NEAREST` still gives pixel x texel x exactly, while
+`GL_LINEAR` mixes each pixel with its neighbour (about 50 % next to the run's ends, nothing at
+its middle — 48 % / under 2 % for a single cell) and never samples outside the run.
+
+**On the screen** (machine code read, not run). `MainScene::Paint` sets the viewport with
+`MainScene::SetViewPort`: s = `MATH_MINF`(destination width / 640, destination height / 384) —
+binary32, **not rounded to an integer** —, viewport (trunc((W<sub>d</sub> − 640·s) / 2),
+trunc((H<sub>d</sub> − 384·s) / 2), trunc(640·s), trunc(384·s)), then `Set2DModeMatrix(640, 384)`
+and the scene drawn straight into it (the only render-target path, `SetDestination(MtxTexture)`,
+has no caller); then the full-screen viewport for the four border images, `Flush`, `SwapBuffer`.
+So one map pixel is s device pixels — 2.8125 on a 1920 × 1080 screen, 1.875 on 1280 × 720 — and
+only a screen whose s is an integer (1920 × 1152, say) scales evenly. Even then, with
+`GL_NEAREST` (3D mode, or a nearest-filter patch) the inset makes a single cell's texels uneven:
+at 2× the edge texels are 1 px wide, texels 8 and 23 3 px, the rest 2; at 3× the edges 2 px,
+texels 10 and 21 4 px, the rest 3; at 4× the edges 2 px, texels 4, 12, 19 and 27 5 px, the rest
+4 (rows likewise; a longer run spreads the same two missing half-texels over 32n − 1 texels).
 
 **`DrawPrimitive`** (`MtxPrimitive`, 0x60 bytes: texture +0, GL mode +8, flags +0x10 — bit 0
 texcoords, 1 colours, 2 normals —, counts +0x14 vertices / +0x18 texcoords / +0x1c colours /
@@ -308,6 +322,80 @@ then (h<sub>x</sub> + h<sub>x</sub>·a/d, h<sub>y</sub> + h<sub>y</sub>·b/d, c/
 h = `(int)(viewport / 2)` per axis (the two floats at +0x4c8); `UnProjectRatio(v)` = (a, b, c, d);
 `Project(p, v4, m1, m2, m3)` = ((p.x, p.y, 0, 1) × m1)·v4.w for x and y, then (x, y, v4.z, v4.w)
 × m2 × m3 (the MtxGraphics3D argument is unused).
+
+## Drawing a chara (Android) — HIGH (ARM, 2026-10-20)
+
+Reference model `ffd/field/chara_draw.py` (`draw_chara`), on top of `ffd/field/draw_order.py`
+(the screen point), `ffd/effects/anime.py` (`MtxAnmCtrl::Draw`) and `ffd/images/graphics3d.py`
+(`unproject_ratio1`, `set_scissor`, `reset_scissor`). Evidence: `tools/charadraw_oracle.py` runs
+both original `FieldClass::DrawChara` routines with `MtxAnmData::GetAnimeRect`,
+`IsShakeTargetOfChara`, `MtxAnmCtrl::Draw` → `MtxAnmData::Draw`, every `MtxGraphics3D` routine they
+reach, `MtxTexture::SetInterpolateFilter` and the vector copies natively, every `gl*` import logged:
+420 vectors in `tests/fixtures/chara_draw_vectors.json` (families `unproj1`, `scissor`, `chara2d`,
+`chara3d`; edges: charas exactly on the four cull boundaries, across the wrap seam — partly and
+fully off the screen, exactly at the seam test's limit, shaking —, wading with the water line
+above the window, texture lists longer and shorter than their count, zoom vectors with x ≠ y).
+Retail (`retail --obb`, diff only): every animation of `field_anm.dat` (63 records, 455
+animations; 2D at three points and three times, with and without shadow and wading, on a
+640 × 384 and a letterboxed 1920 × 1080 screen, and once in 3D: 4 550 draws), and a chara on up to
+24 hidden or wading cells and 4 random cells of each of the 1 679 maps (15 934 draws) —
+0 differences. Mutation check (`--module ffd.field.chara_draw --replay ffd.field.chara_draw`): 189
+mutants, 176 killed; the 13 survivors are equivalent — constructor and lookup defaults, the
+replay comparison, an unreachable return, the half-alpha rounding at 0, and the seam test's
+left-side clause (the retry never moves a box right, so a box off the left side stays culled).
+The three new `graphics3d` routines: 14 mutants, 14 killed.
+
+`DrawMapAll` and `DrawEncountEffect` call `DrawChara(gfx, chara, matrix)`; it computes the screen
+point and calls the inner `DrawChara(gfx, chara, x, y, ·, alpha, wading, matrix)` (its fifth
+argument is never set or read). Chara fields: +4 (−1 = not drawn), +8 layer, +0xc / +0x10 cell,
++0x14 height, +0x34 / +0x38 offsets, +0x48 flags, +0x50 index, +0x54 / +0x58 pixel position,
++0x6c alpha level. Its controller is the `MtxAnmCtrl` at FieldClass+0x3e68 + 0xf0·index, its
+shadow's at +0x9d80 + 0xf0·index.
+
+1. **Size**: `GetAnimeRect` of the controller's record for its animation (+0x84, not the
+   override +0x8c); only w and h are used. An animation with no drawable part (w = −∞) is always
+   culled.
+2. **Screen point** as in "Draw order": x = +0x34 + +0x54 (+ shake x), y = +0x58 + 16 (+ shake y),
+   each minus the layer's scroll and `(int)` camera, or wrapped by the map size on a layer that
+   wraps in that axis.
+3. **Wrap seam** (a layer wrapping in x): when the box is off the screen (x + w/2 < −W or
+   x − w/2 > W, W = FieldClass+0xc) the routine also tries `wrap(x₀ + w) − camera − w`
+   (x₀ the unwrapped +0x34 + +0x54 + shake, with the scroll) and keeps it unless that is still
+   past the right side — so a box reaching across the seam on the right is drawn one map width
+   further left.
+4. **Cull**: not drawn when x + w/2 < −W, x − w/2 > W, y + h/2 < −H or y − h/2 > H (H =
+   FieldClass+0x10; binary32), y = +0x38 + screen y − height in 2D, +0x38 + screen y in 3D.
+   The window is ±W / ±H around the centre, so at zoom 1 the margin is half a screen on each
+   side.
+5. **Cell flags** (`GetFloorAttributeOfPosition` of the chara's layer and cell; 1 outside):
+   **0x40 hides the chara**; **0x100 with height < 16 is wading**.
+6. **Alpha** = level · 255 / `field_constant[0x58]` (C division; 0 when the byte is 0; retail
+   0x58 = 10 levels). In 3D view mode (+0xaf0 = 1) it fades with depth: with a = +0xf9d4,
+   b = +0xf8bc, c = +0xf8ac, m = a + (b − a)·½, s = c + (m − c)·½, range = m − s and w the fourth
+   component of `UnProjectRatio1(x, y, 0)`, alpha · (range − clamp(w − s, 0, range)) / range
+   (truncated); z = −height. `Get3DAnimeAlphaOfPosition` is called and its result discarded.
+7. **Shadow** (chara flag 0x8): push; `Translate(x, y − +0x38, 0)`; the inverse zoom; the shadow
+   controller's position zeroed, its colour `0xffffff00 | alpha / 2` (a 32-bit shift after
+   rounding toward zero); `MtxAnmCtrl::Draw`; pop.
+8. **Body**: push; `SetTransposeMatrix(x, y, z, matrix)` (`Translate(x, y, z)` without one); unless
+   chara flag 0x20, `Scale(1 / zoom)` with the zoom vector at FieldClass+0xdbc4 (three floats);
+   the controller's position zeroed; for each of the first +0x30 entries of its texture list
+   (+0x28) with a GL name: `BindTexture` and the filter (`GL_NEAREST` only for a flagged texture
+   in 3D view mode, else `GL_LINEAR`, as the map layers); the colour `0xffffff00 | alpha`;
+   `MtxAnmCtrl::Draw`; pop.
+9. **Wading**: `UnProject` of the local point (0, −16) gives the water line's window y; with
+   cut = max(0, (viewport height − y) · screen ratio y) (640 × 384 units from the top) the body is
+   drawn twice: `SetScissor(0, cut, 640, 384 − cut)` at half alpha (the part under the water
+   line), then — when cut > 0 — `SetScissor(0, 0, 640, cut + 1)` at full alpha; `ResetScissor`
+   after each. With the water line above the window only the half-alpha pass draws.
+
+**`SetScissor(x, y, w, h)`** (no render target, MtxGraphics3D+0x10 null — the field never sets
+one): the rectangle is stored as floats at +0x4e8 + 16·[+0x4e4], then `glEnable(GL_SCISSOR_TEST)`
+and `glScissor(trunc(x / rx + ox), trunc(oy + ((int)vh − (y + h) / ry)), trunc(w / rx),
+trunc(h / ry))` with the screen ratio (rx, ry) at +0x5b4, the viewport origin (ox, oy) at +0x4c0 and
+height vh at +0x4cc; byte +0x4e0 = 1. `ResetScissor`: `glDisable(GL_SCISSOR_TEST)`, +0x4e0 = 0.
+**`UnProjectRatio1(v)`** = (a/d, b/d, c/d, d) of (x, y, z, 1) × modelview × projection.
+`DrawCharaShadow` (the shadow alone at a given point) has no caller.
 
 ## Unknowns
 

@@ -192,6 +192,16 @@ sheets in 3D); `ffd/images/graphics3d.py` gained `MtxPrimitive`, `DrawPrimitive`
 (350 vectors `map_draw_vectors.json`, `fforacle.field.map_draw/1`; `retail` draws every tiled layer of all 1 679 retail maps with 0 differences). Spec:
 `formats/maps.md` "Drawing a layer". HIGH.
 
+## Chara drawing (2026-10-20, 0.29.0)
+
+`ffd/field/chara_draw.py` models both `FieldClass::DrawChara` routines: the screen point (shared
+with the draw order), the wrap-seam retry, the ±screen cull, the hide (0x40) and wading (0x100)
+cells, the alpha levels and the 3D depth fade, the shadow, the inverse zoom, the per-frame
+texture filter and the wading scissor split; `ffd/images/graphics3d.py` gained
+`UnProjectRatio1`, `SetScissor` and `ResetScissor`. ARM-verified by `tools/charadraw_oracle.py`
+(420 vectors `chara_draw_vectors.json`, `fforacle.field.chara_draw/1`; `retail` draws every field_anm animation and a chara on every retail map's hidden / wading cells with 0 differences). Spec:
+`formats/maps.md` "Drawing a chara". HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).
