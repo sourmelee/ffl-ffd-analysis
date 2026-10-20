@@ -232,7 +232,7 @@ TOOLS: List[Tool] = [
          'Money, the bag and the shop screens vs ffd.shops.model.', notes=VECTORS_NOTE),
     # ---- Mobile JVM ----------------------------------------------------------------------
     Tool('tools/mobile_oracle.py', 'Mobile oracle', 'Oracle (Mobile JVM)',
-         "FFOracle's Mobile models vs the original jar classes (boot, tables, saves, battle, maps …).",
+         "FFOracle's Mobile models vs the original jar classes (boot, tables, saves, battle, maps, field charas …).",
          'tools/mobile_oracle.py', deps=JVM,
          notes='The first run compiles the oracle with javac (needs a JDK, not just a JRE). Most '
                'subcommands read your chapter scratchpads from Mobile/Scratchpads (--sp takes a '

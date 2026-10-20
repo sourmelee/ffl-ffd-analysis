@@ -61,7 +61,7 @@ MEMBER_NAMES = {
     "field_180": "flat bonuses x7 (chara_set: HP MP STR SPD VIT INT MND)", "field_181": "equipment x5 (R, L, head, body, accessory)",
     "field_182": "equipment lock bits", "field_183": "learned magic bits (256)", "field_184": "learned ability bits (128)",
     "field_185": "ability selection mask", "field_186": "gfx (default)", "field_187": "gfx palette (default)",
-    "field_188": "chara_set byte", "field_189": "gfx base", "field_190": "gfx palette", "field_191": "chara_set flags",
+    "field_188": "field animation record (boot §19)", "field_189": "gfx base", "field_190": "gfx palette", "field_191": "chara_set flags",
     "field_192": "custom gfx on", "field_196": "hero byte (saved)", "field_197": "job levels x20",
     "field_198": "job level caps x20", "field_199": "job points x20", "field_200": "level - 1",
     "field_201": "HP", "field_202": "MP", "field_203": "status word", "field_204": "ability flags A (|= ability f45)",

@@ -40,7 +40,9 @@ Mobile boot_data sections vs Android (HIGH, from the loaders):
 12    chip pack directory (``method_1143``) @48    §12 (preload packs)
 13    raw blob → ``j.field_1075``
 14    location name pairs (``method_933``) @56 → ``i.method_301``
-15–20 raw blobs → ``field_1041/1044/1045/1046/1043/1047``
+15–18 raw blobs → ``field_1041/1044/1045/1046`` (18 = field constants)
+19    field-chara animation records → ``field_1043`` (``ffd.mobile.field_chara``)
+20    field-chara motion sets → ``field_1047`` (``ffd.mobile.field_chara``)
 ====  =========================================  =================
 """
 
@@ -68,8 +70,8 @@ SECTION_LABELS = {
     16: "raw blob (j.field_1044)",
     17: "raw blob (j.field_1045)",
     18: "field constants (j.field_1046 = i.field_437): u8 NPC speed range at 49 / 51, s16 map id range at 136 / 138",
-    19: "raw blob (j.field_1043)",
-    20: "raw blob (j.field_1047)",
+    19: "field-chara animation records (j.field_1043): BE s32 TOC -> class_18 blobs (ffd.mobile.field_chara)",
+    20: "field-chara motion sets (j.field_1047 = i.field_438): 2-byte head, 9-byte sets (ffd.mobile.field_chara)",
 }
 
 #: TOC byte offset of each record table

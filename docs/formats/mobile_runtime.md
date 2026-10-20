@@ -27,6 +27,7 @@ All counts are runs of the original jar against the Python model. "Mismatches" c
 | `maps` | map bytes `j.a(I)[B`, loader `i.a([I)Z`, capk | 522 records + 506 loads | 0 (16 maps need non-title state) |
 | `fieldvm` | event dispatcher `i.b([B[I)V`, data / flow ops | ~4 400 | 0 |
 | `text` | `sysmes.dat`, tag expansion `j.a(I)String` | 2 200 | 0 |
+| `fieldchr` | field charas: `i.a(I)I` / `i.b(I)I` / `i.e([I)I`, `i.d([I)V` (`method_262`), `i.d([II)V` + `i.b([I)Z` (`method_244` / `230`), `class_18` draw (`mobile_graphics.md` §8) | 61 989 | 0 |
 | `xplat` (no JVM) | Mobile model vs Android model, same inputs | 1 500 per routine | deltas in §4.3 / §5.4 |
 
 Fixtures:
@@ -34,8 +35,9 @@ Fixtures:
 - `tests/fixtures/mobile_rand_vectors.json`
 - `mobile_battle_vectors.json` (90 vectors)
 - `mobile_fieldvm_vectors.json` (120 vectors)
+- `mobile_field_chara_vectors.json` (480 vectors: 160 `ids`, 160 `draw`, 160 `action`; replay `ffd.mobile.vectors.replay`)
 
-They hold synthetic inputs and the jar's outputs only. `tests/test_mobile.py` replays them and has a retail tier and a live tier (`FFL_JVM_TESTS=1`).
+They hold synthetic inputs and the jar's outputs only. `tests/test_mobile.py` and `tests/test_mobile_field_chara.py` replay them and have a retail tier and a live tier (`FFL_JVM_TESTS=1`).
 
 ## 2. Data
 

@@ -526,7 +526,8 @@ _STUB_KINDS = [
               notes="chpk/cpk on Mobile vs cpk/ICP on Android; ic shared."),
     AssetKind(name="Animation", load_mobile=_todo_loader("Animation"),
               load_android=_todo_loader("Animation"),
-              notes="Mobile chpk hardcoded vs Android field_anm.dat 63 generic."),
+              notes="Mobile boot §19 class_18 records vs Android field_anm.dat "
+                    "(63 entries); record k = entry k (mobile_graphics.md §8)."),
     AssetKind(name="Map",       load_mobile=_todo_loader("Map"),
               load_android=_todo_loader("Map"),
               notes="Mobile mpk chunk BE vs Android mpkh+mpk streaming chunk LE."),

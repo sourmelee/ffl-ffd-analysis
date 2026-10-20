@@ -1,6 +1,6 @@
 # Format: Mobile pictures, animations and battle backgrounds
 
-*Added 2026-10-05 (FFOracle 0.14.0). Code: `ffd/mobile/images.py`, `ffd/mobile/anim.py`. Verified with the JVM oracle (`../development/jvm_oracle.md`, families `images` and `bganm`). Porting these assets to Android: `../development/ports.md`.*
+*Added 2026-10-05 (FFOracle 0.14.0). Code: `ffd/mobile/images.py`, `ffd/mobile/anim.py`, `ffd/mobile/field_chara.py` (§8). Verified with the JVM oracle (`../development/jvm_oracle.md`, families `images`, `bganm` and `fieldchr`). Porting these assets to Android: `../development/ports.md`.*
 
 Mobile is the authority for nothing here except Mobile itself (preservation). Where Android has a counterpart, the pairing is stated with its evidence.
 
@@ -142,3 +142,74 @@ FFOracle offers them as the source "Android leftovers" (`ffd.ports.sources`).
 
 **Sizes.** Android drew digits, status icons and status overlays at exactly Mobile 2× (digit cells 16, icons spaced 14 = 2 × 7). It kept Mobile's pixel size for the act cursor (24 × 14 vs 24 × 8) and the gauge frame (52 × 10 vs 48 × 7), and drew a smaller hand (23 × 22 in a 30 × 30 cell vs 16 × 16 → 32 × 32).
 
+## 8. Field charas (boot_data §19 / §20 over `chpk.dat`) — HIGH (jar-exact)
+
+*Added 2026-10-20 (FFOracle 0.30.0). Code: `ffd/mobile/field_chara.py`; oracle `tools/mobile_oracle.py fieldchr`; vectors `tests/fixtures/mobile_field_chara_vectors.json`.*
+
+A field chara's frames are **data**, not code. Each chara draws one `class_18` animation record (§2) over its `chpk.dat` sheet; which cells make which pose is in the record. (Earlier pages said the engine hardcodes the chpk field grid — contradictions #68.)
+
+**§19 — the records** (`class_20.field_1043`). A TOC of BE s32 offsets into the section, then `class_18` blobs. The first offset / 4 is the number of TOC words; the last word is the end. Record *k* is read with `method_1037(field_1043, k << 2)`: no range or emptiness test, so an empty entry is the next record's blob, and the shift wraps as an int.
+
+| Chapter | TOC words | non-empty records |
+|---|---|---|
+| Chapter1, Online | 24 | 23 |
+| Chapter3 | 32 | 29 |
+| Chapter4 | 34 | 25 |
+| Chapter5 | 35 | 24 |
+| Gladiator Hall | 52 | 44 |
+
+**Who names a record.** Party members use chara_set `field_188`; their sheet is `field_186` (chpk entry) and `field_187` (palette). A map NPC record (60 bytes) gives the record in byte 40, the initial animation in byte 41 (chara word 44), the fixed animation in byte 42 (word 45), the sheet as s16 at 43 and palette byte 45, the speed class in byte 49 (word 11), and the motion set in byte 57 (word 39). Chapter 4's chara_set gives member 16 record 38, which exists only in the Gladiator Hall's §19 (Chapter 4 has 34 TOC words).
+
+**Loading (`class_10.method_262`).** The chara's `class_18` is `field_328[word 20]`. The loader:
+
+1. loads record `word 43` (`method_832`);
+2. binds image 0 to slot `27 + word 1` (`method_828`), the sheet slot the map loader filled with the chpk entry + palette;
+3. plays animation `word 7` (`method_833`);
+4. sets the speed to `field_constant[73 + word 11]` (`method_824`; field_constant = boot §18).
+
+The chara is drawn at its screen position through `method_841`, so the frames, clock, transforms and alpha are §2's.
+
+**Record 1 is the party template**: 25 sprites, 53 animations (52 in Chapter 1 / Online). Its sprites tile an 80 × 144 sheet as **5 columns × 6 rows of 16 × 24** (sprites 10 and 23 are 24 wide). Row 0 faces down, row 1 up, row 2 left; right is left mirrored (attribute 1). Column 0 is the standing pose, columns 1–2 the steps. Every part is anchored at (−8, −24): bottom centre.
+
+**Animation ids** come in fours after id 0. `method_210` gives the direction `d = (id − 1 > 0 ? id − 1 : 0) % 4` (int arithmetic: the minimum int wraps to the maximum); `method_211` gives the pose `id − d`. Directions are 0 up, 1 down, 2 left, 3 right (`field_324`'s steps; the four diagonal steps face up or down by `field_325`). In record 1, ids 1–4 stand, 5–8 walk, 9–12 are action 6's cycle (the walk's sprites), and 13 onwards are the special poses.
+
+**§20 — motion sets** (`class_20.field_1047` = `class_10.field_438`). A 2-byte head (retail `00 02`, the set count; no routine reads it), then 9-byte sets: bytes 0–4 the base animation per action kind, bytes 5–8 the offset per direction. Every retail chapter ships the same 20 bytes:
+
+| Set | Bases (kinds 0–4) | Offsets (up, down, left, right) | Used by |
+|---|---|---|---|
+| 0 | 0, 1, 5, 9, 13 | 0, 1, 2, 3 | people |
+| 1 | 0, 1, 1, 1, 1 | 0, 0, 0, 0 | one-pose objects |
+
+**Picking the animation (`method_244`).** A movement command (`field_322`) starts an action (chara word 30). `field_321` maps actions 0–9 to kinds 0, 1, 2, 1, 1, 4, 3, 2, 2, 5. For an action other than 0, unless flag 512 is set in word 18, the animation becomes base + offset (`method_245`), and the base is kept in word 40:
+
+| Kind | Actions | Base | Offset |
+|---|---|---|---|
+| 1 | 1, 3, 4 (face / turn, …) | the pose of word 44 (`word44 − method_210(word44)`) | set byte `5 + direction` |
+| 2 | 2, 7, 8 (walk, …) | set byte 2 | set byte `5 + direction` |
+| 3 | 6 | set byte 3 | set byte `5 + direction` |
+| 4 | 5 | set byte 4 | word 32 (the command's argument) |
+| 5 | 9 | word 45 | 0 |
+
+Action 0 starts no animation. While an action runs, `method_230` keeps the animation at word 40 + the current direction offset. The table index is `2 + 9 · set + …`; a set past the table, or an action past `field_321`, is the jar's `ArrayIndexOutOfBoundsException` (the model raises `IndexError`).
+
+**Drawing a chara (`method_373`) — MEDIUM (decompile read, not executed).** Charas are culled outside x ∈ [−32, 272] and y + z ∈ [−48, 368]. Alpha is 255 · word 27 / `field_constant[87]`. Cell flag 64 hides the chara; flag 256 (wading) redraws the tiles over its bottom ≤ 8 px at alpha `field_constant[150]`; flag 128 raises its priority to 4. A chara with flag 8 draws a shadow (`field_333`) at half alpha. The 3-D mode is `method_510`–`512`.
+
+**Verification (JVM oracle, every bootable chapter): 61 989 checks, 0 mismatches.**
+
+| Part | What it checks | Checks |
+|---|---|---|
+| `ids` | `method_210` / `211` / `245` on random ids (incl. the int edges), charas and motion tables (incl. out-of-range sets) | 2 000 |
+| `draw` | synthetic records over synthetic paletted sheets, drawn tick by tick; half through `method_262` with a several-record §19 (empty entries included), a sheet slot and a speed byte | 500 |
+| `action` | `method_244` on live charas with synthetic motion words and tables: animation and word 40 equal the model's | 1 308 |
+| `choose` | every movement command on every live chara of 40 retail maps, then up to six `method_230` frames | 56 238 |
+| `retail` | every §19 record × animation through `method_262`, over the sheets the chapter pairs it with | 1 943 |
+
+The fixture holds 160 `ids`, 160 `draw` and 160 `action` vectors (replay: `ffd.mobile.vectors.replay`). Mutation check of the model against it: 75 mutants, 69 killed (92 %). The 6 survivors are 4 range guards (exception parity, not in the vectors), the unreachable kind-0 base, and `d > 0` vs `d ≥ 0` (equivalent).
+
+**Android pairing — HIGH (data).** Mobile record *k* is Android `field_anm.dat` entry *k* (63 entries). Record 1 matches entry 1 sprite for sprite and animation for animation: Android sprite *i* is the same cell at a 50-px pitch, `(1 + 50·col, 1 + 50·row, 48, 48)` (the two 24-wide Mobile sprites, 10 and 23, take columns 4 and 0), anchored at (−24, −48), with every duration doubled. Over Chapter 3's 29 records:
+
+- 21 have the same sprite and animation counts;
+- 245 of 262 shared animations use the same sprites in the same order;
+- durations are equal in 175 animations, doubled in 68 (record 1's 53 among them) and tripled or mixed in 9; 10 differ in frame count.
+
+So a Mobile chpk sheet and an Android fldchr sheet have the same arrangement, **not a transposed one**.

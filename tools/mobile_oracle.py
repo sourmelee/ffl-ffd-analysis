@@ -26,6 +26,8 @@ Families
 ``images``   every picture of every pack vs :mod:`ffd.mobile.images`
 ``bganm``    battle backgrounds vs :func:`ffd.mobile.images.battle_background`
 ``effects``  battle effects frame by frame vs :mod:`ffd.mobile.effects` (``--random`` caller sweeps)
+``fieldchr`` field charas: animation ids / motion sets, class_18 over synthetic records, every
+             retail §19 record (``--part ids,draw,retail``) vs :mod:`ffd.mobile.field_chara`
 ``xplat``    no JVM: Mobile model vs Android model on the same inputs (:mod:`ffd.mobile.xplat`)
 ``export-vectors`` the Rand fixture (battle / fieldvm export with their ``--export``)
 
@@ -1399,6 +1401,541 @@ def cmd_symbols(args):
     return 0
 
 
+# ------------------------------------------------- field charas (§19 / §20)
+FC_DIRECTION = ("i", "a", "(I)I")          # class_10.method_210
+FC_POSE = ("i", "b", "(I)I")               # class_10.method_211
+FC_OFFSET = ("i", "e", "([I)I")            # class_10.method_245
+FC_TABLE = ["i", "b:[B"]                   # class_10.field_438 (= class_20.field_1047, boot §20)
+FC_ANIMS = ["j", "b:[B"]                   # class_20.field_1043 (boot §19)
+PIC_LOAD = ("a", "a", "([BI)Z")            # class_18.method_832
+PIC_BIND = ("a", "a", "(II)V")             # class_18.method_828
+PIC_PLAY = ("a", "g", "(I)V")              # class_18.method_833
+PIC_SPEED = ("a", "c", "(I)V")             # class_18.method_824
+PIC_ALPHA = ("a", "d", "(I)V")             # class_18.method_825
+PIC_TICK = ("a", "d", "()V")               # class_18.method_840
+PIC_DRAW = ("a", "a", "(Lcom/nttdocomo/ui/Graphics;)V")   # class_18.method_841
+PIC_XY = ("i:I", "j:I")                    # class_18.field_850 / field_851
+FC_SLOT = 100
+WHITE = 0xffffffff
+FC_START = ("i", "d", "([II)V")            # class_10.method_244 (start a movement command)
+FC_STEP = ("i", "b", "([I)Z")              # class_10.method_230 (one frame of it)
+FC_CHARAS = ["i", "a:[[I"]                 # class_10.field_327
+#: movement commands of class_10.field_322 (low nibble = the action)
+FC_COMMANDS = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+               26, 27, 28, 29, 32, 37, 42, 48, 49, 50, 51, 64, 65, 66, 67, 68, 69, 128, 136, 144, 145)
+
+
+def _fc_chara(g, n_sets):
+    ch = [g.choice((0, 0, g.randrange(-50, 300))) for _ in range(46)]
+    ch[30] = g.choice(list(range(10)) * 6 + [-1, 10, 11])
+    ch[39] = g.choice((0, 0, 1, 1, g.randrange(n_sets + 2), -1))
+    ch[24] = g.choice((0, 1, 2, 3, 0, 1, 2, 3, g.randrange(-2, 9)))
+    ch[32] = g.choice((0, 1, 2, 3, g.randrange(-5, 40)))
+    ch[44] = g.choice((0, 1, 2, 5, 9, 13, g.randrange(60)))
+    ch[45] = g.randrange(60)
+    return ch
+
+
+def _fc_ids_cases(g, n, boot_table):
+    cases = []
+    for _ in range(n):
+        if g.random() < 0.6:
+            table = list(boot_table)
+        else:
+            k = g.choice((1, 2, 3, 5))
+            table = [g.randrange(256) for _ in range(2 + 9 * k)]
+        cases.append({"anim": g.choice((0, 1, 2, 3, 4, 5, 8, 9, 52, -1, -7, -2 ** 31, 2 ** 31 - 1, -2 ** 31 + 1,
+                                        g.randrange(-100, 300), g.randrange(-100, 300))),
+                      "table": table, "chara": _fc_chara(g, (len(table) - 2) // 9)})
+    return cases
+
+
+def _fc_ids_model(c):
+    from ffd.mobile import field_chara as FC
+    out = {"direction": FC.direction(c["anim"]), "pose": FC.pose(c["anim"])}
+    try:
+        out["offset"] = FC.direction_offset(c["chara"], bytes(c["table"]))
+    except IndexError:
+        out["offset"] = "AIOOBE"
+    return out
+
+
+def _fc_ids_jar(jvm, c):
+    out = {"direction": jvm.call(*FC_DIRECTION, c["anim"], depth=0)["ret"],
+           "pose": jvm.call(*FC_POSE, c["anim"], depth=0)["ret"]}
+    jvm.set(FC_TABLE, [v - 256 if v > 127 else v for v in c["table"]])
+    try:
+        out["offset"] = jvm.call(*FC_OFFSET, c["chara"], depth=0)["ret"]
+    except J.OracleError as e:
+        if "ArrayIndexOutOfBounds" not in str(e):
+            raise
+        out["offset"] = "AIOOBE"
+    return out
+
+
+def _fc_sheet(g):
+    """A synthetic paletted sheet {w, h, palette [[r, g, b]...], z: base64(zlib(index bytes))}
+    built from c×c cells (c 1 only on small sheets); index 0 is transparent."""
+    import base64
+    import zlib
+    w, h = g.choice(((80, 144), (64, 72), (48, 72), (112, 48), (g.randrange(8, 129), g.randrange(8, 161))))
+    nc = g.choice((2, 4, 8, 16, 33))
+    pal = [[g.randrange(256) for _ in range(3)] for _ in range(nc)]
+    c = g.choice((2, 4, 4) + ((1,) if w * h <= 2048 else ()))
+    cells = {}
+    idx = bytearray(w * h)
+    for y in range(h):
+        for x in range(w):
+            k = (x // c, y // c)
+            if k not in cells:
+                cells[k] = g.choice((0, 0, g.randrange(1, nc))) if g.random() < 0.3 else g.randrange(nc)
+            idx[y * w + x] = cells[k]
+    return {"w": w, "h": h, "palette": pal, "z": base64.b64encode(zlib.compress(bytes(idx), 9)).decode()}
+
+
+def _fc_sheet_index(sh):
+    import base64
+    import zlib
+    return zlib.decompress(base64.b64decode(sh["z"]))
+
+
+def _fc_sheet_rgba(sh):
+    from ffd.mobile import vectors as MV
+    return MV.sheet_image(sh)
+
+
+def _fc_sheet_gif(sh):
+    import io
+    from PIL import Image
+    im = Image.frombytes("P", (sh["w"], sh["h"]), _fc_sheet_index(sh))
+    flat = [v for c in sh["palette"] for v in c]
+    im.putpalette(flat + [0] * (768 - len(flat)))
+    bio = io.BytesIO()
+    im.save(bio, "GIF")
+    return bio.getvalue()
+
+
+def _fc_record(g, sheet):
+    """A synthetic field-chara-like class_18 blob over *sheet* (sprites inside or past it)."""
+    from ffd.mobile import field_chara as FC
+    W, H = sheet["w"], sheet["h"]
+    sprites = []
+    for _ in range(g.randint(1, 12)):
+        w, h = g.choice(((16, 24), (16, 16), (24, 24), (32, 32), (g.randint(1, 48), g.randint(1, 48))))
+        sprites.append((g.randrange(max(1, W - w + 8)) & 255, g.randrange(max(1, H - h + 8)) & 255, w, h))
+    anims = []
+    for _ in range(g.randint(1, 9)):
+        nf = g.choice((1, 1, 2, 4, 4, 6))
+        frames = []
+        for _f in range(nf):
+            parts = []
+            for _p in range(g.choice((0, 1, 1, 1, 1, 2, 2, 3))):
+                if g.random() < 0.08:
+                    parts.append(("f", g.randint(-20, 20), g.randint(-30, 10), g.randint(0, 30), g.randint(0, 30),
+                                  g.randrange(256), g.randrange(256), g.randrange(256)))
+                else:
+                    parts.append(("s", g.randrange(len(sprites)),
+                                  g.choice((-8, -8, -12, -16, 0, 8, -24, g.randint(-40, 40), g.randint(-200, 200))),
+                                  g.choice((-24, -24, -16, -32, 0, 8, -48, g.randint(-60, 30), g.randint(-300, 300))),
+                                  g.choice((0, 0, 0, 1, 1, 2, 3, 4, 5, 6, 7)), g.choice((255, 255, 255, 128, 64, 0, 200))))
+            frames.append((g.choice((1, 2, 2, 4, 8, g.randint(1, 30))), parts))
+        lo = g.randrange(nf)
+        hi = g.randrange(lo, nf) if g.random() < 0.6 else lo
+        anims.append({"loop": (lo, hi), "frames": frames})
+    return FC.build_record(sprites, anims, image_ids=(g.choice((-1, 13, 2)),))
+
+
+def _fc_draw_cases(g, n):
+    """Half the cases bind the picture directly (load / bind / play / speed), half go through
+    ``method_262`` with a synthetic chara (record word 43 of a several-record §19, sheet slot
+    27 + word 1, animation word 7, speed = field_constant[73 + word 11])."""
+    from ffd.mobile import field_chara as FC
+    cases = []
+    for _ in range(n):
+        sheet = _fc_sheet(g)
+        via = g.random() < 0.5
+        blobs = [_fc_record(g, sheet) for _ in range(g.choice((1, 2, 3, 4)) if via else 1)]
+        if via and len(blobs) > 1 and g.random() < 0.3:
+            blobs[g.randrange(len(blobs) - 1)] = b""             # an empty entry (= the next blob)
+        sec = FC.build_section(blobs)
+        k = g.randrange(len(blobs)) if via else 0
+        na = FC.parse_record(sec, k).anims
+        c = {"sheet": sheet, "section": sec.hex(),
+             "anim": g.choice([g.randrange(len(na))] * 6 + [len(na), -1]),
+             "speed": g.choice((16, 16, 8, 24, 32, 4, g.randint(1, 64))),
+             "alpha": g.choice((255, 255, 255, 128, 1, 0, g.randrange(256))),
+             "x": g.choice([120, 0, 240, -10, g.randint(-50, 290)] + [g.randint(30, 210)] * 6),
+             "y": g.choice([200, 24, 320, -5, g.randint(-50, 370)] + [g.randint(60, 290)] * 6),
+             "ticks": g.choice((1, 8, 16, 40))}
+        if via:
+            cls = g.randrange(6)
+            c["chara"] = {"1": g.randrange(32), "7": c.pop("anim"), "11": cls, "20": g.randrange(32), "43": k}
+            c["const"] = {str(FC.SPEED_BASE + cls): c.pop("speed")}
+        cases.append(c)
+    return cases
+
+
+def _fc_chara_words(c):
+    ch = [0] * 50
+    for w, v in c["chara"].items():
+        ch[int(w)] = v
+    return ch
+
+
+FC_LOAD_CHARA = ("i", "d", "([I)V")        # class_10.method_262 (a chara's picture)
+FC_PICTURES = ["i", "b:[La;"]               # class_10.field_328 (class_18 per chara word 20)
+FC_CONST = ["i", "a:[B"]                    # class_10.field_437 (field_constant, boot §18)
+
+
+def _fc_const(c):
+    """field_constant bytes of a vector (only the bytes it names; the rest 0)."""
+    d = {int(k): v for k, v in c["const"].items()}
+    out = bytearray(max(d) + 1)
+    for k, v in d.items():
+        out[k] = v
+    return bytes(out)
+
+
+def _fc_draw_model(c, images=None, const=None):
+    import hashlib
+    from ffd.mobile import field_chara as FC
+    sec = bytes.fromhex(c["section"])
+    if "chara" in c:
+        ch = _fc_chara_words(c)
+        slot = FC.SHEET_SLOT_BASE + ch[FC.W_SHEET]
+        p = FC.chara_picture(sec, ch, const if const is not None else _fc_const(c))
+    else:
+        slot = FC_SLOT
+        p = FC.picture(sec, c.get("record", 0), FC_SLOT, c["anim"], c["speed"])
+    img = _fc_sheet_rgba(c["sheet"]) if images is None else None
+    look = images or (lambda s: img if s == slot else None)
+    out = []
+    for _t in range(c["ticks"]):
+        cv = FC.draw(p, look, c["x"], c["y"], c["alpha"])
+        out.append(hashlib.md5(cv.rgb_bytes()).hexdigest())
+        p.tick()
+    return out
+
+
+def _fc_draw_jar(jvm, c, sec_handle=None):
+    """The jar's frames: either ``load / bind / play / speed`` on a new class_18, or (a vector
+    with ``chara``) ``method_262`` on a new class_18 placed at ``field_328[word 20]`` — with the
+    synthetic §19 / sheet / speed byte installed first unless *sec_handle* says §19 is the jar's
+    own (retail: the sheet is already in its slot, field_constant untouched)."""
+    oc = J.MobileJVM.op_call
+    sb = lambda v: v - 256 if v > 127 else v          # noqa: E731
+    via = "chara" in c
+    ch = _fc_chara_words(c) if via else None
+    slot = 27 + ch[1] if via else FC_SLOT
+    if sec_handle is None:
+        gif = _fc_sheet_gif(c["sheet"])
+        jvm.call("com.nttdocomo.ui.PalettedImage", "createPalettedImage", "([B)Lcom/nttdocomo/ui/PalettedImage;",
+                 [sb(b) for b in gif], store="sheet", depth=0)
+        jvm.call("com.nttdocomo.ui.PalettedImage", "setTransparentIndex", "(I)V", 0, self_obj={"h": "sheet"}, depth=0)
+        jvm.call("com.nttdocomo.ui.Image", "setTransparentEnabled", "(Z)V", True, self_obj={"h": "sheet"}, depth=0)
+        jvm.set(list(IMG_SLOTS) + [slot], {"h": "sheet"})
+        sec = bytes.fromhex(c["section"])
+        if via:
+            jvm.set(FC_ANIMS, [sb(b) for b in sec])
+            for k, v in c["const"].items():
+                jvm.set(FC_CONST + [int(k)], sb(v))
+    jvm.new("a", store="pic", depth=0)
+    if via:
+        jvm.set(FC_PICTURES + [ch[20]], {"h": "pic"})
+        jvm.call(*FC_LOAD_CHARA, ch, depth=0)
+    else:
+        if sec_handle is None:
+            from ffd.mobile import field_chara as FC
+            jvm.call(*PIC_LOAD, [sb(b) for b in sec], FC.record_offset(sec, c.get("record", 0)),
+                     self_obj={"h": "pic"}, depth=0)
+        else:
+            jvm.call(*PIC_LOAD, {"h": sec_handle}, c["offset"], self_obj={"h": "pic"}, depth=0)
+        jvm.batch([oc(*PIC_BIND, 0, FC_SLOT, self_obj={"h": "pic"}),
+                   oc(*PIC_PLAY, c["anim"], self_obj={"h": "pic"}),
+                   oc(*PIC_SPEED, c["speed"], self_obj={"h": "pic"})])
+    jvm.batch([oc(*PIC_ALPHA, c["alpha"], self_obj={"h": "pic"}),
+               {"op": "fill", "path": ["@pic"], "value": {PIC_XY[0]: c["x"], PIC_XY[1]: c["y"]}}])
+    step = [oc("com.nttdocomo.ui.Graphics", "setColor", "(I)V", WHITE, self_obj={"h": "g"}),
+            oc("com.nttdocomo.ui.Graphics", "fillRect", "(IIII)V", 0, 0, 240, 320, self_obj={"h": "g"}),
+            oc(*PIC_DRAW, {"h": "g"}, self_obj={"h": "pic"}),
+            {"op": "pixels", "store": "img", "digest": True},
+            oc(*PIC_TICK, self_obj={"h": "pic"})]
+    out = []
+    for _t in range(c["ticks"]):
+        res = jvm.batch(step)
+        out.append(res[3]["md5"])
+    return out
+
+
+def _fc_canvas(jvm):
+    jvm.call("com.nttdocomo.ui.Image", "createImage", "(II)Lcom/nttdocomo/ui/Image;", 240, 320, store="img", depth=0)
+    jvm.call("com.nttdocomo.ui.Image", "getGraphics", "()Lcom/nttdocomo/ui/Graphics;", self_obj={"h": "img"},
+             store="g", depth=0)
+
+
+def _fc_retail(jvm, ch, files, g, show):
+    """Every §19 record × animation over the sheets the chapter pairs it with (party members,
+    map NPCs; entry 13 palette 0 when nobody uses it), through ``method_262`` on a chara naming
+    the record, a random sheet slot and speed class; diff only."""
+    from ffd.mobile import field_chara as FC
+    from ffd.mobile.images import entry_image
+    from ffd.mobile.maps import all_maps
+    sec = FC.anim_section(files["boot_data.dat"])
+    const = T.section(files["boot_data.dat"], 18)
+    users = FC.chara_set_users(files["chara_set.dat"]) if "chara_set.dat" in files else []
+    try:
+        users += FC.npc_users(all_maps(files))
+    except Exception as e:                       # noqa: BLE001
+        print(f"{ch}: map census skipped ({e})")
+    chpk = files["chpk.dat"]
+    pairs = {}
+    for u in users:
+        pairs.setdefault(u["record"], set()).add((u["sheet"], u["palette"]))
+    jvm.hold(FC_ANIMS, "sec")
+    jvm.call(*READ_FILE, "chpk.dat", store="pk", depth=0)
+    cache = {}
+    n = bad = 0
+    for k, _off in FC.records(sec):
+        an = FC.parse_record(sec, k)
+        sheets = sorted(pairs.get(k, set())) or [(13, 0)]
+        for e, v in sheets[:3]:
+            if (e, v) not in cache:
+                cache[(e, v)] = entry_image(chpk, e, v)
+            img = cache[(e, v)]
+            if img is None:
+                continue
+            s = g.randrange(32)
+            ok = jvm.call(*IMG_LOAD, {"h": "pk"}, 0, e, v, 27 + s, depth=0)["ret"]
+            if not ok:
+                continue
+            for a in range(len(an.anims)):
+                fr = an.anims[a].frames
+                span = sum(f.duration for f in fr) + (fr[-1].duration if fr else 0) + 2
+                c = {"chara": {"1": s, "7": a, "11": g.randrange(5), "20": g.randrange(32), "43": k},
+                     "alpha": g.choice((255, 255, 128)), "x": 120, "y": 200, "ticks": min(48, span),
+                     "section": None}
+                exp = _fc_draw_model(dict(c, section=sec.hex()), const=const,
+                                     images=lambda slot: img if slot == 27 + s else None)
+                got = _fc_draw_jar(jvm, c, sec_handle="sec")
+                n += 1
+                if got != exp:
+                    bad += 1
+                    if bad <= show:
+                        t = next(i for i in range(len(got)) if got[i] != exp[i])
+                        print(f"{ch} record {k} sheet {e}/{v} anim {a}: tick {t} differs")
+    return n, bad
+
+
+def _fc_choose(jvm, ch, files, g, n_maps, show):
+    """Every live chara of a sample of maps, every movement command: the original method_244
+    (then up to 6 frames of method_230) on a copy of the chara; while an action other than 0 runs
+    (and flag 512 is clear) the animation must be the model's base + direction offset, else it
+    must not change."""
+    from ffd.mobile import field_chara as FC
+    table = FC.motion_table(files["boot_data.dat"])
+    ids = sorted(T.parse_pack_directory(files["boot_data.dat"]))
+    n = bad = crash = 0
+    jvm.call(*SLOT_LOAD, 0)
+    for mid in g.sample(ids, min(n_maps, len(ids))):
+        try:
+            if not jvm.call(*MAP_LOAD, [mid, -1, 0, 0, 0, 0])["ret"]:
+                continue
+        except J.OracleError:
+            continue
+        for c, row in enumerate(jvm.get(FC_CHARAS, depth=2)):
+            if not isinstance(row, list) or row[0] == -1:
+                continue
+            for cmd in FC_COMMANDS:
+                try:
+                    cur = jvm.call(*FC_START, list(row), cmd, args_out=True, depth=2)["args"][0]
+                except J.OracleError:
+                    crash += 1
+                    continue
+                prev = row
+                for step in range(7):
+                    n += 1
+                    if cur[30] != 0 and not cur[18] & 512:
+                        exp = (FC.action_anim(cur, table) if step == 0 else
+                               FC._s32(cur[40] + FC.direction_offset(cur, table)))
+                    else:
+                        exp = prev[7]
+                    if cur[7] != exp:
+                        bad += 1
+                        if bad <= show:
+                            print(f"{ch} map {mid} chara {c} command {cmd} frame {step}: action {cur[30]} "
+                                  f"anim {cur[7]}, model {exp}")
+                        break
+                    if step == 6 or cur[30] == 0:
+                        break
+                    prev = cur
+                    try:
+                        cur = jvm.call(*FC_STEP, list(cur), args_out=True, depth=2)["args"][0]
+                    except J.OracleError:
+                        crash += 1
+                        break
+                    if cur[30] != prev[30]:
+                        break
+    return n, bad, crash
+
+
+#: chara words an ``action`` vector keeps (word 18 only as its flag 512)
+FC_ACTION_WORDS = (7, 18, 24, 30, 32, 39, 40, 44, 45)
+
+
+def _fc_action_case(g, row, boot_table):
+    """A live chara row with synthetic motion words, a synthetic (or the boot) motion table
+    and a movement command."""
+    if g.random() < 0.5:
+        table = list(boot_table)
+    else:
+        table = [g.randrange(2)] * 2 + [g.choice((0, 1, 2, 3, g.randrange(60), g.randrange(256)))
+                                        for _ in range(9 * g.choice((1, 2, 3, 4)))]
+    n_sets = (len(table) - 2) // 9
+    syn = {7: g.randrange(-1, 60), 40: g.randrange(60), 39: g.randrange(n_sets),
+           44: g.choice((0, 1, 2, 5, 9, 13, g.randrange(60))), 45: g.randrange(60),
+           24: g.randrange(4), 32: g.choice((0, 1, 2, 3, g.randrange(40)))}
+    ch = list(row)
+    for w, v in syn.items():
+        ch[w] = v
+    ch[18] = (ch[18] | 512) if g.random() < 0.15 else (ch[18] & ~512)
+    return {"table": table, "before": {str(w): ch[w] for w in (7, 40)}, "command": g.choice(FC_COMMANDS + (69, 145, 64, 11) * 4)}, ch
+
+
+def _fc_action_check(c, table):
+    """The relation the jar's chara must satisfy after ``method_244`` (``after`` = its words)."""
+    from ffd.mobile import field_chara as FC
+    a = {int(k): v for k, v in c["after"].items()}
+    ch = [0] * 50
+    for w, v in a.items():
+        ch[w] = v
+    if ch[30] != 0 and not ch[18] & 512:
+        return a[7] == FC.action_anim(ch, bytes(c["table"])) and a[40] == FC.action_base(ch, bytes(c["table"]))
+    return a[7] == c["before"]["7"] and a[40] == c["before"]["40"]
+
+
+def _fc_action(jvm, ch, files, g, n_maps, per_row, show, export, export_n):
+    """Synthetic motion words / tables on live charas of sample maps: after ``method_244`` the
+    jar's animation and pose base must be the model's (diff + exportable relation vectors)."""
+    from ffd.mobile import field_chara as FC
+    boot_table = FC.motion_table(files["boot_data.dat"])
+    ids = sorted(T.parse_pack_directory(files["boot_data.dat"]))
+    n = bad = crash = 0
+    jvm.call(*SLOT_LOAD, 0)
+    for mid in g.sample(ids, min(n_maps, len(ids))):
+        try:
+            if not jvm.call(*MAP_LOAD, [mid, -1, 0, 0, 0, 0])["ret"]:
+                continue
+        except J.OracleError:
+            continue
+        for row in jvm.get(FC_CHARAS, depth=2):
+            if not isinstance(row, list) or row[0] == -1:
+                continue
+            for _k in range(per_row):
+                c, chv = _fc_action_case(g, row, boot_table)
+                jvm.set(FC_TABLE, [v - 256 if v > 127 else v for v in c["table"]])
+                try:
+                    out = jvm.call(*FC_START, chv, c["command"], args_out=True, depth=2)["args"][0]
+                except J.OracleError:
+                    crash += 1
+                    continue
+                c["case"] = "action"
+                c["after"] = {str(w): out[w] & 512 if w == 18 else out[w] for w in FC_ACTION_WORDS}
+                n += 1
+                if not _fc_action_check(c, c["table"]):
+                    bad += 1
+                    if bad <= show:
+                        print(f"{ch} action map {mid} command {c['command']}: {c}")
+                elif export is not None and len(export) < export_n and c["table"] != list(boot_table):
+                    export.append(c)                 # synthetic tables only: no retail bytes in vectors
+    jvm.set(FC_TABLE, [v - 256 if v > 127 else v for v in boot_table])
+    return n, bad, crash
+
+
+def cmd_fieldchr(args):
+    """Field charas: method_210 / 211 / 245 on random charas and motion tables; class_18 over
+    synthetic records and sheets (exportable); every retail §19 record × animation (diff only)."""
+    import json as _json
+    from ffd.containers.sp import parse_sp
+    from ffd.mobile import field_chara as FC
+    parts = args.part.split(",")
+    g = random.Random(args.seed)
+    total = bad = 0
+    export = {"ids": [], "draw": [], "action": []}
+    for ch in (args.sp.split(",") if args.sp else BOOTABLE):
+        files = parse_sp(_sp(ch))
+        with _jvm(args) as jvm:
+            jvm.boot(_sp(ch), seed=1)
+            jvm.step(TABLES_READY)
+            if "ids" in parts:
+                table = FC.motion_table(files["boot_data.dat"])
+                n = b = 0
+                for c in _fc_ids_cases(g, args.n, table):
+                    got, exp = _fc_ids_jar(jvm, c), _fc_ids_model(c)
+                    n += 1
+                    if got != exp:
+                        b += 1
+                        if b <= args.show:
+                            print(f"{ch} ids {c['anim']} {c['chara'][30]}/{c['chara'][39]}/{c['chara'][24]}: jar {got} model {exp}")
+                    elif args.export and len(export["ids"]) < args.export_n and c["table"] != list(table):
+                        export["ids"].append(dict(c, case="ids", expect=got))   # synthetic tables only
+                jvm.set(FC_TABLE, [v - 256 if v > 127 else v for v in table])
+                print(f"{ch} ids: {n} cases, {b} mismatches")
+                total += n
+                bad += b
+            if "draw" in parts or "retail" in parts:
+                _fc_canvas(jvm)
+            if "draw" in parts:
+                jvm.hold(FC_ANIMS, "sec0")
+                const0 = jvm.get(FC_CONST, depth=1)
+                n = b = 0
+                for c in _fc_draw_cases(g, max(1, args.n // 4)):
+                    got, exp = _fc_draw_jar(jvm, c), _fc_draw_model(c)
+                    n += 1
+                    if got != exp:
+                        b += 1
+                        if b <= args.show:
+                            t = next(i for i in range(len(got)) if got[i] != exp[i])
+                            print(f"{ch} draw anim {c['anim']} speed {c['speed']} alpha {c['alpha']}: tick {t} differs")
+                    elif args.export and len(export["draw"]) < args.export_n:
+                        export["draw"].append(dict(c, case="draw", expect=got))
+                jvm.set(FC_ANIMS, {"h": "sec0"})
+                jvm.set(FC_CONST, const0)
+                print(f"{ch} draw: {n} synthetic records, {b} mismatches")
+                total += n
+                bad += b
+            if "action" in parts:
+                n, b, cr = _fc_action(jvm, ch, files, g, args.maps, 6, args.show,
+                                      export["action"] if args.export else None, args.export_n)
+                print(f"{ch} action: {n} synthetic motion words / tables, {b} mismatches ({cr} jar exceptions, skipped)")
+                total += n
+                bad += b
+            if "choose" in parts:
+                n, b, cr = _fc_choose(jvm, ch, files, g, args.maps, args.show)
+                print(f"{ch} choose: {n} action / frame checks, {b} mismatches ({cr} jar exceptions, skipped)")
+                total += n
+                bad += b
+            if "retail" in parts:
+                n, b = _fc_retail(jvm, ch, files, g, args.show)
+                print(f"{ch} retail: {n} record x animation runs, {b} mismatches")
+                total += n
+                bad += b
+    if args.export:
+        out = {"schema": "fforacle.mobile.field_chara/1",
+               "source": "FFL Mobile jar under the JVM oracle (tools/mobile_oracle.py fieldchr --export)",
+               "note": "synthetic charas, motion tables, class_18 records and paletted sheets (index bytes "
+                       "base64(zlib)); case ids = i.a(I)I / i.b(I)I / i.e([I)I (AIOOBE recorded), case draw = "
+                       "a.a([BI)Z, a(II)V, g, c, d(I)V, then per tick a.a(Graphics) on a white 240x320 frame "
+                       "(MD5 of the RGB bytes) and a.d()V; case action = chara words after i.d([II)V on a "
+                       "chara with synthetic motion words (a relation: animation = base + offset); "
+                       "replay: ffd.mobile.vectors.replay",
+               "seed": args.seed, "vectors": export["ids"] + export["draw"] + export["action"]}
+        Path(args.export).write_text(_json.dumps(out, separators=(",", ":")))
+        print(f"wrote {args.export}: {len(export['ids'])} ids + {len(export['draw'])} draw + "
+              f"{len(export['action'])} action vectors")
+    print(f"fieldchr: {total} checks, {bad} mismatches")
+    return 1 if bad else 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--jar", default=None, help="path to Final_Fantasy_Legends.jar (default: ../Mobile/)")
@@ -1439,13 +1976,19 @@ def main(argv=None):
     efx.add_argument("--random", type=int, default=1, help="extra runs per record with random caller parameters")
     efx.add_argument("--seed", type=int, default=20261009); efx.add_argument("--max-frames", type=int, default=400)
     efx.add_argument("--save", default=None, help="folder for mismatching frames (jar / model PNG)")
+    fc = sub.add_parser("fieldchr"); fc.add_argument("--sp", default=None)
+    fc.add_argument("--part", default="ids,draw,action", help="ids, draw, action, choose, retail (comma-separated)")
+    fc.add_argument("--n", type=int, default=200); fc.add_argument("--seed", type=int, default=20261021)
+    fc.add_argument("--show", type=int, default=5); fc.add_argument("--export", default=None)
+    fc.add_argument("--export-n", type=int, default=150)
+    fc.add_argument("--maps", type=int, default=8, help="maps per chapter for --part action / choose")
     a = ap.parse_args(argv)
     return {"boot": cmd_boot, "rand": cmd_rand, "tables": cmd_tables, "saves": cmd_saves,
             "export-vectors": cmd_export, "symbols": cmd_symbols,
             "progression": cmd_progression, "battle": cmd_battle, "xplat": cmd_xplat,
             "maps": cmd_maps, "fieldvm": cmd_fieldvm, "text": cmd_text,
             "ap": cmd_ap, "images": cmd_images, "bganm": cmd_bganm,
-            "effects": cmd_effects}[a.cmd](a)
+            "effects": cmd_effects, "fieldchr": cmd_fieldchr}[a.cmd](a)
 
 
 if __name__ == "__main__":

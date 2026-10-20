@@ -19,6 +19,23 @@ commit as the changelog entry.
 ## [Unreleased]
 
 
+## [0.30.0] - 2026-10-20
+
+**Mobile field charas decoded and JVM-verified: the chpk field grid is data, the same template as Android's.**
+
+### Added
+
+- `ffd/mobile/field_chara.py` models how the Mobile field animates a chara. Boot_data §19 is a TOC of `class_18` animation records; party members name one with chara_set `field_188`, map NPCs with record byte 40. `chara_picture` is `method_262`: the record, image 0 bound to sheet slot 27 + word 1, the chara's animation, the speed `field_constant[73 + speed class]`. Animation ids come in fours (`direction`, `pose`: `method_210` / `211`, with Java int wrapping). §20 holds the motion sets; `direction_offset`, `action_base` and `action_anim` are `method_245` and the animation choice of `method_244`. Also: the record census helpers, the Android `field_anm` comparison, and a `class_18` record / §19 section writer for synthetic data.
+- `tools/mobile_oracle.py fieldchr` has five parts: `ids`, `draw` (synthetic records over synthetic paletted sheets, drawn tick by tick, half of them through `method_262`), `action` (`method_244` on live charas with synthetic motion words), `choose` (every movement command on every chara of sample maps, then six `method_230` frames) and `retail` (every §19 record × animation through `method_262`). Over every bootable chapter: 61 989 checks, 0 mismatches. `--export` writes `tests/fixtures/mobile_field_chara_vectors.json` (`fforacle.mobile.field_chara/1`, 480 vectors); `ffd.mobile.vectors.replay` replays them. Mutation check: 75 mutants, 69 killed; the 6 survivors are 4 range guards, an unreachable branch and an equivalent comparison.
+- `tests/test_mobile_field_chara.py`: hand-worked ids, motion sets, animation choices, sections and frames; the fixture; a retail tier (every chapter's §19 / §20, record 1 = the party template); a live tier (`FFL_JVM_TESTS=1`).
+
+### Changed
+
+- `formats/mobile_graphics.md` has a new §8, "Field charas". Record 1 is the party template: 25 sprites on a 5-column × 6-row grid of 16 × 24, the same cell for every sprite as Android `field_anm` entry 1 (50-px pitch), the same sprites in all 53 animations, Android durations doubled. Mobile and Android sheets are not transposed (contradictions #68).
+- Corrected the "engine-hardcoded" and "transposed" statements in `animations.md`, `sprites.md`, `toolkit_status.md`, the confidence matrix (row → HIGH), the `mobile_to_android.py` docstring and the comparison registry note. The mapping specs are unchanged.
+- `ffd/mobile/tables.py` names boot §19 / §20; `progression.py` labels member `field_188` as the field animation record.
+- Other docs: `jvm_oracle.md`, `mobile_runtime.md`, the discoveries log, `README.md`, `docs/README.md`.
+
 ## [0.29.0] - 2026-10-20
 
 **How the field draws a chara decoded and ARM-verified, down to the OpenGL ES calls.**

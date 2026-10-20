@@ -330,6 +330,7 @@ The original Mobile game (FFL i-appli), transcribed from the user's own jar and 
 - **`fuzz.py`** / **`vectors.py`** — input generators and fixture replay.
 - **`effects.py`** — the Mobile battle-effect engine (`class_12` effects, `class_4` objects, `class_18` pictures, `class_16`'s frame loop and draw list), jar-exact frame by frame. Spec: `docs/formats/mobile_effects.md`.
 - **`images.py`** — every Mobile picture pack as the jar loads it (ic / GIF / BMP / zip entries, palette variants, `bip` groups) and the battle-background composition; `anim.py` — the `class_18` animation format (parse, clock, render, the eight transforms). Spec: `docs/formats/mobile_graphics.md`.
+- **`field_chara.py`** — field charas: boot_data §19 animation records and §20 motion sets, the animation ids the field picks (`method_210` / `211` / `244` / `245`), a chara's picture (`method_262`) and its frames, the Android `field_anm` pairing; jar-exact. Spec: `docs/formats/mobile_graphics.md` §8.
 
 ### `ports/`
 Mobile assets into the Android data set, then into FFSeraph and FFSmith (`docs/development/ports.md`).
@@ -396,6 +397,7 @@ Runs the user's own Mobile jar under the JVM oracle (`tools/jvm_oracle/`: stub D
 - `progression`, `ap`, `battle`, `maps`, `fieldvm`, `text`;
 - `images`, `bganm` — every Mobile picture and battle background, pixel-exact;
 - `effects` — every battle effect frame by frame (plus random caller sweeps), pixel-exact;
+- `fieldchr` — field charas: animation ids, motion sets, `method_244` on every movement command, every §19 record drawn tick by tick;
 - `xplat` — Mobile vs Android models, no Java needed;
 - `export-vectors`.
 

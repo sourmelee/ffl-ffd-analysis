@@ -8,8 +8,10 @@ rectangles from ``field_anm.dat`` (sub[1] frame table). Every party-member
 animation entry uses a 6 col x 5 row grid of 48x48 cells with 1-px border
 and 50-px pitch -- 25 of the 30 grid positions are actually used.
 
-Mobile sprite sheets use a transposed 5 col x 6 row grid of 16x24 cells
-with no border and no spacing -- 30 cells total. Some Mobile poses
+Mobile sprite sheets use a 5 col x 6 row grid of 16x24 cells with no
+border and no spacing -- 30 cells total.  (The Android cells have the same
+arrangement, 48x48 at a 50-px pitch; the "6 col x 5 row" above is
+``parse_field_anm``'s y, x reading -- contradictions #63 and #68.) Some Mobile poses
 (carry-overhead, lying-down) span 2 adjacent cells horizontally, so
 the converter supports multi-cell extracts via ``mobile_cells_w/h``.
 

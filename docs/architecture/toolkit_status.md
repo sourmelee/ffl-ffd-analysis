@@ -27,7 +27,7 @@ A Tk GUI (**20 tabs** — note README says "18 tabs", stale) over a headless par
 | Tilesets | ✅ HIGH (cpk/mpk indexes, palettes) | ✅ HIGH (mc png + lookup table) | + cpk→mc SAD matcher, manual overrides, custom palettes, builds |
 | Collision/chip attrs | ◑ capk.dat decoded as the jar loads it (field meanings open) | ✅ HIGH (pass/anim/floor bits) | `maps/capk.py` |
 | Sprites/images | ✅ HIGH (ic, containers, GIFs with palettes — jar-exact `ffd/mobile/images.py`) | ✅ HIGH (fldchr PNG, ICP header pinned) | + Mobile→Android converters (chars + tilesets) + `ffd/ports` (monsters, battle backgrounds, pictures) |
-| Animations | ✅ HIGH `class_18` format (bganm jar-exact, btlanm parses; `ffd/mobile/anim.py`); btlefc ✗; chpk field grid engine-hardcoded (MEDIUM) | ✅ HIGH (`field_anm`, `btlanm_sp`) | spritegeo + sprite_grid.json overrides |
+| Animations | ✅ HIGH `class_18` format (bganm jar-exact, btlanm parses; `ffd/mobile/anim.py`); btlefc HIGH (`mobile_effects.md`); field charas HIGH, jar-exact (boot §19 records over chpk, §20 motion sets; `ffd/mobile/field_chara.py`, `mobile_graphics.md` §8) | ✅ HIGH (`field_anm`, `btlanm_sp`) | spritegeo + sprite_grid.json overrides |
 | Events | ✅ HIGH (jar-exact map parser + 94-op Mobile table, field-VM data layer jar-verified) | ✅ HIGH (packs, 96-opcode table, real branch semantics 0.7.24/25) | shared opcode DB |
 | Text | ✅ HIGH (message.dat) | ✅ HIGH (.msd, system_message 6-lang, msg{N} banks) | |
 | Items/Jobs/Monsters/Abilities/Characters | ✅ HIGH (BE §4/§5/§8, chara_set) | ✅ HIGH (LE §5/§6/§9, §2/§3/§4) | namedesc shared decoder; bodies partially field-mapped (see formats/) |

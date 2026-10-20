@@ -54,7 +54,7 @@ The 12-byte header is `"ICP" + flag u8 + logical w s16 + logical h s16 + physica
 
 ## Mobile→Android sprite conversion — HIGH (toolkit feature)
 
-`convert_mobile_sheet_to_android`: maps Mobile chpk cells (transposed 5×6 grid of 16×24, multi-cell poses) onto the Android 6×5/48×48 layout via JSON specs (`frame_map` + `extra_frames`, per-frame align/scale/offset/flip). Solves the "doubled sprite" artifact (a 2×-upscaled Mobile sheet in the Android slot makes field_anm rects sample wrong). Specs live in `ffd/sprites/mappings/*.json`.
+`convert_mobile_sheet_to_android`: maps Mobile chpk cells (a 5-column × 6-row grid of 16×24, multi-cell poses) onto the Android 48×48 cells at a 50-px pitch via JSON specs (`frame_map` + `extra_frames`, per-frame align/scale/offset/flip). The two layouts have the same arrangement: Mobile boot §19 record 1 and Android `field_anm` entry 1 use the same cell for every sprite (`mobile_graphics.md` §8). Earlier text called the Mobile grid "transposed" against an Android "6×5" layout; that came from `parse_field_anm`'s y, x reading (contradictions #63, #68). Solves the "doubled sprite" artifact (a 2×-upscaled Mobile sheet in the Android slot makes field_anm rects sample wrong). Specs live in `ffd/sprites/mappings/*.json`.
 
 Since 0.15.3 a frame entry may also carry `mobile_rect` `[x, y, w, h]` (a pixel region instead of the cell grid) and `transform` (a Mobile part attribute 0–7 applied before scaling). Battle specs key `frame_map` by the sprite index of `btlanm_sp` bank `btl_entry` record `btl_sub`, in engine coordinates.
 

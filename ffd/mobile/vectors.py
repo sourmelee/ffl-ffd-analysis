@@ -8,14 +8,28 @@ runs the Python models on the same inputs; the tests require identical outputs.
 Battle vectors are restricted to routines and sides that read no item / magic table:
 ``spell`` (any side), ``phys`` / ``normal`` with an enemy attacker.  Party actors carry only
 their member's modifier block (``member_209``) — the one member field these routines read.
+
+Field-chara vectors (``fieldchr --export``) are ``case`` ``ids`` (animation id → direction /
+pose, the direction offset of a chara's action, or ``"AIOOBE"``), ``draw`` (a synthetic
+``class_18`` record over a synthetic paletted sheet — bound directly as image slot
+``FIELD_CHARA_SLOT``, or, with ``chara`` / ``const``, loaded by ``method_262`` from a synthetic
+several-record §19 into sheet slot 27 + word 1: the MD5 of the white 240×320 frame after each
+draw, one per tick) and ``action`` (the chara
+words the jar left after ``method_244`` started a movement command on a chara with synthetic
+motion words: the animation must be the model's base + direction offset — or unchanged when the
+action is 0 or flag 512 is set).
 """
 
 from __future__ import annotations
 
+import base64
 import copy
-from typing import Dict
+import hashlib
+import zlib
+from typing import Dict, Tuple
 
 from . import battle as B
+from . import field_chara as FC
 from . import field_vm as FV
 
 BATTLE_NAMES = ("A", "T0", "T1", "T2", "C0", "C1", "C2")
@@ -154,3 +168,71 @@ def check_fieldvm(vec: dict, out: dict = None) -> bool:
         return True
     return (rep["frame"] == out["frame"] and rep["draws"] == out["draws"] and rep["shop"] == out["shop"]
             and state_changes(vec["state"], rep["state"]) == out["changes"])
+
+
+# ------------------------------------------------------------------ field charas
+FIELD_CHARA_SLOT = 100
+
+
+def sheet_image(sheet: dict):
+    """The RGBA image of a vector's paletted sheet (index 0 transparent)."""
+    from PIL import Image
+    idx = zlib.decompress(base64.b64decode(sheet["z"]))
+    pal = sheet["palette"]
+    rgba = bytearray()
+    for i in idx:
+        r, g, b = pal[i]
+        rgba += bytes((r, g, b, 0 if i == 0 else 255))
+    return Image.frombytes("RGBA", (sheet["w"], sheet["h"]), bytes(rgba))
+
+
+def replay_field_chara(vec: dict):
+    """Run one field-chara vector on :mod:`ffd.mobile.field_chara`; returns what the jar's
+    ``expect`` holds."""
+    if vec["case"] == "ids":
+        out = {"direction": FC.direction(vec["anim"]), "pose": FC.pose(vec["anim"])}
+        try:
+            out["offset"] = FC.direction_offset(vec["chara"], bytes(vec["table"]))
+        except IndexError:
+            out["offset"] = "AIOOBE"
+        return out
+    if vec["case"] == "action":
+        ch = [0] * 50
+        for w, v in vec["after"].items():
+            ch[int(w)] = v
+        if ch[FC.W_ACTION] != 0 and not ch[18] & 512:
+            table = bytes(vec["table"])
+            return {"anim": FC.action_anim(ch, table), "base": FC.action_base(ch, table)}
+        return {"anim": vec["before"]["7"], "base": vec["before"]["40"]}
+    if vec["case"] != "draw":
+        raise ValueError(vec["case"])
+    img = sheet_image(vec["sheet"])
+    sec = bytes.fromhex(vec["section"])
+    if "chara" in vec:                           # through method_262
+        ch = [0] * 50
+        for w, v in vec["chara"].items():
+            ch[int(w)] = v
+        const = {int(k): v for k, v in vec["const"].items()}
+        cb = bytearray(max(const) + 1)
+        for k, v in const.items():
+            cb[k] = v
+        slot = FC.SHEET_SLOT_BASE + ch[FC.W_SHEET]
+        p = FC.chara_picture(sec, ch, bytes(cb))
+    else:
+        slot = FIELD_CHARA_SLOT
+        p = FC.picture(sec, vec.get("record", 0), slot, vec["anim"], vec["speed"])
+    alpha = {} if vec["alpha"] == 255 else {"alpha": vec["alpha"]}      # 255 = draw()'s default
+    out = []
+    for _t in range(vec["ticks"]):
+        cv = FC.draw(p, lambda s: img if s == slot else None, vec["x"], vec["y"], **alpha)
+        out.append(hashlib.md5(cv.rgb_bytes()).hexdigest())
+        p.tick()
+    return out
+
+
+def replay(vec: dict) -> Tuple[bool, object]:
+    """``(ok, got)`` for one field-chara vector (the ``tools/mutation_check.py --replay`` hook)."""
+    got = replay_field_chara(vec)
+    if vec["case"] == "action":                  # a relation: the jar's own words after method_244
+        return got == {"anim": vec["after"]["7"], "base": vec["after"]["40"]}, got
+    return got == vec["expect"], got

@@ -44,9 +44,9 @@ Banks of `MtxAnmData` records (`ffd.effects.archive`, `../formats/effects.md` §
 
 ## Mobile party animations (`btlanm.dat` bank 0 over `chpk.dat`) — HIGH
 
-The same records as Android's bank 0, entries 0–5 (6–8 empty), in the `class_18` format (`mobile_graphics.md` §4). Record 1 draws the 112 × 48 job sheets (7 × 2 cells of 16 × 24); records 0, 2–5 the 80 × 144 field sheets (battle cells in rows 2–5). Every Android key poses what the Mobile frame with the same index poses, except where Android changed a pose (`../development/ports.md` §"Party battle sprites").
+The same records as Android's bank 0, entries 0–5 (6–8 empty), in the `class_18` format (`mobile_graphics.md` §2). Record 1 draws the 112 × 48 job sheets (7 × 2 cells of 16 × 24); records 0, 2–5 the 80 × 144 field sheets (battle cells in rows 2–5). Every Android key poses what the Mobile frame with the same index poses, except where Android changed a pose (`../development/ports.md` §"Party battle sprites").
 
-The field rows of the 80 × 144 sheets (3 facings × idle / walk A / walk B) have no animation data on Mobile; the engine hardcodes them.
+The field rows of the 80 × 144 sheets (rows 0–2: facing down, up, left × stand / step / step) are drawn by boot_data §19 record 1, the same template as Android `field_anm.dat` entry 1 (`mobile_graphics.md` §8, HIGH, jar-exact). Earlier versions of this page said the engine hardcodes them (contradictions #68).
 
 ## Open
 
