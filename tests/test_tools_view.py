@@ -28,7 +28,8 @@ OBB = os.environ.get("FFD_PROPER_OBB") or os.path.join(os.path.dirname(PY), "And
 
 ARM_ORACLES = ['ability', 'action', 'anm', 'battle', 'bsc', 'btlmenu', 'charadraw', 'chip',
                'command',
-               'draworder', 'effect', 'event', 'field', 'gl', 'handover', 'job', 'mapdraw', 'menu',
+               'draworder', 'effect', 'event', 'field', 'gl', 'handover', 'help', 'job', 'mapdraw',
+               'menu',
                'player_model',
                'presentation', 'save', 'shop', 'texture', 'use']
 IN_SCOPE = ([f'tools/{n}_oracle.py' for n in ARM_ORACLES]

@@ -4,7 +4,8 @@ Big-endian.  ``u16 count`` then 14-byte records; readers refuse indices >= count
 carries 558 records for a count of 467).  Each record places one element -- a message string, a
 texture rectangle, a window, a runtime string or number, an animation, a cursor, status icons, an
 item -- relative to the caller's origin, anchored by the flags.  Spec:
-``docs/development/menus_ui_survey.md`` ("layout.dat").
+``docs/development/menus_ui_survey.md`` ("layout.dat").  ``GameClass::GetLayoutDataParam`` (the
+touch layer's reader, ``ffd.menus.help.layout_param``) sign-extends every 16-bit field, x too.
 """
 from __future__ import annotations
 

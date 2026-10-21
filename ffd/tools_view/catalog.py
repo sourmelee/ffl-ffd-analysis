@@ -191,6 +191,12 @@ TOOLS: List[Tool] = [
          'ffd.battle.menu.',
          sub_deps={'export-engine': ()},
          notes=VECTORS_NOTE + ' export-engine projects the fixture for an engine (no ARM needed).'),
+    _arm('help_oracle', 'Help screen oracle',
+         'The Help screen (help table, column list, pages, the privacy column, the return to '
+         'Config), the menu touch layer (MoveWidget: taps, scrolling, the scroll bar) and its '
+         'drawing vs ffd.menus.help.',
+         sub_deps={'export-engine': ()},
+         notes=VECTORS_NOTE + ' export-engine projects the fixture for an engine (no ARM needed).'),
     _arm('chip_oracle', 'Map chip oracle',
          'Map chips (sheet loading, chip records, flags, animation, lookups, minimap) vs '
          'ffd.field.chips.',

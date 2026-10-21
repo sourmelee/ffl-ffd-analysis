@@ -23,7 +23,48 @@ field-drawing pass (its cell flags, draw order and chara-drawing ports of 0.23.0
 0.29.0). *A new bake capability (MINOR under the policy above); the version bump waits for
 confirmation.*
 
+**The Help screen and the menu touch layer decoded and ARM-verified** (menus survey #14: the
+screen event op 0x76 opens, where FFSeraph's live story route stops at Map 301). *A new model,
+oracle and fixture (MINOR); the version bump waits for confirmation.*
+
 ### Added
+
+- `ffd/menus/help.py` models the Help screen (MenuClass mode 11) and the touch layer every menu
+  screen runs on:
+  - the data: `GameClass::LoadHelp` builds the help table from `system_message.msd` section 3
+    (the strings, one per language) and section 14 (each column's first / last line): trailing
+    empty lines are trimmed and every column gets a one-byte terminator, so a column of 17·k body
+    lines counts an extra page; a range two lines short is skipped. The getters (`GetHelp*`:
+    17 lines per page, as on Mobile). `parse_help_text` / `help_columns` read the user's file
+    without the engine;
+  - opening (`SetHelpDialog` both forms, `SetHelp` both forms, `HelpFuncStart`), one frame
+    (`HelpFunc`, `HelpFuncColumn`, `HelpFuncPage`: OK or a tap on the selected row opens a
+    column; up / down wrap; Cancel / Back leave; a touch selects; column 14 opens the privacy
+    policy through JNI `webTo`; OK on the last page leaves), leaving (`InitMenuMode(12)` /
+    `InitHelpReturn`: back to Config with its cursor on Help), the `MenuFunc` frame with its
+    5-frame fades, and the drawing (`DrawHelpColumn`, `DrawHelpPage`, `DrawMenu`);
+  - the touch layer: `MoveWidget` (hit tests in table order, taps, the press lost 4 px from the
+    touch's start, the scrolling list in binary32 with ×0.9 inertia, the scroll-bar strip, the
+    clamps, the slide lock), `ResetWidget`'s help case, `AddWidget` and
+    `GameClass::GetLayoutDataParam`.
+- `ffd/menus/help_vectors.py` (`fforacle.menus.help/1` encoding and replay) and
+  `ffd/menus/help_engine.py` (`fforacle.menus.help.engine/1`: the vectors on named fields).
+- `tools/help_oracle.py` runs 29 original routines in 9 families under Unicorn (keys, sounds,
+  the touch panel with float answers, allocations, every draw call with its arguments, the JNI
+  calls recorded; `memset` implemented); `MenuFunc` + `DrawMenu` frame after frame, with
+  `ResetWidget` recorded in the cases that go back to Config. 300 cases a family and 269 forced
+  corners (the 17-line boundary, skipped columns, the privacy column, the 4-px threshold, view and
+  row edges, exact clamps, ±1 velocity decay, saturation, ±∞ and 0 / 0 in the scroll-bar
+  formula, every `GetLayoutDataParam` field): 0 differences. `export-vectors` writes
+  `tests/fixtures/menu_help_vectors.json` (749 vectors); `export-engine` projects them for an
+  engine (no ARM needed). Mutation check: 742 mutants, 634 killed; the survivors are 66
+  equivalent and 42 in the retail-text helpers. In the Tool Runner as *Help screen oracle*.
+- `tests/test_menus_help.py`: hand-worked help tables, pages, the screen's keys, the privacy
+  column, Cancel with each return, the fade, taps on a scrolled list, drags, inertia and clamps,
+  the slide lock, the drawn rows, a synthetic `system_message.msd`; the fixture; the engine
+  projection; the oracle tier.
+- `docs/formats/help.md` (the spec) and `docs/development/contract_help.md` (the FFSeraph /
+  FFSmith hand-off).
 
 - **Analysis → Tileset Genealogy**: a dedicated GUI for all six existing genealogy analyses, with background execution, cancellation, saved-report filtering and evidence/provenance inspection, linked-record lookup and visual review images. Reuses the read-only CLI; parser, mapping and converter behavior is unchanged. Guide: `docs/development/tileset_genealogy_gui.md`.
 - `ffd/android_export/ffsmith_bake.py`: maps are **FFM7** — after the events, a chip block from
@@ -44,6 +85,14 @@ confirmation.*
 - `docs/architecture/asset_pipeline.md`: FFM7 and `capk.bin` (the "wrap flags never baked" and
   "+0xdc30..32 meaning open" notes are closed).
 - `contradictions.md` #64 / #66: the FFSmith pass is recorded.
+- The Help screen: **the page index is never drawn on Android** — `DrawHelpPage` draws from the
+  list's scroll — so op 0x76's page argument has no visible effect (`events.md` 0x76 row);
+  `SetHelpDialog(c, p, 1)` drops the column; seven help routines have no caller. Survey #14 done
+  and #12's shared touch layer with it (`menus_ui_survey.md`), the roadmap, the confidence matrix
+  (new row), `conformance_vectors.md`, `arm_oracle.md`, `toolkit_status.md`, the discoveries
+  log, `docs/README.md`, `README.md`, the `ffd.menus` docstring. `layout.dat`:
+  `GetLayoutDataParam` sign-extends every 16-bit field, x included (`ffd/ui/layout.py`, the
+  survey).
 
 
 ## [0.30.0] - 2026-10-20

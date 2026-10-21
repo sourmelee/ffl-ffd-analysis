@@ -66,7 +66,7 @@ Python/
 │   ├── bsc/                  # bsc.dat battle-script VM: container, opcodes, disassembler, reference VM
 │   ├── battle/               # battle models: resolution, targeting, actor setup, command menu, scheduler, KO lifecycle, action layer + reactions, escape; menu.py — the battle menu and the target cursor (ARM-verified)
 │   ├── shops/                # op 0x4f shops, money, bag, buy/sell rules (ARM-verified models)
-│   ├── menus/                # menu gameplay rules: equipment (IsEquip, Equip / UnEquip, Remove all, the equipment list, Optimal, the preview, the Equip screen, the battle Equip list) field item / magic use (the Item and Magic screens, UseMagic, the Memory screen) and the Ability, Job and Formation screens (the ability cells, SetJobStatus / ChangeJob, the job change and cap raise); ARM-verified
+│   ├── menus/                # menu gameplay rules: equipment (IsEquip, Equip / UnEquip, Remove all, the equipment list, Optimal, the preview, the Equip screen, the battle Equip list) field item / magic use (the Item and Magic screens, UseMagic, the Memory screen) the Ability, Job and Formation screens (the ability cells, SetJobStatus / ChangeJob, the job change and cap raise) and the Help screen with the menu touch layer (help.py: LoadHelp, HelpFunc, MoveWidget, the drawing); ARM-verified
 │   ├── ui/                   # the original UI's data: layout.dat (the menus' element table)
 │   ├── effects/              # image effects: field lifecycle (0x25 / wait 15 / 0x26) + per-tick layer evaluation and draw (ARM-verified); anime.py (MtxAnmData), render.py (software MtxGraphics3D), archive.py (btlefc_sp / btlanm_sp read + write), tab.py (Effect Player)
 │   ├── services/             # headless services behind the GUI views (assets.py: file sources + image decoding; effects.py: effect player; tables.py: data browser tables, byte maps, engine structs, AP calc; scripts.py: bsc stepper + event links / usage index; battle.py: vector library + step-by-step sessions + probe; encounter.py: retail encounter builder)
@@ -100,6 +100,7 @@ Python/
 │   ├── use_oracle.py         # runs the original field item / magic use routines and the Item / Magic screens (optional deps); export-engine for an engine
 │   ├── ability_oracle.py     # runs the original ability-cell / job routines and the Ability / Job / Formation screens (optional deps); export-engine for an engine
 │   ├── btlmenu_oracle.py     # runs the original battle menu, spell / item lists, target cursor and menu queue (optional deps); export-engine for an engine
+│   ├── help_oracle.py        # runs the original Help screen, MoveWidget / ResetWidget and their drawing, MenuFunc frame by frame (optional deps); export-engine for an engine
 │   ├── field_oracle.py       # runs the original event-VM ops / references / hazards through MoveScript (optional deps)
 │   ├── event_oracle.py       # runs WHOLE field frames: scheduler, references, map load, pause modes, producers; `retail` / `retail --whole` on your own maps (optional deps)
 │   ├── handover_oracle.py    # runs the original op 0x50 / ModeBattlePause battle hand-over (optional deps)
