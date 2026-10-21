@@ -18,10 +18,11 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
-**The FFSmith bundle carries the map chips: FFM7 maps and `data/capk.bin`.** For FFSmith's
-field-drawing pass (its cell flags, draw order and chara-drawing ports of 0.23.0 / 0.26.0 /
-0.29.0). *A new bake capability (MINOR under the policy above); the version bump waits for
-confirmation.*
+## [0.31.0] - 2026-10-21
+
+**The FFSmith bundle carries the map chips: FFM7 maps, `data/capk.bin`, every battle background.**
+For FFSmith 0.10.0 (its cell flags, draw order and chara-drawing ports of 0.23.0 / 0.26.0 /
+0.29.0, and the map header bytes).
 
 **The Help screen and the menu touch layer decoded and ARM-verified** (menus survey #14: the
 screen event op 0x76 opens, where FFSeraph's live story route stops at Map 301). *A new model,
@@ -71,14 +72,17 @@ oracle and fixture (MINOR); the version bump waits for confirmation.*
   `ffd.field.map_header.load_map_info` (ARM-verified): the clear chip, the spawn layer, header
   bytes +0xdc30 / +0xdc31 / +0xdc32, the four battle-background bytes, every engine layer's flags
   (tiles, attribute plane, second plane, wrap x / y — the per-layer wrap flags are baked at last)
-  and the attribute planes (`_map_info`, `_chip_block`). `data/capk.bin` is `capk.dat` verbatim,
+  and the attribute planes, plus the encounter ratio +0xad4 (`_map_info`, `_chip_block`).
+  `_bake_ui` writes every battle background `ui/btlbg{bg}_{v}.tex` (the `btlbg%d_%d` images
+  ScriptEncount and BSC `LOAD_BG` name; `ui/btlbg.tex` stays for older engines). `data/capk.bin` is `capk.dat` verbatim,
   for the engine's own `LoadChipAttribute`. `chipfloor.bin` / `chipanim.bin` are still written
   for older engines.
 - `tools/charadraw_oracle.py export-engine` (no ARM needed): the `chara2d` / `chara3d` vectors
   projected onto the outer `DrawChara` decision (`[x, y, alpha, wading]` or null) for an engine
   with its own renderer (`ffsmith.field.chara_draw/1`; FFSmith `tests/unit/data/`).
 - `tests/test_ffsmith_chips.py`: synthetic map chunks through `_map_info` / `_chip_block` /
-  `_write_ffmap`, read back with a reader mirroring FFSmith's `load_ffmap`; `capk.bin` verbatim.
+  `_write_ffmap`, read back with a reader mirroring FFSmith's `load_ffmap`; `capk.bin` verbatim;
+  the battle backgrounds.
 
 ### Changed
 

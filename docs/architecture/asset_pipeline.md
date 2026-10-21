@@ -1,6 +1,6 @@
 # Asset Pipeline — Authoritative Baked-Bundle Specification
 
-*Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.21.0: FABJ; rev. unreleased: map format **FFM7**, `data/capk.bin`). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
+*Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.21.0: FABJ; rev. 2026-10-21, FFOracle 0.31.0: map format **FFM7**, `data/capk.bin`, every battle background). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
 
 All baked integers are **little-endian** unless noted. `pstr16` = u16 length + bytes (UTF-8).
 
@@ -15,7 +15,8 @@ out_dir/
   sprites/fldchr{IMG}_{VAR}.tex FTEX character/object sheets (those referenced by events, plus the battle sheets of data/btlchr.bin)
   text/msg{N}.bin               FMSG dialogue banks (one per map group seen)
   text/font.tex + font.meta     FTEX atlas + FMET metrics (DejaVuSansMono, ASCII 32+95)
-  ui/title.tex, ui/btlbg.tex    title logo (currently FFL logo) + battle background
+  ui/title.tex, ui/btlbg.tex    title logo (currently FFL logo) + battle background 0 / 0 (older engines)
+  ui/btlbg{BG}_{V}.tex          every battle background (FFOracle 0.31.0+; ScriptEncount p1 / p2, BSC LOAD_BG)
   audio/snd0_{id}.wav           BGM, IMA-ADPCM (ffmpeg transcode of OGG bank 0)
   audio/snd2_{id}.wav           SFX (bank 2)
   data/*.bin                    tables below (data/btlefc.bin: btlefc_sp.dat verbatim; data/equip.bin: FEQP; data/use.bin: FUSE; data/ability.bin: FABJ; data/capk.bin: capk.dat verbatim)
@@ -55,6 +56,7 @@ event_len u32 + raw event-region bytes        (legacy; superseded by events bloc
     spawn_layer u8                (+0xdc48)
     teleport u8, terrain_bg u8, camera_clamp u8      (+0xdc30, +0xdc31, +0xdc32; formats/maps.md "Chips")
     battle_bg u8, battle_bg_variant u8, water_bg u8, water_bg_variant u8   (+0xad8, +0xadc, +0xae0, +0xae4)
+    encount_ratio u8              (+0xad4: common event 262's per-step chance, ratio / 255)
     n_engine_layers u8            (every engine layer, with or without tiles; 0 = the header did
                                    not parse — the engine then treats the FFM layers as its own)
     per engine layer: flags u8    bit0 tiles, bit1 attribute plane, bit2 second plane,
