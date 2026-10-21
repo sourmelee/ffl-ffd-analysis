@@ -25,6 +25,7 @@ confirmation.*
 
 ### Added
 
+- **Analysis → Tileset Genealogy**: a dedicated GUI for all six existing genealogy analyses, with background execution, cancellation, saved-report filtering and evidence/provenance inspection, linked-record lookup and visual review images. Reuses the read-only CLI; parser, mapping and converter behavior is unchanged. Guide: `docs/development/tileset_genealogy_gui.md`.
 - `ffd/android_export/ffsmith_bake.py`: maps are **FFM7** — after the events, a chip block from
   `ffd.field.map_header.load_map_info` (ARM-verified): the clear chip, the spawn layer, header
   bytes +0xdc30 / +0xdc31 / +0xdc32, the four battle-background bytes, every engine layer's flags

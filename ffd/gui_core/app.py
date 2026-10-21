@@ -54,6 +54,7 @@ from ..ports.party_tab import PartyPortTab
 from ..tools_view.tab import ToolRunnerTab
 from ..tools_view.pipeline_tabs import FFSmithBakeTab, ObbToolsTab
 from ..tools_view.analysis_tabs import BootDataTab, JobTablesTab, BscChecksTab, BattleCensusTab
+from ..tileset_genealogy.tab import TilesetGenealogyTab
 
 
 class FFDApp(tk.Tk):
@@ -68,7 +69,7 @@ class FFDApp(tk.Tk):
         ("Game data", [DataBrowserTab, ItemTab, AbilityTab, JobTab, MonsterTab]),
         ("Battle", [BattleSandboxTab]),
         ("Text & audio", [TextTab, MusicTab]),
-        ("Analysis", [CrossRefTab, ComparisonTab, BootDataTab, JobTablesTab, BscChecksTab, BattleCensusTab]),
+        ("Analysis", [CrossRefTab, ComparisonTab, TilesetGenealogyTab, BootDataTab, JobTablesTab, BscChecksTab, BattleCensusTab]),
         ("Tools", [ToolRunnerTab, FFSmithBakeTab, ObbToolsTab]),
     ]
     # flat order, kept for scripts that iterate the historical tab list

@@ -29,6 +29,11 @@ The GUI opens to the **Files** view (sidebar: *Project*). Use the *File* menu (o
 
 Once anything is loaded, every other tab pulls from the central `FFData` store; selecting an entry renders it lazily.
 
+**Analysis → Tileset Genealogy** runs the cross-chapter inventory, family/palette analysis,
+leave-one-chapter-out simulation, fuzzy tile review, map correspondence and independent
+map assessment. Use loaded project paths or choose source files, then browse the saved
+results and optional review images in the same view. See the [genealogy GUI guide](docs/development/tileset_genealogy_gui.md).
+
 ---
 
 ## Project layout
