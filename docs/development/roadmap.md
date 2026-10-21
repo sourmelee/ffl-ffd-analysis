@@ -1,4 +1,4 @@
-# FFOracle Roadmap (post-audit, 2026-06-10; updated 2026-10-19 for 0.22.0)
+# FFOracle Roadmap (post-audit, 2026-06-10; updated 2026-10-21 for the Help screen)
 
 ## Phase change (2026-10-01, 0.13.0): frozen upstream authority
 
@@ -38,8 +38,9 @@ Report class `NEW VECTOR COVERAGE` / `PRESERVATION`. Taken one area at a time, e
 4. ~~Battle target selection and the battle menus~~ **DONE 2026-10-19** (0.22.0;
    `battle_menu.md`, `contract_battle_menu.md`; FFOracle chain only — from 0.22.0 the focus is
    decoding and FFOracle, the engines pick the contracts up later).
-5. Next (decoding): **the Help screen** (survey #14 — FFSeraph's live story route stops on event
-   op 0x76 at Map 301), then **the battle HUD** (#17); presentation (`layout.dat` screen map, text
+5. ~~The Help screen~~ **DONE 2026-10-21** (survey #14 — FFSeraph's live story route stops on
+   event op 0x76 at Map 301; `help.md`, `contract_help.md`, with the menu touch layer
+   `MoveWidget`). Next (decoding): **the battle HUD** (#17); presentation (`layout.dat` screen map, text
    pipeline, primitives); the main menu (#15), Status (#16), title / save / config; world-map
    menu; name entry; Mobile menus alongside each. Outside the menus: the battle *Equip* command
    (`equipment.md` §9 is decompile-level only; the battle-menu oracle carries it), and the audio

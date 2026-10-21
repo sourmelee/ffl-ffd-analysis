@@ -202,6 +202,23 @@ texture filter and the wading scissor split; `ffd/images/graphics3d.py` gained
 (420 vectors `chara_draw_vectors.json`, `fforacle.field.chara_draw/1`; `retail` draws every field_anm animation and a chara on every retail map's hidden / wading cells with 0 differences). Spec:
 `formats/maps.md` "Drawing a chara". HIGH.
 
+## The Help screen and the menu touch layer (2026-10-21, Unreleased)
+
+Survey item 14 (the screen event op 0x76 opens; FFSeraph's live route stops there) taken through
+the FFOracle chain: `ffd/menus/help.py` — the help table `GameClass::LoadHelp` builds from
+`system_message.msd` §3 / §14 (trailing empty lines trimmed, a terminator per column) and its
+getters, the openers (`SetHelpDialog` both, `SetHelp` both), one frame (`HelpFunc`: the column
+list, a column's page, the privacy-policy column 14 through JNI `webTo`, Cancel / Back with the
+return mode), leaving (`InitMenuMode(12)`: back to Config with its cursor on Help), the
+`MenuFunc` frame and fade, the drawing (`DrawHelpColumn`, `DrawHelpPage`, `DrawMenu`) and the
+touch layer every menu screen runs on (`MoveWidget`: hit tests, taps, the scrolling list in
+binary32 with inertia, the scroll bar and the clamps; `ResetWidget`'s help case, `AddWidget`,
+`GetLayoutDataParam`) — ARM-verified by `tools/help_oracle.py` (9 families byte-exact,
+`menu_help_vectors.json`, `fforacle.menus.help/1`, random plus forced corner cases;
+mutation-tested; `export-engine` for an engine); spec `formats/help.md`, engine contract
+`development/contract_help.md`. Found on the way: the page index is never drawn on Android (op
+0x76's page argument has no visible effect); seven of the help routines have no caller. HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).

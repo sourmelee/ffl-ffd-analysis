@@ -417,7 +417,7 @@ Waits use the script frame's words 11..16 ("Flow, wait and audio ops"). Unlike t
 | 0x3c MultiChoiceDialog | `flags, n, n × (value s16, block s16)` | `SetMessageDiverge(f & 1)`, `SetDivergeInfo(1, 0, n, f>>1 & 1)`, one `SetDivergeParam(i, value, block)` per choice, then (n, −1, next block) as the cancel entry, `StartMessageSelect`, `DelTrigger(−1)`; wait kind 5, mode 0x20101 |
 | 0x16 / 0x51 / 0xaa | — | party menu / item bag / special menu: wait kind 0x14 with mode 0x30001 / 0x30005 / 0x30007 |
 | 0x6c NameInput | `a s16, b s16, c, d` | `SetMenuNameInput(a, b, c, d)`; wait kind 0x14, mode 0x30003 |
-| 0x76 ShowHelpDialog | `flag, a, b` | `MenuClass::SetHelpDialog(a, b, flag ≠ 0)`; wait kind 0x14, mode 0x30004 |
+| 0x76 ShowHelpDialog | `flag, a, b` | `MenuClass::SetHelpDialog(a, b, flag ≠ 0)`; wait kind 0x14, mode 0x30004 (`MenuInit(11)`, the Help screen: `help.md` — flag ≠ 0 opens the column list from column 0, flag 0 the page of column *a*; *b*, the page, is stored but never drawn) |
 | 0x54 WaitBattle | — | frame words 14..16 = (1, 0x100000, 1): mode 0x100000, **no wait kind** |
 | 0x77 OpenTextBox | `alt` | FC+0xfca8 = 0; wait kind 0x16 (mode 0x20100), or kind 0x17 (mode 0x60000) when *alt* ≠ 0 |
 | 0x78 WaitMessage | `alt` | only while `IsMessageActive`: wait kind 8 (mode 0x20100), or 0x17 (mode 0x60001) when *alt* ≠ 0 |
