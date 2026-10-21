@@ -14,6 +14,9 @@ def json_text(report):
 
 
 def markdown_summary(report):
+    if report.get("mode") == "assess-context":
+        from .context_reporting import markdown_context_assessment
+        return markdown_context_assessment(report)
     if report.get("mode") == "fuzzy":
         from .fuzzy_reporting import markdown_fuzzy
         return markdown_fuzzy(report)

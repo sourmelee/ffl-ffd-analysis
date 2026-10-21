@@ -21,6 +21,8 @@ from ffd.tileset_genealogy.map_context import build_map_context_report
 from ffd.tileset_genealogy.map_context_reporting import write_map_reviews
 from ffd.tileset_genealogy.fuzzy import build_fuzzy_report
 from ffd.tileset_genealogy.fuzzy_reporting import write_fuzzy_reviews
+from ffd.tileset_genealogy.context_assessment import build_context_assessment
+from ffd.tileset_genealogy.context_reporting import write_context_reviews
 from ffd.tileset_genealogy.inventory import source_metadata
 from ffd.tileset_genealogy.reporting import (
     contact_sheets, json_text, markdown_summary, write_reports,
@@ -30,12 +32,13 @@ from ffd.tileset_genealogy.reporting import (
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
-    for command in ("inventory", "analyze", "leave-one-out", "map-context", "fuzzy"):
+    for command in ("inventory", "analyze", "leave-one-out", "map-context", "fuzzy", "assess-context"):
         a = sub.add_parser(command, help={"inventory": "Inventory native cells",
             "analyze": "Infer exact-content candidate families",
             "leave-one-out": "Exclude each target chapter from donor discovery",
             "map-context": "Review conservative map/cell correspondence evidence",
-            "fuzzy": "Review indexed Mobile-first redraw candidates"}[command])
+            "fuzzy": "Review indexed Mobile-first redraw candidates",
+            "assess-context": "Assess saved fuzzy proposals against independent map reviews"}[command])
         a.add_argument("--sp-dir", type=Path, help="Folder containing any available *.sp chapters")
         a.add_argument("--sp", action="append", default=[], metavar="[SLOT=]PATH",
                        help="Explicit scratchpad; optional user-confirmed slot, repeatable")
@@ -44,7 +47,14 @@ def parser():
         a.add_argument("--out", required=True, type=Path, help="New genealogy JSON (existing files refused)")
         a.add_argument("--summary", type=Path, help="New Markdown report; defaults beside JSON")
         a.add_argument("--cache-dir", type=Path, help="Optional disposable content fingerprint cache")
-        if command == "leave-one-out":
+        if command == "assess-context":
+            a.add_argument("--fuzzy-report", type=Path, required=True, help="Source-bound saved fuzzy review JSON")
+            a.add_argument("--map-pairs", type=Path, help="Optional hash-bound independent map confirmations")
+            a.add_argument("--no-layout-review", action="store_true", help="Omit unconfirmed layout proposals and observations")
+            a.add_argument("--review-dir", type=Path, help="Optional new map-crop review directory")
+            a.add_argument("--review-limit", type=int, default=8)
+            a.set_defaults(min_shared=4, min_coverage=.5, exact_only=False)
+        elif command == "leave-one-out":
             a.add_argument("--chapter", action="append", help="Target source filename identity; repeatable, default all")
             a.add_argument("--mobile-only", action="store_true", help="Disable Android-derived projection candidates")
             a.set_defaults(min_shared=4, min_coverage=0.5, review_dir=None, review_limit=0, exact_only=False)
@@ -136,8 +146,10 @@ def main(argv=None):
             inputs.append(args.sp_dir)
         if args.obb:
             inputs.append(args.obb)
-        if args.command == "map-context" and args.map_pairs:
+        if args.command in ("map-context","assess-context") and args.map_pairs:
             inputs.append(args.map_pairs)
+        if args.command == "assess-context":
+            inputs.append(args.fuzzy_report)
         out = _new_output(args.out, inputs)
         summary = _new_output(args.summary or out.with_suffix(".md"), inputs)
         if out == summary or out in summary.parents or summary in out.parents:
@@ -160,13 +172,22 @@ def main(argv=None):
         leave_one_out = args.command == "leave-one-out"
         map_context = args.command == "map-context"
         fuzzy = args.command == "fuzzy"
+        assess_context = args.command == "assess-context"
         android = None if (leave_one_out or fuzzy) and args.mobile_only else args.obb
         corpus = collect(paths, android, args.data_dir, args.cache_dir,
-                         keep_images=bool(args.review_dir) or bool(leave_one_out and android) or map_context or fuzzy,
-                         map_context=map_context)
+                         keep_images=bool(args.review_dir) or bool(leave_one_out and android) or map_context or fuzzy or assess_context,
+                         map_context=map_context or assess_context)
         if not corpus.sheets:
             raise ValueError("No readable tileset sheets; " + json_text(corpus.warnings))
-        if fuzzy:
+        if assess_context:
+            saved = json.loads(args.fuzzy_report.read_text(encoding="utf-8"))
+            corpus.sources.append({**source_metadata(args.fuzzy_report),"role":"saved_fuzzy_report"})
+            manifest = None
+            if args.map_pairs:
+                manifest = json.loads(args.map_pairs.read_text(encoding="utf-8"))
+                corpus.sources.append({**source_metadata(args.map_pairs),"role":"independent_map_confirmation"})
+            report = build_context_assessment(corpus,saved,manifest,include_unconfirmed=not args.no_layout_review)
+        elif fuzzy:
             report = build_fuzzy_report(corpus, cache_dir=args.cache_dir, min_score=args.min_score,
                 max_candidates=args.max_candidates, signature_radius=args.signature_radius,
                 max_bucket=args.max_bucket, include_android=not args.mobile_only)
@@ -187,7 +208,8 @@ def main(argv=None):
                                   palette_independent=not args.exact_only)
         write_reports(report, out, summary)
         if args.review_dir:
-            artifacts = (write_fuzzy_reviews(report, corpus, review, args.review_limit) if fuzzy else
+            artifacts = (write_context_reviews(report,corpus,review,args.review_limit) if assess_context else
+                         write_fuzzy_reviews(report, corpus, review, args.review_limit) if fuzzy else
                          write_map_reviews(report, corpus, review, args.review_limit) if map_context else
                          contact_sheets(report, corpus, review, args.review_limit))
             print(f"Review sheets: {len(artifacts)}")

@@ -33,11 +33,12 @@ class ContextMap:
     animated: set = field(default_factory=set)
     animation_known_slots: set = field(default_factory=set)
     reader: str = ""
+    attribute_source_sha256: str | None = None
 
     def metadata(self):
         return {k: getattr(self, k) for k in ("id", "platform", "width", "height", "slots",
             "source_file", "offset", "size_bytes", "raw_sha256", "chapter", "map_id", "group",
-            "pack", "name", "name_id", "reader")} | {
+            "pack", "name", "name_id", "reader", "attribute_source_sha256")} | {
             "active_layers": [i for i, layer in enumerate(self.layers) if layer is not None],
             "animation_known_slots": sorted(self.animation_known_slots),
             "animated_base_cells": [list(v) for v in sorted(self.animated)]}
@@ -54,6 +55,7 @@ def capture_mobile(corpus, files, chapter):
         _warn(corpus, chapter, exc)
         return
     animation_cache = {}
+    attribute_hash = hashlib.sha256(files["capk.dat"]).hexdigest() if "capk.dat" in files else None
     for mid, (pack, off, size) in sorted(directory.items()):
         try:
             raw = map_bytes(files, mid, directory)
@@ -69,7 +71,7 @@ def capture_mobile(corpus, files, chapter):
             result = ContextMap(f"mobile/{chapter}/mpk/{pack}/map/{mid}", "mobile",
                 m["w"], m["h"], m["layers"], slots, f"mpk{pack}.dat", off, size,
                 hashlib.sha256(raw).hexdigest(), chapter, mid, None, pack,
-                name=m["name"], reader="ffd.mobile.maps.parse_map")
+                name=m["name"], reader="ffd.mobile.maps.parse_map", attribute_source_sha256=attribute_hash)
             if any(L is not None and len(L) != result.width * result.height for L in result.layers):
                 raise ValueError("Incomplete Mobile tile layer")
             for slot, ref in slots.items():
@@ -95,6 +97,7 @@ def capture_mobile(corpus, files, chapter):
 def capture_android(corpus, files):
     import re
     animation_cache = {}
+    attribute_hash = hashlib.sha256(files["capk.dat"]).hexdigest() if "capk.dat" in files else None
     for name, data in sorted(files.items()):
         match = re.fullmatch(r"mpkh(\d+)\.dat", name)
         if not match:
@@ -133,7 +136,7 @@ def capture_android(corpus, files):
                     result = ContextMap(f"android/mpkh/{group}/pack/{pack}/map/{mid}", "android",
                         w, h, layers, slots, pack_name, off, size, hashlib.sha256(raw).hexdigest(),
                         map_id=mid, group=group, pack=pack, name_id=m["words"][0x5b4],
-                        reader="ffd.field.map_header.load_map_info(pos=4)")
+                        reader="ffd.field.map_header.load_map_info(pos=4)", attribute_source_sha256=attribute_hash)
                     for slot, ref in slots.items():
                         mc = ref["mc_id"]
                         if mc not in animation_cache:
