@@ -5,12 +5,13 @@ toolkit is the single source of truth. See ``Engine/docs/ASSET_PIPELINE.md``.
 
 Output (under ``out_dir``):
     manifest.json
-    maps/g{G}_p{P}_m{M}.ffmap     # flat little-endian baked map (FFM6, format below)
+    maps/g{G}_p{P}_m{M}.ffmap     # flat little-endian baked map (FFM7, format below)
     tex/mc{N}_{V}.tex             # raw RGBA tilesheet ("FTEX")
+    data/capk.bin                 # capk.dat verbatim (the chip records LoadChipAttribute reads)
 
-``.ffmap`` (FFM6, little-endian; the authoritative spec lives in
+``.ffmap`` (FFM7, little-endian; the authoritative spec lives in
 ``Python/docs/architecture/asset_pipeline.md``):
-    magic     "FFM6"      4 bytes
+    magic     "FFM7"      4 bytes
     width     u16
     height    u16
     n_layers  u16
@@ -28,6 +29,9 @@ Output (under ``out_dir``):
     events    u16 count; per event: id/x/y/w/h/type/boot/img/var, 31 appear
               bytes (FFM3), 7-byte NPC movement block (FFM6: move_type, facing,
               chara_flags, speed, off_x, off_y, freq), scripts
+    chip block (FFM7): the clear chip, the spawn layer, the header bytes +0xdc30..+0xdc32 and
+              the battle backgrounds, every engine layer's flags (tiles, attribute plane,
+              second plane, wrap x / y) and the attribute planes (``_chip_block``)
 
 Maps: parse_android_map_chunk + parse_android_map_engine. Collision: capk.dat
 (see ffd/maps/capk.py). Tilesheets: decoded from the OBB's mc*.png via PIL.
@@ -49,8 +53,9 @@ from ..maps.android import parse_android_map_chunk, parse_android_map_engine
 from ..maps.mobile import parse_mpkh_index
 from ..maps.capk import parse_capk, pass_nibble, parse_capk_anim, parse_capk_floor
 from ..events.android import parse_android_event_pack
+from ..field.map_header import load_map_info
 
-FFMAP_MAGIC = b"FFM6"
+FFMAP_MAGIC = b"FFM7"
 FTEX_MAGIC = b"FTEX"
 BUNDLE_VERSION = 3
 
@@ -182,7 +187,45 @@ def _write_tex(path, w, h, rgba):
         f.write(rgba)
 
 
-def _write_ffmap(path, parsed, engine, pass_grid, events):
+def _map_info(raw):
+    """``FieldClass::LoadMapInfo`` of a map chunk (``ffd.field.map_header``, ARM-verified): the
+    engine's own view of the layers, planes and header bytes.  None when the chunk does not
+    parse."""
+    try:
+        return load_map_info(bytes(raw[4:]))
+    except (IndexError, struct.error, ValueError):
+        return None
+
+
+def _chip_block(info, w, h):
+    """The FFM7 chip block (``asset_pipeline.md`` "FFM7"): what the map-chip, draw-order and
+    chara-drawing rules read from the map header besides the tiles (``formats/maps.md``
+    "Chips", "Draw order", "Drawing a chara").  *info* is ``_map_info``'s result; without it
+    the block says "no engine layers" and FFSmith treats the FFM layers as the engine's."""
+    out = bytearray()
+    if info is None:
+        out += struct.pack("<hB", 0, 0) + bytes(7) + struct.pack("<B", 0)
+        return bytes(out)
+    words, flags = info["words"], info["bytes"]
+    clear = words.get(0xdc20, 0)
+    out += struct.pack("<hB", clear if -32768 <= clear <= 32767 else 0, words.get(0xdc48, 0) & 0xFF)
+    out += bytes([flags.get(0xdc30, 0) & 1, flags.get(0xdc31, 0) & 1, flags.get(0xdc32, 0) & 1])
+    out += bytes([words.get(o, 0) & 0xFF for o in (0xad8, 0xadc, 0xae0, 0xae4)])
+    layers = info["layers"]
+    if info["words"].get(0xdc18) != w or info["words"].get(0xdc1c) != h or len(layers) > 255:
+        out += struct.pack("<B", 0)
+        return bytes(out)
+    out += struct.pack("<B", len(layers))
+    for L in layers:
+        out += bytes([(1 if L["tiles"] else 0) | (2 if L["attr"] else 0) | (4 if L["second"] else 0)
+                      | (8 if L["wrap_x"] else 0) | (16 if L["wrap_y"] else 0)])
+    for L in layers:
+        if L["tiles"] and L["attr"]:
+            out += bytes(L["attr_data"])
+    return bytes(out)
+
+
+def _write_ffmap(path, parsed, engine, pass_grid, events, info=None):
     w, h = parsed["w"], parsed["h"]
     layers = parsed["layers"]
     mc0 = engine["mc_id_slot0"] if engine else -1
@@ -258,6 +301,8 @@ def _write_ffmap(path, parsed, engine, pass_grid, events):
             for sc in ev["scripts"]:
                 f.write(struct.pack("<H", len(sc)))
                 f.write(bytes(sc))
+        # FFM7: the chip block (map header bytes, engine layers, attribute planes)
+        f.write(_chip_block(info, w, h))
 
 
 # --- Field dialogue text + font atlas (M3b font/text) ---------------------
@@ -1032,7 +1077,8 @@ def _bake_common_events(files, out_dir):
         if not events:
             return 0
         shell = {"w": 1, "h": 1, "layers": [], "_event": b""}
-        _write_ffmap(Path(out_dir) / "data" / "common_events.ffmap", shell, None, None, events)
+        _write_ffmap(Path(out_dir) / "data" / "common_events.ffmap", shell, None, None, events,
+                     None)
         return len(events)
     return 0
 
@@ -1198,6 +1244,12 @@ def bake(obb_path=None, out_dir=".", *, proper_dir=None, limit=None, only=None,
             for _inner, _fl in _rows:
                 f.write(struct.pack("<HB", _inner, _fl & 0xff))
     manifest["chipfloor"] = sum(len(v) for v in chipfloor.values())
+    # capk.dat verbatim: FFSmith runs LoadChipAttribute on it (formats/maps.md "Chips").
+    # chipfloor.bin above stays for older engines; its "floor attribute" is the terrain
+    # battle background, not a damage floor (contradictions #64).
+    if "capk.dat" in files:
+        with open(out / "data" / "capk.bin", "wb") as f:
+            f.write(bytes(files["capk.dat"]))
     needed_tex = set()
     groups_seen = set()
     needed_sprites = set()
@@ -1217,7 +1269,8 @@ def bake(obb_path=None, out_dir=".", *, proper_dir=None, limit=None, only=None,
         events = _build_events(raw)
         for ev in events:
             if ev["img"] > 0: needed_sprites.add((ev["img"], ev["var"]))
-        _write_ffmap(out / "maps" / f"{key}.ffmap", parsed, engine, pass_grid, events)
+        _write_ffmap(out / "maps" / f"{key}.ffmap", parsed, engine, pass_grid, events,
+                     _map_info(raw))
         groups_seen.add(g)
 
         s0 = (engine["mc_id_slot0"], engine["variant_slot0"]) if engine else (-1, 0)

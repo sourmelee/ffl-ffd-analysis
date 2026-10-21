@@ -1,6 +1,6 @@
 # Asset Pipeline — Authoritative Baked-Bundle Specification
 
-*Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.21.0: FABJ; map format **FFM6**). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
+*Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.21.0: FABJ; rev. unreleased: map format **FFM7**, `data/capk.bin`). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
 
 All baked integers are **little-endian** unless noted. `pstr16` = u16 length + bytes (UTF-8).
 
@@ -9,8 +9,8 @@ All baked integers are **little-endian** unless noted. `pstr16` = u16 length + b
 ```
 out_dir/
   manifest.json                 version, source, maps/tilesheets/sprites TOC, counts
-  maps/g{G}_p{P}_m{M}.ffmap     FFM6 baked maps
-  data/common_events.ffmap      map 10000 (CallEvent pool, 26 routines) as a 1×1 FFM6 shell
+  maps/g{G}_p{P}_m{M}.ffmap     FFM7 baked maps
+  data/common_events.ffmap      map 10000 (CallEvent pool, 26 routines) as a 1×1 FFM7 shell
   tex/mc{N}_{V}.tex             FTEX tilesheets (only those referenced by baked maps)
   sprites/fldchr{IMG}_{VAR}.tex FTEX character/object sheets (those referenced by events, plus the battle sheets of data/btlchr.bin)
   text/msg{N}.bin               FMSG dialogue banks (one per map group seen)
@@ -18,16 +18,16 @@ out_dir/
   ui/title.tex, ui/btlbg.tex    title logo (currently FFL logo) + battle background
   audio/snd0_{id}.wav           BGM, IMA-ADPCM (ffmpeg transcode of OGG bank 0)
   audio/snd2_{id}.wav           SFX (bank 2)
-  data/*.bin                    tables below (data/btlefc.bin: btlefc_sp.dat verbatim; data/equip.bin: FEQP; data/use.bin: FUSE; data/ability.bin: FABJ)
+  data/*.bin                    tables below (data/btlefc.bin: btlefc_sp.dat verbatim; data/equip.bin: FEQP; data/use.bin: FUSE; data/ability.bin: FABJ; data/capk.bin: capk.dat verbatim)
 ```
 
 ## Per-file formats
 
 **FTEX**: `"FTEX" u32 w, u32 h, w*h*4 RGBA`.
 
-**FFM6** (`load_ffmap` accepts FFM0–FFM6; features gate on the version digit):
+**FFM7** (`load_ffmap` accepts FFM0–FFM7; features gate on the version digit):
 ```
-"FFM6"; w u16; h u16; n_layers u16
+"FFM7"; w u16; h u16; n_layers u16   (n_layers = the layers with tiles, in engine order)
 mc_slot0 i16; var_slot0 u16; mc_slot1 i16; var_slot1 u16
 reserved u32: byte0 = overhead threshold (FieldClass+0xdc2c)
               byte1 = field_bgm (255=none)   byte2 = battle_bgm   byte3 unused
@@ -49,8 +49,23 @@ event_len u32 + raw event-region bytes        (legacy; superseded by events bloc
                                                  rect origin + off; move_type 2 wanders confined
                                                  to the event rect, GetPassFlags c:117339)
     n_scripts u16; per script: len u16 + bytecode (BE operands — see formats/events.md)
+[FFM7] chip block (after the events; `_chip_block`, from `ffd.field.map_header.load_map_info`,
+       ARM-verified):
+    clear_chip i16                (FieldClass+0xdc20: drawn outside a non-wrapping map, layer 0)
+    spawn_layer u8                (+0xdc48)
+    teleport u8, terrain_bg u8, camera_clamp u8      (+0xdc30, +0xdc31, +0xdc32; formats/maps.md "Chips")
+    battle_bg u8, battle_bg_variant u8, water_bg u8, water_bg_variant u8   (+0xad8, +0xadc, +0xae0, +0xae4)
+    n_engine_layers u8            (every engine layer, with or without tiles; 0 = the header did
+                                   not parse — the engine then treats the FFM layers as its own)
+    per engine layer: flags u8    bit0 tiles, bit1 attribute plane, bit2 second plane,
+                                  bit3 wraps x, bit4 wraps y   (layer record bytes 0, 2, 1, 3, 4)
+    per engine layer with tiles and the attribute plane: w*h × u8 plane bytes
+                                  (indices into s_AttributeEffectToFlags; the second plane has no
+                                   retail user and no reader, so it is not baked)
 ```
-Known omission: per-map **wrap flags** were in the FFM0 draft spec but never baked; world-map edge wrap is unimplemented engine-side partly for this reason. Their source is now LOCATED (2026-07-11): per-LAYER bytes +3/+4 of the 0x28-byte layer records at FieldClass+0xdc40, applied as modulo-w/h in `CheckMovePass` c:114790 / `GetPassFlags` c:117339 — baking them is the N6 prerequisite. (The FFM5 tail also reads-and-skips 3 bool bytes — FieldClass+0xdc30..32 — whose meaning is still open.)
+The per-layer **wrap flags** (layer record bytes 3 / 4, `CheckMovePass` / `GetPassFlags`) are baked since FFM7; the three header booleans +0xdc30..32 are named (formats/maps.md "Chips"). Reader: FFSmith `load_ffmap` + `src/data/map_chips.cpp` (the chip world of `src/core/chips.h`).
+
+**capk.bin** (FFM7 bakes): `capk.dat` baked **verbatim** — the chip records `FieldClass::LoadChipAttribute` reads for each map's two sheet slots (eleven words per chip: pass bits, **flags**, animation, terrain battle background + variant, minimap class; formats/maps.md "Chips"). FFSmith runs the ported `LoadChipAttribute` on it. **chipfloor.bin** (FCFL) is still written for older engines but is word 7, the terrain battle background — not a damage floor (contradictions #64); FFSmith no longer reads it. **chipanim.bin** (FCAN) stays as the older engines' animation table.
 
 **FITM** items: `"FITM" u32 n`; per: id u32, name pstr16, desc pstr16, atk u16, def u16, item_type u8 (0 consumable/key, 1–15 weapon classes, 16 shield, 17–19 head, 20–22 body, 23 hands/acc). atk/def are the **decoded body[32] primary stat** (weapon ATK or armor DEF by item_type), 0.7.27 — replaced the old "ATK n"/"DEF n" description regex (`LoadItemData` @149955; 206/209 + 164/167 desc agreement).
 **FCHR** chars: `"FCHR" u32 n`; per: id u32, name pstr16, equip 6×u16, job u8, level u8, str/spd/vit/int/mnd 5×u16, hp u16, mp u16, chpk u16 (field-sprite id).
@@ -145,7 +160,7 @@ Every item / magic record with a body is listed (retail: 640 / 512). The engine 
 
 ## Bake pipeline order (`bake()`)
 
-capk → chipanim/chipfloor → per-map (parse chunk + engine header + pass grid + events + areas → FFM6; collect needed tilesheets/sprites) → tilesheets (variant-fallback, tolerates truncated mc34/mc60 sources) → battle characters (FBCH + the battle sheets it names) → battle effects (btlefc.bin + FBAC) → sprites → messages (groups seen) → font → ui → menu data tables (incl. FEQP) → intro → start → encounters (FENC) → common events → sprite geo → audio → field_constant → manifest. `--proper DIR` (fast, extracted folder) or `--obb FILE`; `--limit N`, `--only KEY`.
+capk → chipanim/chipfloor/capk.bin → per-map (parse chunk + engine header + pass grid + events + areas + chip block → FFM7; collect needed tilesheets/sprites) → tilesheets (variant-fallback, tolerates truncated mc34/mc60 sources) → battle characters (FBCH + the battle sheets it names) → battle effects (btlefc.bin + FBAC) → sprites → messages (groups seen) → font → ui → menu data tables (incl. FEQP) → intro → start → encounters (FENC) → common events → sprite geo → audio → field_constant → manifest. `--proper DIR` (fast, extracted folder) or `--obb FILE`; `--limit N`, `--only KEY`.
 
 ## Invariants
 
