@@ -34,6 +34,10 @@ leave-one-chapter-out simulation, fuzzy tile review, map correspondence and inde
 map assessment. Use loaded project paths or choose source files, then browse the saved
 results and optional review images in the same view. See the [genealogy GUI guide](docs/development/tileset_genealogy_gui.md).
 
+Independent event/entrance evidence can be audited with `tools/tileset_map_identity.py`;
+see the [map-identity review guide](docs/development/tileset_genealogy_event_identity.md).
+Its generated drafts require a separate written review before map-context assessment.
+
 ---
 
 ## Project layout

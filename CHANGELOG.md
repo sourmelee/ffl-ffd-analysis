@@ -18,6 +18,10 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+### Added
+
+- `tools/tileset_map_identity.py`: independent event/entrance dossiers for genealogy map review, using the existing native readers and variable models. Retains exact source/packet spans, competing map patterns and scoped connections; generated drafts remain unconfirmed. Includes a written Chapter 5 / map 2001 event review and an optional original-JVM destination check (`docs/development/tileset_genealogy_event_identity.md`). Parser contracts, mapping files and reconstruction grades are unchanged.
+
 ## [0.31.0] - 2026-10-21
 
 **The FFSmith bundle carries the map chips: FFM7 maps, `data/capk.bin`, every battle background.**
