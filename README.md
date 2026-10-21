@@ -37,6 +37,8 @@ results and optional review images in the same view. See the [genealogy GUI guid
 Independent event/entrance evidence can be audited with `tools/tileset_map_identity.py`;
 see the [map-identity review guide](docs/development/tileset_genealogy_event_identity.md).
 Its generated drafts require a separate written review before map-context assessment.
+The [Chapter 5 map 2000 review](docs/development/tileset_genealogy_map2000_review.md)
+provides a combined, source-bound map-2000/2001 manifest for the same GUI assessment mode.
 
 ---
 

@@ -1,0 +1,32 @@
+{
+  "schema": "fforacle.tileset_genealogy.independent_map_reviews/1",
+  "review_policy": "Separate written analyst attestations of two logical map pairs, each with a limited ordered-plane-1 alignment. These are not user-confirmed manual tileset mappings or automatic event-dossier promotions. The map-2001 row is preserved from the earlier single-pair review.",
+  "pairs": [
+    {
+      "mobile": "mobile/Chapter5/mpk/2/map/2000",
+      "android": "android/mpkh/5/pack/3/map/2000",
+      "mobile_sha256": "e4319fc6788162cb7a2c917db1c271db4e2ba69382455e9c4befc58437f045e3",
+      "android_sha256": "7e8d1fe5220da9385a133c94c13852a6db22bb43dcff650714abb1a40c0f8d53",
+      "layers": [[1, 1]],
+      "confirmed": true,
+      "independent_of_tile_matching": true,
+      "identity_basis": "event_or_story_review",
+      "review_reference": "docs/development/tileset_genealogy_map2000_review.md#identity-evidence",
+      "reviewer": "FFOracle analyst review (Codex), 2026-10-21; not a user-confirmed manual tileset mapping",
+      "evidence": "Unique nonvisual signature across 686 Mobile / 1679 Android records, with seven matching event controls and 118 of 128 corresponding packets byte-identical, including the entire 90-packet event 6. Adjacent literal common-0x104 calls use [2001,0,7,16,0] and conditional [302,0,8,13,0]; the latter follows a yes/no dialog whose alternative skips the call. An incoming map-2001 event uses [2000,0,5,4,1]. Original Mobile JVM verifies destination argument order, not event reachability or map-302 identity. Logical room correspondence is HIGH confidence; limited ordered-plane-1 alignment on the common 11x12 event grid is MEDIUM confidence, explicitly [[1,1]]. Tile artwork, fuzzy scores and MC bindings do not select the identity or alignment. Placement support remains conditional on this reviewed alignment; it establishes no historical tile identity, recovery or donor provenance."
+    },
+    {
+      "mobile": "mobile/Chapter5/mpk/2/map/2001",
+      "android": "android/mpkh/5/pack/3/map/2001",
+      "mobile_sha256": "32ff1e0130a83740e2a0d0183b78f357c7ff66e106d26c1ec31e4523e6c3925d",
+      "android_sha256": "c4e72a92db4c63ed2e92214961182a0f225c04c13d7c5d1adee225758ec0c97f",
+      "layers": [[1, 1]],
+      "confirmed": true,
+      "independent_of_tile_matching": true,
+      "identity_basis": "event_or_story_review",
+      "review_reference": "docs/development/tileset_genealogy_event_identity.md#chapter-5-map-2001-independent-review--2026-10-21",
+      "reviewer": "FFOracle analyst review (Codex), 2026-10-21; not a user-confirmed manual tileset mapping",
+      "evidence": "Analyst-reviewed event controls and a unique nonvisual pattern across 686 Mobile / 1679 Android map records. Two outgoing literal common-event-0x104 calls use [2000,0,5,4,1] and [2002,0,9,18,0]; an incoming map-2000 event uses [2001,0,7,16,0]. Event positions and all nine written variables agree. The original Mobile JVM verified the destination tuples. Logical room identity is HIGH confidence; targeted ordered-plane-1 alignment on the common 15x20 event coordinate grid is MEDIUM confidence and explicitly limited to [[1,1]]. No tile, fuzzy-score or MC evidence selects the map. Coordinate support remains conditional on this reviewed alignment and does not establish historical tile identity or recovery."
+    }
+  ]
+}
