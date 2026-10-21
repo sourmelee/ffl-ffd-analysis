@@ -14,6 +14,9 @@ def json_text(report):
 
 
 def markdown_summary(report):
+    if report.get("mode") == "fuzzy":
+        from .fuzzy_reporting import markdown_fuzzy
+        return markdown_fuzzy(report)
     if report.get("mode") == "map-context":
         from .map_context_reporting import markdown_map_context
         return markdown_map_context(report)
@@ -88,8 +91,8 @@ does not establish that every sheet in a group is the same historical environmen
 
 {palette_section}
 
-Fuzzy analysis is NOT STARTED. Use the separate `map-context` command for
-conservative map/cell correspondence and `leave-one-out` for held-out validation.
+Use separate `fuzzy`, `map-context` and `leave-one-out` commands for review-only
+redraw candidates, conservative map/cell correspondence and held-out validation.
 Map references are parsed header usage only; unobserved Android
 variants are not asserted to be unused by the whole game. Native palette counts
 follow the existing reader and are not independently format-validated here.

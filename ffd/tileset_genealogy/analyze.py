@@ -250,7 +250,7 @@ def build_report(corpus: Corpus, *, inventory_only=False, min_shared=4, min_cove
     report = {"schema_version": SCHEMA_VERSION, "milestone": 1,
         "mode": "inventory" if inventory_only else "analyze",
         "methods": {"exact": "COMPLETE", "palette_independent": "NOT STARTED",
-                    "fuzzy": "NOT STARTED", "map_context": "NOT_REQUESTED"},
+                    "fuzzy": "NOT_REQUESTED", "map_context": "NOT_REQUESTED"},
         "policy": {"min_informative_shared_hashes": min_shared,
             "partial_overlap_min_coverage": min_coverage,
             "transparent_rgb": "zeroed", "scale_normalization": "none_native_dimensions",
