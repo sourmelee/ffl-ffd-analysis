@@ -50,6 +50,7 @@ def read_chip_block(b: bytes, p: int, w: int, h: int) -> dict:
     p += 3
     header = tuple(b[p:p + 3]); p += 3
     bgs = tuple(b[p:p + 4]); p += 4
+    ratio = b[p]; p += 1
     n = b[p]; p += 1
     flags = list(b[p:p + n]); p += n
     planes = {}
@@ -57,7 +58,7 @@ def read_chip_block(b: bytes, p: int, w: int, h: int) -> dict:
         if f & 1 and f & 2:
             planes[k] = list(b[p:p + w * h]); p += w * h
     return {"clear": clear, "spawn_layer": spawn_layer, "header": header, "bgs": bgs,
-            "flags": flags, "planes": planes, "end": p}
+            "ratio": ratio, "flags": flags, "planes": planes, "end": p}
 
 
 def skip_to_chip_block(b: bytes) -> tuple:
@@ -96,13 +97,14 @@ class TestChipBlock(unittest.TestCase):
         self.assertEqual(blk["spawn_layer"], 2)
         self.assertEqual(blk["header"], (1, 0, 1))                     # +0xdc30 +0xdc31 +0xdc32
         self.assertEqual(blk["bgs"], (18, 15, 4, 2))                   # +0xad8 +0xadc +0xae0 +0xae4
+        self.assertEqual(blk["ratio"], 9)                              # +0xad4
         self.assertEqual(blk["flags"], [1 | 2 | 8, 16, 1 | 4])
         self.assertEqual(blk["planes"], {0: [0, 7, 0, 6, 17, 5]})      # the second plane is not baked
 
     def test_unparsed_header_says_no_engine_layers(self):
         blk = read_chip_block(FB._chip_block(None, 4, 4), 0, 4, 4)
         self.assertEqual((blk["clear"], blk["flags"], blk["header"]), (0, [], (0, 0, 0)))
-        self.assertEqual(blk["end"], 11)
+        self.assertEqual(blk["end"], 12)
 
     def test_size_mismatch_says_no_engine_layers(self):
         raw = map_chunk(2, 2, [{"tiles": 1, "tile": [1, 1, 1, 1]}])
@@ -125,6 +127,22 @@ class TestChipBlock(unittest.TestCase):
         blk = read_chip_block(b, p, w, h)
         self.assertEqual(blk["end"], len(b))
         self.assertEqual((blk["header"], blk["flags"], blk["planes"]), ((0, 1, 0), [3], {0: [1, 0]}))
+
+    def test_battle_backgrounds_are_baked(self):
+        import io
+        from PIL import Image
+        def png(c):
+            bio = io.BytesIO()
+            Image.new("RGB", (4, 2), c).save(bio, "PNG")
+            return bio.getvalue()
+        files = {"btlbg0_0.png": png((1, 2, 3)), "btlbg7_2.png": png((9, 8, 7)), "btlbgX.png": png((0, 0, 0))}
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, "ui"))
+            baked = FB._bake_ui(files, td)
+            self.assertEqual(sorted(baked), ["btlbg.tex", "btlbg0_0.tex", "btlbg7_2.tex"])
+            with open(os.path.join(td, "ui", "btlbg7_2.tex"), "rb") as fh:
+                b = fh.read()
+            self.assertEqual((b[:4], struct.unpack_from("<II", b, 4), b[12:16]), (b"FTEX", (4, 2), bytes([9, 8, 7, 255])))
 
     def test_capk_is_baked_verbatim(self):
         capk = struct.pack("<II", 1, 8) + struct.pack(">H", 1) + bytes(range(7)) + b"\x00\x40"

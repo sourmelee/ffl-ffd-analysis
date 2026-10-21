@@ -29,8 +29,8 @@ Output (under ``out_dir``):
     events    u16 count; per event: id/x/y/w/h/type/boot/img/var, 31 appear
               bytes (FFM3), 7-byte NPC movement block (FFM6: move_type, facing,
               chara_flags, speed, off_x, off_y, freq), scripts
-    chip block (FFM7): the clear chip, the spawn layer, the header bytes +0xdc30..+0xdc32 and
-              the battle backgrounds, every engine layer's flags (tiles, attribute plane,
+    chip block (FFM7): the clear chip, the spawn layer, the header bytes +0xdc30..+0xdc32,
+              the battle backgrounds and the encounter ratio, every engine layer's flags (tiles, attribute plane,
               second plane, wrap x / y) and the attribute planes (``_chip_block``)
 
 Maps: parse_android_map_chunk + parse_android_map_engine. Collision: capk.dat
@@ -204,13 +204,13 @@ def _chip_block(info, w, h):
     the block says "no engine layers" and FFSmith treats the FFM layers as the engine's."""
     out = bytearray()
     if info is None:
-        out += struct.pack("<hB", 0, 0) + bytes(7) + struct.pack("<B", 0)
+        out += struct.pack("<hB", 0, 0) + bytes(8) + struct.pack("<B", 0)
         return bytes(out)
     words, flags = info["words"], info["bytes"]
     clear = words.get(0xdc20, 0)
     out += struct.pack("<hB", clear if -32768 <= clear <= 32767 else 0, words.get(0xdc48, 0) & 0xFF)
     out += bytes([flags.get(0xdc30, 0) & 1, flags.get(0xdc31, 0) & 1, flags.get(0xdc32, 0) & 1])
-    out += bytes([words.get(o, 0) & 0xFF for o in (0xad8, 0xadc, 0xae0, 0xae4)])
+    out += bytes([words.get(o, 0) & 0xFF for o in (0xad8, 0xadc, 0xae0, 0xae4, 0xad4)])
     layers = info["layers"]
     if info["words"].get(0xdc18) != w or info["words"].get(0xdc1c) != h or len(layers) > 255:
         out += struct.pack("<B", 0)
@@ -350,12 +350,21 @@ def _read_msg_bank(files, bank):
     return out
 
 
+_BTLBG_RE = re.compile(r"^btlbg(\d+)_(\d+)\.png$")
+
+
 def _bake_ui(files, out_dir):
-    """Bake UI images (title logo) the engine needs, as FTEX."""
+    """Bake UI images the engine needs, as FTEX: the title logo, ``ui/btlbg.tex`` (background
+    0 / 0, for older engines) and every battle background ``ui/btlbg{bg}_{v}.tex`` (the
+    ``btlbg%d_%d.dat`` images ``ScriptEncount`` / BSC ``LOAD_BG`` name: ids 0–19 with their
+    palettes)."""
     baked = []
     try:
         from PIL import Image
-        for src, dst in [("TitleLogo.png", "title.tex"), ("btlbg0_0.png", "btlbg.tex")]:
+        names = sorted(n for n in files if _BTLBG_RE.match(str(n)))
+        pairs = [("TitleLogo.png", "title.tex"), ("btlbg0_0.png", "btlbg.tex")]
+        pairs += [(n, n[:-4] + ".tex") for n in names]
+        for src, dst in pairs:
             blob = files.get(src) if hasattr(files, "get") else (files[src] if src in files else None)
             if not blob:
                 continue
