@@ -1,6 +1,6 @@
 # FFOracle
 
-[![version](https://img.shields.io/badge/version-0.31.0-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.32.0-blue.svg)](CHANGELOG.md)
 
 **FFOracle** is the authoritative reverse-engineering, executable-specification, validation, import/conversion and (eventually) modding layer for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. It decodes the original asset and data formats, documents recovered engine behaviour, executes reference models of that behaviour (`ffd/battle`, `ffd/bsc`, `ffd/jobs`, `ffd/shops`, `ffd/menus`, …), runs the original Android ARM64 routines under Unicorn as an oracle and differentially verifies the models against them, exports redistribution-safe conformance vectors, validates the retail corpus, imports / converts / bakes game data, and supplies the specifications that the **FFSmith** and **FFSeraph** engines implement. Which project is authoritative for what: [`docs/architecture/repository_relationships.md`](docs/architecture/repository_relationships.md).
 
@@ -68,7 +68,7 @@ Python/
 │   ├── music/                # snd.dat (MFi/MLD) + res.bin audio-name parsers
 │   ├── animation/            # field_anm.dat parser
 │   ├── formats/              # form.bin (enemy formations); android_save.py / save_edit.py (save.bin record, suspend record, slot summaries — ARM-verified)
-│   ├── field/                # the field runtime (ARM-verified): event VM data / ops (vm_vars, *_ops), the event scheduler (scheduler.py), references (event_refs.py), map load / reload (map_load.py, map_header.py), selection and hit triggers (select.py, hits.py), pause modes (modes.py), whole frames (frame.py), engine-called commons, fade / shake / tweens / choice (screen.py), message box (message.py), sentences (sentence.py), the battle hand-over (handover.py), hazards
+│   ├── field/                # the field runtime (ARM-verified): event VM data / ops (vm_vars, *_ops), the event scheduler (scheduler.py), references (event_refs.py), map load / reload (map_load.py, map_header.py), selection and hit triggers (select.py, hits.py), pause modes (modes.py), whole frames (frame.py), engine-called commons, fade / shake / tweens / choice (screen.py), message box (message.py), sentences (sentence.py), the battle hand-over (handover.py), hazards; what the field draws down to OpenGL ES — the view and fog (field_view.py), the far backdrop and BG layer animation (backdrop.py), fades / wipes / screen filter / flash (screen_draw.py), the whole frame (field_frame.py)
 │   ├── bsc/                  # bsc.dat battle-script VM: container, opcodes, disassembler, reference VM
 │   ├── battle/               # battle models: resolution, targeting, actor setup, command menu, scheduler, KO lifecycle, action layer + reactions, escape; menu.py — the battle menu and the target cursor (ARM-verified)
 │   ├── shops/                # op 0x4f shops, money, bag, buy/sell rules (ARM-verified models)
@@ -113,6 +113,8 @@ Python/
 │   ├── save_oracle.py        # runs the original save / suspend writers and readers (optional deps)
 │   ├── job_oracle.py         # runs the original ARM64 AddAp/SetJobStatus/ability routines (optional deps)
 │   ├── mobile_oracle.py      # runs the user's Mobile jar under the JVM oracle (tools/jvm_oracle/)
+│   ├── mobile_screen_oracle.py  # the Mobile field screen under the JVM oracle, compared as DoJa display lists; --export
+│   ├── fieldview_oracle.py   # runs the original field view, backdrop, screen effects and frame down to the gl* calls (optional deps)
 │   └── ports.py              # port Mobile assets: list / template / preview / build (Android OBB, FFSeraph, FFSmith)
 ├── tests/                    # unittest suite (skips tiers whose local inputs are absent)
 └── data/                     # Sidecar JSONs (cpk_to_mc, mc_overrides,
@@ -343,6 +345,7 @@ The original Mobile game (FFL i-appli), transcribed from the user's own jar and 
 - **`effects.py`** — the Mobile battle-effect engine (`class_12` effects, `class_4` objects, `class_18` pictures, `class_16`'s frame loop and draw list), jar-exact frame by frame. Spec: `docs/formats/mobile_effects.md`.
 - **`images.py`** — every Mobile picture pack as the jar loads it (ic / GIF / BMP / zip entries, palette variants, `bip` groups) and the battle-background composition; `anim.py` — the `class_18` animation format (parse, clock, render, the eight transforms). Spec: `docs/formats/mobile_graphics.md`.
 - **`field_chara.py`** — field charas: boot_data §19 animation records and §20 motion sets, the animation ids the field picks (`method_210` / `211` / `244` / `245`), a chara's picture (`method_262`) and its frames, the Android `field_anm` pairing; jar-exact. Spec: `docs/formats/mobile_graphics.md` §8.
+- **The field screen** — `draw_queue.py` (`class_0`'s priority queue and its replay as a display list), `field_frame.py` (`method_197`, the encounter capture, the 2D / 3D view switch, the main loop's mode transitions), `display.py` (effect pictures, the far backdrop), `field_layers.py`, `field_charas.py`, `world_map.py` (the 3D view), `field_screen.py` (screen ops, fade, flash, shake, damage tint, the encounter transition), `palette_fx.py` (`class_2` palette fades and blends, ops 0x27..0x29), `screen_vectors.py` (fixture replay); jar-exact as DoJa calls (`tools/mobile_screen_oracle.py`). Spec: `docs/formats/mobile_graphics.md` §9.
 
 ### `ports/`
 Mobile assets into the Android data set, then into FFSeraph and FFSmith (`docs/development/ports.md`).
@@ -414,6 +417,9 @@ Runs the user's own Mobile jar under the JVM oracle (`tools/jvm_oracle/`: stub D
 - `export-vectors`.
 
 Needs a JDK 11+ and the jar + scratchpads. Nothing from them is stored: the fixtures hold synthetic inputs and observed outputs. See `docs/development/jvm_oracle.md`.
+
+### `tools/mobile_screen_oracle.py`
+The Mobile field screen (`ffd/mobile/draw_queue.py` … `palette_fx.py`) against the jar on the reached field of Chapter 3: `--part queue,ops,update,draw,encount,far,layers,charas,world,boards,update3d,palette,frame,capture,transition,view --n N`. The stand-in DoJa `Graphics` records every call as a display list (`[target, call, args…]`, images by name), so each check compares what the jar hands DoJa — or the state it leaves — with the model. `--export FILE` writes the synthetic parts as `tests/fixtures/mobile_screen_vectors.json`. Same requirements as `mobile_oracle.py`.
 
 ### `tools/battle_census.py`
 Reads your own `boot_data.dat` / `bsc.dat` (+ optional `form.bin`, `system_message.msd`) and prints what the shipped game uses of the systems in `battle_resolution.md` §8.9/§8.10: monster counter hooks (and whether each validates a real hit), abilities and equipment that grant Counter / Cover / ambush prevention / after-battle recovery, the scripts that set the Backup / Runic / counter-stance / decoy bits, reflectable and Runic-absorbable magic, magic specials, battle item flags, and the escape scripts. Prints counts, ids and names only — nothing is written.

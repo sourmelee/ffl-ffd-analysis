@@ -25,6 +25,19 @@ Modules
 :mod:`ffd.mobile.fuzz`     input generators (oracle, differential, Workbench)
 :mod:`ffd.mobile.vectors`  replay of the jar-recorded fixtures
 
-Verification: ``tools/mobile_oracle.py`` (docs/development/jvm_oracle.md).
-Spec and deltas: docs/formats/mobile_runtime.md.
+The field screen (docs/formats/mobile_graphics.md §9; ``tools/mobile_screen_oracle.py``):
+
+:mod:`ffd.mobile.draw_queue`   the draw queue (class_0) and the display list it becomes
+:mod:`ffd.mobile.field_screen` fades, flash, shake, damage tint, the encounter transition
+:mod:`ffd.mobile.display`      class_18 pictures as DoJa calls; the far backdrop
+:mod:`ffd.mobile.field_layers` the tile layers: scroll, dirty cells, ring buffers
+:mod:`ffd.mobile.field_charas` field charas on the 2D field: position, order, wading
+:mod:`ffd.mobile.world_map`    the 3D world map: camera, fog, ground, billboards
+:mod:`ffd.mobile.palette_fx`   palette fades (ops 0x27..0x29), blends and cycling
+:mod:`ffd.mobile.field_frame`  the frame, the encounter capture, the view switch, transitions
+:mod:`ffd.mobile.screen_vectors` replay of tests/fixtures/mobile_screen_vectors.json
+
+Verification: ``tools/mobile_oracle.py`` and ``tools/mobile_screen_oracle.py``
+(docs/development/jvm_oracle.md).
+Spec and deltas: docs/formats/mobile_runtime.md, docs/formats/mobile_graphics.md.
 """

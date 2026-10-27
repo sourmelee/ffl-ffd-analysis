@@ -1,6 +1,6 @@
 # The JVM oracle — running the original FFL Mobile jar
 
-*Added 2026-10-05 (FFOracle 0.14.0). Java side: `tools/jvm_oracle/src/` (built into `tools/jvm_oracle/build/`, git-ignored). Python client: `ffd/mobile/jvm.py`. Families: `tools/mobile_oracle.py`. Findings: `../formats/mobile_runtime.md`.*
+*Added 2026-10-05 (FFOracle 0.14.0); display lists 2026-10-26. Java side: `tools/jvm_oracle/src/` (built into `tools/jvm_oracle/build/`, git-ignored). Python client: `ffd/mobile/jvm.py`. Families: `tools/mobile_oracle.py`, `tools/mobile_screen_oracle.py`. Findings: `../formats/mobile_runtime.md`, `../formats/mobile_graphics.md`.*
 
 This is the Mobile twin of the ARM oracle (`arm_oracle.md`). It executes the user's own `Final_Fantasy_Legends.jar` (DoCoMo i-appli, class-file version 46) in a desktop JVM. The DoJa runtime is replaced by small stub classes. The game's code runs unmodified, apart from the clock and the RNG, and the Python models are compared with it routine by routine.
 
@@ -36,9 +36,22 @@ This is the Mobile twin of the ARM oracle (`arm_oracle.md`). It executes the use
    - access: `get` / `set` (paths like `["j","a:[Lm;",3,"c:[I"]`), `call` (any method by name + descriptor, args from JSON, optional `args_out` to read mutated arrays back), `new` / `fill` / `drop` (game objects as handles `{"h": name}`), `statics`, `snapshot`;
    - inspection: `rng`, `screenshot`, `trace`, `state`, `spdump` / `sp`, `audio`;
    - pictures: `hold` (keep the object at a path as a handle), `image` (write a `createImage` target as an ARGB PNG), `pixels` (an image's RGB bytes, or with `digest` only their MD5);
-   - throughput and hygiene: `batch` (several requests in one round trip, results in order), `renew` (replace every element of an object array with a fresh instance — pooled objects keep stale fields), `clear` (null a range of an object array, e.g. image slots).
+   - throughput and hygiene: `batch` (several requests in one round trip, results in order), `renew` (replace every element of an object array with a fresh instance — pooled objects keep stale fields), `clear` (null a range of an object array, e.g. image slots);
+   - display lists: `glog` (`{"on": bool}`: switch logging; returns and clears the log), `ihash` (identity hashes of the objects at some paths — which picture a queue entry holds).
 
    The default charset is MS932, so SJIS text decodes as on the handset.
+7. **Display lists** (2026-10-26). With `glog` on, `fforacle.jvm.GLog` records every drawing call
+   of the stubs — `Graphics` (fills, lines, pixels, images with their region / alpha / flip,
+   colours, clips, origin, fonts and strings), `Image.setAlpha` / `setTransparent*`, and
+   `Graphics3D` (`setPerspectiveView`, `setTransform`, `setFog` with the `Fog`'s mode / near /
+   far / colour, `renderObject3D` with the primitive's type, parameters, count, texture,
+   vertex and texture-coordinate arrays, blend mode and transparency, `flushBuffer`) — as
+   `[target, call, args…]`: the target is the tag of the Graphics' owner image (`screen` for
+   the canvas), images and textures appear by their `tag` (the client names them: `buf0..2`,
+   `slot<n>`, `tex<k>`, `chtex<k>`, `shadowtex`, `target`), floats as big-endian hex bits.
+   `Primitive` keeps DoJa's per-type vertex counts (1 point … 5 quad strip); `FastMath` runs on
+   `StrictMath`. `tools/mobile_screen_oracle.py` compares these lists with the models'
+   (`ffd/mobile/draw_queue.py` `Recorder`).
 6. **Scratchpad quirks.**
    - The Prologue / Online dumps carry app-data version 6. `offline_patch` sets header byte 6 to 8 and byte 11 to 1 in memory, so the game neither re-downloads nor resyncs.
    - `Host.filterResource` upconverts the v6 magic table (`field_166[0..2]` u8 → s16) so the v8 jar can read it.
@@ -73,6 +86,7 @@ For reading the jar's own code, an exact decompile (Vineflower, one class per pr
 | `effects` | battle effects frame by frame: fresh pools (`renew`), cleared image slots, a party member and a monster set up as the battle does, then `class_16.method_637` and the frame loop / draw (`method_631`, `626`, `632`, `598`, `599`, `627`, `class_0.method_3`) vs `ffd.mobile.effects` — every record of every chapter plus `--random N` runs with random caller parameters; each frame compared by MD5 (`--save DIR` writes mismatching frames). 2026-10-06: 6 176 runs, 128 488 frames, 0 mismatches, 56 jar crashes reproduced |
 | `fieldchr` | field charas (`../formats/mobile_graphics.md` §8): `--part ids` (`class_10.method_210` / `211` / `245` on random ids, charas and motion tables, AIOOBE recorded), `draw` (synthetic `class_18` records over synthetic paletted sheets, drawn tick by tick; half through `method_262` with a synthetic several-record §19, sheet slot and speed byte), `action` (`method_244` on live charas with synthetic motion words / tables), `choose` (every movement command on every live chara of `--maps N` maps, then up to six `method_230` frames), `retail` (every §19 record × animation through `method_262` over the sheets the chapter pairs it with); `--export` writes `tests/fixtures/mobile_field_chara_vectors.json`. 2026-10-20: 61 989 checks, 0 mismatches |
 | `xplat` | Mobile vs Android models, no JVM |
+| **field screen** (`tools/mobile_screen_oracle.py --part …`) | the field screen (`../formats/mobile_graphics.md` §9) on the reached field of Chapter 3, as display lists and state: `queue` (`class_0`), `ops` (0x2a / 0x2b / 0x2c / 0x2e / 0x74 / 0x43 / 0x72 / 0x6e), `update` (fade, flash, shake), `draw` (the tint, fade and flash fills), `encount` (mode 0x40001), `far`, `layers`, `charas`, `world` (3D camera, fog, ground), `boards` (billboards), `update3d`, `palette` (`class_2` programs, ops 0x27..0x29, a field update and a whole game frame), `frame` (`method_197` whole), `capture` (mode 0x40000, the flag-2 redraw), `transition` (the main loop's mode transitions, one `step`), `view` (op 0x42 there and back); `--export` writes `tests/fixtures/mobile_screen_vectors.json` (the synthetic parts). 3 974 checks, 0 mismatches (2026-10-27, `--n 200`); 1 770 vectors |
 | `export-vectors` / `--export` | fixtures |
 
 Running the families against the jar is the acceptance test for any change to `ffd/mobile/`. The quick form is the live test tier: `FFL_JVM_TESTS=1 python -m unittest tests.test_mobile`.
@@ -95,3 +109,4 @@ Running the families against the jar is the acceptance test for any change to `f
 - The event dispatcher's interpreter state is an `int[17]` (words 14..16 are the mode request). Pass a 17-word frame.
 - Loading maps in sequence can leave stale party NPC state, so a failed load restarts the JVM session.
 - Effect runs: renew the `class_4` / `class_12` pools and clear the image slots before every run, or stale tween fields and leftover pictures show up. Point `class_20.field_1032` at the drawing target (`method_970`): fills set their colour there. Hand actor objects `field_53 = true`, or the effect's end frees them.
+- Field screen runs: reach the field through the title flow (`reach_field`), change maps with `method_189(1, map, −1, x, y, facing, false, false)` plus three `method_180` frames, and keep the map quiet (timer off, every chara but the player inactive — the event counts must stay: the player's event lookups index them). Chapter 3's maps 3, 10 and 301 start an event on their first update (mode 0x20100); the update checks use 1, 2 and 100..106. `get` returns DoJa objects as `"<Palette>"`: read their fields by path (`[…, k, "entries:[I"]`); `set` builds a `Palette` from `{"entries:[I": …}` through the stub's no-arg constructor. `jvm.step` runs one main-loop iteration (update, `class_2.method_53`, draw, flush) and the game loop **swallows exceptions**: compare a step only when the model does not throw. The 3D view test `method_370` reads the camera of the last `method_509`: call it first.

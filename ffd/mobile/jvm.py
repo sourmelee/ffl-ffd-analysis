@@ -359,6 +359,17 @@ class MobileJVM:
     def trace(self) -> list:
         return self.request("trace")
 
+    def ihash(self, paths: Sequence[Sequence]) -> list:
+        """``System.identityHashCode`` of the object at each path (None for null)."""
+        return self.request("ihash", paths=[list(p) for p in paths])
+
+    def glog(self, on: Optional[bool] = None) -> list:
+        """The display list: every DoJa drawing call since the last read, as ``[target, call,
+        args...]`` (images / textures by tag, floats as hex bit patterns); *on* switches the
+        logging (the stand-in's ``fforacle.jvm.GLog``)."""
+        kw = {} if on is None else {"on": bool(on)}
+        return self.request("glog", **kw)
+
     def screenshot(self, path) -> str:
         return self.request("screenshot", path=str(path))
 

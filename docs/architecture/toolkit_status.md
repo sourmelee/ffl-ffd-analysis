@@ -219,6 +219,27 @@ mutation-tested; `export-engine` for an engine); spec `formats/help.md`, engine 
 `development/contract_help.md`. Found on the way: the page index is never drawn on Android (op
 0x76's page argument has no visible effect); seven of the help routines have no caller. HIGH.
 
+## Backdrop and full-screen effects (2026-10-27, 0.32.0)
+
+Android, down to the OpenGL ES calls: `ffd/field/field_view.py` (the 2D view, `Set3DMode`'s
+`Perspective` + `LookAt` camera, `BuildUpVector`, the fog routines), `backdrop.py` (the far
+layers and their parallax, `MoveFar*`, the BG layer animation), `screen_draw.py` (fades, wipes,
+the screen filter of op 0x96 `SetScreenFilter`, the flash, the encounter state) and
+`field_frame.py` (`DrawMapField`, `DrawMapAll`, `DrawEncountEffect`, `SceneDraw`,
+`DrawMainProcess`), with the effect controllers and effect objects drawn to GL
+(`ffd/effects/obj_draw.py`, `keyframe.draw_ops` → `graphics3d.apply_efc_ops`) — ARM-verified by
+`tools/fieldview_oracle.py` (17 families, 1 720 vectors `field_view_vectors.json`,
+`fforacle.field.view/1`; 150 / 150 per family; mutation 957 mutants, 871 killed, 81 of the 86 survivors equivalent). Mobile: `ffd/mobile/draw_queue.py`, `display.py`,
+`field_layers.py`, `field_charas.py`, `world_map.py`, `field_screen.py`, `palette_fx.py` and
+`field_frame.py` model the field screen — the queue, the frame, the far backdrop, tile layers,
+charas, the 3D world map, the screen effects, the encounter transition, palette effects, the
+view switch and the main loop's mode transitions — JVM-verified as DoJa display lists by
+`tools/mobile_screen_oracle.py` (16 parts, 3 974 checks; 1 770 vectors
+`mobile_screen_vectors.json`, `fforacle.mobile.screen/1`; mutation 1 713 / 1 590, the survivors classified in `mobile_graphics.md` §9). Specs: `formats/maps.md`
+"The field view" … "The field screen (Mobile)", `formats/effects.md` §3.4–§3.5,
+`formats/mobile_graphics.md` §9. The text pieces of the frame (timer, map name, sentence, money,
+message) are hooks until text layout. HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).

@@ -209,7 +209,7 @@ presentation).
 | class | ops (retail executions) | why |
 |---|---|---|
 | **delegated: ordinary actor / map implementation** (semantics recoverable from the source; Astra is porting them along the corridor) | 0x68 StartEntityAction (18 586), 0x69 WaitEntityAction (6 366, wait part verified), 0x21 SetNPCVisible (5 964), 0x7a SetCharaFlags (4 688), 0x20 TeleportNPC (4 457), 0x23 / 0x22 NPC offsets (2 467 / 1 800), 0x5a ChangeNPCSprite (2 333), 0x1f SetCharaSpeed (259), 0x24 SetNPCPassable (92), 0x79 SetNPCName (6), 0x2f FillMapRect (2 617), 0x64 SetMapFlags (552), 0x1b CameraFollow (420), 0x55 MovePlayer (11), 0x41 MapChange (15) | actor / collision / map state; FFOracle closes an op on request (a precise ambiguity report) |
-| **presentation-only** (their waits are verified in the scheduler) | 0x27 / 0x28 palette change (1 304 / 24), 0x43 oblique (288), 0x2e tile animation (165), 0x72 map zoom (20), 0x42 view mode (15), 0x96 AnimConfig (664) | drawing; gameplay sees only their end triggers |
+| **presentation-only** (their waits are verified in the scheduler) | 0x27 / 0x28 palette change (1 304 / 24), 0x43 oblique (288), 0x2e tile animation (165), 0x72 map zoom (20), 0x42 view mode (15), 0x96 SetScreenFilter (664; formerly mislabelled AnimConfig — `maps.md` "Over the screen") | drawing; gameplay sees only their end triggers |
 | **needs FFOracle** | none on the New Game → ending path | 0x61 SetConnect (7, the "connect" pause mode) is preservation-only |
 
 ---
@@ -304,7 +304,7 @@ Replay: `tools/event_oracle.py` → `model` / `model_ref` / `model_reload` / `mo
    producers and what `CheckMovePass` answers — the producers themselves are ARM, A.7); `GetAfterPosition` (actor side); the 15-per-second
    constants vs the 30 Hz frame cap; `GetPassFlags` (collision). (~~The bank-5 counters'
    decrement~~: ARM 2026-09-30, A.2.)
-3. **Presentation:** palette / oblique / zoom / tile animation / AnimConfig drawing; message
+3. **Presentation:** palette / oblique / zoom / tile animation / screen filter (0x96) drawing; message
    rendering and control codes; encounter-effect and wipe drawing; chara animation speeds set
    by LoadMap.
 4. **Preservation-only:** the script timer and its appear slot (no retail use); play time read

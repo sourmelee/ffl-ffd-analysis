@@ -25,9 +25,12 @@ offset type     meaning (decompile field of ``class_10``)
 19..22 u8 x4    ``field_300[layer][0/1]`` (layer scroll parameters)
 23     u8       ``field_299``
 24..27 u8 x4    default entry (x, y, direction, mode) when the caller passes -1
-28 / 29 u8 x2   palette-animation parameters (flag 0x100000)
-30     s32      ``field_356`` layer flags: bit0/1 tile layer 0/1, bit11 no
-                graphics, bit16/17 attribute layer 0/1, bit20 palette animation
+28 / 29 u8 x2   the far backdrop: template (``field_306`` index) and palette
+                (flag 0x100000; key ``far``, formerly ``pal_anim``)
+30     s32      ``field_356`` layer flags: bit0/1 tile layer 0/1, bit11 a 3D map
+                (no paletted tile sheets loaded; its scripts switch the 3D view on,
+                op 0x42), bit16/17 attribute layer 0/1, bit20 the far backdrop
+                (``method_378``; ``docs/formats/mobile_graphics.md`` §9.3)
 34     pstr     map name (SJIS)
 ..     tiles    per tile, row-major: both layers -> u24 (layer0 = v & 0xfff,
                 layer1 = v >> 12 & 0xfff); one layer -> u8 or s16 by the
@@ -96,7 +99,7 @@ def parse_map(b: bytes) -> dict:
         "npc_offset": 4 + _s32(b, 0), "show_name": b[4] != 0, "tilesets": ts, "palettes": [b[7], b[8]],
         "w": w, "h": h, "bgm": _s16(b, 11), "flags_a": _s32(b, 13), "field_358": b[17], "field_302": b[18],
         "scroll": [[b[19], b[21]], [b[20], b[22]]], "field_299": b[23], "entry": [b[24], b[25], b[26], b[27]],
-        "pal_anim": [b[28], b[29]], "flags": flags, "name": _pstr(b, 34),
+        "far": [b[28], b[29]], "pal_anim": [b[28], b[29]], "flags": flags, "name": _pstr(b, 34),
     }
     p = 35 + b[34]
     n_ts = sum(1 for t in ts if t != -1)          # method_266 (tilesets loaded)

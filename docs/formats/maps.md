@@ -1,6 +1,6 @@
 # Format: Maps
 
-*Audit 2026-06-10; chips 2026-10-19; draw order 2026-10-20. Parsers: `ffd/maps/mobile.py`, `ffd/maps/android.py`, `ffd/maps/capk.py`, `ffd/maps/mc_overrides.py`; engine-state models `ffd/field/map_header.py`, `ffd/field/chips.py`, `ffd/field/draw_order.py`. Baked form: FFM4 (see `../architecture/asset_pipeline.md`).*
+*Audit 2026-06-10; chips 2026-10-19; draw order 2026-10-20; the view, backdrop, screen effects and frame 2026-10-26. Parsers: `ffd/maps/mobile.py`, `ffd/maps/android.py`, `ffd/maps/capk.py`, `ffd/maps/mc_overrides.py`; engine-state models `ffd/field/map_header.py`, `ffd/field/chips.py`, `ffd/field/draw_order.py`, `ffd/field/field_view.py`, `ffd/field/backdrop.py`, `ffd/field/screen_draw.py`, `ffd/field/field_frame.py`. Baked form: FFM4 (see `../architecture/asset_pipeline.md`).*
 
 ## Mobile map chunk (BE) — HIGH
 
@@ -95,7 +95,7 @@ the count keep their old contents:
 | 7 | A >> 18 & 63 | **terrain battle background** (event 262, below) | 1 (22), 8 (36), 12 (39), 15 (203), 18 (47, all mc63) |
 | 8 | A >> 24 & 15 | its variant; 15 = the map's own (+0xadc) | 15 on every chip with a terrain, and on 241 others |
 | 9 | A >> 28 (unsigned) | minimap colour class (`field_constant` 0xb8 + class) | 0–5 |
-| 10 | B >> 23 | palette animation (`IsCurrentChipPaletteAnime*`; no caller found) | never set |
+| 10 | B >> 23 | palette animation (`IsCurrentChipPaletteAnime*`; no caller found; on Mobile the map loader gives a sheet with such a chip a palette rotation, `mobile_graphics.md` §9.9) | never set (Android and all six Mobile scratchpads) |
 
 Trailer bytes (b0, b1) → FieldClass+0xdad0 + 0x10·slot = b0, b1 & 31, b1 >> 5 & 3, count;
 nothing reads them (retail: (0, 64) 77×, (0, 32) 3×).
@@ -396,6 +396,219 @@ trunc(h / ry))` with the screen ratio (rx, ry) at +0x5b4, the viewport origin (o
 height vh at +0x4cc; byte +0x4e0 = 1. `ResetScissor`: `glDisable(GL_SCISSOR_TEST)`, +0x4e0 = 0.
 **`UnProjectRatio1(v)`** = (a/d, b/d, c/d, d) of (x, y, z, 1) × modelview × projection.
 `DrawCharaShadow` (the shadow alone at a given point) has no caller.
+
+## The field view (Android) — HIGH (ARM, 2026-10-27)
+
+Reference model `ffd/field/field_view.py`. Evidence: `tools/fieldview_oracle.py` runs the original
+`FieldClass::Set3DMode` / `Set3DFog` / `InitFog` / `GetFogAlpha` / `GetFogLength` /
+`IsFogPositive`, `camera3D::BuildUpVector` and `matrix44::Invert` / `ViewPort` under emulation
+with every `gl*` import logged, on synthetic FieldClass words, `field_constant` bytes and
+graphics states (families `mat44`, `upvec`, `view3d`, `fogs`; 150 / 150 each, 0 mismatches,
+2026-10-27; mutation of `field_view.py` against the fixture: 93 mutants, 86 killed, the 7 survivors
+equivalent — the up vector's translation terms, 0 for the rotation `BuildUpVector` turns by, a
+fourth zoom float (FC+0xdbc4, which `DrawMapField` overwrites next), the `FieldWords` default
+size and a compare at the exact 0.001 threshold; `matrix44::Invert` / `ViewPort` in
+`graphics3d.py`: below, "The frame"). Vectors:
+`tests/fixtures/field_view_vectors.json` (schema `fforacle.field.view/1`, 1 720 vectors over all
+17 families of this tool). Offsets are FieldClass (FC) bytes.
+
+* **2D** (view mode FC+0xaf0 ≠ 1; the prologue of every `DrawMapField`): the zoom vector
+  FC+0xdbb8..0xdbc0 ← FC+0x14; projection = `Ortho(−w/2, w/2, h/2, −h/2, 0, 1024)` (w, h = the
+  field size FC+0xc / +0x10), modelview = identity; FC+0xfc1c = 0, the camera FC+0xfc14 /
+  +0xfc18 = (w/2, h/2); FC+0xdbd0 = `CalcTransposeMatrix()` of the modelview.
+* **3D** (`Set3DMode`): the zoom vector ← FC+0x18 times 4096 / FC+0xfa14 (the map zoom); the
+  camera looks at (0, 0, −height) — height = word +0x14 of the chara `GetCharaOfLook` returns
+  (index FC+0x9d78 into the chara table FC+0xc68, 200 bytes each) — from distance
+  d = (w/2 / tanf(22.5°)) / (w / h) (FC+0xf8ac) at the angle 90 − 0.75 · FC+0xfa00 (the
+  oblique): eye (0, d·cos, −(sin·d + height)) through the engine's sine table; the up vector is
+  `BuildUpVector(180)` of (0, 0, −1). Projection = `Perspective(45, w / h, 1, 1024)`, modelview
+  = `LookAt`. The far plane is then moved to the w of `UnProjectRatio1(0, zoom.y · −(h/2 + 64),
+  0)` — the screen's lower edge plus 64 — and that point is unprojected again into FC+0xf8b0
+  (x/w, y/w, z/w, w). FC+0xdbd0 = `CalcTransposeMatrix()` · `CalcFlipMatrix(2)`.
+* **`camera3D::BuildUpVector(angle)`**: v = normalise(target − eye); the reference axis is
+  (0, 0, 1) unless |v.x| + ||v.y| − 1| + |v.z| < 0.001 (looking along y), then (0, 1, 0);
+  up = normalise(v × normalise(reference × v)) in the original's fused order, then turned by
+  *angle* degrees about v (`RotateRad`) when the angle is not 0.
+* **Fog** (`Set3DFog`, 3D only): end = d + ((int)(h / 2) · `Micro3DApp_sin(const[0x9e])` >> 12)
+  (FC+0xf9d4); `SetFogEnable(1)` (its bool argument is unused), `SetFogLinear(d, end)`, colour
+  FC+0xf9d0 as 0x??RRGGBB / 255 with alpha min(FC+0xfa00 · 254 / const[0x9e], 254) / 255
+  (`GetFogAlpha`; ÷0 = 0). `InitFog`: FC+0xf9d0 = `GetColor(const[0xa5], const[0xa6],
+  const[0xa7], 255)`, FC+0xf9d4..0xf9ff cleared. `GetFogLength` = (int)(FC+0xf9fc − FC+0xf9f0);
+  `IsFogPositive` = that > 0.
+* **`matrix44::Invert`**: Gauss–Jordan over the 16 floats as four groups of four, pivoting on
+  the largest |m[4i + p]| (p ≥ i, first on ties) — but the step **gives up, leaving the
+  identity, when the transposed element m[4p + i] is 0**, not the pivot (`docs/reverse_engineering/contradictions.md`).
+  Indices i and p swap in every group of both matrices, index i is divided by m[4i + i], every
+  other index r loses m[4i + r] times index i (fused multiply-subtract). `ViewPort(x, y, w, h)`
+  = diag(w/2, −h/2, 1, 1) with the translation (w/2 + x, h/2 + y).
+
+## The backdrop (Android) — HIGH (ARM, 2026-10-27)
+
+Reference model `ffd/field/backdrop.py`. Evidence: `tools/fieldview_oracle.py` families `far`
+(`DrawFar` with `DrawFarOfFore` and the controllers' `MtxAnmCtrl::Draw` down to GL, the clear
+fill without a far, `DrawFarOfBack`), `farmove` (`MoveFar` / `MoveFarScroll` / `MoveFarAnime`)
+and `bganim` (`DrawBGLayerAnime` in 2D and in the 3D camera of `Set3DMode`, `MoveBGLayerAnime`):
+150 / 150 each, 0 mismatches (2026-10-27). Mutation of `backdrop.py` against the fixture: 183
+mutants, 162 killed; 20 of the 21 survivors are equivalent or unreachable — the halving of a
+divisor that is never negative, constructor defaults, a far controller without its record
+(`LoadFar` loads both), grid bounds no column or row reaches, the w / h = 0 guard (the 3 × 3 grid
+keeps nothing then anyway), |d| at 0, an empty row range either way, the half-texel flag as a
+boolean — and one is not reached (a far picture exactly one pixel high or wide).
+
+**Far** (byte FC+0xdaf8 from the map header; controllers FC+0xdb00 + 8·k, k < 3, loaded by
+`LoadFar`; the layer count *n* is the animation count of controller 0's record — one animation
+per layer; FC+0xdb20..0xdb2c = `GetAnimeRect` of animation 0 as ints x, y, w, h):
+
+* `DrawFar`: layer 0 once at (−cam.x, −cam.y) (cam = FC+0xfc14 / +0xfc18, half the screen in
+  2D); layer *k* ≥ 1 by `DrawFarOfFore(ctrl, FC+0xdb30 + 4k, FC+0xdb3c + 4k, n · const[0x98] /
+  2^k)` (halved with C truncation per layer). **Without a far** the screen is filled with the
+  clear colour FC+0xdc24: `FillRect((int)−cam.x, (int)−cam.y, 640, 384)`.
+* `DrawFarOfFore(ctrl, sx, sy, div)` (nothing when w or h is 0): a = sx / div, b = sy / (2·div)
+  (`sdiv`: ÷0 = 0); ox = (a + w) rem w, oy = (b + h) rem h (C remainders); the picture tiles a
+  3 × 3 grid — columns x ∈ {−ox, w − ox, 2w − ox} kept while x + w ≥ 0 and x < 2w, rows
+  y ∈ {oy − h, oy, oy + h} kept while y + h ≥ 0 and y < 2h — drawn row by row at (x − cam.x,
+  y − cam.y). `DrawFarOfBack(ctrl)` (no caller) draws a controller at (−cam.x, −cam.y).
+* `MoveFarScroll` (n ≥ 2): the camera's step since the last frame (scroll record
+  `*(int **)(FC+0xdba8)`: [0] / [1] now, [8] / [9] last frame), unwrapped across the map edge
+  when |step| > 32·cells − 32 (cells = FC+0xdc18 / +0xdc1c), accumulated in FC+0xdb18 /
+  +0xdb1c; layer k's offsets FC+0xdb30 + 4k / +0xdb3c + 4k = the sums rem (w · d_k) /
+  (2h · d_k), d_k = n · const[0x98] / 2^k. `MoveFar` = `MoveFarScroll` + `Exec` of every
+  layer's controller; `MoveFarAnime` = the `Exec` loop alone.
+
+**BG layer animation** (byte FC+0xdb48; controller FC+0xdb60 with a record; FC+0xdb70..0xdb7c =
+the rect of its animation; offsets FC+0xdb80 / +0xdb84; per-frame speed FC+0xdb54 / +0xdb58):
+
+* `MoveBGLayerAnime`: offset = (offset + 32·cells − speed) rem 32·cells per axis; `Exec`.
+* `DrawBGLayerAnime`: depth test off; rows r from (Y − (h_screen/2 + h)) / h to (Y +
+  (h_screen/2 + h)) / h (exclusive), Y = cam.y + offset.y; a row's top y_r = (r·h − Y) · zoom.y
+  and bottom y_r + zoom.y·h are unprojected (`UnProject`), and the row is skipped when the top
+  is above 0 or the bottom below the destination height; its left / right ends come back
+  through `Project` of (0, top) and (screen w, top) with the row's `UnProjectRatio` and the
+  inverse matrices FC+0xf8cc / +0xf90c / +0xf94c; columns c from (X + left − w) / w to
+  (X + right + w) / w inclusive, X = cam.x + offset.x; each copy: push, translate((c·w − X) ·
+  zoom.x, y_r, 0), scale(zoom.x · (w + 1) / w, zoom.y · (h + 1) / h, 0, 1), the controller drawn
+  with its record's half-texel flag set (+0xb4), pop — one pixel of overlap per copy.
+
+## Over the screen (Android) — HIGH (ARM, 2026-10-27)
+
+Reference model `ffd/field/screen_draw.py`. Evidence: `tools/fieldview_oracle.py` families `fade`
+(`DrawFade` on fade records: plain fades, wipes, the flash blink), `wipe` (`GameClass::DrawWipe`,
+kinds −1..3, both directions, ÷0 edges), `filter` (`DrawScreenFilter`, kinds 0..3, strengths
+around 0..2), `fills` (`DrawFlash`, `DrawMapChipBgColor`) and `encstate` (the encounter state
+routines): 150 / 150 each, 0 mismatches (2026-10-27); mutation of `screen_draw.py`: 214 mutants,
+204 killed, the 10 survivors equivalent (a constructor default, `b > 0` vs `≥ 0` where the second
+pass then needs an alpha ≥ 1, two stores overwritten at once, the clear loop's range, the
+rounding of a negative encounter time no table gives). Event op 0x96 against `tools/field_oracle.py` (`flow` family). Every
+fill covers the 640 × 384 design screen.
+
+* **Fade record** (9 words; the live one at FC+0x1c, the copy `DrawMainProcess` keeps at FC+0x40
+  for the next scene): [0] active, [2] direction (0 out), [3] mode, [4] colour RGBA, [5]
+  counter, [6] frames, [7] flash colour, [8] flash counter. `DrawFade`: when active, mode 0
+  fills with the colour at alpha (A · counter) / frames (`sdiv`) if that is ≥ 1; any other mode
+  is `DrawWipe(mode − 1, counter, frames, direction == 0)`. Then, while the flash counter is ≥ 1
+  **and has a bit in common with `const[0x69]`** (a blink mask), a fill in the flash colour.
+  Both fills go through the GameClass colour (`SetColor` → GC+0x10 and the graphics' colour
+  register) and `GameClass::FillRect`.
+* **`DrawWipe(kind, count, frames, forward)`** (t = count, or frames − count when not forward):
+  kind 2 black at alpha t·255 / frames; kind 1 white at that alpha; kind 0 a **band wipe**:
+  f = t · 268.8 / frames, i = (int)(f − 76.79999), j = (int)(460.8 − f); opaque black above
+  (y −1, height i + 2) when i ≥ 1 — a signed compare, no wrap — and below (y j − 1 to the
+  bottom) when j < 384, with 78-pixel black gradients (opaque → transparent) inside each edge
+  (`FillRect` with four corner colours); other kinds draw nothing.
+* **`DrawScreenFilter`** (FC+0xdb88 kind, +0xdb8c colour RGBA, +0xdb90 strength s — set by event
+  op 0x96, **SetScreenFilter** — not the "AnimConfig" with an 11-byte format it carried before):
+  a = min(s, 1), b = min(1, max(0, s − 1)); kind 2 a radial vignette — `FillCircle(320, 192,
+  381.1809, rgb, rgb | (int)(a · A), 16)` (transparent centre) and, when (int)(b · A) ≥ 1, a
+  second one at that alpha; kind 1 side curtains — two `(int)(a · 320) + 2`-wide gradients
+  from the left and right edges (x −1 and 639 − (int)(a · 320), y −1, height 386), doubled the
+  same way. Op 0x96 [1] kind, [2..5] colour, [6..9] float strength, [10] / [11] two bytes,
+  s16 at 12, u32 at 14, float at 18: the last five land in FC+0xdb94..0xdba3 and are never
+  read (`MoveScreenFilter` is empty). Mobile has no op 0x96.
+* `DrawFlash(alpha)` (no caller): white at *alpha*. `DrawMapChipBgColor(x, y, colour)` (no
+  caller): a 32 × 32 fill.
+* **Encounter state**: `SetEncountEffect(k)`: FC+0xfb8c = k, counter +0xfb90 = 0, duration
+  +0xfb94 = times[k] · 3 / 2, +0xfb98 = fade_starts[k], flags +0xfb9c = flags[k], +0xfba0 = 0 —
+  tables at ELF 0x318b2c / 0x318b0c / 0x318b1c (retail times 15, 15, 30, 15; fade starts 0;
+  flags 8, 15, 15, 15; names "White", "Rotate", "Thunder", "Blur", else "empty");
+  `MoveEncountEffect` counts +0xfb90 up, `IsEncountEffectActive` = counter < duration;
+  `InitEncountEffectInfo`: +0xfb8c..0xfba3 = 0, duration 15, flags 8. The Mobile jar carries the
+  same tables (`mobile_graphics.md` §9).
+
+## The frame (Android) — HIGH (ARM, 2026-10-27)
+
+Reference model `ffd/field/field_frame.py`, composing the models above with `draw_order`,
+`map_draw`, `chara_draw`, the effect draw (`ffd/effects/keyframe.py` `draw_ops` →
+`ffd/images/graphics3d.py` `apply_efc_ops`) and `ffd/effects/obj_draw.py`. Evidence:
+`tools/fieldview_oracle.py` families `mapfield` (`DrawMapField` whole: the 3D view and fog, the
+far backdrop, the BG layer animation, `DrawMapAll` — layers, charas with shadows and wading,
+effect controllers in their draw order —, the effect objects, the screen filter, on synthetic
+maps, charas and effects in both view modes), `encount` (`DrawEncountEffect` both overloads,
+`CreateEncountEffectScreen`) and `scene` (`SceneDraw` in every scene state, `DrawMainProcess`,
+`DrawModeBattlePause`; the routines modelled elsewhere recorded as calls): 150 / 150 each, 0
+mismatches (2026-10-27). Mutation of `field_frame.py` against the fixture: 242 mutants, 213 killed;
+28 of the 29 survivors are equivalent — 13 scene words the modelled routines take from the scene
+object instead of reading them back, 9 reads of one more float or word than the consumer uses,
+2 constructor defaults, 2 on a loop guard that is always true, the dim's second black fill
+(unreachable: the main process never sets FC+0xc38) and its v ≥ 7 on multiples of 255 — and one
+is not reached (the encounter's hide mask put back on a player that was not shown). The
+matrix routines the frame calls (`graphics3d.py` `mat_invert`, `mat_viewport`,
+`CalcTransposeMatrix`, `apply_efc_ops`, `ClearView`) against the same fixture: 146 mutants, 138
+killed, the 8 survivors equivalent (the last pivot search, which has no candidates; the effect
+ops' initial layer tag; the transpose's cleared elements, already 0 for every view the field
+builds — no translation and an eye on x = 0 — and one extra element).
+
+**`DrawMapField(gfx, zoom)`** (nothing without a chip world, FC+0xdc40): push; the 2D view; depth
+test off; `DrawFar`; in view mode 1 `Set3DMode` + `Set3DFog`, else fog off; depth test off; the
+zoom vector FC+0xdbb8 moves to FC+0xdbc4 and is replaced by (1, 1, 1), `Scale(dbc4, 1)`,
+`Scale(zoom, zoom, zoom, 1)`; FC+0xf8cc = `Invert(ViewPort(0, 0, w, h))`, FC+0xf90c =
+`Invert(projection)`, FC+0xf94c = `Invert(modelview)`; `DrawBGLayerAnime`; `DrawMapAll(gfx,
+FC+0xdbd0)`; fog off; depth test off; `DrawEffect` (the effect objects, `effects.md` "Drawing
+effect objects"); FC+0xdbb8 ← FC+0xdbc4; pop; `DrawScreenFilter`.
+
+**`DrawMapAll(gfx, m)`** (at GL level): the order of `SortIndexOfChara` ("Draw order"), until −1;
+before each entry depth test off; effect *i* → `MtxEfcCtrl::Draw(FC+0xdc60 + 8i, gfx, m)`;
+layer *l* (below the layer count, tiled) → `DrawMapChips(l, scroll[l].+0x28, +0x2c)`; chara *c*
+→ `DrawChara(gfx, chara c, m)`; one more depth test off at the end.
+
+**`DrawEncountEffect(gfx, _, t, T, flags, fade_start)`** (`SceneDraw` passes FC+0xfb90 / +0xfb94 /
++0xfb9c / +0xfb98): depth test off; when bit 1 of **FC+0xfb9c** is set the player chara's
+(`*(FC+0x9a68)`) flag bits 0xc00 are cleared for the zoomed redraw — `DrawMapField` at zoom
+fma(|SinToDeg(t · 360 / T)|, 0.8, fma(t / T, 0.6, 1)) — and put back; with bit 1 of *flags* and
+both bits set the player is then drawn unzoomed on top (push, the view again, the zoom vector
+moved as above, `DrawChara(gfx, player, FC+0xdbd0)`, pop); `DrawFade`; the transition's effect
+controller FC+0xfba8 (`MtxEfcCtrl::Draw(…, NULL)`); with bit 3 of *flags* and t − fade_start ≥ 1
+white at alpha (t − fs) · 255 / (T − fs); depth test on. `DrawEncountEffect(gfx)` (no caller)
+forwards the four words; `CreateEncountEffectScreen(gfx)` (no caller): with bit 0 of FC+0xfb9c
+the same hide / `DrawMapField(1)` / restore, then `Flush`, `ClearView`, `Flush`.
+
+**`SceneDraw(gfx)`** (`FieldSceneDraw`, from `GameClass::MainDraw`): FC+0x14 / +0x18 = 1.0 /
+1.125 (the 2D / 3D scale), the zoom vector (1, 1, 1); the field size FC+0xc / +0x10 =
+trunc(640 · sx / r) × trunc(384 · sy / r) with the App's (`g_myApplet`) floats +0x178 / +0x17c
+(screen width / 640, height / 384) and +0x184 (their minimum, `App::setScreenRatio`) — **wider
+than 640 on a wide screen**. Then by scene family ((FC+0xc18 − 0x10000) >> 16): 0 `DrawFade` of
+the kept record FC+0x40; 1, 5, 0xf the main process; 2 the dim — FC+0xc38 = 1 black, else the
+main process darkened (kind 0) or brightened (kind 2) by FC+0xc3c / 7; 3 battle pause — modes
+0x40000 / 0x40001 the main process, 0x40002 the stored encounter transition; 4 the main process
+and, in mode 0x50001, `DrawConnectCertify`. Last, the blackout FC+0xc40: alpha
+max(0, FC+0xc48 − FC+0xc44) · 255 / FC+0xc48 when ≥ 1.
+
+**`DrawMainProcess(gfx)`** (`DrawModeMain` and `DrawModeBattlePause` have no caller):
+`DrawMapField(1)`, `DrawTimer`, `DrawMiniMap`, `DrawMapName`, `DrawSentence`, `DrawMoneyWindow`;
+the **damage tint** — a fill in 0x00800040 (RGBA) when `IsMovePlayerActiveOfTrigger` and
+((`IsDiseaseDamageEnabled` and `IsDamagedPoison`) or `IsDamagedFloor`); the menu
+(`MenuWidget::Draw(*(FC+0xfbd8))`) unless `CheckSyncEventActive`, scene family 3, a scene change
+pending (FC+0xc20 ≠ FC+0xc18 in the high half) or the menu lock FC+0xe46c > 0; `DrawFade` of the
+live record; `DrawMessage`; `DrawMessageSelect`; the live fade record copied to FC+0x40; depth
+test on. The text pieces (timer, map name, sentence, money, message) are text-layout work; the
+mini-map has its own section ("Minimap" above).
+
+## The field screen (Mobile) — HIGH (JVM, 2026-10-27)
+
+FFL Mobile draws the same pieces through a priority queue and DoJa calls: the far backdrop, the
+tile layers, the charas, the 3D world map, fades, the flash, the shake, the damage tint, the
+encounter transition, palette fades and cycling, the 2D / 3D view switch and the main loop's
+mode transitions — `mobile_graphics.md` §9, models in `ffd/mobile/`, oracle
+`tools/mobile_screen_oracle.py`.
 
 ## Unknowns
 

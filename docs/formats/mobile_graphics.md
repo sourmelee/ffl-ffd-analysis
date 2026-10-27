@@ -1,6 +1,6 @@
 # Format: Mobile pictures, animations and battle backgrounds
 
-*Added 2026-10-05 (FFOracle 0.14.0). Code: `ffd/mobile/images.py`, `ffd/mobile/anim.py`, `ffd/mobile/field_chara.py` (§8). Verified with the JVM oracle (`../development/jvm_oracle.md`, families `images`, `bganm` and `fieldchr`). Porting these assets to Android: `../development/ports.md`.*
+*Added 2026-10-05 (FFOracle 0.14.0); §9 the field screen 2026-10-26. Code: `ffd/mobile/images.py`, `ffd/mobile/anim.py`, `ffd/mobile/field_chara.py` (§8), `ffd/mobile/draw_queue.py`, `field_screen.py`, `display.py`, `field_layers.py`, `field_charas.py`, `world_map.py`, `palette_fx.py`, `field_frame.py` (§9). Verified with the JVM oracle (`../development/jvm_oracle.md`, families `images`, `bganm` and `fieldchr`; `tools/mobile_screen_oracle.py` for §9). Porting these assets to Android: `../development/ports.md`.*
 
 Mobile is the authority for nothing here except Mobile itself (preservation). Where Android has a counterpart, the pairing is stated with its evidence.
 
@@ -213,3 +213,348 @@ The fixture holds 160 `ids`, 160 `draw` and 160 `action` vectors (replay: `ffd.m
 - durations are equal in 175 animations, doubled in 68 (record 1's 53 among them) and tripled or mixed in 9; 10 differ in frame count.
 
 So a Mobile chpk sheet and an Android fldchr sheet have the same arrangement, **not a transposed one**.
+
+## 9. The field screen — HIGH (jar-exact, 2026-10-27)
+
+What `i` (decompile `class_10`) draws for the field each frame, and the full-screen effects over
+it. Code: `ffd/mobile/draw_queue.py` (§9.1), `field_frame.py` (§9.2, §9.8, §9.10, §9.11),
+`display.py` (§9.3), `field_layers.py` (§9.4), `field_charas.py` (§9.5), `world_map.py` (§9.6),
+`field_screen.py` (§9.7, §9.8), `palette_fx.py` (§9.9). Oracle: `tools/mobile_screen_oracle.py`
+(`../development/jvm_oracle.md`): the jar's own code runs on the reached field of Chapter 3, and
+each check compares **what it hands DoJa** — the draw-queue entries and the DoJa calls, recorded
+by the stand-in's `GLog` as a display list `[target, call, args…]` with images by name — or the
+state it leaves, with the model.
+
+**Verification: 3 974 checks, 0 mismatches** (2026-10-27, `--n 200`):
+
+| Part | What it checks | Checks |
+|---|---|---|
+| `queue` | `class_0`'s entry points as random programs, replayed into an off-screen target; a third add the text, window and icon entries (the queue alone); full 512-entry queues | 200 |
+| `ops` | screen ops 0x2a / 0x2b / 0x2c / 0x2e / 0x74 / 0x43 / 0x72 / 0x6e through the event dispatcher on random state | 200 |
+| `update` | the fade, flash and shake of `method_180` (the game's Random seeded, its draws counted) | 200 |
+| `draw` | the damage tint, fade and flash fills of `method_197` | 200 |
+| `encount` | `method_181` in mode 0x40001: zoom, spin, ellipses, the white-out | 200 |
+| `far` | `method_378` with and without a far backdrop, then the far part of `method_180` | 396 |
+| `layers` | the scroll and dirty cells of `method_180`, `method_364` on random cells, scrolls and flags | 168 |
+| `charas` | `method_371`: order, cull, alpha, shadow, priority, wading | 168 |
+| `world` | `method_509` (camera, fog) and `method_365` (the ground) on the 3D maps | 200 |
+| `boards` | `method_372`: the billboard charas | 200 |
+| `update3d` | the 3D part of `method_180`: tilt / zoom animations, camera height, mini-map window | 200 |
+| `palette` | `class_2` call programs on synthetic banks; ops 0x27..0x29 on synthetic selections; a field update and a whole game frame | 442 |
+| `frame` | `method_197` whole on 2D, far-backdrop and world maps (text and mini-map off) | 200 |
+| `capture` | mode 0x40000 (the capture, the next mode) and the player's flag-2 redraw | 400 |
+| `transition` | one main-loop frame of the mode transitions: state, update gate, overlay | 200 |
+| `view` | op 0x42 there and back: the resources each view keeps, then a whole frame in the new view | 400 |
+
+The fixture `tests/fixtures/mobile_screen_vectors.json` (`fforacle.mobile.screen/1`, 1 770
+vectors; replay `ffd.mobile.screen_vectors`) holds the parts whose inputs are synthetic — queue,
+ops, update, fills, encount, palette, palette_op, transition; the few `field_constant` bytes a
+routine reads are written into the jar as synthetic values first. The parts that draw map data
+have no fixture.
+
+Mutation check against the fixture (`tools/mutation_check.py run --replay
+ffd.mobile.screen_vectors`, 2026-10-27):
+
+* `palette_fx.py` — 705 mutants, 668 killed. 36 of the 37 survivors are equivalent: constructor
+  defaults and list sizes, entry 0 (never written), initial zeros that are overwritten, the luma
+  cap (y ≤ 255 always), a three-byte slice written into a longer one (the extra slot is still an
+  unwritten 0), length checks that agree either way, bit arithmetic modulo 32, and `method_384`'s
+  finish branch, which no op reaches. One is not reached: a kind-3 rotation over part of the
+  palette, stepped by the blends.
+* `field_screen.py` — 821 mutants, 761 killed. 56 of the 60 survivors are equivalent or
+  unreachable: constructor defaults and the 32-trigger cap, Java division and the sine fold at
+  their zero points, the wave boundaries where both formulas agree, an amplitude of 1 (halved to
+  0), the fade after `f[0] = f[1]`, zero-size fills the queue drops anyway, the float-to-int
+  saturation and NaN, the dead `s[0] = −1` branch, the recorder's alpha state, the encounter
+  defaults that are overwritten. Three are the flag-2 player redraw and one the spin's 4096
+  divisor — the redraw draws map data (the `capture` part checks it against the jar).
+* `draw_queue.py` — 187 mutants, 161 killed. 13 survivors are equivalent (entry and queue
+  defaults, the replay's alpha checks), 4 are the defaults of the fixed-argument variants
+  (`method_14` / `16` / `19`; the vectors pass every argument), 9 are the sprite entries (kind
+  10: the frame queues them; the `frame` and `capture` parts check them).
+* `field_frame.py` — 141 mutants, 26 killed: the fixture holds the transition step only; the
+  scene, capture, redraw and view functions draw map data and are checked by the `frame`,
+  `capture` and `view` parts.
+
+### 9.1 The draw queue and the display list (`class_0`)
+
+Most field drawing is queued: at most 512 entries a frame (`field_0 + 1 < 512`, `field_0` the
+last index), each with a **priority 0..11**; `method_3(g, slots)` replays them priority by
+priority, in queue order within one, then the queue is empty (`j.method_1064` flushes and resets
+it after each frame). The replay first writes an end marker −1 into the kind column one past the
+last entry — for a full queue that is index 512, **entry 0's x**: the first queued entry of a full
+frame draws at x = −1. The priority lists are chained through column @5632 with the 12 heads at
+@6144. The entries are parallel `int`
+columns (`field_1`: kind @0, x @512, y @1024, a @1536, b @2048, priority @2560, c @3072, d @3584,
+image @4096, flip @4608, alpha @5120) plus a string and an object column.
+
+| kind | queued by | replayed as |
+|---|---|---|
+| 0 | `method_15` | `drawImage(buffer 2, x, y)` (priority 1) |
+| 1 | `method_17` | a region of off-screen buffer *image* (0..2): flip, `setAlpha` when ≠ 255, `drawImage(img, x, y, a, b, c, d)`, alpha back, flip 0 |
+| 2 | `method_18` | a whole palette slot (priority 0), flip / alpha as kind 1 |
+| 3 | `method_20` | a region of a palette slot, flip / alpha as kind 1 |
+| 5 | `method_21` | `setColor(c)`, `fillRect(x, y, a, b)` |
+| 7, 12 | `method_13` / `method_12` | text (`j.method_987` / `method_988`) |
+| 8 | `method_22` | `setClip(x, y, c, d)` |
+| 9 | `method_23` | a window frame (`j.method_989`) |
+| 10 | `method_24` | a picture (`class_18.method_841`) at its own priority |
+| 11 | `method_25` | an icon (`j.method_957`) |
+
+Kinds 4 and 6 are replayed but nothing queues them. A full queue drops the entry; kind 1 needs an
+image 0..2 and a positive size, kinds 3 and 5 a positive size. Before replaying, the target's
+origin is the screen offset (`field_4` / `field_5`) when it is the front buffer's Graphics, else
+(0, 0).
+
+### 9.2 The frame (`method_197`) and its order
+
+`method_181` dispatches the field modes: 0x20000 (and 0x50000 / 0x60000 / 0x100000) draw
+`method_197`; 0x40001 the encounter transition (§9.8). `method_197` (nothing without tile planes,
+`field_346`): the far backdrop (§9.3) **directly** on the target; in 2D the tile layers (§9.4)
+and the charas (§9.5) into the queue, on the world map the camera, the ground and the
+billboards (§9.6) directly on the Graphics3D; the play-time box (`field_277` bit 2); the effect
+pictures (`class_16.method_627`: active, not flag 128, in list order, kind 10); the damage tint
+(§9.7); the mini-map (map flag 512 with `j.field_978`); the map name (`field_291`); the message
+window (`field_283`) and its choice box (`field_283[3]` bit 8); the five scrolling text boxes
+(`field_294`); the money box (`field_290`); the fade and the flash (§9.7). The text pieces and the
+mini-map are not in this section (the model raises when one is on). The update (`method_180`,
+mode 0x20000) does the screen parts of §9.3–§9.9 — the shake, fade and flash, the palette blends,
+the far accumulator, the layer scroll and dirty cells, the 3D camera animations — and at its end
+the view switch (§9.10).
+
+### 9.3 The far backdrop (`method_378`, the far part of `method_180`)
+
+Map flag 0x100000; `field_340`: up to three pictures (`class_18`), one per animation of the far
+template; `field_341`: [0] / [1] the accumulated camera x / y, [2..5] the rect of animation 0, [7..8]
+/ [10..11] the layer 1..2 offsets. Without the flag: `setColor` + `fillRect` of the whole screen in
+the map's background colour (`field_355`) **directly** on the target, under everything the queue
+holds. With it: layer 0 at (0, 0) and each further layer tiled over a 3 × 3 grid at
+x = (c + 1)·w − (off_x / k + w) mod w, y = r·h + (off_y / 2k + h) mod h, c, r ∈ {−1, 0, 1}, kept
+while x + w ≥ 0, x < 2w, y + h ≥ 0, y < 2h (k = const[151] · layers, halved per layer) — all
+direct `class_18.method_841` draws. Each frame, with more than one layer, the accumulator adds the
+camera step (`method_346`: the step through the map seam when it is longer than the map less one
+cell) and layer *i* keeps acc mod (k·w) / acc mod (2k·h); then every layer picture ticks. In
+retail only the world maps have one (the sky).
+
+**A picture** (`class_18.method_841`, `display.picture_calls`) draws at (x + ox, y + oy)
+(mirrored to 240 − x with flag 1) unless flag 32 hides it or its alpha is ≤ 0: kind 0 one region
+of its first image (aligned by `align_x` / `align_y`: 2 centred, 4 right / bottom), kind 1 the
+parts of the current frame (images through `j.method_985`: `setFlipMode`, `setAlpha` when < 255,
+`drawImage(img, x, y, sx, sy, w, h)`, alpha back, flip 0; rectangles through `setColor` +
+`fillRect`; part alpha = alpha · part alpha / 255), kind 2 a rectangle in its colour — whose
+`setColor` goes to the game's current Graphics (`j.field_1032`), not the one drawn on. Parts wholly
+off the 240 × 320 screen are skipped; a part attribute above 7 indexes past the flip table.
+
+### 9.4 The tile layers (`method_342`..`method_364`)
+
+**Scrolling** (`field_345`, 24 ints; per layer L): [L] / [2 + L] the camera x / y, [4 + L] /
+[6 + L] last frame's, [8 + L] / [10 + L] the auto-scroll speed (4.12 px a frame, op 0x2e),
+[12 + L] / [14 + L] its accumulator, [16 + L] / [18 + L] last frame's drawn scroll, [20 + L] /
+[22 + L] the drawn scroll. A layer's camera follows its mode (map header flags & 0xb0 / 0xc0): bit
+1 the camera chara (`field_327[field_332]`, pixel position [21] / [22], plus [13] / [14] with map
+flag 0x1000) less (120, 160), bit 4 that clamped to the map, 0 the map's middle, bit 2 halved
+(half-speed parallax). The drawn scroll = camera − the shake offset (shake target bit 0) + the
+accumulator >> 12, wrapped by the map size while auto-scrolling.
+
+**Dirty cells** (`field_349`: 2 × 21 rows × 16 columns, −1 = clean): while the refresh counter
+`field_348` is > 0 every cell is recomputed, else only the columns / rows the drawn scroll moved
+across (rounded out to whole cells), plus every animated cell whose picture changes this frame
+(`field_319` / const[144 + speed]) and — off the map — the outside chip when it animates or is
+flagged. A cell's value: the chip at (col + x / 16, row + y / 16) (floored; wrapped with map flags
+0x1000000 / 0x4000000 << L), its animation frame when the chip animates (record [3] = 1: [0] +
+frame, [4] 0 looping / 1 ping-pong over [5] frames), outside the map the outside chip (layer 0) or
+−2 (a hole).
+
+**The draw** (`method_364`): each dirty cell is redrawn into its layer's 256 × 336 ring buffer
+(`buf0` / `buf1`) at ((col·16 + x / 16·16) mod 256, (row·16 + y / 16·16) mod 336): −2 a 16 × 16
+fill in the layer's colour (layer 0 the map background, layer 1 magenta), a chip of a loaded sheet
+the fill then the chip (sheet slot 59 + id >> 8, cell (id & 255) % 16, / 16). Then the buffer's
+colour key is set to const[3..5] and four wrap-around regions are queued (priority 0 for layer 0,
+3 for layer 1; both 0 with map flag 4), and the refresh counter counts down.
+
+### 9.5 The charas (`method_369`..`method_374`)
+
+A chara is an `int[]` of `field_327` (32): [1] picture (−1 none), [2] layer, [3] / [4] cell, [5]
+height, [10] kind, [13] / [14] offsets, [18] flags (2048 active, 3072 shown, 8 shadow), [20]
+picture / shadow index, [21] / [22] pixel position, [27] alpha level.
+
+* **Screen position**: x = layer scroll-relative (`method_201`: (px + span − scroll) mod span on a
+  wrapping layer, else px − scroll) of [21] + [13] + the shake x (every chara with shake target
+  bit 1, else the listed charas); y likewise of [22] + 8 + the shake y; the lift h = [14] − [5].
+* **Order** (`method_369`): the shown charas keyed by the map y ([22] + 8 + shake, not the screen
+  y) + const[81 + kind] (signed), sorted by `j.method_1021` — a selection sort that swaps on ≥, so
+  equal keys trade places.
+* **Draw** (`method_373`): culled outside x −32..272, y + h −48..368; alpha = 255·[27] / const[87];
+  nothing on a cell attribute 64; priority 4 on attribute 128 else 1. With a picture: the shadow
+  (flag 8; `field_333[[20]]`) at (x, y) with half the alpha, then the picture (`field_328[[20]]`)
+  at (x, y + h), both queued at the priority. On attribute 256 with h > −8 the chara **wades**: the
+  lowest ≤ 8 px of its 16 × 8 cell are re-blitted from the layer's ring buffer (layer 1 at priority
+  > 1 or map flag 4, else 0) in up to four wrap-around pieces at alpha const[150] (`method_374`).
+
+### 9.6 The 3D world map (`method_365`, `method_370`, `method_372`, `method_505`..`method_519`)
+
+The 3D view (`field_303` = 1, switched on by op 0x42, §9.10 — the world maps, map flag 0x800)
+draws through DoJa's Graphics3D. The 3D maths
+(`util3d.Transform` / `Vector3D` / `FastMath`) is the oracle stand-in's; the game's own is the
+numbers it feeds in and the order of the calls.
+
+* **Camera** (`method_509`): `setPerspectiveView(1, 1000, 45)`; distance d = 160 / tan 22.5° ·
+  zoom / 4096 (zoom `field_422[0]`); the eye (0, cos(90 − tilt)·d, −sin(90 − tilt)·d − height)
+  looks at (0, 0, −height) (tilt `field_421[0]` degrees, height = the camera chara's word 5); up =
+  v × (v × z) of the view direction v ((0, −1, 0) looking straight down); `setTransform(lookAt)`;
+  the billboard matrix is its transpose without translation; linear fog from d to d +
+  sin(const[157])·160 in `field_419` (const[164..166]; op 0x6e sets it), mode 81.
+* **Ground** (`method_365`, per enabled layer): 16 px rows from the camera's far edge to its near
+  edge, each bent down a sphere — z = −(sin(80 − y·10/160°)·R − R·sin 80°)·sin(tilt), R = 160 /
+  cos 80° — and as wide as the view cone at that depth (`method_514`..`method_519`); one quad per
+  cell with a chip (not chip 0 of sheet 0), the texture inset by one texel, the first row clipped to
+  the sub-cell scroll; up to six 128-quad primitives, one run per sheet texture, rendered then
+  flushed.
+* **Charas** (`method_372` / `method_510`..`method_512`): shown when inside the view cone
+  (`method_370`, which **reads the camera of the last frame**; its x half-width uses "rel − cy"
+  where the 2D code would use the row), sorted as in 2D; each a billboard of its picture's current
+  part (`class_18.method_842`) lifted by the ground's bend, pushed back by a depth from the layer
+  and kind, faded with distance near the far edge, its shadow first (flag 8) and a half-alpha
+  wading copy (attribute 256); then `flushBuffer`.
+* **Camera animations** (ops 0x43 tilt [angle, frames, wait], 0x72 zoom [z, frames, wait] → 2048 +
+  z·2048/128; clamped to const[153..154] / s16 const[158..161]): each frame the value moves by the
+  increments of (target − start)·t / N; at the end triggers (24, 0) / (33, 0). The update also
+  copies the camera chara's height and sets the mini-map window `field_424`.
+
+### 9.7 Fades, the flash, the shake, the damage tint (`field_280`, `field_335`)
+
+* **Fade** (`field_280[0..6]`; op 0x2a [dir, type, r, g, b, a, frames, wait] → `method_318`): [0] /
+  [1] state now / next (1 start, 2 running, 3 held), [2] direction (0 out, 1 in), [3] type (0
+  colour, 1 shutter, 2 white, 3 black), [4] the ARGB colour (type 0), [5] the count, [6] frames;
+  the wait flag waits (kind 3). Update: [0] ← [1]; 1 → 2; state 2 counts [5] up (out) to [6] — then
+  3 and triggers (5, 0), (4, 0) — or down (in) to 0 — then the record is cleared and triggers (6,
+  0), (4, 0). Draw: type 0 fills at priority 7 in (r, g, b, A·[5]/[6]) when that alpha is > 0;
+  types 1..3 are `j.method_851(type − 1, [5], [6], dir == 0)`: with p = [5] (out) or [6] − [5]
+  (in), the shutter closes bars of height p·320/N − 10·N from the top (priority 11) and the bottom
+  (**priority 1**, under the charas) with 5·N two-pixel gradient rows each side; white / black fill
+  the screen at priority 11 with alpha p·255/N.
+* **Flash** (op 0x2b [r, g, b, count s8]): [7] = 0xff·rgb, [8] = count·2 (wait kind 12, always).
+  Update: [8] > 0 counts down; at 0 trigger (13, 0). Draw: when [8] > 0 and [8] & const[104], an
+  opaque fill at priority 7 — *count* lit frames.
+* **Shake** (`field_335[0..14]`; op 0x2c [env, wave, frames, ax, px, ay, py, wait, targets, n,
+  ids…]): [0] envelope (0 ramp in then hold, 1 constant, 2 ramp out; −1 off), [1] wave (0
+  triangle, 1 the sine table, 2 parabolic arches, 3 random), [2] targets (bit 1 the tile scroll,
+  bit 2 every chara, else the listed charas' bits in [13]), [3] clock, [4] count, [5] frames, [6] /
+  [7] the offsets (halved), [8] / [9] amplitudes, [10] / [11] periods, [12] wait. Update: clock + 1;
+  amplitude by envelope; phase = clock % period (period 0: `ArithmeticException`); the offset by
+  wave, halved; after N frames envelope 0 turns into 1 and the others end with trigger (15, 0).
+  The sine table `j.field_871` is floor(256 · sin(k·π/128)), k = 0..64, **except k = 36** (196,
+  one below).
+* **Damage tint**: a green fill (0x40008000) at priority 5 on a frame the player finished a step
+  (trigger 19) while poisoned on the step interval or on a damage floor.
+
+### 9.8 The encounter transition (`field_432`, modes 0x40000..0x41000)
+
+`field_432`: [0] type, [1] frame, [2] frames, [3] fade start, [4] flags; op 0x74 [type, frames]
+(`method_425`; defaults type 0, 15 frames, flags 8; per type the flags 8, 15, 15, 15 and fade start
+0 — Android's tables).
+
+* **Mode 0x40000** (one update, `field_frame.capture`): frame ← 0; with flag 1 the field is drawn
+  into buffer 2 — far + layers + charas, the queue flushed into buffer 2 (`j.method_970` points the
+  flush at it, then back at the front buffer), or on the world map camera + ground + billboards on
+  buffer 2 — with the player's shown bits cleared first when flag 2 will redraw it; flag 4 copies
+  buffer 2 into buffer 1. Then 0x40001 while frame < frames (with a sound, `class_1.method_37(8)`,
+  when `method_394(5, 1)` is 0 or 1), else 0x40002.
+* **Mode 0x40001** (each frame: the update counts the frame — frame + 1, then 0x40002 once
+  frame ≥ frames, `field_screen.encount_tick`; `method_181` draws): flag 4 a zoom
+  blur (buffer 1 at alpha 128 into 0, 0 scaled back into 1 by 1 + (s0 + f·(s1 − s0)/N)/4096, s16
+  const 120 / 122); type 1 turns and shrinks buffer 2 into buffer 1 (affine, angle f·const[124]/N
+  in 1/4096 turns, scale 4096 − f·const[126]/N); type 2 draws two jittered rotating ellipses of
+  const[128] points into buffer 1 (`drawLine` / `setPixel`, colour from f / N, `Rand`); flag 1 shows
+  buffer 1; **flag 2 redraws the player** — 2D `method_373(player)` with the ring-buffer offsets of
+  its layer buffer zeroed (so a wading copy reads the captured screen), 3D camera + `method_510` +
+  `flushBuffer`; flag 8 a white fill at alpha (f − fs)·255/(N − fs) (priority 7).
+* **0x40002**: `j.method_1013(4, 3, 3)` — the battle mode with no transition; 0x40100 waits for it,
+  0x41000 reloads the map (`method_189(3, …)`) and triggers (8, 0).
+
+### 9.9 Palette effects (`class_2`)
+
+Every picture slot k (0..127, `j.field_1033`) loaded from a GIF or a paletted BMP keeps three
+palettes of n = `field_26[640 + k]` RGB triples — the **base** (`field_27`), the **current**
+(`field_28`) and the **target** (`field_29`) — and its DoJa `Palette` (`j.field_1034`) gets entries
+1..n − 1 (entry 0, the transparent index, is never rewritten).
+
+* **Fade** (`field_26[k]` flags 1 running / 4 paused, [128 + k] count, [256 + k] frames, [384 + k]
+  legs, [512 + k] direction). `method_55(k, colours, frames, legs)`: a running fade first freezes
+  where it is into the current palette (every byte, entry 0 too); the colours become the target (as
+  many bytes as both have); frames > 0 starts a fade, else the target is shown at once and becomes
+  the current palette — **a fade already running keeps running toward the new target**. Each frame
+  (`method_53`, in the main loop `j.method_848` before the mode's draw — every mode) a running,
+  unpaused fade counts up and shows current + (target − current)·t / frames, t = count (direction 0)
+  or frames − count (direction 1); at count ≥ frames legs 1 ends it (direction 0: the target becomes
+  current), otherwise count 0, the direction flips and legs > 1 counts down — **legs 0 ping-pongs
+  forever**.
+* **Colours** (`method_56`): 0 grey (y = (30r + 59g + 11b)/100), 1 tint (min((c + y)·k/255, 255),
+  k the colour's channel), 2 grey tinted (y·k/255), 3 sepia (min(3y/2, 255), y, y/2), 4 negative,
+  5 black, 6 white, 7 the colour, else a copy.
+* **Ops** (`method_482`): **0x27** [mode (`field_428` = −1, 0, 1, 2, 3, 4, 7), r, g, b, frames, legs,
+  kind, mask, wait, from-current] → `method_383`: the slots `method_385(kind, mask)` selects
+  (`field_427`, 101 bits = slots 27..127; kind 0: mask 2 the active charas' pictures (slot 27 +
+  word 1), mask 1 the tile sheets 59 / 60 that are loaded, mask 4 slots 62..77 and the effect slots
+  78..127 in use (reference count > 0); kind 1 the chara with id *mask* — a missing one throws)
+  fade from the current palette (flag) or from the base. With a tile sheet selected the tile layers
+  redraw in full for (frames + 1)·legs frames (`method_200`: the refresh counter). The wait flag
+  (ignored for legs 0) waits (kind 13) until the first selected slot's fade stops. **0x28** [kind,
+  mask] pauses running fades and resumes paused ones (resuming with kind 0 and mask bit 1 refreshes
+  for the remaining frames, `method_59`); **0x29** [kind, mask] makes the shown colours the new base
+  (`method_60`; **a selected slot without a palette throws**). `method_384(2)` (finish) has no
+  caller.
+* **Blends** (`field_30`, eight words a slot: [0] kind | 256 reversed, [1] colour, [2] strength, [3]
+  first entry, [4] entries (≤ 0: to the end), [5] delay, [6] clock, [7] frames; `method_73` /
+  `method_74` — the clear keeps the delay). Each field update (`method_75`) a slot with a kind waits
+  out its delay, then with s = strength · clock / frames (reversed: strength − that) does kind 1 / 5
+  a blend of the base toward the colour (`method_70`), 2 / 6 a monochrome tint (`method_71`, whose
+  first entry is read **three times too far**: byte entry·9), 3 rotates the current entries up by
+  one (no clock), 4 / 7 a mix of base and target (the same ×9 start, byte by byte); then the current
+  palette is shown and the clock counts; past frames kinds ≥ 5 restart reversed, the others end.
+  The map loader gives each tile sheet with colour-cycling chips (capk word B bit 23) a kind 3
+  rotation — **no tileset of the six scratchpads sets that bit**, so it never runs in retail. The
+  battle (`class_16`) uses the same blends on its actors (not checked here).
+* Retail scripts (NPC commands, six scratchpads): 0x27 with modes 0, 1, 2, 3, 4, 6 (never 5, the
+  negative), kinds 0 (masks 1..7) and 1; 0x28 twice (kind 0, mask 1); 0x29 never.
+
+### 9.10 The 2D / 3D view switch (op 0x42)
+
+Op 0x42 (`method_503`) asks for the other view (`field_304` = 0 when the current view
+`field_303` is 3D, else 1); at the end of `method_180`, when they differ, `method_504` switches.
+To 3D: the paletted tile sheets (slots 59, 60) and chara sheets (27..58) are freed, each loaded tile
+sheet becomes a ground texture (`field_392`, sheet word 3 = 1), each chara sheet a texture
+(`field_393`), the shadow a texture (`feimg.dat` entry const[8]), and 6 ground primitives of 128
+quads, 32 billboard and 32 shadow primitives are made; to 2D all of that is dropped and the sheets
+reload paletted (word 3 = 0). Either way the tile layers redraw once in full. **A map change
+resets the view to 2D** (`method_502`), and a map with flag 0x800 loads no paletted tile sheets:
+a world map is 3D only because its scripts switch it on — on the oracle the world maps 1 and 2 are
+3D within the first updates after the change. Each chapter has one op 0x42, in the common event
+library (map 10000, NPC 5), followed by a tilt to 40° and a zoom: the world map's camera setup.
+
+### 9.11 Mode transitions (`j.method_1013`, the main loop, `method_850`)
+
+`j.field_905`..`field_910`; frames per kind `field_878` = 8, 6, 6, 1 (0 shutter, 1 white, 2
+black, 3 none). `method_1013(mode, close, open)` with both kinds 3 switches at once
+(`method_856(mode, true)`); otherwise it starts: leg 0, phase 0, count 0, the kinds, the next mode,
+`field_1027` = 1 (the frame renders into the back buffer, buffer 2). Each main-loop frame, before
+the mode's update: `field_1027` ← 0; phase 0 counts and at the kind's frames asks for the mode
+(`field_898`; the switch itself is `method_852` at the end of the frame) and goes to phase 1; phase
+1 starts leg 1 (count 0, `field_1027` = 1) when leg 0 ends and the opening kind is not 3, else the
+transition ends; **while it runs the mode's update is skipped** — the game stands still. The mode
+draws only when no transition runs or `field_1027` = 1; then `method_850` resets the queue,
+queues buffer 2 at the screen origin and `method_851(kind, count, frames, leg == 0)` — the field
+fades' shutter / white / black — and flushes that on the front buffer: **during a transition the
+screen is a still of buffer 2** under the overlay. (Phase 1's "leg == 0 after the increment"
+branch is dead.)
+
+### 9.12 Android pairing
+
+The pieces match Android's (`maps.md` "The field view" … "The frame"): the far layers and their
+parallax, the band / white / black transitions (Android `DrawWipe` kinds 0..2 — opaque bars with
+78-px gradient edges — against Mobile `method_851` kinds 0..2 — bars with 5·N two-pixel gradient
+rows), the flash blink mask (const[0x69] on Android, const[104] on Mobile), the encounter tables
+(times 15, 15, 30, 15; fade start 0; flags 8, 15, 15, 15), the damage tint (Android 0x00800040
+RGBA, Mobile 0x40008000 ARGB: the same 25 % green). Mobile has no screen filter (op 0x96) and no
+BG layer animation; Android's counterpart of the palette fades (`PaletteCtrlClass`, the variant
+env colours of `effects.md` §3.4) is not decoded.

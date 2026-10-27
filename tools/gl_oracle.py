@@ -20,7 +20,10 @@ implemented.
 * ``shape`` — lines (4 forms), triangle, point, filled / outlined / coloured rectangles,
   circles (outline, fan, coloured fan), ellipses;
 * ``anmgl`` — ``MtxAnmData::Draw`` (synthetic ``btlanm_sp`` records) with the graphics routines
-  native: the animation model (``ffd.effects.anime``) feeding this one, end to end.
+  native: the animation model (``ffd.effects.anime``) feeding this one, end to end;
+* ``camera`` — ``Perspective`` (``matrix44::Perspective`` through the sine table), ``LookAt``
+  (zero view directions too), the fog routines (``SetFogEnable`` / ``SetFogLinear`` /
+  ``SetFogExp`` / ``SetFogExp2`` / ``SetFogColor``) mixed with matrix ops.
 
 The final state (matrices, mode, depth, the used stack slots, env / blend caches, bound name,
 alpha-test byte) is compared too.  No game data: every table is synthetic; the sine table is
@@ -95,6 +98,13 @@ OPS = {   # op: (symbol, argument kinds) — i int, f float, m matrix (16 f, by 
     'fillcirclec': ('10FillCircleEiifiii', 'iifiii'),
     'ellipse': ('11FillEllipseEiifiiiiii', 'iifiiiiii'),
     'ellipse7': ('11FillEllipseEiifiiii', 'iifiiii'),
+    'persp': ('11PerspectiveEffff', 'ffff'),
+    'lookat': ('6LookAtERK7vector3S2_S2_', 'vvv'),
+    'fogon': ('12SetFogEnableEb', 'i'),
+    'foglinear': ('12SetFogLinearEff', 'ff'),
+    'fogexp': ('9SetFogExpEf', 'f'),
+    'fogexp2': ('10SetFogExp2Ef', 'f'),
+    'fogcolor': ('11SetFogColorEffff', 'ffff'),
 }
 NATIVE = tuple(G3 + s for s, _k in OPS.values()) + (
     '_ZN8matrix448IdentityEv', '_ZN8matrix444CopyERS_', '_ZN8matrix443MulERS_',
@@ -102,11 +112,13 @@ NATIVE = tuple(G3 + s for s, _k in OPS.values()) + (
     '_ZN8matrix445OrthoEffffff', '_ZN8matrix449TransposeEv', '_Z14CalcFlipMatrixi', '_Z3Sinf',
     '_Z3Cosf', '_ZN7color4f8FromRGBAEi', '_ZN7color4f3AddERKS_', '_ZN7color4f6ToRGBAEv',
     '_Z9MATH_MINFff', '_Z9MATH_MAXFff', '_ZN10MtxTexture4BindEv', '_Z8MATH_MINii',
-    '_Z8MATH_MAXii')
+    '_Z8MATH_MAXii', '_ZN8matrix4411PerspectiveEffff',
+    '_ZN8matrix446LookAtERK7vector3S2_S2_')
 GFX_SIZE = 0x600
 F_MODE, F_M0, F_M1, F_DEPTH, F_STACK = 0x18, 0x1c, 0x5c, 0x9c, 0xa0
 F_ENV, F_BLEND, F_COLOUR, F_LINE, F_BOUND = 0x4a0, 0x4a4, 0x4ac, 0x5b0, 0x568
 F_ECM, F_EC, F_AC, F_ALPHA = 0x5bc, 0x5c0, 0x5d0, 0x5e0
+F_CLEAR = 0x4a8                                    # ClearView's colour (RGBA)
 SP0 = STACK + STACK_SZ - 0x1000
 ARRAYS = {G.GL_VERTEX_ARRAY: 'v', G.GL_COLOR_ARRAY: 'c', G.GL_TEXTURE_COORD_ARRAY: 't',
           G.GL_NORMAL_ARRAY: 'n'}
@@ -173,6 +185,14 @@ def _gl_stubs(o):
                 log.append([name, a[0] & 0xffffffff, o.s32(a[1])])
             elif name == 'glLineWidth':
                 log.append([name, _hx(o.sbits(0))])
+            elif name == 'glFlush':
+                log.append([name])
+            elif name == 'glClearColor':
+                log.append([name, ''.join(_hx(o.sbits(k)) for k in range(4))])
+            elif name == 'glFogf':
+                log.append([name, a[0] & 0xffffffff, _hx(o.sbits(0))])
+            elif name == 'glFogfv':
+                log.append([name, a[0] & 0xffffffff, o.read(a[1], 16).hex()])
             elif name in ('glEnableClientState', 'glDisableClientState'):
                 o.client[a[0] & 0xffffffff] = name == 'glEnableClientState'
                 log.append([name, a[0] & 0xffffffff])
@@ -232,6 +252,7 @@ def install_gfx(o, st):
     o.w32(g + F_BOUND, st.get('bound', 0)); o.w32(g + F_ECM, st['ecm'])
     _write_floats(o, g + F_EC, G._unarr(st['ec'])); _write_floats(o, g + F_AC, G._unarr(st['ac']))
     o.w8(g + F_ALPHA, st.get('alpha_test', 0))
+    o.w32(g + F_CLEAR, st.get('clear', 0))
     return g
 
 
@@ -478,20 +499,51 @@ def _op_shape(r):
     n = r.choice((16, 16, 8, 32, 1, 3, 24, 64))
     if k == 'circle':
         return [k, i(), i(), rad, r.choice((n, 0))]
+    fan_n = n if r.random() < 0.85 else r.choice((0, -1, -1))    # the closing-vertex edges (n ≤ −2 writes
+    # outside the vertex / colour allocations: undefined, not a vector)
     if k == 'fillcircle':
-        return [k, i(), i(), rad, n]
+        return [k, i(), i(), rad, fan_n]
     if k == 'fillcirclec':
-        return [k, i(), i(), rad, r.getrandbits(32), r.getrandbits(32), n]
+        return [k, i(), i(), rad, r.getrandbits(32), r.getrandbits(32), fan_n]
     if k == 'ellipse':
         a0 = r.choice((0, 0, 90, -45, 30, r.randint(-720, 720)))
         a1 = r.choice((360, 360, 180, 0, a0 + 10, r.randint(-720, 720)))
         return [k, i(), i(), rad, r.randint(-100, 200), a0, a1, r.getrandbits(32),
-                r.getrandbits(32), r.choice((n, 2, 1))]
+                r.getrandbits(32), r.choice((n, 2, 1, fan_n))]
     if k == 'ellipse7':
-        return [k, i(), i(), rad, r.randint(-100, 200), r.getrandbits(32), r.getrandbits(32), n]
+        return [k, i(), i(), rad, r.randint(-100, 200), r.getrandbits(32), r.getrandbits(32), fan_n]
     if k == 'colour':
         return [k, r.getrandbits(32)]
     return [k, _f(r, 1.0, 2.0, 0.5)]
+
+
+def _vec3(r):
+    return [f32(r.choice((0.0, 0.0, 1.0, -1.0, 64.0, -300.0, r.uniform(-500, 500),
+                          r.uniform(-1, 1), r.uniform(-1e4, 1e4)))) for _ in range(3)]
+
+
+def _op_camera(r):
+    k = r.random()
+    if k < 0.3:
+        return ['persp', _f(r, 45.0, 45.0, 30.0, 90.0, 0.0, 179.0, 360.0, -45.0, r.uniform(-400, 400)),
+                _f(r, 1.6666666, 1.3333334, 1.0, 0.0, -1.0, r.uniform(0.1, 4)),
+                _f(r, 1.0, 1.0, 0.1, 0.0, r.uniform(0, 10)),
+                _f(r, 1024.0, 1024.0, 1.0, 100.0, r.uniform(-10, 4000))]
+    if k < 0.6:
+        eye, c = _vec3(r), _vec3(r)
+        if r.random() < 0.1:
+            c = list(eye)                                # zero view direction
+        up = r.choice(([0.0, 0.0, -1.0], [0.0, 1.0, 0.0], _vec3(r), list(eye)))
+        return ['lookat'] + eye + c + up
+    if k < 0.7:
+        return ['fogon', r.choice((0, 1, 2, 3))]
+    if k < 0.8:
+        return ['foglinear', _rf(r), _rf(r)]
+    if k < 0.85:
+        return [r.choice(('fogexp', 'fogexp2')), _rf(r)]
+    if k < 0.92:
+        return ['fogcolor'] + [_f(r, 0.0, 1.0, 0.5, r.uniform(0, 1), r.uniform(-2, 2)) for _ in range(4)]
+    return _op_matrix(r)
 
 
 def _program(r, fam):
@@ -503,6 +555,8 @@ def _program(r, fam):
             ops.append(_op_matrix(r))
         elif fam == 'state':
             ops.append(_op_state(r, nt))
+        elif fam == 'camera':
+            ops.append(_op_camera(r))
         elif fam == 'image':
             ops.append(_op_image(r, nt) if r.random() < 0.6 else
                        _op_matrix(r) if r.random() < 0.7 else _op_state(r, nt))
@@ -542,9 +596,13 @@ def gen_anmgl(r):
     return {'case': 'anmgl', 'args': a, 'state': st}
 
 
+def gen_camera(r):
+    return _program(r, 'camera')
+
+
 GEN = {'matrix': gen_matrix, 'state': gen_state, 'image': gen_image, 'shape': gen_shape,
-       'anmgl': gen_anmgl}
-EXPORT_N = {'matrix': 120, 'state': 100, 'image': 120, 'shape': 120, 'anmgl': 80}
+       'anmgl': gen_anmgl, 'camera': gen_camera}
+EXPORT_N = {'matrix': 120, 'state': 100, 'image': 120, 'shape': 120, 'anmgl': 80, 'camera': 100}
 
 
 def run(o, case):

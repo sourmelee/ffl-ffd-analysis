@@ -230,6 +230,12 @@ TOOLS: List[Tool] = [
          'UnProject / Project) vs ffd.field.map_draw.',
          notes=VECTORS_NOTE + ' retail --obb draws every tiled layer of every retail map through '
          'the original (diff only, nothing written).'),
+    _arm('fieldview_oracle', 'Field view and screen oracle',
+         'The field camera and fog, the far backdrop and BG layer animation, fades, wipes, the '
+         'screen filter, the encounter transition, effect controllers and objects down to GL, '
+         'DrawMapField and SceneDraw whole vs ffd.field.field_view / backdrop / screen_draw / '
+         'field_frame.',
+         notes=VECTORS_NOTE),
     _arm('presentation_oracle', 'Battle presentation oracle',
          'What the original battle shows frame by frame (poses, moves, effects).', notes=VECTORS_NOTE),
     _arm('save_oracle', 'Save oracle',
@@ -243,6 +249,14 @@ TOOLS: List[Tool] = [
          notes='The first run compiles the oracle with javac (needs a JDK, not just a JRE). Most '
                'subcommands read your chapter scratchpads from Mobile/Scratchpads (--sp takes a '
                'name or a full path).'),
+    Tool('tools/mobile_screen_oracle.py', 'Mobile field screen oracle', 'Oracle (Mobile JVM)',
+         "FFL Mobile's field screen vs the jar, as display lists: the draw queue, fades, flash, "
+         'shake, tint, the encounter transition, the far backdrop, tile layers, charas, the 3D '
+         'world map, palette effects, the frame, the capture, the view switch, mode transitions.',
+         'tools/mobile_screen_oracle.py', deps=JVM,
+         notes='--part picks the checks (comma-separated); --export FILE writes the synthetic '
+               'cases as conformance vectors (tests/fixtures/mobile_screen_vectors.json). Reads '
+               'your Chapter3 scratchpad (--sp).'),
     # ---- verification --------------------------------------------------------------------
     Tool('tools/mutation_check.py', 'Mutation check', 'Verification',
          'Mutates the battle reference models and checks the ARM vectors catch every mutant.',

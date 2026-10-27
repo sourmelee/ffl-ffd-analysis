@@ -697,6 +697,11 @@ arguments). The random wave matters beyond the picture: the field, battle and sc
 (op 0x40, `GetReference` random, the encounter common) share `GetRand`, so a random shake moves
 every later roll.
 
+What the screen shows for these — the fade and wipe fills, the flash, the screen filter of op
+0x96 (`SetScreenFilter`, a 22-byte block), the encounter transition — is in `maps.md` "Over the
+screen (Android)"; the Mobile screen ops (0x2a / 0x2b / 0x2c / 0x2e / 0x74, the palette ops
+0x27..0x29 and the 3D ops 0x42 / 0x43 / 0x72 / 0x6e) are in `mobile_graphics.md` §9.
+
 ### Oblique, map zoom and the message choice (ARM 2026-10-01)
 
 `ffd/field/screen.py`; family `producers` (`MoveOblique` / `MoveMapZoom` / `MoveMessageSelect`

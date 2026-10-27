@@ -3,6 +3,7 @@ package com.nttdocomo.ui;
 public class Palette {
     int[] entries;
     public Palette(int n) { entries = new int[n]; }
+    Palette() { entries = new int[0]; }   // for the oracle's object writes
     Palette(int[] e) { entries = e; }
     public int getEntryCount() { return entries.length; }
     public int getEntry(int i) { return entries[i]; }

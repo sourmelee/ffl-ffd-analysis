@@ -28,12 +28,14 @@ OBB = os.environ.get("FFD_PROPER_OBB") or os.path.join(os.path.dirname(PY), "And
 
 ARM_ORACLES = ['ability', 'action', 'anm', 'battle', 'bsc', 'btlmenu', 'charadraw', 'chip',
                'command',
-               'draworder', 'effect', 'event', 'field', 'gl', 'handover', 'help', 'job', 'mapdraw',
+               'draworder', 'effect', 'event', 'field', 'fieldview', 'gl', 'handover', 'help', 'job',
+               'mapdraw',
                'menu',
                'player_model',
                'presentation', 'save', 'shop', 'texture', 'use']
 IN_SCOPE = ([f'tools/{n}_oracle.py' for n in ARM_ORACLES]
-            + ['tools/mobile_oracle.py', 'tools/mutation_check.py', 'tools/boot_data_analyze.py',
+            + ['tools/mobile_oracle.py', 'tools/mobile_screen_oracle.py', 'tools/mutation_check.py',
+               'tools/boot_data_analyze.py',
                'tools/bsc_disasm.py', 'tools/job_progression.py', 'tools/battle_census.py',
                'ffd.shops.parser', 'ffd.animation.sheet_anim', 'ffd_obb_extractor.py',
                'toolkit:bake-ffsmith', 'toolkit:pack-obb'])

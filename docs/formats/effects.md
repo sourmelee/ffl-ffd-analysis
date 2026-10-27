@@ -222,13 +222,63 @@ frame **0.0 on even ticks, 1.0 on odd ticks** (f loops 0, 1), colour 0xffffffff,
 sprite frame shown for animation time 0/1 is `MtxAnmData::CalcFrameIndex` (FFSeraph already has
 MtxAnmData, NATIVE_PREVIEW.md).
 
+### 3.4 `MtxEfcCtrl::Draw` down to OpenGL — HIGH (ARM, 2026-10-26)
+
+`MtxEfcCtrl::Draw(gfx, matrix)` is `MtxEfcData::Draw(ctrl + 0x40, gfx, refs +0x100, params
++0x108, position +0x20, matrix, flip +0x2c, colour +0x30, nested byte +0x1b, variant +0x118)` when
+the data (+0x48) is set. Model: `keyframe.draw_ops(…, tag_layers=True)` (§3.2) →
+`graphics3d.apply_efc_ops` (`ffd/images/graphics3d.py`): push, translate, per drawn layer push,
+`SetBlendMode`, the parent's / own translate, flip, `SetTransposeMatrix` (or translate),
+`RotateRad(z)`, scale, the content, pop; `SetBlendMode(1)`, pop. Content: kind 1
+`DrawImageEx(tex, −w/2, −h/2, w, h, u, v, w, h, orientation, colour, 9)` on the layer's texture
+(`EfcRefObj` +0); kind 3 the layer's `MtxAnmCtrl` (+8) with time, position 0, animation, flip and
+colour written, then `MtxAnmCtrl::Draw`; kind 5 the colour register then `DrawRect` /
+`FillRect`; kind 7 the colour register then `DrawCircle(0, 0, r, n)`, or the coloured
+`FillCircle(0, 0, r, rim, centre, n)`. Evidence: `tools/fieldview_oracle.py` family `efcgl` —
+controllers built natively (`MtxEfcCtrl::Initialize` / `SetEffectData` on a synthetic record,
+`SetViewParam` at a frame) and drawn down to GL with real `MtxAnmCtrl` objects: 150 / 150, 0
+mismatches (2026-10-27); mutation of `graphics3d.apply_efc_ops` with the matrix routines the frame
+calls against the fixture: 146 mutants, 138 killed, the 8 survivors equivalent (`maps.md` "The
+frame").
+
+Read from the ARM code, **not modelled** (the model raises): the **variant environment colour**
+— with variant ≥ 0, nested bit 0 clear and variant below the data's count (+0x80), each drawn
+layer first loads the env colour mode and colours (+0x5bc / +0x5c0 / +0x5d0) from the data's
+table +0x88 (0x24-byte entries: mode, four env, four add colours) and afterwards calls
+`ResetEnvColorMode` — mode 0, env (1, 1, 1, 1), add (0, 0, 0, 1): the defaults, not what was set
+before; and **kind 4** (a nested effect, unless nested bit 0): the child controller
+(`EfcRefObj` +0x10) gets position 0, time = start (+8) + speed (+0xc) · (+0x90 − +0x94) when +4
+= 0, flip = +6, the colour; then its `SetViewParam`, its clock (+0x34 += +0x38 when +0x1a) and
+its `MtxEfcData::Draw` without a matrix.
+
+### 3.5 Drawing effect objects — HIGH (ARM, 2026-10-26)
+
+Reference model `ffd/effects/obj_draw.py`. Evidence: `tools/fieldview_oracle.py` family `objdraw`
+(`FieldClass::DrawEffect` → `BattleClass::ObjCtrlWorkDraw` → `MtxObjManager::Draw` →
+`MtxObjCtrl::Draw` on synthetic object lists, the controllers' draws down to GL, then the
+controllers' bytes): 150 / 150, 0 mismatches (2026-10-27); mutation of `obj_draw.py`: 53 mutants,
+48 killed, the 5 survivors equivalent (the trail phase's sign conversion — the phase is only
+compared with 1..3 — and 0x5858b0 ± 1, which gives the same alpha for every byte).
+
+* `FieldClass::DrawEffect(gfx)` = `BattleClass::ObjCtrlWorkDraw` of the GameClass's battle object
+  (GC+0x44d80), which draws the object manager `GetObjManager()` = GC+0x17460: a linked list
+  (head at +0, next at object +8); each object with byte +0x19 set is drawn, in list order.
+* `MtxObjCtrl::Draw`: the object's `MtxAnmCtrl` is at +0x70. With no afterimages (+0x174 & 3 =
+  0) it is drawn as it is. With k = 1..3 afterimages it is drawn k + 1 times at x + 0, 12, 24, 36
+  (y, z unchanged): the first copy with alpha (A · 0x5858b0) >> 23 (≈ 0.69 A), copy i ≥ 1 with
+  A >> 2 & 0x3f when the object's counter (+0x1b0) mod (k + 1) = i, else A >> 1 & 0x7f; every
+  copy takes its rotation from +0x54 (into the controller's +0x74). The position and colour are
+  put back afterwards; the rotation keeps +0x54.
+
 ## 4. Rendering the draw stream (HIGH for the OpenGL calls — ARM, 2026-10-20)
 
 What `MtxGraphics3D` does with the §3.2 stream, down to the OpenGL ES 1.1 calls: the reference
 model is `ffd/images/graphics3d.py`, verified by `tools/gl_oracle.py` (the routines run natively,
-every `gl*` import logged with the matrices, colours and vertex arrays it is handed; 5 families,
-540 vectors `tests/fixtures/graphics3d_vectors.json`; mutation check 586 mutants, 498 killed, the
-88 survivors equivalent — see §6). **Every retail animation** of `btlanm_sp` / `field_anm` /
+every `gl*` import logged with the matrices, colours and vertex arrays it is handed; 6 families,
+640 vectors `tests/fixtures/graphics3d_vectors.json` — the `camera` family (`Perspective`,
+`LookAt`, fog) and the fans' closing-vertex edges added 2026-10-26; mutation check of 0.27.0:
+586 mutants, 498 killed, the 88 survivors equivalent; of the camera routines, 2026-10-27: 26
+mutants, 20 killed — see §6). **Every retail animation** of `btlanm_sp` / `field_anm` /
 `sysanm` / `feanm` goes through the original `MtxAnmData::Draw` → `MtxGraphics3D` → GL and through
 `ffd.effects.anime` → `ffd.images.graphics3d` with the same result: 11 792 frames, 386 058 GL
 calls, 0 differences (`python tools/gl_oracle.py retail --file …`, diff only). What GL then
@@ -316,6 +366,12 @@ three encodings: `ICP` paletted (`ffd.containers.obb.decode_icp`), plain PNG, an
   the first rim point (the coloured form with a float colour array, centre then rim), and
   `FillEllipse` the same fan between two angles (start + i·(end − start) / (n − 1), integer
   division). Every rim point is `centre + r·Cos(angle)` / `… r·Sin(angle)` (table, fused).
+  The fan is n + 2 vertices (`_MALLOC`, at least 1 byte): the centre, the rim, and a closing
+  vertex at index n + 1 that copies vertex 1. With n = 0 it copies a vertex nobody wrote (0
+  under the oracle's zeroing allocator, garbage on a device); **n = −1 overwrites the centre**
+  with it and draws a one-vertex fan; **n ≤ −2 writes outside both allocations** — undefined,
+  not a vector (under the oracle's heap layout the bytes land in the graphics object's env
+  colours +0x5c0..+0x5d0 and colour every later `BindTexture`). Retail counts are 6..36.
   Retail: all 24 `btlefc_sp` records with kind-7 layers fill their circles (`FillCircle` with
   colours); n = 16 in 20 of them (a disc), **n = 32 in 6/48, 7/2, 7/74 and 7/135 (a disc covered
   twice — translucent colours blend twice)**, n = 36 in 4/30 (2¼ turns), **n = 6 in 6/57 (a
@@ -335,9 +391,20 @@ three encodings: `ICP` paletted (`ffd.containers.obb.decode_icp`), plain PNG, an
   with the map layers (2026-10-20, `tools/mapdraw_oracle.py`; `maps.md` "Drawing a layer"),
   `UnProjectRatio1` / `SetScissor` / `ResetScissor` with the charas (`tools/charadraw_oracle.py`;
   `maps.md` "Drawing a chara").
+* `Perspective` = `matrix44::Perspective(fovy, aspect, near, far)` multiplied in: half the angle
+  through degrees (fovy · 0.5 · 0.017453292 · 57.29578), cot = Cos / Sin of the engine's table,
+  m[0] = cot / aspect, m[5] = cot, m[10] = −(near + far) / (far − near), m[11] = −1, m[14] =
+  −2·far·near / (far − near). `LookAt(eye, centre, up)` = `matrix44::LookAt`: f = normalise(eye
+  − centre), s = normalise(up × f), u = normalise(f × s) (each by 1 / `fsqrt` of the fused sum of
+  squares, 0 unless > 0), the rotation with rows s, u, f times the translation by −eye written
+  out in full (every `+ 0` / `· 0` of the generic product evaluated, fused as the original).
+  Fog: `SetFogEnable` (`GL_FOG`), `SetFogLinear` (mode, start, end), `SetFogExp` / `SetFogExp2`
+  (mode, density), `SetFogColor` (`glFogfv`). `CalcTransposeMatrix` = the current matrix
+  transposed with its translation row and column cleared. (2026-10-26, family `camera`; the
+  field's use of them: `maps.md` "The field view".)
 * Not covered: `DrawArrays` and the other element primitives, the immediate-mode emulation
-  (`Begin` … `End`), fonts and strings, fog, scissor, render targets, `RotateHPBRad`
-  (quaternions), `Frustum` / `Perspective` / `LookAt`.
+  (`Begin` … `End`), fonts and strings, render targets, `RotateHPBRad` (quaternions),
+  `Frustum`.
 
 ### 4.3 Retail census (Effect Player, all 692 btlefc records)
 
@@ -361,9 +428,9 @@ layers (kind 4) are skipped by the preview (§5).
 ## 6. Seams and open points
 
 * **Presentation-only, not modelled**: event layers (battle's MtxEfcEventCtrl), nested-effect
-  (kind 4) drawing, variant environment colours, the MtxObjCtrl updates `SetViewParam` makes for
-  layers bound to the base / target object, drawing in the 3D field mode (the 3D sort order
-  itself is modelled: `maps.md` "Draw order").
+  (kind 4) drawing and variant environment colours (both read from the ARM code: §3.4), the
+  MtxObjCtrl updates `SetViewParam` makes for layers bound to the base / target object. Drawing
+  in the 3D field mode is modelled (`maps.md` "The frame", family `mapfield`).
 * **`ffd/images/graphics3d.py` mutation check** (`tools/mutation_check.py run --module
   ffd.images.graphics3d --corpus tests/fixtures/graphics3d_vectors.json --replay
   ffd.images.graphics3d`): 586 mutants, 498 killed. The 88 survivors are equivalent: the fast
@@ -371,7 +438,13 @@ layers (kind 4) are skipped by the preview (§5).
   value), `Graphics3D` / `Tex` constructor defaults, list lengths the slices never reach, ties in
   `MATH_MINF` / `MATH_MAXF`, the matrix-mode writes inside `PopMatrix` (only the final mode is
   observable), `x + 0.0` before an offset add, the n = 0 circle paths, halving 0, and the
-  vector plumbing.
+  vector plumbing. The camera routines added since (`mat_perspective`, `mat_look_at`, the fog
+  state; `--functions`, 2026-10-27): 26 mutants, 20 killed — three survivors equivalent (an
+  unused 17th matrix slot twice, a fourth rotation column the translation overwrites) and three
+  that differ only on a −0 sum, which no vector produces (`acc + 0.0` turns −0 into +0). The
+  routines the field frame adds are checked against `field_view_vectors.json` (`maps.md` "The
+  frame"); `Primitive`, `UnProject` and `SetScissor` are exercised by `map_draw_vectors.json` and
+  `chara_draw_vectors.json`.
 * **Not part of the contract**: non-finite arithmetic (NaN payload / sign), interpolation flags
   other than 0/1 (uninitialised stack), mode-0 (character-attached) effect sides.
 * Vectors: `tests/fixtures/effect_lifecycle_vectors.json` (`fforacle.field.effect_lifecycle/1`,

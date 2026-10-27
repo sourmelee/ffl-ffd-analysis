@@ -426,12 +426,13 @@ class DrawCtrl:
         self.bound = bound or {}
 
 
-def draw_ops(d: EffectData, kps: list, c: DrawCtrl) -> list:
+def draw_ops(d: EffectData, kps: list, c: DrawCtrl, tag_layers: bool = False) -> list:
     """``MtxEfcData::Draw`` as an ordered list of graphics operations (the matrix stack is the
     field's centred 2D ortho: x right, y down, (0, 0) = screen centre).  Kind-3 layers emit
     ``('anm', layer, anime_id, frame, flip, rgba)`` — the MtxAnmCtrl fields set right before
     ``MtxAnmCtrl::Draw``.  Nested (kind 4) layers and the variant environment colour are not
-    modelled (raise)."""
+    modelled (raise).  *tag_layers* adds a ``('layer', k)`` marker before each drawn layer (for
+    ``ffd.images.graphics3d.apply_efc_ops``)."""
     ops = [('push',)]
     x, y, z = c.pos
     if not c.nested:
@@ -448,6 +449,8 @@ def draw_ops(d: EffectData, kps: list, c: DrawCtrl) -> list:
             raise NotImplementedError('variant environment colour')
         kp = kps[li]
         col = list(base_col)
+        if tag_layers:
+            ops.append(('layer', li))
         ops.append(('push',))
         ops.append(('blend', kp.gi(0x7c)))
         child = L[6] != 0

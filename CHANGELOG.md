@@ -23,6 +23,96 @@ commit as the changelog entry.
 - Independent event review of Chapter 5 map 2000, with a combined map-2000/2001 manifest for genealogy assessment. Retains the conditional exit, limited plane alignment and analyst authorship; existing tile confidence, manual answers and reconstruction provenance are unchanged (`docs/development/tileset_genealogy_map2000_review.md`).
 - `tools/tileset_map_identity.py`: independent event/entrance dossiers for genealogy map review, using the existing native readers and variable models. Retains exact source/packet spans, competing map patterns and scoped connections; generated drafts remain unconfirmed. Includes a written Chapter 5 / map 2001 event review and an optional original-JVM destination check (`docs/development/tileset_genealogy_event_identity.md`). Parser contracts, mapping files and reconstruction grades are unchanged.
 
+## [0.32.0] - 2026-10-27
+
+**The field's backdrop and full-screen effects decoded and verified on both platforms: the
+Android field view, far layers, BG layer animation, fades, wipes, screen filter, encounter and
+the whole frame (ARM, down to the OpenGL ES calls); the Mobile field screen (JVM, as display
+lists).**
+
+### Added
+
+- Android models (`ffd/field/`):
+  - `field_view.py`: the 2D view and `Set3DMode` (`Perspective(45, w / h, 1, 1024)` + `LookAt`
+    from the oblique angle and the look chara's height, the far plane moved to the screen's
+    lower edge + 64), `camera3D::BuildUpVector`, `Set3DFog` / `InitFog` / `GetFogAlpha` /
+    `GetFogLength` / `IsFogPositive`, on FieldClass words (`FieldWords`);
+  - `backdrop.py`: `DrawFar` / `DrawFarOfFore` (a 3 × 3 tiling per layer, divisors
+    n · const[0x98] / 2^k; the clear-colour fill without a far) / `DrawFarOfBack`,
+    `MoveFar` / `MoveFarScroll` (the camera step unwrapped across the map edge) /
+    `MoveFarAnime`, `DrawBGLayerAnime` (rows and columns through `UnProject` / `Project`, one
+    pixel of overlap per copy) / `MoveBGLayerAnime`;
+  - `screen_draw.py`: `DrawFade`, `GameClass::DrawWipe` (the band wipe and the white / black
+    fades), `DrawScreenFilter` (side curtains, the vignette circle, the second pass), the flash
+    blink, `DrawFlash`, `DrawMapChipBgColor` and the encounter state routines;
+  - `field_frame.py`: `DrawMapField`, `DrawMapAll` at GL level, both `DrawEncountEffect`,
+    `CreateEncountEffectScreen`, `SceneDraw` in every scene state (the field size from the
+    App's screen ratio), `DrawMainProcess` (the damage tint), `DrawModeBattlePause`; the text
+    pieces and the menu are hooks.
+- `ffd/effects/obj_draw.py`: `FieldClass::DrawEffect` → `ObjCtrlWorkDraw` →
+  `MtxObjManager::Draw` → `MtxObjCtrl::Draw` (the effect objects, their trails and alpha
+  phases). `ffd/effects/keyframe.py` `draw_ops` / `tag_layers` and
+  `ffd/images/graphics3d.py` `apply_efc_ops` draw `MtxEfcCtrl` controllers down to GL;
+  `graphics3d.py` adds `Perspective`, `LookAt`, the fog state and `ClearView`'s colour
+  (+0x4a8; `tools/gl_oracle.py` writes it from a state's `clear`).
+- `ffd/field/view_vectors.py` (`fforacle.field.view/1`: encoding, replay, sha256 digests for
+  large expected values) and `tools/fieldview_oracle.py`: 17 families under Unicorn with every
+  `gl*` import logged (`mat44`, `upvec`, `view3d`, `fogs`, `far`, `farmove`, `bganim`, `fade`,
+  `wipe`, `filter`, `fills`, `encstate`, `efcgl`, `objdraw`, `mapfield`, `encount`, `scene`);
+  `export` writes `tests/fixtures/field_view_vectors.json` (1 720 vectors).
+- `tools/gl_oracle.py` family `camera` (`Perspective`, `LookAt`, fog; 640 vectors in all).
+- Mobile models (`ffd/mobile/`): `draw_queue.py` (`class_0`'s 512-entry priority queue and its
+  replay as a display list), `display.py` (the effect pictures, the far backdrop),
+  `field_layers.py` (scroll, dirty cells, the ring buffers), `field_charas.py` (order, cull,
+  alpha, shadow, priority, wading), `world_map.py` (the 3D view: camera, fog, the curved
+  ground, billboards, tilt / zoom), `field_screen.py` (screen ops, fade, flash, shake, the
+  damage tint, the encounter transition), `palette_fx.py` (`class_2` palette fades and blends,
+  ops 0x27..0x29), `field_frame.py` (`method_197` whole, the encounter capture, the view
+  switch, the main loop's mode transitions).
+- `ffd/mobile/screen_vectors.py` (`fforacle.mobile.screen/1`) and
+  `tools/mobile_screen_oracle.py`: 16 parts on the user's jar under the JVM oracle, compared
+  as display lists (the stand-in DoJa `Graphics` records every call through the new
+  `fforacle.jvm.GLog`; images by name); `--export` writes
+  `tests/fixtures/mobile_screen_vectors.json` (1 770 vectors, the synthetic parts).
+- `tests/test_field_view.py` and `tests/test_mobile_screen.py`: hand-worked cases, the
+  fixtures, the oracle tiers. Both oracles are in the Tool Runner.
+
+### Changed
+
+- Event op 0x96 is **SetScreenFilter** with a 22-byte block (`ffd/events/opcodes.py`,
+  `ffd/field/flow_ops.py`; was "AnimConfig", 11 bytes — contradictions #69); its model and
+  `tools/field_oracle.py` (`flow` family) cover it.
+- `ffd/mobile/maps.py`: bytes 28 / 29 are the far backdrop (key `far`; `pal_anim` kept),
+  flag bit 20 the far backdrop and bit 11 a 3D map (contradictions #70).
+- JVM oracle stand-ins: `Graphics` records display lists, `Image` / `Palette` / Graphics3D
+  classes complete what the field screen calls (`Primitive`, `Texture`, `Fog`, `FastMath`);
+  `Oracle` ops `glog` and `ihash`.
+- `tools/mutation_check.py` accepts fixtures keyed by `family`, and replays the corpus on the
+  unmutated module first: a failing baseline (a missing sine table, say) used to count every
+  mutant as killed.
+- `formats/maps.md`: new sections "The field view", "The backdrop", "Over the screen", "The
+  frame" (Android) and "The field screen (Mobile)". `formats/effects.md` §3.4 / §3.5 (effect
+  controllers and objects drawn down to GL) and §4 (the camera family; `FillCircle` with
+  n ≤ −2 writes outside its buffers). `formats/mobile_graphics.md` §9 "The field screen".
+  `formats/events.md` points to them.
+- Other docs: the confidence matrix (new rows), the discoveries log, contradictions #69 / #70,
+  `conformance_vectors.md`, `arm_oracle.md`, `jvm_oracle.md`, `toolkit_status.md`,
+  `contract_ffseraph_event_vm.md`, `README.md`, `docs/README.md`.
+
+### Verification
+
+- ARM: every `fieldview_oracle.py` family 150 / 150 (`diff --n 150`), `gl_oracle.py` 640
+  vectors; mutation against the fixtures — `field_view` 93 mutants / 86 killed, `backdrop`
+  183 / 162, `screen_draw` 214 / 204, `obj_draw` 53 / 48, `field_frame` 242 / 213, the frame's
+  `graphics3d` routines 146 / 138, the camera routines 26 / 20: 81 of the 86 survivors
+  equivalent, 2 not reached, 3 differ only on a −0 sum.
+- JVM: 3 974 checks over 16 parts, 0 mismatches; mutation against the fixture — `palette_fx`
+  705 / 668, `field_screen` 821 / 761, `draw_queue` 187 / 161: of the 123 survivors 105
+  equivalent, 12 in the oracle tier (map data), 4 fixed-argument defaults, 2 not reached;
+  `field_frame` (141 / 26) is checked by the oracle parts.
+- Edge cases the export adds found that the Mobile queue holds all 512 entries and that a full
+  queue draws its first entry at x = −1.
+
 ## [0.31.0] - 2026-10-21
 
 **The FFSmith bundle carries the map chips: FFM7 maps, `data/capk.bin`, every battle background.**

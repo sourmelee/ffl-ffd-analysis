@@ -149,6 +149,19 @@ public final class Oracle {
                 }
                 return k;
             }
+            case "ihash": {   // identity hash codes of the objects at "paths" (who is who in a display list)
+                List<Object> out = new ArrayList<>();
+                for (Object pth : (List<Object>) q.get("paths")) {
+                    Object o;
+                    try { o = resolve((List<Object>) pth); } catch (Exception e) { o = null; }
+                    out.add(o == null ? null : System.identityHashCode(o));
+                }
+                return out;
+            }
+            case "glog": {   // the display list: {"on": bool} switches logging; returns and clears the log
+                if (q.get("on") != null) GLog.on = (Boolean) q.get("on");
+                return GLog.take();
+            }
             case "trace": {
                 synchronized (Host.class) { List<Object> t = new ArrayList<>(Host.trace); Host.trace.clear(); return t; }
             }

@@ -32,7 +32,8 @@ Families (each run natively in the user's own ``libjniproxy.so`` under Unicorn, 
   (``SetJobStatus`` / ``InitMemberAbilitySlot`` / ``ChangeJob`` / ``MenuClass::Equip`` /
   ``UnEquip`` / ``AddItem`` recorded);
 * ``flow`` — ``MoveScript`` running the flow / wait / screen / audio ops 0x2a, 0x2b, 0x2c, 0x32,
-  0x34–0x3a, 0x57, 0x66, 0x67, 0x75 (``ffd/field/flow_ops.py``; the script frame compared);
+  0x34–0x3a, 0x57, 0x66, 0x67, 0x75, 0x96 (``ffd/field/flow_ops.py``; the script frame
+  compared);
 * ``side`` — ``MoveScript`` running op 0x71 (party side / item bag) with ``SetUsePartyNumber`` /
   ``SetUseItemBagNo`` / ``InitControlMember`` / ``GetControlMemberPos`` native.
 
@@ -1140,9 +1141,9 @@ def pg_model(st):
 
 
 # --------------------------------------------------------------- flow family ----
-FL_NATIVE = OP_NATIVE + ('_ZN9GameClass8GetColorEiiii',)
+FL_NATIVE = OP_NATIVE + ('_ZN9GameClass8GetColorEiiii', '_Z14GetBuffToFloatPci')
 FL_CODES = (0x57, 0x66, 0x66, 0x67, 0x32, 0x2a, 0x2a, 0x2b, 0x2c, 0x34, 0x35, 0x35, 0x36, 0x36,
-            0x37, 0x38, 0x39, 0x3a, 0x75)
+            0x37, 0x38, 0x39, 0x3a, 0x75, 0x96, 0x96)
 FL_HOOKS = {'_ZN10FieldClass7SetFadeEiiii': ('FieldClass::SetFade', 4),
             '_ZN10FieldClass11ScriptShakeEPc': ('FieldClass::ScriptShake', 0),
             '_ZN10FieldClass14EventIDToIndexEi': ('FieldClass::EventIDToIndex', 1),
@@ -1192,6 +1193,13 @@ def fl_gen(r):
         op = bytes([code, ind]) + s16(v)
     elif code in (0x39, 0x3a):
         op = bytes([code, r.getrandbits(8)])
+    elif code == 0x96:                                  # SetScreenFilter (22 bytes)
+        f = lambda v: struct.pack('>f', v)              # noqa: E731
+        op = bytes([0x96, _pick(r, 0, 1, 2, 2, 3, r.getrandbits(8))]) + r.getrandbits(32).to_bytes(4, 'big') + \
+            f(_pick(r, 0.5, 1.0, 0.8, 1.5, r.uniform(-2, 3))) + bytes([_pick(r, 0, 0, 1, r.getrandbits(8)),
+                                                                     _pick(r, 0, 0, 1, r.getrandbits(8))]) + \
+            s16(_pick(r, 30, 0, -1, r.getrandbits(16))) + r.getrandbits(32).to_bytes(4, 'big') + \
+            f(_pick(r, 0.5, 0.0, r.uniform(-9, 9)))
     else:
         op = bytes([code])
     st['op'] = op.hex()

@@ -65,6 +65,9 @@ GL_POINTS, GL_LINES, GL_LINE_LOOP, GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN = 0, 1, 2,
 GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_TEXTURE_ENV_COLOR, GL_MODULATE = \
     0x2300, 0x2200, 0x2201, 0x2100
 GL_GREATER = 0x204
+GL_FOG, GL_FOG_DENSITY, GL_FOG_START, GL_FOG_END, GL_FOG_MODE, GL_FOG_COLOR = \
+    0xb60, 0xb62, 0xb63, 0xb64, 0xb65, 0xb66
+GL_EXP, GL_EXP2, GL_LINEAR = 2048.0, 2049.0, 9729.0          # glFogf(GL_FOG_MODE, …) as floats
 BLEND_FUNCS = {1: (0x302, 0x303), 3: (0x302, 0x303), 2: (0x302, 1), 4: (0, 0x300),
                5: (0x307, 0), 6: (0x307, 1), 7: (0x307, 0x301)}
 ALPHA_REF = f32(0.01)                    # 0x3c23d70a
@@ -96,12 +99,49 @@ def _next32(r: float, toward: float) -> float:
     return _from_bits(b + 1 if up else b - 1)
 
 
+#: AArch64's default NaN (FPCR.DN = 0 still generates it for invalid operations): +qNaN
+DEFAULT_NAN = struct.unpack('<f', bytes.fromhex('0000c07f'))[0]
+
+
+def _fma_special(a: float, b: float, c: float) -> float:
+    """``fmadd`` with a non-finite operand, as ``FPMulAdd``: a NaN operand is returned (the
+    addend first), except a NaN addend with ∞ · 0, which is invalid like ∞ · 0 itself and
+    ∞ − ∞: those give the default NaN (+qNaN) — not the host's NaN."""
+    inf0 = (math.isinf(a) and b == 0.0) or (a == 0.0 and math.isinf(b))
+    if c != c:
+        return DEFAULT_NAN if inf0 else c
+    if a != a:
+        return a
+    if b != b:
+        return b
+    if inf0:
+        return DEFAULT_NAN
+    r = a * b + c
+    return DEFAULT_NAN if r != r else f32(r)
+
+
+def fmul32(a: float, b: float) -> float:
+    """``fmul`` (∞ · 0 → the default NaN)."""
+    r = a * b
+    if r != r:
+        return a if a != a else b if b != b else DEFAULT_NAN
+    return f32(r)
+
+
+def fadd32(a: float, b: float) -> float:
+    """``fadd`` (∞ − ∞ → the default NaN)."""
+    r = a + b
+    if r != r:
+        return a if a != a else b if b != b else DEFAULT_NAN
+    return f32(r)
+
+
 def fma32(a: float, b: float, c: float) -> float:
     """``fmadd``: a·b + c rounded once to binary32.  Fast path: the product is exact in a double
     and TwoSum gives the double sum's error; only a sum on a binary32 rounding midpoint (or an
     overflow) needs the exact rational."""
     if not (math.isfinite(a) and math.isfinite(b) and math.isfinite(c)):
-        return f32(a * b + c)
+        return _fma_special(a, b, c)
     p = a * b
     s = p + c
     if not math.isfinite(s):
@@ -255,9 +295,145 @@ def mat_rotate(sine: SineTable, axis: Sequence[float], a: float) -> List[float]:
     return m
 
 
+def mat_viewport(x: float, y: float, w: float, h: float) -> List[float]:
+    """``matrix44::ViewPort(x, y, w, h)``: diag(w/2, −h/2, 1, 1) with the translation
+    (w/2 + x, h/2 + y)."""
+    m = [0.0] * 16
+    hw, hh = f32(f32(w) * 0.5), f32(f32(h) * 0.5)
+    m[0], m[5], m[10], m[15] = hw, f32(f32(h) * -0.5), 1.0, 1.0
+    m[12], m[13] = f32(hw + f32(x)), f32(hh + f32(y))
+    return m
+
+
+def mat_invert(m: Sequence[float]) -> List[float]:
+    """``matrix44::Invert``: Gauss–Jordan on the 16 floats seen as four groups of four (group g
+    = m[4g .. 4g+3]; the elimination runs over the index inside the groups): for step i the
+    pivot is the index p ≥ i whose |m[4i + p]| is the largest (the first on ties); the step
+    gives up — the result is the **identity** — when m[4p + i] (the transposed element, not the
+    pivot) is 0; indices i and p are swapped in every group of both matrices, index i is
+    divided by the pivot m[4i + i], and every other index r is reduced by m[4i + r] (read
+    first) times index i with a fused multiply-subtract."""
+    a = [f32(v) for v in m]
+    b = identity()
+    for i in range(4):
+        p = i
+        if i < 3:
+            for j in range(i + 1, 4):
+                if abs(a[4 * i + j]) > abs(a[4 * i + p]):
+                    p = j
+        if a[4 * p + i] == 0.0:
+            return identity()
+        for gi in range(4):
+            for mat in (a, b):
+                mat[4 * gi + i], mat[4 * gi + p] = mat[4 * gi + p], mat[4 * gi + i]
+        piv = a[5 * i]
+        for gi in range(4):
+            a[4 * gi + i] = _div(a[4 * gi + i], piv)
+            b[4 * gi + i] = _div(b[4 * gi + i], piv)
+        for r in range(4):
+            if r == i:
+                continue
+            f = a[4 * i + r]
+            for gi in range(4):
+                a[4 * gi + r] = fmsub32(a[4 * gi + i], f, a[4 * gi + r])
+                b[4 * gi + r] = fmsub32(b[4 * gi + i], f, b[4 * gi + r])
+    return b
+
+
 def mat_set_transpose(x: float, y: float, z: float, mat: Sequence[float]) -> List[float]:
     """The matrix ``SetTransposeMatrix(x, y, z, mat)`` multiplies in: translate · mat."""
     return mat_mul(mat_translate(x, y, z), mat)
+
+
+def fmsub32(n: float, m: float, a: float) -> float:
+    """``fmsub``: a − n·m rounded once."""
+    return fma32(-n, m, a)
+
+
+def fnmadd32(n: float, m: float, a: float) -> float:
+    """``fnmadd``: (−a) + (−n)·m rounded once — not −(n·m + a), which differs in the sign of
+    an exact zero."""
+    return fma32(-n, m, -a)
+
+
+def sqrt32(v: float) -> float:
+    """``fsqrt`` (correctly rounded; NaN for v < 0)."""
+    if v != v or v < 0.0:
+        return math.nan
+    return f32(math.sqrt(v))
+
+
+def _rsqrt_or_0(n: float) -> float:
+    """``1 / n`` when n > 0, else 0 (``fcmp`` + ``fcsel gt``; a NaN length gives 0)."""
+    return _div(1.0, n) if n > 0.0 else 0.0
+
+
+def tan_deg(deg: float) -> float:
+    """``TanToDeg``: libm ``tanf(deg · 0.017453292)`` — the import is modelled as the double
+    result rounded to binary32 (bionic's msun kernel computes in double)."""
+    return f32(math.tan(f32(f32(deg) * RAD_PER_DEG)))
+
+
+def micro3d_sin(deg: int) -> int:
+    """``Micro3DApp_sin(int)``: ``(int)(sinf(deg · 0.017453292) · 4096)`` (``fcvtzs #12``)."""
+    x = f32(f32(float(_s32(deg))) * RAD_PER_DEG)
+    return trunc_i32(f32(math.sin(x)) * 4096.0)
+
+
+def mat_perspective(sine: SineTable, fovy: float, aspect: float, near: float,
+                    far: float) -> List[float]:
+    """``matrix44::Perspective(fovy, aspect, near, far)``: half the angle through degrees
+    (``fovy · 0.5 · 0.017453292 · 57.29578``), cot = Cos / Sin of the engine's table."""
+    half = f32(f32(f32(f32(fovy) * 0.5) * RAD_PER_DEG) * DEG_PER_RAD)
+    cot = _div(sine.cos(half), sine.sin(half))
+    fn = f32(far - near)
+    m = [0.0] * 16
+    m[0] = _div(cot, aspect)
+    m[5] = cot
+    m[10] = _div(-f32(near + far), fn)
+    m[11] = -1.0
+    m[14] = _div(f32(f32(far * -2.0) * near), fn)
+    return m
+
+
+def mat_look_at(eye: Sequence[float], c: Sequence[float], up: Sequence[float]) -> List[float]:
+    """``matrix44::LookAt(eye, centre, up)``: f = normalise(eye − centre), s = normalise(up × f),
+    u = normalise(f × s) (each by ``1 / fsqrt`` of the fused sum of squares, 0 unless > 0); then
+    the rotation with rows s, u, f times the translation by −eye, written out in full: every
+    ``+ 0`` and ``· 0`` of the generic product is evaluated, fused as the original (a non-finite
+    input reaches every element)."""
+    ex, ey, ez = (f32(v) for v in eye)
+    cx, cy, cz = (f32(v) for v in c)
+    ux, uy, uz = (f32(v) for v in up)
+    dy, dx, dz = f32(ey - cy), f32(ex - cx), f32(ez - cz)
+    inv = _rsqrt_or_0(sqrt32(fma32(dz, dz, fma32(dx, dx, f32(dy * dy)))))
+    fx, fy, fz = f32(dx * inv), f32(dy * inv), f32(dz * inv)
+    a = fma32(uz, fx, f32(fz * -ux))                   # (up × f).y
+    b = fma32(uy, fz, f32(fy * -uz))                   # (up × f).x
+    cc = fma32(ux, fy, f32(fx * -uy))                  # (up × f).z
+    inv = _rsqrt_or_0(sqrt32(fma32(cc, cc, fma32(b, b, f32(a * a)))))
+    sx, sy, sz = f32(b * inv), f32(a * inv), f32(cc * inv)
+    d = fma32(fz, sx, f32(sz * -fx))                   # (f × s).y
+    e = fma32(fx, sy, f32(sx * -fy))                   # (f × s).z
+    g = fma32(fy, sz, f32(sy * -fz))                   # (f × s).x
+    inv = _rsqrt_or_0(sqrt32(fma32(e, e, fma32(g, g, f32(d * d)))))
+    rows = ((sx, sy, sz), (f32(g * inv), f32(d * inv), f32(e * inv)), (fx, fy, fz))
+    m = [0.0] * 16
+    for i, r in enumerate(rows):
+        for j in range(3):                              # rotation · identity column j
+            acc = 0.0
+            for k in range(3):
+                acc = f32(r[k] + acc) if k == j else fma32(r[k], 0.0, acc)
+            m[4 * j + i] = f32(acc + 0.0)
+        acc = 0.0                                       # rotation · (−eye)
+        for k, ev in enumerate((ex, ey, ez)):
+            acc = fmsub32(r[k], ev, acc)
+        m[12 + i] = f32(acc + 0.0)
+    acc = 0.0
+    for ev in (ex, ey, ez):
+        acc = fmsub32(ev, 0.0, acc)
+    m[15] = f32(acc + 1.0)
+    return m
 
 
 def mul4(v: Sequence[float], m: Sequence[float]) -> List[float]:
@@ -336,6 +512,21 @@ class Primitive:
 
 
 # ------------------------------------------------------------------ the object ---
+
+def _close_fan(pts: List[float], n: int) -> List[float]:
+    """The closing rim vertex of ``FillCircle`` / ``FillEllipse``: written at index n + 1 as a
+    copy of vertex 1 (zeros when n = 0, vertex 1 never being written).  With n = −1 it lands on
+    the centre — the one vertex drawn — copied from just past the 12-byte buffer (zeros under
+    the oracle's allocator, whatever follows the buffer on a device), and the colour fans'
+    closing rim colour replaces the centre colour the same way.  With n < −1 ``_MALLOC`` makes
+    a 1-byte buffer (it allocates max(1, size)), the copy lands before it and the draw count
+    n + 2 ≤ 0 draws nothing."""
+    if n > 0:
+        return pts + pts[3:6]
+    if n == -1:
+        return [0.0, 0.0, 0.0]
+    return pts + [0.0, 0.0, 0.0]
+
 class Graphics3D:
     """``MtxGraphics3D`` state and the GL calls its routines make (``self.gl``)."""
 
@@ -357,6 +548,7 @@ class Graphics3D:
         self.vp_origin = (0.0, 0.0)             # +0x4c0: the viewport origin (floats)
         self.ratio = (1.0, 1.0)                 # +0x5b4: SetScreenRatio (640 / 384 over the viewport)
         self.dest_h = 384                       # GetDestinationHeight
+        self.clear_colour = 0                   # +0x4a8: ClearView's colour (RGBA)
         self.scissor_on = 0                     # +0x4e0
         self.scissor_idx = 0                    # +0x4e4: which +0x4e8 + 16·i slot SetScissor fills
         self.scissor_rect: Dict[int, tuple] = {}
@@ -468,6 +660,53 @@ class Graphics3D:
 
     def ortho(self, l, r, b, t, n, f):
         self._apply(mat_ortho(l, r, b, t, n, f))
+
+    def flush(self):
+        """``Flush``: ``glFlush``."""
+        self._call('glFlush')
+
+    def clear_view(self):
+        """``ClearView``: ``glClearColor`` from the clear colour +0x4a8 (RGBA / 255), then
+        ``glClear(COLOR | DEPTH)``."""
+        c = self.clear_colour & 0xFFFFFFFF
+        self._call('glClearColor', _arr([_div(f32(float(v)), 255.0) for v in
+                                         (c >> 24, c >> 16 & 0xff, c >> 8 & 0xff, c & 0xff)]))
+        self._call('glClear', 0x4100)
+
+    def perspective(self, fovy, aspect, near, far):
+        """``Perspective``: ``matrix44::Perspective`` multiplied in."""
+        self._apply(mat_perspective(self.sine, f32(fovy), f32(aspect), f32(near), f32(far)))
+
+    def look_at(self, eye, centre, up):
+        """``LookAt(vector3, vector3, vector3)``: ``matrix44::LookAt`` multiplied in."""
+        self._apply(mat_look_at(eye, centre, up))
+
+    def calc_transpose_matrix(self) -> List[float]:
+        """``CalcTransposeMatrix``: the current matrix transposed, then its translation row and
+        column cleared (m[3], m[7], m[11], m[12..14] = 0, m[15] = 1)."""
+        cur = self.m[self.mode]
+        t = [cur[4 * (k % 4) + k // 4] for k in range(16)]
+        for k in (3, 7, 11, 12, 13, 14):
+            t[k] = 0.0
+        t[15] = 1.0
+        return t
+
+    # ---------------------------------------------------------------- fog ---
+    def set_fog_enable(self, on: int):
+        self._call('glEnable' if on & 1 else 'glDisable', GL_FOG)
+
+    def set_fog_linear(self, start: float, end: float):
+        self._call('glFogf', GL_FOG_MODE, _hx(GL_LINEAR))
+        self._call('glFogf', GL_FOG_START, _hx(f32(start)))
+        self._call('glFogf', GL_FOG_END, _hx(f32(end)))
+
+    def set_fog_exp(self, density: float, mode=GL_EXP):
+        """``SetFogExp`` (``SetFogExp2``: *mode* GL_EXP2)."""
+        self._call('glFogf', GL_FOG_MODE, _hx(mode))
+        self._call('glFogf', GL_FOG_DENSITY, _hx(f32(density)))
+
+    def set_fog_color(self, r, g, b, a):
+        self._call('glFogfv', GL_FOG_COLOR, _arr([f32(v) for v in (r, g, b, a)]))
 
     def set_2d_mode_matrix(self, w, h):
         self._call('glMatrixMode', GL_PROJECTION)
@@ -705,11 +944,10 @@ class Graphics3D:
         pts = [f32(float(cx)), f32(float(cy)), 0.0]
         ring = self._ring(cx, cy, r, n, FAN_STEP) if n > 0 else []
         pts += ring
-        pts += pts[3:6] if n > 0 else [0.0, 0.0, 0.0]
-        self._plain(GL_TRIANGLE_FAN, pts)
+        self._plain(GL_TRIANGLE_FAN, _close_fan(pts, n), n + 2)
 
     def _fan_c(self, pts, centre, rim, n):
-        cols = list(centre) + list(rim) * (n + 1)
+        cols = list(centre) + list(rim) * (n + 1) if n != -1 else list(rim)
         self._call('glDisable', GL_TEXTURE_2D)
         self._pointer('glVertexPointer', GL_VERTEX_ARRAY, 3, GL_FLOAT, pts)
         self._enable_client(GL_VERTEX_ARRAY)
@@ -722,8 +960,7 @@ class Graphics3D:
         """``FillCircle(x, y, r, centre rgba, rim rgba, n)``."""
         pts = [f32(float(cx)), f32(float(cy)), 0.0]
         pts += self._ring(cx, cy, r, n, FAN_STEP) if n > 0 else []
-        pts += pts[3:6] if n > 0 else [0.0, 0.0, 0.0]
-        self._fan_c(pts, from_rgba(c_in), from_rgba(c_out), n)
+        self._fan_c(_close_fan(pts, n), from_rgba(c_in), from_rgba(c_out), n)
 
     def fill_ellipse(self, cx: int, cy: int, rx: float, ry: int, a0: int, a1: int,
                      c_in: int, c_out: int, n: int):
@@ -737,8 +974,7 @@ class Graphics3D:
             pts += [fma32(cos_rad(self.sine, ang), rx, fx), fma32(sin_rad(self.sine, ang), fry, fy),
                     0.0]
             acc = _s32(acc + _s32(a1 - a0))
-        pts += pts[3:6] if n > 0 else [0.0, 0.0, 0.0]
-        self._fan_c(pts, from_rgba(c_in), from_rgba(c_out), n)
+        self._fan_c(_close_fan(pts, n), from_rgba(c_in), from_rgba(c_out), n)
 
     # ---------------------------------------------------------------- primitives ---
     def draw_primitive(self, p: Primitive):
@@ -837,8 +1073,9 @@ class Graphics3D:
 
 # ----------------------------------------------------------------- vectors ---
 SCHEMA = 'fforacle.graphics3d/1'
-FAMILIES = ('matrix', 'state', 'image', 'shape', 'anmgl')
-SINE_OPS = frozenset(('rotate', 'circle', 'fillcircle', 'fillcirclec', 'ellipse', 'ellipse7'))
+FAMILIES = ('matrix', 'state', 'image', 'shape', 'anmgl', 'camera')
+SINE_OPS = frozenset(('rotate', 'circle', 'fillcircle', 'fillcirclec', 'ellipse', 'ellipse7',
+                      'persp'))
 
 
 def _arrhex(vals: Sequence[float]) -> str:
@@ -852,10 +1089,12 @@ def _unarr(h: str) -> List[float]:
 
 def graphics_of(st: dict, sine: Optional[SineTable]) -> Graphics3D:
     """The initial object of a vector's ``state``."""
-    return Graphics3D(sine, st['mode'], _unarr(st['m0']), _unarr(st['m1']), st['depth'],
-                      [[_unarr(a), _unarr(b)] for a, b in st.get('stack', [])], st['env'],
-                      st['blend'], st['colour'], st['line'], st['ecm'], _unarr(st['ec']),
-                      _unarr(st['ac']), st.get('bound', 0), st.get('alpha_test', 0))
+    g = Graphics3D(sine, st['mode'], _unarr(st['m0']), _unarr(st['m1']), st['depth'],
+                   [[_unarr(a), _unarr(b)] for a, b in st.get('stack', [])], st['env'],
+                   st['blend'], st['colour'], st['line'], st['ecm'], _unarr(st['ec']),
+                   _unarr(st['ac']), st.get('bound', 0), st.get('alpha_test', 0))
+    g.clear_colour = st.get('clear', 0) & 0xFFFFFFFF        # +0x4a8, ClearView's colour
+    return g
 
 
 def apply(g: Graphics3D, texs: List[Optional[Tex]], op: list) -> None:
@@ -890,6 +1129,20 @@ def apply(g: Graphics3D, texs: List[Optional[Tex]], op: list) -> None:
         g.ortho(*a)
     elif k == '2d':
         g.set_2d_mode_matrix(*a)
+    elif k == 'persp':
+        g.perspective(*a)
+    elif k == 'lookat':
+        g.look_at(a[:3], a[3:6], a[6:9])
+    elif k == 'fogon':
+        g.set_fog_enable(a[0])
+    elif k == 'foglinear':
+        g.set_fog_linear(*a)
+    elif k == 'fogexp':
+        g.set_fog_exp(a[0])
+    elif k == 'fogexp2':
+        g.set_fog_exp(a[0], GL_EXP2)
+    elif k == 'fogcolor':
+        g.set_fog_color(*a)
     elif k == 'transpose':
         g.set_transpose_matrix(a[0], a[1], a[2], a[3:])
     elif k == 'blend':
@@ -969,6 +1222,72 @@ def apply_anime_ops(g: Graphics3D, texs: List[Optional[Tex]], ops: List[list]) -
             g.scale(*fl)
         elif k == 'DrawImageEx':
             g.draw_image_ex(texs[op[9]], *fl[:8], op[10], op[11], op[12])
+        else:
+            raise KeyError(k)
+
+
+#: ``MtxEfcData::Draw``'s rotation axis (ELF 0x45e968)
+EFC_AXIS = (0.0, 0.0, 1.0)
+
+
+def apply_efc_ops(g: Graphics3D, ops: List[tuple], matrix: Optional[Sequence[float]],
+                  refs: Sequence[tuple]) -> None:
+    """``ffd.effects.keyframe.draw_ops`` (what ``MtxEfcData::Draw`` asks for) as GL.  *matrix* is
+    the matrix ``SetTransposeMatrix`` multiplies (FieldClass+0xdbd0); ``refs[layer]`` = (texture
+    or None, an ``MtxAnmCtrl`` — an object with the 0xf0 bytes ``.c`` and ``.draw(g)`` — or
+    None) — the ``EfcRefObj`` entries +0 / +8; *ops* need the ``('layer', k)`` markers of
+    ``draw_ops(..., tag_layers=True)``.  The calls, in order: ``PushMatrix``,
+    ``Translate``, per layer ``PushMatrix``, ``SetBlendMode``, the parent's / own ``Translate``
+    / ``Flip`` / ``SetTransposeMatrix`` / ``RotateRad(z)`` / ``Scale``, the content, then
+    ``PopMatrix``; ``SetBlendMode(1)``, ``PopMatrix``.  Content: kind 1 ``DrawImageEx(tex,
+    −w/2, −h/2, w, h, u, v, w, h, orientation, colour, 9)``; kind 3 the layer's
+    ``MtxAnmCtrl`` with time, position 0, animation, flip and colour set, then ``Draw``; kind 5
+    the colour register then ``DrawRect`` / ``FillRect``; kind 7 the colour register then
+    ``DrawCircle(0, 0, r, n)``, or ``FillCircle(0, 0, r, rim, centre, n)``."""
+    layer = -1
+    for op in ops:
+        k, a = op[0], op[1:]
+        if k == 'layer':                                # draw_ops(..., tag_layers=True)
+            layer = a[0]
+        elif k == 'push':
+            g.push_matrix()
+        elif k == 'pop':
+            g.pop_matrix()
+        elif k == 'translate':
+            g.translate(*a)
+        elif k == 'blend':
+            g.set_blend_mode(a[0])
+        elif k == 'flip':
+            g.flip(a[0])
+        elif k == 'transpose':
+            g.set_transpose_matrix(a[0], a[1], a[2], matrix)
+        elif k == 'rotate':
+            g.rotate_rad(EFC_AXIS, f32(a[0]))
+        elif k == 'scale':
+            g.scale(*a)
+        elif k == 'image':
+            x, y, w, h, u, v, orient, rgba = a
+            g.draw_image_ex(refs[layer][0], x, y, w, h, u, v, w, h, orient, rgba, 9)
+        elif k == 'anm':
+            li, anim, frame, flip, rgba = a
+            ct = refs[li][1]
+            struct.pack_into('<f', ct.c, 0x88, f32(frame))
+            struct.pack_into('<fff', ct.c, 0x48, 0.0, 0.0, 0.0)
+            struct.pack_into('<i', ct.c, 0x84, anim)
+            struct.pack_into('<i', ct.c, 0x60, flip)
+            struct.pack_into('<I', ct.c, 0x64, rgba & 0xFFFFFFFF)
+            ct.draw(g)
+        elif k in ('rect', 'rect_fill'):
+            x, y, w, h, rgba = a
+            g.colour = rgba & 0xFFFFFFFF
+            (g.fill_rect if k == 'rect_fill' else g.draw_rect)(x, y, w, h)
+        elif k == 'circle':
+            r, n, rgba = a
+            g.colour = rgba & 0xFFFFFFFF
+            g.draw_circle(0, 0, r, n)
+        elif k == 'circle_fill':
+            r, outer, inner, n = a
+            g.fill_circle_c(0, 0, r, outer, inner, n)
         else:
             raise KeyError(k)
 

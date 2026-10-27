@@ -10,6 +10,12 @@ The **script frame** (``MoveScript``'s second argument, an int array) carries th
   = s32), 3 fade (0x2a), 0xb BGM fade (0x34, value = frames), 0xc background colour (0x2b),
   0xe screen shake (0x2c).
 
+Op 0x96 ``SetScreenFilter`` [kind, colour u32, strength f32, b10, b11, w12, l14, f18] (22
+bytes in all 664 retail uses) writes FC+0xdb88 kind, +0xdb8c colour, +0xdb90 strength (what
+``DrawScreenFilter`` draws, ``screen_draw``), then +0xdb94 / +0xdb95 = b10 / b11 ≠ 0, +0xdb98 =
+w12 ≠ 0, +0xdb9c = l14, +0xdba0 = f18 — written, never read (``MoveScreenFilter`` is empty;
+retail always 0, 0, 30, 255, 0.5).
+
 Deep calls are hooks: ``FieldClass::SetFade``, ``ScriptShake``, ``EventIDToIndex`` (an input
 map), the ``SoundCtrlClass`` requests.
 
@@ -25,7 +31,12 @@ from . import vm_vars as VM
 BGM_NOW, SHAKE_STATE, BG_COLOR, BG_FRAMES = 0xdc58, 0xdaa0, 0x38, 0x3c
 BYTE_AE8, BYTE_AD0 = 0xae8, 0xad0
 NEXT_MODE = 0x20100
-FC_WORDS = (BG_COLOR, BG_FRAMES, BYTE_AD0, BYTE_AE8, SHAKE_STATE, BGM_NOW)
+#: op 0x96 SetScreenFilter: kind, colour 0xRRGGBBAA, strength (f32) — what DrawScreenFilter
+#: reads — then two flag bytes, a flag word, a word and a float nothing reads
+FILTER_KIND, FILTER_COLOUR, FILTER_STRENGTH = 0xdb88, 0xdb8c, 0xdb90
+FILTER_FLAGS, FILTER_FLAG2, FILTER_WORD, FILTER_FLOAT = 0xdb94, 0xdb98, 0xdb9c, 0xdba0
+FC_WORDS = (BG_COLOR, BG_FRAMES, BYTE_AD0, BYTE_AE8, SHAKE_STATE, BGM_NOW, FILTER_KIND,
+            FILTER_COLOUR, FILTER_STRENGTH, FILTER_FLAGS, FILTER_FLAG2, FILTER_WORD, FILTER_FLOAT)
 
 
 def _s16(op, o):
@@ -114,5 +125,16 @@ def run_flow_op(m: VM.FieldMem, op: bytes, frame: list, hooks: list, event_index
         return
     if code == 0x3a:
         m.w32(BYTE_AD0, op[1])
+        return
+    if code == 0x96:                                    # SetScreenFilter (22-byte block)
+        u32 = lambda o: struct.unpack_from('>I', op, o)[0]   # noqa: E731  GetBuffToLong / Float
+        m.w32(FILTER_KIND, op[1])
+        m.w32(FILTER_COLOUR, u32(2))
+        m.w32(FILTER_STRENGTH, u32(6))
+        m.fc[FILTER_FLAGS] = int(op[10] != 0)
+        m.fc[FILTER_FLAGS + 1] = int(op[11] != 0)
+        m.w32(FILTER_FLAG2, int(_s16(op, 12) != 0))
+        m.w32(FILTER_WORD, u32(14))
+        m.w32(FILTER_FLOAT, u32(18))
         return
     raise NotImplementedError(f'flow op 0x{code:02x}')

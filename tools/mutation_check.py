@@ -171,15 +171,40 @@ def cmd_run(args):
         corpus = corpus.get('vectors') or corpus.get('cases')
     replay = importlib.import_module(args.replay).replay if args.replay else None
     takes_sine = replay is not None and 'sine' in inspect.signature(replay).parameters
+    case_of = lambda v: v.get('case') or v.get('family')          # noqa: E731  (Mobile fixtures: family)
     if args.cases:
         keep = set(args.cases.split(','))
-        corpus = [v for v in corpus if v['case'] in keep]
+        corpus = [v for v in corpus if case_of(v) in keep]
     by_case = {}
     for v in corpus:                        # interleave cases: a mutant dies on its first bad vector
-        by_case.setdefault(v.get('kind') or v['case'], []).append(v)
+        by_case.setdefault(v.get('kind') or case_of(v), []).append(v)
     corpus = [v for group in zip(*by_case.values()) for v in group] + \
         [v for g in by_case.values() for v in g[min(map(len, by_case.values())):]]
+    def check(vec):
+        signal.alarm(3)                             # a mutant can loop forever
+        try:
+            if case_of(vec) == 'effect_lifecycle':
+                import effect_oracle as EO
+                ok, _p = EO.replay(vec)
+            elif case_of(vec) == 'effect_keyframe':
+                import effect_oracle as EO
+                ok, _p = EO.replay_kf(vec, _sine())
+            elif replay is not None:
+                ok, _p = replay(vec, _sine()) if takes_sine else replay(vec)
+            else:
+                ok, _p = (V.replay_action if case_of(vec) == 'action' else V.replay)(vec)
+        except Exception:
+            ok = False
+        finally:
+            signal.alarm(0)
+        return ok
+
     mod = importlib.import_module(args.module)
+    bad = sum(1 for vec in corpus if not check(vec))  # the unmutated module must pass, or every
+    if bad:                                          # mutant would look killed
+        print(f'{args.module}: {bad} of {len(corpus)} vectors fail before mutating '
+              f'(a missing FFD_LIBJNIPROXY for the sine table?); nothing run')
+        return 2
     src_path = mod.__file__
     src = open(src_path).read()
     tree = ast.parse(src)
@@ -196,27 +221,7 @@ def cmd_run(args):
         saved = dict(mod.__dict__)
         try:
             exec(code, mod.__dict__)
-            dead = False
-            for vec in corpus:
-                signal.alarm(3)                     # a mutant can loop forever
-                try:
-                    if vec['case'] == 'effect_lifecycle':
-                        import effect_oracle as EO
-                        ok, _p = EO.replay(vec)
-                    elif vec['case'] == 'effect_keyframe':
-                        import effect_oracle as EO
-                        ok, _p = EO.replay_kf(vec, _sine())
-                    elif replay is not None:
-                        ok, _p = replay(vec, _sine()) if takes_sine else replay(vec)
-                    else:
-                        ok, _p = (V.replay_action if vec['case'] == 'action' else V.replay)(vec)
-                except Exception:
-                    ok = False
-                finally:
-                    signal.alarm(0)
-                if not ok:
-                    dead = True
-                    break
+            dead = not all(check(vec) for vec in corpus)
         finally:
             mod.__dict__.clear()
             mod.__dict__.update(saved)
@@ -250,8 +255,8 @@ def main(argv=None):
     p.add_argument('--corpus', required=True)
     p.add_argument('--replay', default='', help='module whose replay(vec) checks one vector')
     args = ap.parse_args(argv)
-    {'corpus': cmd_corpus, 'run': cmd_run}[args.cmd](args)
+    return {'corpus': cmd_corpus, 'run': cmd_run}[args.cmd](args) or 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
