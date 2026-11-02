@@ -1,6 +1,6 @@
 # FFOracle
 
-[![version](https://img.shields.io/badge/version-0.32.0-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.33.0-blue.svg)](CHANGELOG.md)
 
 **FFOracle** is the authoritative reverse-engineering, executable-specification, validation, import/conversion and (eventually) modding layer for **Final Fantasy Legends** (DoCoMo FOMA feature-phone, 2010 — Japan-only mobile release) and its 2013 Android remaster **Final Fantasy Dimensions**. It decodes the original asset and data formats, documents recovered engine behaviour, executes reference models of that behaviour (`ffd/battle`, `ffd/bsc`, `ffd/jobs`, `ffd/shops`, `ffd/menus`, …), runs the original Android ARM64 routines under Unicorn as an oracle and differentially verifies the models against them, exports redistribution-safe conformance vectors, validates the retail corpus, imports / converts / bakes game data, and supplies the specifications that the **FFSmith** and **FFSeraph** engines implement. Which project is authoritative for what: [`docs/architecture/repository_relationships.md`](docs/architecture/repository_relationships.md).
 
@@ -64,7 +64,7 @@ Python/
 │   ├── jobs/                 # Job class parsers (mobile + Android) + progression.py (AP → job level → abilities → commands model)
 │   ├── abilities/            # Magic / passive / command ability parsers (Android)
 │   ├── characters/           # chara_set.dat parser
-│   ├── text/                 # message.dat / .msd parsers
+│   ├── text/                 # message.dat / .msd parsers; the text layout (ARM-verified): the font, glyph cache and atlas (font.py), the string routines (layout.py), the field's text (field_text.py), fixture replay (vectors.py)
 │   ├── music/                # snd.dat (MFi/MLD) + res.bin audio-name parsers
 │   ├── animation/            # field_anm.dat parser
 │   ├── formats/              # form.bin (enemy formations); android_save.py / save_edit.py (save.bin record, suspend record, slot summaries — ARM-verified)
@@ -115,6 +115,7 @@ Python/
 │   ├── mobile_oracle.py      # runs the user's Mobile jar under the JVM oracle (tools/jvm_oracle/)
 │   ├── mobile_screen_oracle.py  # the Mobile field screen under the JVM oracle, compared as DoJa display lists; --export
 │   ├── fieldview_oracle.py   # runs the original field view, backdrop, screen effects and frame down to the gl* calls (optional deps)
+│   ├── text_oracle.py        # runs the original font, string routines and field text down to the gl* and JNI calls, a synthetic Java font (optional deps)
 │   └── ports.py              # port Mobile assets: list / template / preview / build (Android OBB, FFSeraph, FFSmith)
 ├── tests/                    # unittest suite (skips tiers whose local inputs are absent)
 └── data/                     # Sidecar JSONs (cpk_to_mc, mc_overrides,
@@ -346,6 +347,7 @@ The original Mobile game (FFL i-appli), transcribed from the user's own jar and 
 - **`images.py`** — every Mobile picture pack as the jar loads it (ic / GIF / BMP / zip entries, palette variants, `bip` groups) and the battle-background composition; `anim.py` — the `class_18` animation format (parse, clock, render, the eight transforms). Spec: `docs/formats/mobile_graphics.md`.
 - **`field_chara.py`** — field charas: boot_data §19 animation records and §20 motion sets, the animation ids the field picks (`method_210` / `211` / `244` / `245`), a chara's picture (`method_262`) and its frames, the Android `field_anm` pairing; jar-exact. Spec: `docs/formats/mobile_graphics.md` §8.
 - **The field screen** — `draw_queue.py` (`class_0`'s priority queue and its replay as a display list), `field_frame.py` (`method_197`, the encounter capture, the 2D / 3D view switch, the main loop's mode transitions), `display.py` (effect pictures, the far backdrop), `field_layers.py`, `field_charas.py`, `world_map.py` (the 3D view), `field_screen.py` (screen ops, fade, flash, shake, damage tint, the encounter transition), `palette_fx.py` (`class_2` palette fades and blends, ops 0x27..0x29), `screen_vectors.py` (fixture replay); jar-exact as DoJa calls (`tools/mobile_screen_oracle.py`). Spec: `docs/formats/mobile_graphics.md` §9.
+- **Text** — `text_layout.py` (`class_20`'s string routines, the game's printf, the window frame) and `field_text.py` (the field's text pieces, `method_310`); jar-exact as DoJa calls on the oracle's stand-in font. Spec: `docs/formats/text_layout.md` §6–§7.
 
 ### `ports/`
 Mobile assets into the Android data set, then into FFSeraph and FFSmith (`docs/development/ports.md`).

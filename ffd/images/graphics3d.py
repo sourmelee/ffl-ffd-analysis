@@ -549,6 +549,7 @@ class Graphics3D:
         self.ratio = (1.0, 1.0)                 # +0x5b4: SetScreenRatio (640 / 384 over the viewport)
         self.dest_h = 384                       # GetDestinationHeight
         self.clear_colour = 0                   # +0x4a8: ClearView's colour (RGBA)
+        self.font = None                        # +0x4b0: the MtxFont (ffd.text.font)
         self.scissor_on = 0                     # +0x4e0
         self.scissor_idx = 0                    # +0x4e4: which +0x4e8 + 16·i slot SetScissor fills
         self.scissor_rect: Dict[int, tuple] = {}

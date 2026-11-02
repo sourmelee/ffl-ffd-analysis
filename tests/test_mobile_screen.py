@@ -257,7 +257,7 @@ class TestFixture(unittest.TestCase):
 class TestLiveOracle(unittest.TestCase):
     def test_parts(self):
         parts = ('queue,ops,update,draw,encount,far,layers,charas,world,boards,update3d,palette,frame,'
-                 'capture,transition,view')
+                 'capture,transition,view,text,fieldtext')
         r = subprocess.run([sys.executable, os.path.join(PY, 'tools', 'mobile_screen_oracle.py'), '--part', parts,
                             '--n', '20'], capture_output=True, text=True, timeout=3600)
         self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])

@@ -40,7 +40,8 @@ from ffd.mobile import palette_fx as PF
 from ffd.mobile import world_map as WM
 
 SCHEMA = "fforacle.mobile.screen/1"
-FAMILIES = ("queue", "ops", "update", "fills", "encount", "palette", "palette_op", "transition")
+FAMILIES = ("queue", "ops", "update", "fills", "encount", "palette", "palette_op", "transition", "text",
+            "fieldtext")
 JAVA_ERRORS = ('JavaArithmetic', 'JavaNull')
 
 
@@ -204,8 +205,89 @@ def _transition(vec):
     return out
 
 
+
+
+# ------------------------------------------------------------------- text ---
+def text_model(ops, sysmes):
+    """A ``text`` program: each op's result (a display list for the drawing ops)."""
+    from ffd.mobile import text_layout as TL
+    sm = {int(k): v for k, v in sysmes.items()}
+    out = []
+    for op in ops:
+        k, a = op[0], list(op[1:])
+        try:
+            if k in ("draw", "lines", "window"):
+                rec = DQ.Recorder()
+                if k == "draw":
+                    TL.draw_string(rec, "target", *a)
+                elif k == "lines":
+                    w = a.pop()
+                    TL.draw_string_lines(rec, "target", *a, width=w)
+                else:
+                    TL.draw_window(rec, "target", *a)
+                out.append(rec.calls)
+            elif k == "width":
+                out.append(TL.string_width(*a))
+            elif k == "count":
+                out.append(TL.count_lines(a[0], a[1], a[2]))
+            elif k == "split":
+                out.append(TL.split_lines(a[0], a[1], a[2]))
+            elif k == "cut":
+                out.append(TL.mes_cut(*a))
+            elif k == "fmt1":
+                out.append(TL.jformat(a[0], [a[1]]))
+            elif k == "fmt2":
+                out.append(TL.jformat(a[0], [], [a[1], a[2]]))
+            elif k == "fmtn":
+                out.append(TL.jformat(a[0], a[1], a[2]))
+            else:
+                out.append(TL.number_string(a[0], a[1], a[2], sm))
+        except (IndexError, KeyError, FS.JavaArithmetic):
+            out.append("err")
+    return out
+
+
+def fieldtext_model(st, const, sysmes):
+    """The text entries ``method_197`` queues for a ``fieldtext`` state."""
+    from ffd.mobile import field_text as MFT
+    q = DQ.DrawQueue()
+    ft = MFT.MobileFieldText(const=const, sysmes={int(k): v for k, v in sysmes.items()}, money=st["money"],
+                             timer=st["timer"], map_name=st["map_name"], msg=st["msg"], lines=st["lines"],
+                             name=st["name"], choice=st["choice"], choice_ids=st["choice_ids"],
+                             choice_texts=st["choice_texts"], boxes=st["boxes"], box_lines=st["box_lines"],
+                             money_on=st["money_on"])
+    out = {}
+    try:
+        if st.get("setmsg"):
+            a0, a1, *rest = st["setmsg"]
+            text = st["choice_texts"][a1] if a0 == 0 else sysmes[str(a1)]
+            ft.set_message(text, st["names"][a1] if a0 == 0 else "", *rest)
+            out["msg"] = [list(ft.msg), list(ft.lines), ft.name]
+    except (IndexError, KeyError, FS.JavaArithmetic, FS.JavaNull):
+        return {"err": True}
+    try:
+        ft.draw_timer(q)
+        ft.draw_map_name(q)
+        ft.draw_message(q)
+        ft.draw_choice(q)
+        ft.draw_boxes(q)
+        ft.draw_money(q)
+    except (IndexError, KeyError, FS.JavaArithmetic, FS.JavaNull):
+        return dict(out, err=True)
+    return dict(out, queue=q.view())
+
+
+def _text(vec):
+    return {"out": text_model(vec["ops"], vec["sysmes"])}
+
+
+def _fieldtext(vec):
+    return fieldtext_model(vec["state"], const_of(vec["const"]), vec["sysmes"])
+
+
 MODELS = {"queue": _queue, "ops": _ops, "update": _update, "fills": _fills, "encount": _encount,
-          "palette": _palette, "palette_op": _palette_op, "transition": _transition}
+          "palette": _palette, "palette_op": _palette_op, "transition": _transition, "text": _text,
+          "fieldtext": _fieldtext}
 
 
 def model_vector(vec: dict) -> dict:

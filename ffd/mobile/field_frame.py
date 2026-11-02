@@ -16,9 +16,10 @@ jar under the JVM oracle, ``tools/mobile_screen_oracle.py`` parts ``frame``, ``c
 pictures (``class_16.method_627``: active, not flag 128, in list order); the damage tint; the
 mini-map (map flag 512 with ``j.field_978``); the map name (``field_291``); the message window
 (``field_283``), its choice box (``field_283[3]`` bit 8), the five scrolling text boxes
-(``field_294``) and the money box (``field_290``); the fade and the flash.  The text pieces
-and the mini-map are 0.32 / 0.33 work (``NotImplementedError`` here).  The main loop flushes
-the queue after ``method_850`` (``j.method_1064``).
+(``field_294``) and the money box (``field_290``) — the text pieces are
+:class:`ffd.mobile.field_text.MobileFieldText` (``text``); the fade and the flash.  The
+mini-map is later work (``NotImplementedError`` here).  The main loop flushes the queue after
+``method_850`` (``j.method_1064``).
 
 **The capture** (mode 0x40000, one update): frame ← 0; with flag 1 the field is drawn into
 buffer 2 — the player's shown bits (3072) cleared first when flag 2 will redraw it — as far +
@@ -101,20 +102,27 @@ def draw_scene(s: Scene, rec: DQ.Recorder, q: DQ.DrawQueue, target: str) -> None
 
 
 def draw_frame(s: Scene, fx: FS.FieldFx, rec: DQ.Recorder, q: DQ.DrawQueue, target: str, *,
-               hurt: bool = False, effects: Sequence = (), overlays: Sequence[str] = ()) -> None:
+               hurt: bool = False, effects: Sequence = (), overlays: Sequence[str] = (),
+               text=None) -> None:
     """``method_197(g)`` (*effects*: the effect pictures ``method_627`` queues, in list order;
-    *overlays*: the names of :data:`OVERLAYS` that are on)."""
+    *text*: the :class:`~ffd.mobile.field_text.MobileFieldText` state, None for all text off;
+    *overlays*: ``"minimap"`` when the mini-map is on — not modelled yet)."""
     if not s.has_map:
         return
-    on = [o for o in overlays if o in OVERLAYS]
     draw_scene(s, rec, q, target)
-    if "timer" in on:
-        raise NotImplementedError("the play-time box (text layout, 0.32)")
+    if text is not None:
+        text.draw_timer(q)
     for p in effects:
         q.sprite(p, p.prio)
     FS.draw_tint(q, hurt)
-    if on:
-        raise NotImplementedError(f"{on}: text layout (0.32) / the mini-map (0.33)")
+    if "minimap" in overlays:
+        raise NotImplementedError("the mini-map (0.36)")
+    if text is not None:
+        text.draw_map_name(q)
+        text.draw_message(q)
+        text.draw_choice(q)
+        text.draw_boxes(q)
+        text.draw_money(q)
     FS.draw_fade_flash(fx, q, s.const)
 
 

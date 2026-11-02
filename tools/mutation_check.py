@@ -181,7 +181,7 @@ def cmd_run(args):
     corpus = [v for group in zip(*by_case.values()) for v in group] + \
         [v for g in by_case.values() for v in g[min(map(len, by_case.values())):]]
     def check(vec):
-        signal.alarm(3)                             # a mutant can loop forever
+        signal.alarm(args.timeout)                  # a mutant can loop forever
         try:
             if case_of(vec) == 'effect_lifecycle':
                 import effect_oracle as EO
@@ -254,6 +254,7 @@ def main(argv=None):
     p.add_argument('--cases', default='', help='replay only these cases')
     p.add_argument('--corpus', required=True)
     p.add_argument('--replay', default='', help='module whose replay(vec) checks one vector')
+    p.add_argument('--timeout', type=int, default=3, help='seconds one vector may take (a mutant can loop)')
     args = ap.parse_args(argv)
     return {'corpus': cmd_corpus, 'run': cmd_run}[args.cmd](args) or 0
 

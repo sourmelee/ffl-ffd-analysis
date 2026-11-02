@@ -238,7 +238,25 @@ view switch and the main loop's mode transitions — JVM-verified as DoJa displa
 `mobile_screen_vectors.json`, `fforacle.mobile.screen/1`; mutation 1 713 / 1 590, the survivors classified in `mobile_graphics.md` §9). Specs: `formats/maps.md`
 "The field view" … "The field screen (Mobile)", `formats/effects.md` §3.4–§3.5,
 `formats/mobile_graphics.md` §9. The text pieces of the frame (timer, map name, sentence, money,
-message) are hooks until text layout. HIGH.
+message) are the next section. HIGH.
+
+## Text layout (2026-10-27, 0.33.0)
+
+Android, down to the OpenGL ES calls: `ffd/text/font.py` (`MtxFont`: Java's glyph bitmaps, the
+200-glyph LRU cache and its queue, the alpha atlas that reaches GL only in `Sync(true)`,
+`DrawString` — nothing drawn until every glyph is uploaded — and `DrawStringR` word wrap; the
+UTF-8 helpers), `layout.py` (the `MtxGraphics3D` and `GameClass` string routines) and
+`field_text.py` (`SetMessage`; the message, speaker, map name, money, timer and sentence draws)
+— ARM-verified by `tools/text_oracle.py` on a synthetic Java font (5 families, 300 / 300 each
+and 18 edge cases; 678 vectors `text_vectors.json`, `fforacle.text/1`; mutation 434 / 520, 232 /
+253 and 558 / 587). Mobile: `ffd/mobile/text_layout.py` (`class_20`'s string routines, the
+game's printf, the window frame) and `field_text.py` (the text pieces of `method_197`,
+`method_310`); the draw queue replays texts, multi-line texts and windows — JVM-verified by
+`tools/mobile_screen_oracle.py` parts `text`, `fieldtext`, `queue` (18 parts, 5 251 checks, 0
+mismatches; families `text` / `fieldtext` in `mobile_screen_vectors.json`; mutation 282 / 296
+and 544 / 582). Spec: `formats/text_layout.md`. Not covered: message tags, `ScriptSentence`, the
+sentence / timer / map-name movers; menu text (0.34.0) and battle text (0.35.0) build on it.
+HIGH.
 
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 

@@ -37,6 +37,7 @@ from ffd.mobile import field_charas as FC           # noqa: E402
 from ffd.mobile import field_frame as FF            # noqa: E402
 from ffd.mobile import field_layers as FL           # noqa: E402
 from ffd.mobile import field_screen as FS           # noqa: E402
+from ffd.mobile import text_layout as TL            # noqa: E402
 from ffd.mobile import jvm as J                     # noqa: E402
 from ffd.mobile import palette_fx as FS_PAL          # noqa: E402
 from ffd.mobile import screen_vectors as SV         # noqa: E402
@@ -66,7 +67,7 @@ Q_CALLS = {                                          # model method -> jar ident
     "window": ("t", "b", "(IIIII)V"),                # method_23
     "icon": ("t", "d", "(II)V"),                     # method_25
     "text": ("t", "a", "(Ljava/lang/String;IIIII)V"),  # method_13
-    "text_outlined": ("t", "a", "(Ljava/lang/String;III)V"),  # method_12
+    "text_lines": ("t", "a", "(Ljava/lang/String;III)V"),     # method_12
 }
 IMG_SLOTS = ["j", "a:[Lcom/nttdocomo/ui/PalettedImage;"]   # class_20.field_1033
 COL = {"kind": 0, "x": 512, "y": 1024, "a": 1536, "b": 2048, "prio": 2560, "c": 3072, "d": 3584,
@@ -74,7 +75,8 @@ COL = {"kind": 0, "x": 512, "y": 1024, "a": 1536, "b": 2048, "prio": 2560, "c": 
 
 
 EXPORT = {"vectors": None, "caps": {"queue": 150, "ops": 400, "update": 400, "fills": 150, "encount": 120,
-                                    "palette": 200, "palette_op": 200, "transition": 150}}
+                                    "palette": 200, "palette_op": 200, "transition": 150, "text": 200,
+                                    "fieldtext": 200}}
 
 
 def _exporting(fam):
@@ -179,28 +181,29 @@ def queue_view(jvm, names=None):
 
 
 # ------------------------------------------------------------------ queue ---
-QUEUE_TEXTS = ("", "A", "HP 999/999", "Gil", "ﾌｧｲｱ", "テスト")
+QUEUE_TEXTS = ("", "A", "HP 999/999", "Gil", "ﾌｧｲｱ", "テスト", "Line 1\nLine 2", "テスト\n\nA",
+               "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホ")
 
 
 def queue_program(g: random.Random, n=None, view_only=False):
-    """A random program of ``class_0`` entry points.  *view_only*: the text, window and icon
-    entries too (kinds 7, 9, 11, 12 draw through helpers outside the model: only the queue is
-    compared).  Now and then the program overfills the 512-entry queue."""
+    """A random program of ``class_0`` entry points, texts and windows included.  *view_only*:
+    the icon entries too (kind 11 draws through the layout table, outside the model: only the
+    queue is compared).  Now and then the program overfills the 512-entry queue."""
     prio = lambda: g.choice((0, 1, 3, 5, 6, 7, 11, g.randrange(12)))      # noqa: E731
     i = lambda: g.choice((0, 0, 8, -16, 120, 239, 320, g.randint(-300, 600)))  # noqa: E731
     sz = lambda: g.choice((0, 1, 16, 16, 240, 320, -1, g.randint(-5, 400)))  # noqa: E731
     col = lambda: g.choice((-16777216, -1, 0x40008000, -0x80000000, g.getrandbits(32) - (1 << 31)))  # noqa: E731
     kinds = ("frame_buffer", "buffer_region", "buffer_region", "slot_image", "slot_region",
-             "slot_region", "fill", "fill", "fill", "clip")
+             "slot_region", "fill", "fill", "fill", "clip", "text", "text", "text_lines", "window")
     if view_only:
-        kinds += ("text", "text", "text_outlined", "window", "icon")
+        kinds += ("icon", "icon")
     if n is None:
         n = g.choice((1, 3, 8, 20, 60)) if g.random() > 0.025 else g.randint(510, 520)
     ops = []
     for _ in range(n):                               # (clips, buffers, texts always queue)
         k = g.choice(kinds) if n < 500 else g.choice(("clip", "text", "icon") if view_only else
                                                      ("clip", "clip", "frame_buffer"))
-        if k in ("text", "text_outlined"):
+        if k in ("text", "text_lines"):
             s_ = g.choice(QUEUE_TEXTS)
             if k == "text":
                 ops.append([k, s_, i(), i(), prio(), col(), g.choice((9, 9, 0, 1, 8, g.randrange(16)))])
@@ -249,8 +252,9 @@ def queue_jar(jvm, ops):
 
 def part_queue(jvm, g, args):
     """``class_0``'s entry points as random programs and ``method_3``'s replay into an
-    off-screen target; a third of the programs add the text, window and icon entries and
-    compare the queue alone; now and then a full queue."""
+    off-screen target (texts, multi-line texts and windows drawn through
+    :mod:`ffd.mobile.text_layout`); a third of the programs add the icon entries and compare the
+    queue alone; now and then a full queue."""
     for k in (0, 1):                                 # the tile ring buffers (made by a map load)
         jvm.call(*Q_BUFFER, k, 256, 336)
     present = tag_images(jvm)
@@ -2102,10 +2106,313 @@ def part_view(jvm, g, args):
     return n, bad
 
 
+# ------------------------------------------------------------------ text ---
+J_DRAW = ("j", "a", "(Lcom/nttdocomo/ui/Graphics;Ljava/lang/String;III)V")   # class_20.method_987
+J_LINES = ("j", "b", "(Lcom/nttdocomo/ui/Graphics;Ljava/lang/String;III)V")  # method_988
+J_WINDOW = ("j", "a", "(Lcom/nttdocomo/ui/Graphics;IIII)V")                   # method_989
+J_WIDTH = ("j", "a", "(Ljava/lang/String;)I")                                # method_1043
+J_COUNT = ("j", "a", "(Ljava/lang/String;Ljava/lang/String;)I")              # method_1044
+J_SPLIT = ("j", "a", "(Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;")   # method_1045
+J_CUT = ("j", "a", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;")      # method_1046
+J_FMT1 = ("j", "a", "(Ljava/lang/String;I)Ljava/lang/String;")                # method_1146
+J_FMT2 = ("j", "a", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;")  # 1147
+J_NUM = ("o", "a", "(IIZ)Ljava/lang/String;")                                 # class_5.method_150
+J_FMT = ("j", "c", "(Ljava/lang/String;)Ljava/lang/String;")                  # method_1145
+FMT_INTS, FMT_STRS = ["j", "O:[I"], ["j", "j:[Ljava/lang/String;"]           # field_1143 / field_1144
+J_WRAP = ["j", "N:I"]                                                        # class_20.field_896
+SYSMES = ["j", "a:[Ljava/lang/String;"]                                      # class_20.field_1040
+SYS_IDS = (1, 2, 5, 116) + tuple(range(220, 240))                            # the entries text reads
+TEXT_PIECES = ("A", "Hello", "HP 999/999", "Gil", "ﾌｧｲｱ", "テスト", "ポーション", " ", "  ", "\n",
+               "-", "ab cd ef", "Ｆ", "１２", "ｱｲｳｴｵ", "!?", "\n\n", "Bartz",
+               "\x7f", "\x80", "\uff60", "\uff61", "\uff9f", "\uffa0")     # the stand-in's width edges
+
+
+def rand_jtext(g, n=None, long=False):
+    out = []
+    for _ in range(n if n is not None else g.choice((0, 1, 1, 2, 3, 5))):
+        k = g.random()
+        if k < 0.6:
+            out.append(g.choice(TEXT_PIECES))
+        elif k < 0.75:
+            out.append("".join(chr(g.randint(0x3041, 0x3093)) for _ in range(g.randint(1, 8))))
+        elif k < 0.85:                               # no "<": tags (j.method_1052) are not modelled here
+            out.append("".join(g.choice("!\"#$%&'()*+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~")
+                               for _ in range(g.randint(1, 10))))
+        elif long:
+            out.append("".join(chr(g.randint(0x30a1, 0x30f6)) for _ in range(g.randint(15, 45))))
+        else:
+            out.append("".join(chr(g.randint(0xff66, 0xff9d)) for _ in range(g.randint(1, 6))))
+    return "".join(out)
+
+
+def synthetic_sysmes(g):
+    d = g.choice(([str(k) for k in range(10)], [chr(0xff10 + k) for k in range(10)]))
+    out = {str(230 + k): d[k] for k in range(10)}
+    for i in SYS_IDS:
+        out.setdefault(str(i), g.choice(("Yes", "No", "はい", "いいえ", ":", "：", "Gil", "ギル", "x")) + str(i % 7))
+    return out
+
+
+def text_program(g):
+    i = lambda: g.choice((0, 8, 120, 239, -20, g.randint(-100, 400)))                 # noqa: E731
+    fl = lambda: g.choice((0, 9, 2, 4, 6, 16, 32, 48, 18, 34, 10, 12, 1, 8, 33, 49, 17, g.randrange(64)))  # noqa: E731
+    ops = []
+    for _ in range(g.choice((1, 2, 4, 6))):
+        k = g.choice(("draw", "draw", "lines", "lines", "window", "width", "count", "split", "split",
+                      "cut", "fmt1", "fmt1", "fmt2", "fmtn", "fmtn", "num", "num"))
+        t = rand_jtext(g, long=k in ("lines", "count", "split"))
+        if k == "draw":
+            ops.append([k, t, i(), i(), fl()])
+        elif k == "lines":
+            ops.append([k, t, i(), i(), fl(), g.choice((240, 240, 217, 100, 12, 5))])
+        elif k == "window":
+            ops.append([k, i(), i(), g.choice((0, 1, 6, 7, 8, 16, 120, 240, -5, g.randint(1, 300))),
+                        g.choice((0, 1, 6, 7, 8, 14, 28, 56, -5, g.randint(1, 200)))])
+        elif k == "width":
+            ops.append([k, t])
+        elif k in ("count", "split"):
+            ops.append([k, t, g.choice(("\n", "\n", " ", "ア", "\n\n", "ab")), g.choice((240, 240, 217, 60, 12, 5))])
+        elif k == "cut":
+            ops.append([k, t, g.choice(("\n", " ", "a", "テ", "\n\n"))])
+        elif k == "fmt1":
+            f = g.choice(("%d", "%d", "%5d", "%05d", "%-4d|", "%u", "%3u", "x%dy", "%x%d", "%D", "%w", "%02d",
+                          "%-05d", "%12d", "%d%%", "no args", "%0d", "%10d", "%00d", "%-2d|", "%-10d|"))
+            ops.append([k, f, g.choice((0, 7, -7, 42, 99999, -2 ** 31, 2 ** 31 - 1, g.randint(-10 ** 6, 10 ** 6)))])
+        elif k == "fmt2":
+            f = g.choice(("%s", "%s%s", "%s %s", "%5s|", "%-6s|%s", "%S", "[%03s]", "%s-%s"))
+            ops.append([k, f, rand_jtext(g, 1), rand_jtext(g, 1)])
+        elif k == "fmtn":                            # method_1145 with all four ints / strings set
+            f = "".join(g.choice(("%d", "%u", "%s", "%3d", "%-3u|", "%04d", "%2s", "%W", "%U", "%S", "%10s",
+                                  "%x", "ab", " ", "%%")) for _ in range(g.randint(1, 4)))
+            ops.append([k, f, [g.choice((0, 5, -5, 123, -2 ** 31, g.randint(-999, 999))) for _ in range(4)],
+                        [rand_jtext(g, 1) for _ in range(4)]])
+        else:
+            ops.append([k, g.choice((0, 5, 42, 100, 999, 1234, 99999, -7, -305, g.randint(0, 10 ** 6))),
+                        g.choice((0, 1, 2, 2, 3, 4, 5, 9, 10, -1)), g.choice((True, False))])
+    return ops
+
+
+def text_jar(jvm, ops):
+    out = []
+    for op in ops:
+        k, a = op[0], list(op[1:])
+        try:
+            if k in ("draw", "lines", "window"):
+                if k == "lines":
+                    jvm.set(J_WRAP, a.pop())
+                jvm.glog(on=True)
+                try:
+                    jvm.call(*{"draw": J_DRAW, "lines": J_LINES, "window": J_WINDOW}[k], {"h": "tg"}, *a, depth=0)
+                finally:
+                    lst = jvm.glog(on=False)
+                out.append(lst)
+            elif k in ("count", "split"):
+                jvm.set(J_WRAP, a.pop())
+                out.append(jvm.call(*(J_COUNT if k == "count" else J_SPLIT), *a)["ret"])
+            elif k == "fmtn":
+                jvm.set(FMT_INTS, a[1])
+                jvm.set(FMT_STRS, a[2])
+                out.append(jvm.call(*J_FMT, a[0])["ret"])
+            else:
+                m = {"width": J_WIDTH, "cut": J_CUT, "fmt1": J_FMT1, "fmt2": J_FMT2, "num": J_NUM}[k]
+                out.append(jvm.call(*m, *a)["ret"])
+        except J.OracleError:
+            out.append("err")
+    jvm.set(J_WRAP, TL.WRAP_W)
+    return out
+
+
+def _put_sysmes(jvm, sysmes):
+    """Synthetic system strings in; returns the originals to put back."""
+    old = {}
+    for k, v in sysmes.items():
+        old[k] = jvm.get(SYSMES + [int(k)])
+        jvm.set(SYSMES + [int(k)], v)
+    return old
+
+
+def _restore_sysmes(jvm, old):
+    for k, v in old.items():
+        jvm.set(SYSMES + [int(k)], v)
+
+
+def part_text(jvm, g, args):
+    """``class_20``'s string routines on random strings: ``method_987`` / ``988`` (drawString
+    calls), the window ``method_989``, width, line count / split (newlines, wrap widths), the
+    newline cut, the game's printf (``method_1146`` / ``1147``) and ``class_5.method_150`` (on
+    synthetic digit strings)."""
+    target_canvas(jvm)
+    tag_images(jvm)
+    n = bad = 0
+    for _ in range(args.n):
+        sysmes = synthetic_sysmes(g)
+        old = _put_sysmes(jvm, sysmes)
+        ops = text_program(g)
+        got, exp = text_jar(jvm, ops), SV.text_model(ops, sysmes)
+        _restore_sysmes(jvm, old)
+        if _exporting("text"):
+            _keep("text", {"ops": ops, "sysmes": sysmes}, {"out": got}, {"out": exp})
+        n += 1
+        bad += _report("text", {"out": got}, {"out": exp}, args, f"ops {ops}"[:300])
+    return n, bad
+
+
+# ------------------------------------------------------------------ field text ---
+FT_PATHS = {"f277": ["i", "a:B"], "f278": ["i", "e:I"], "f279": ["i", "f:I"], "f319": ["i", "u:I"],
+            "f291": ["i", "b:Z"], "f292": ["i", "a:Ljava/lang/String;"], "f283": ["i", "b:[I"],
+            "f284": ["i", "a:[Ljava/lang/String;"], "f285": ["i", "b:Ljava/lang/String;"],
+            "f288": ["i", "c:[I"], "f289": ["i", "c:[[I"], "f286": ["i", "b:[Ljava/lang/String;"],
+            "f294": ["i", "d:[[I"], "f295": ["i", "a:[[Ljava/lang/String;"], "f290": ["i", "a:Z"]}
+MONEY = (["j", "E:[I"], ["j", "aB:I"])                 # class_20.field_999[field_1006]
+FT_CONST = (99, 100, 101, 102, 106, 108, 109, 111)
+SET_MESSAGE = ("i", "a", "(IIIIIIIZZ)V")              # class_10.method_310 (Android SetMessage)
+FT_NAMES = ["i", "c:[Ljava/lang/String;"]            # class_10.field_287
+
+
+def _short(g):
+    if g.random() < 0.05:                            # wider than the 224 px a line aligns in
+        return "".join(chr(g.randint(0x30a1, 0x30f6)) for _ in range(g.randint(19, 24)))
+    return rand_jtext(g, g.choice((1, 1, 2))).replace("\n", " ")[:24]
+
+
+def fieldtext_state(g):
+    """Random text state: which pieces are on, the message's page / typing / alignment, the
+    choice box, the five boxes in every state and mode, the timer's animation."""
+    nl = g.choice((0, 1, 2, 3, 4, 6))
+    lines = [_short(g) for _ in range(nl)]
+    wide = nl and g.random() < 0.1                   # a line wider than the 224 px it is centred in
+    if wide:
+        lines[g.randrange(nl)] = "".join(chr(g.randint(0x30a1, 0x30f6)) for _ in range(g.randint(19, 24)))
+    per = 3
+    state = g.choice((0, 1, 1, 2, 3, 3))
+    page, shown = g.choice((0, 0, 1)), g.randint(0, per)
+    if state == 1:
+        cands = [(p, s_) for p in range(3) for s_ in range(per + 1) if min(p * per + s_, nl) < nl]
+        if cands:
+            page, shown = g.choice(cands)
+        else:
+            state = 3
+    msg = [state, 0, 0, g.choice((0, 0, 8, 8, 1)),
+           2 if wide else g.choice((0, 0, 2, 4, 6, 32, 64, 96, 34, 68, 1, 5, 33, 65, 97, 3, g.randrange(128))),
+           page, shown, g.choice((0, 1, 2, 5, 30)) if g.random() > 0.02 else -1, g.randint(0, 40), 0,
+           g.choice((0, 1, 1, 2)), nl, 0][:12]
+    nch = g.choice((2, 2, 3, 4))
+    choice = [g.choice((0, 0, 1)), 0, g.randrange(nch), nch, 0, 0]
+    texts = [g.choice(("", "", "", "\n")) +
+             (_short(g) if g.random() < 0.6 else "\n".join(_short(g) for _ in range(g.randint(1, 7)))) +
+             g.choice(("", "", "\n")) for _ in range(8)]
+    setmsg = None
+    if g.random() < 0.35:                            # method_310 first: a new message, then the frame
+        a0 = g.choice((0, 0, 0, 1))
+        a1 = g.randrange(8) if a0 == 0 else g.choice((1, 2, 5, 116, 230))
+        setmsg = [a0, a1, g.choice((0, 1, 1, 2)), g.choice((0, 30)), g.choice((0, 1, 2)),
+                  g.choice((0, 2, 4, 32, 96, 6)), g.choice((0, 8, 6)), g.choice((False, True)),
+                  g.choice((False, False, True))]
+    ids = [g.randrange(8) for _ in range(9)]
+    boxes, box_lines = [], []
+    for _ in range(5):
+        if g.random() < 0.6:
+            boxes.append([0] * 17)
+            box_lines.append([])
+            continue
+        n = g.choice((0, 1, 2, 3, 5, 8))
+        b = [g.choice((1, 1, 2, 2, 3, 3, 4)), 0, g.randint(0, 40), n, g.choice((1, 10, 30, 60)), 0,
+             g.choice((1, 10, 30, 60)), g.choice((0, 1, 1, 2, 3)), g.choice((0, 1, 2, 3)), g.choice((0, 0, 2, 4)),
+             g.choice((0, 20, 60)), g.choice((0, 40, 100, 200)), g.choice((120, 200, 240)),
+             g.choice((14, 24, 28, 56, 100, 200)), g.getrandbits(24), g.getrandbits(24), 0]
+        if g.random() < 0.15:                        # a scrolled box whose first line sits just above it
+            b[0], b[3], b[7], b[9], b[13] = 2, 3, 1, 0, 24
+            n = 3
+        boxes.append(b)
+        box_lines.append([_short(g) for _ in range(n)])
+    return {"timer": [g.choice((0, 2, 3, 0xa, 0xb, 0xa, 0xb, g.randrange(16))),
+                      g.choice((0, 14, 899, 900, 54000, g.randint(0, 100000))),
+                      g.choice(tuple(range(16)) + (30, -1)), g.randint(0, 64)],
+            "map_name": g.choice((None, _short(g), _short(g) + "\n" + _short(g), "")),
+            "msg": msg, "lines": lines, "name": g.choice(("", _short(g), "Bartz")),
+            "choice": choice, "choice_ids": ids, "choice_texts": texts,
+            "boxes": boxes, "box_lines": box_lines, "money_on": g.random() < 0.4,
+            "names": [g.choice(("", _short(g), "Bartz")) for _ in range(8)], "setmsg": setmsg,
+            "money": g.choice((0, 50, 999999, 9999999, g.randint(0, 10 ** 6)))}
+
+
+def _set_fieldtext(jvm, st):
+    t = st["timer"]
+    ops = [("f277", t[0]), ("f278", t[1]), ("f279", t[2]), ("f319", t[3]),
+           ("f291", st["map_name"] is not None), ("f292", st["map_name"] or ""),
+           ("f283", st["msg"]), ("f284", st["lines"] or None), ("f285", st["name"]),
+           ("f288", st["choice"]), ("f289", [[i, 0] for i in st["choice_ids"]]), ("f286", st["choice_texts"]),
+           ("f294", st["boxes"]), ("f295", st["box_lines"]), ("f290", st["money_on"])]
+    if "names" in st:
+        jvm.set(FT_NAMES, st["names"])
+    jvm.batch([{"op": "set", "path": FT_PATHS[k], "value": v} for k, v in ops])
+    idx = jvm.get(MONEY[1])
+    jvm.set(MONEY[0] + [idx], st["money"])
+
+
+def _text_off(jvm):
+    jvm.batch([{"op": "set", "path": FT_PATHS[k], "value": v} for k, v in
+               (("f277", 0), ("f291", False), ("f283", [0] * 12), ("f294", [[0] * 17 for _ in range(5)]),
+                ("f290", False))])
+
+
+def part_fieldtext(jvm, g, args):
+    """The text pieces of ``method_197`` on the quiet map: the jar's queue after the scene's
+    entries (no effects, tint, mini-map, fade or flash) against the model's text entries."""
+    goto_map(jvm, args.map2d)
+    quiet_field(jvm)
+    target_canvas(jvm)
+    tag_images(jvm)
+    jvm.set(FX_FADE, [0] * len(jvm.get(FX_FADE)))
+    jar_const = field_const(jvm)
+    n = bad = 0
+    try:
+        for _ in range(args.n):
+            sysmes = synthetic_sysmes(g)
+            old = _put_sysmes(jvm, sysmes)
+            const, sparse = _resynth(jvm, g, jar_const, FT_CONST,
+                                     lambda g, i: g.choice((3, 3, 2, 4, 0)) if i == 111 else
+                                     g.choice((0, 0, 1, 2)) if i == 109 else
+                                     g.choice((8, 16, 0, 5)) if i in (102, 106, 108) else g.getrandbits(8))
+            st = fieldtext_state(g)
+            _text_off(jvm)
+            jvm.set(FT_PATHS["f319"], st["timer"][3])
+            base, _ = draw_field(jvm)
+            _set_fieldtext(jvm, st)
+            got, err = {}, False
+            if st.get("setmsg"):
+                try:
+                    jvm.call(*SET_MESSAGE, *st["setmsg"])
+                    got["msg"] = [jvm.get(FT_PATHS["f283"]), jvm.get(FT_PATHS["f284"]), jvm.get(FT_PATHS["f285"])]
+                except J.OracleError:
+                    err = True
+            if not err:
+                try:
+                    view, _lst = draw_field(jvm)
+                except J.OracleError:
+                    err = True
+            _restore_sysmes(jvm, old)
+            if err:
+                got["err"] = True
+            else:
+                if view[:len(base)] != base:
+                    print("fieldtext: the scene's entries changed between the two draws")
+                got["queue"] = view[len(base):]
+            exp = SV.fieldtext_model(st, const, sysmes)
+            _keep("fieldtext", {"state": st, "const": sparse, "sysmes": sysmes}, got, exp)
+            n += 1
+            bad += _report("fieldtext", got, exp, args, f"msg {st['msg']} timer {st['timer']}")
+    finally:
+        _restore_const(jvm, jar_const)
+        _text_off(jvm)
+    return n, bad
+
+
 PARTS = {"queue": part_queue, "ops": part_ops, "update": part_update, "draw": part_draw,
          "encount": part_encount, "far": part_far, "layers": part_layers, "charas": part_charas,
          "world": part_world, "boards": part_boards, "update3d": part_update3d, "palette": part_palette,
-         "frame": part_frame, "capture": part_capture, "transition": part_transition, "view": part_view}
+         "frame": part_frame, "capture": part_capture, "transition": part_transition, "view": part_view,
+         "text": part_text, "fieldtext": part_fieldtext}
 
 
 def main(argv=None):

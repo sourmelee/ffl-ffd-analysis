@@ -295,9 +295,10 @@ image @4096, flip @4608, alpha @5120) plus a string and an object column.
 | 2 | `method_18` | a whole palette slot (priority 0), flip / alpha as kind 1 |
 | 3 | `method_20` | a region of a palette slot, flip / alpha as kind 1 |
 | 5 | `method_21` | `setColor(c)`, `fillRect(x, y, a, b)` |
-| 7, 12 | `method_13` / `method_12` | text (`j.method_987` / `method_988`) |
+| 7 | `method_13` (`method_14`: flags 9) | `setColor`, a string (`j.method_987`; `text_layout.md` §6) |
+| 12 | `method_12` | `setColor`, a multi-line string (`j.method_988`) |
 | 8 | `method_22` | `setClip(x, y, c, d)` |
-| 9 | `method_23` | a window frame (`j.method_989`) |
+| 9 | `method_23` | a window frame (`j.method_989`: bands, borders, the four corners of slot 0) |
 | 10 | `method_24` | a picture (`class_18.method_841`) at its own priority |
 | 11 | `method_25` | an icon (`j.method_957`) |
 
@@ -316,8 +317,9 @@ billboards (§9.6) directly on the Graphics3D; the play-time box (`field_277` bi
 pictures (`class_16.method_627`: active, not flag 128, in list order, kind 10); the damage tint
 (§9.7); the mini-map (map flag 512 with `j.field_978`); the map name (`field_291`); the message
 window (`field_283`) and its choice box (`field_283[3]` bit 8); the five scrolling text boxes
-(`field_294`); the money box (`field_290`); the fade and the flash (§9.7). The text pieces and the
-mini-map are not in this section (the model raises when one is on). The update (`method_180`,
+(`field_294`); the money box (`field_290`); the fade and the flash (§9.7). The text pieces are
+`text_layout.md` §7 (`ffd/mobile/field_text.py`, 2026-10-27); the mini-map is not modelled yet
+(the model raises when it is on). The update (`method_180`,
 mode 0x20000) does the screen parts of §9.3–§9.9 — the shake, fade and flash, the palette blends,
 the far accumulator, the layer scroll and dirty cells, the 3D camera animations — and at its end
 the view switch (§9.10).

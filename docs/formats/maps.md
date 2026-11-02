@@ -599,8 +599,8 @@ the **damage tint** — a fill in 0x00800040 (RGBA) when `IsMovePlayerActiveOfTr
 (`MenuWidget::Draw(*(FC+0xfbd8))`) unless `CheckSyncEventActive`, scene family 3, a scene change
 pending (FC+0xc20 ≠ FC+0xc18 in the high half) or the menu lock FC+0xe46c > 0; `DrawFade` of the
 live record; `DrawMessage`; `DrawMessageSelect`; the live fade record copied to FC+0x40; depth
-test on. The text pieces (timer, map name, sentence, money, message) are text-layout work; the
-mini-map has its own section ("Minimap" above).
+test on. The text pieces (timer, map name, sentence, money, message) are `text_layout.md` §5
+(`ffd/text/field_text.py`, 2026-10-27); the mini-map has its own section ("Minimap" above).
 
 ## The field screen (Mobile) — HIGH (JVM, 2026-10-27)
 

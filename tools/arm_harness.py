@@ -147,7 +147,7 @@ class ArmHarness:
         self.arg_count = 5                  # x0.. recorded per stub call (up to 8)
         self.target = None
         self._brk = HEAP
-        uc.hook_add(UC_HOOK_CODE, self._hook)
+        self._code_hook = uc.hook_add(UC_HOOK_CODE, self._hook)
         self.null_hits = []
         self._null_hook = None
         if null_guard:
@@ -163,6 +163,13 @@ class ArmHarness:
 
     def _on_null(self, uc, access, addr, size, value, _ud):
         self.null_hits.append((uc.reg_read(UC_ARM64_REG_PC), addr, size, access == UC_MEM_WRITE))
+
+    def use_block_hook(self):
+        """Intercept calls per basic block instead of per instruction (a function is always
+        entered at a block start): the same stubs, several times faster for long loops."""
+        from unicorn import UC_HOOK_BLOCK
+        self.uc.hook_del(self._code_hook)
+        self._code_hook = self.uc.hook_add(UC_HOOK_BLOCK, self._hook)
 
     # ------------------------------------------------------------ hooks ----
     def is_native(self, name):

@@ -236,6 +236,11 @@ TOOLS: List[Tool] = [
          'DrawMapField and SceneDraw whole vs ffd.field.field_view / backdrop / screen_draw / '
          'field_frame.',
          notes=VECTORS_NOTE),
+    _arm('text_oracle', 'Text layout oracle',
+         'The font (glyph cache, atlas, DrawString, word wrap), the MtxGraphics3D and GameClass '
+         'string routines and the field text (message, name, map name, money, timer, sentences) '
+         'vs ffd.text.font / layout / field_text, on a synthetic Java font.',
+         notes=VECTORS_NOTE),
     _arm('presentation_oracle', 'Battle presentation oracle',
          'What the original battle shows frame by frame (poses, moves, effects).', notes=VECTORS_NOTE),
     _arm('save_oracle', 'Save oracle',
@@ -252,7 +257,8 @@ TOOLS: List[Tool] = [
     Tool('tools/mobile_screen_oracle.py', 'Mobile field screen oracle', 'Oracle (Mobile JVM)',
          "FFL Mobile's field screen vs the jar, as display lists: the draw queue, fades, flash, "
          'shake, tint, the encounter transition, the far backdrop, tile layers, charas, the 3D '
-         'world map, palette effects, the frame, the capture, the view switch, mode transitions.',
+         'world map, palette effects, the frame, the capture, the view switch, mode transitions, '
+         'the string routines and the field text.',
          'tools/mobile_screen_oracle.py', deps=JVM,
          notes='--part picks the checks (comma-separated); --export FILE writes the synthetic '
                'cases as conformance vectors (tests/fixtures/mobile_screen_vectors.json). Reads '

@@ -23,6 +23,84 @@ commit as the changelog entry.
 - Independent event review of Chapter 5 map 2000, with a combined map-2000/2001 manifest for genealogy assessment. Retains the conditional exit, limited plane alignment and analyst authorship; existing tile confidence, manual answers and reconstruction provenance are unchanged (`docs/development/tileset_genealogy_map2000_review.md`).
 - `tools/tileset_map_identity.py`: independent event/entrance dossiers for genealogy map review, using the existing native readers and variable models. Retains exact source/packet spans, competing map patterns and scoped connections; generated drafts remain unconfirmed. Includes a written Chapter 5 / map 2001 event review and an optional original-JVM destination check (`docs/development/tileset_genealogy_event_identity.md`). Parser contracts, mapping files and reconstruction grades are unchanged.
 
+## [0.33.0] - 2026-10-27
+
+**Text layout decoded and verified on both platforms: the Android font (the glyph cache and
+atlas), the string routines and word wrap, and the field's text (ARM, down to the OpenGL ES
+calls); the Mobile string routines and field text (JVM, as display lists).**
+
+### Added
+
+- Android models (`ffd/text/`):
+  - `font.py`: `MtxFont` — `Create` / `SetSize` (the Java font height, the cell, the 8-entry
+    height cache), the 200-glyph LRU cache and its queue, `CreateUniCharGlyph` (Java's bitmap
+    into the alpha atlas), `Sync` (the atlas reaches GL only with *upload*), `DrawString` (two
+    triangles a glyph, the shadow, **nothing drawn until every glyph is uploaded**),
+    `DrawStringR` / `GetStringSizeR` (newlines, words by the language type, the line step);
+    the UTF-8 helpers (`GetUTF8Size` / `Char`, `PointerOfIndex_MLS`, `CharAt_MLS`,
+    `Length_MLS`, `CalcWordEnd`);
+  - `layout.py`: `MtxGraphics3D::DrawString` / `DrawStringR` (alignment, the position turned
+    into viewport pixels, the pixel projection), the width / height routines,
+    `DrawNumberString`; `GameClass` `DrawString` ×2, `drawString`, `stringWidth`,
+    `DrawStringMultiLine` ×2, `DrawValueString`, `DrawFrameString`, `DrawPlayTime`, the colour
+    routines, `IsSmallFontUseLanguage`, `CalcStrLineCount`, `CreateStrParseMessage`, `MesCut`,
+    `GetMapName`, `MenuClass::GetNumberString`; the `printf` conversions they pass to
+    `__vsprintf_chk` (`%d` with a `0` flag and width, `%s`; any other raises);
+  - `field_text.py`: `FieldClass` `SetMessage` (a message wrapped into its lines at 0x18C
+    design units in the App's font — newlines only for language types 0 and 5 — and a
+    continued message's page shift, **in place front to back**, which repeats the first lines of
+    a continuation longer than a page), `DrawMessage` / `Name` / `Text` / `Icon` / `Window` /
+    `Select`, `GetMessageWindowStartY`, `DrawMapName`, `DrawMoneyWindow`, `DrawTimer`,
+    `DrawSentence` (windows and icons as recorded calls).
+- `ffd/text/vectors.py` (`fforacle.text/1`: replay; the synthetic Java font `SynthFont`) and
+  `tools/text_oracle.py`: 5 families under Unicorn with every `gl*` import and every JNI call
+  logged (`utf8`, `font`, `gfx`, `game`, `field`); `export-vectors` writes
+  `tests/fixtures/text_vectors.json` (678 vectors: 660 random, 18 edge cases).
+- Mobile models (`ffd/mobile/`): `text_layout.py` (`class_20` `method_987` / `988` / `989` /
+  `1043` / `1044` / `1045` / `1046`, `class_5.method_150`, the game's `printf` `method_1145`;
+  the oracle's stand-in DoJa font as `StandInFont`) and `field_text.py` (the text pieces of
+  `method_197`: the play-time box, map name, message and speaker, choice box, the five text
+  boxes, the money box; `method_310`, the message cut at its newlines — a text ending in a
+  newline counts as one line — with Android's page shift).
+- `tools/mobile_screen_oracle.py` parts `text` and `fieldtext`; fixture families `text` and
+  `fieldtext` in `tests/fixtures/mobile_screen_vectors.json` (now 2 170 vectors).
+- `tests/test_text_layout.py`: hand-worked cases for both platforms, the fixture, the oracle
+  tier. The text oracle is in the Tool Runner.
+- `docs/formats/text_layout.md`.
+
+### Changed
+
+- `ffd/mobile/draw_queue.py`: the queue replays text (kind 7), multi-line text (kind 12) and
+  windows (kind 9) through `text_layout`; `DrawQueue.text_outlined` is **`text_lines`** —
+  kind 12 is `method_988`, the multi-line string, not an outline. The `queue` part and its
+  vectors replay those kinds (only icons, kind 11, stay queue-only).
+- `ffd/mobile/field_frame.py`: `draw_frame` takes the text state (`text=`) and draws the text
+  pieces in `method_197`'s order; only the mini-map still raises.
+- `ffd/images/graphics3d.py`: `Graphics3D.font` (+0x4b0).
+- Docs: `formats/maps.md` ("The frame"), `formats/mobile_graphics.md` §9, the confidence
+  matrix, the discoveries log, `conformance_vectors.md`, `arm_oracle.md`, `jvm_oracle.md`,
+  `toolkit_status.md`, `docs/README.md`.
+
+### Verification
+
+- ARM: `tools/text_oracle.py diff --n 300` — 300 random cases per family and 18 edge cases
+  (`utf8` 1, `font` 4, `game` 3, `field` 10), 0 mismatches; mutation against the fixture —
+  `ffd.text.font` 520 mutants, 434 killed; `ffd.text.layout` 253 / 232; `ffd.text.field_text`
+  587 / 558 (each run on an earlier cut of the fixture, its survivors re-run on the edge cases
+  added since). Every survivor is equivalent or out of reach — constructor defaults; numeric
+  paths no font the game creates reaches (saturating conversions, NaN, sizes past 2^30, an atlas
+  side already a power of two, a zero font height, divisors 0 and 1); reads past the terminator
+  and the undefined 0xF8..0xFB leads; the unused arguments of the measuring calls; loop guards
+  the terminator test already ends; both ways of hanging; `printf` forms the game never formats;
+  draw-flag bit 0 (unused); language types ≥ 9; `InitMessageInfo` clears that `SetMessage`
+  overwrites; the divide-by-5 reciprocals over 0..4 — but one: the exact 0x18C wrap boundary (a
+  line 0x18D units wide) is not generated.
+- JVM: all 18 parts of `tools/mobile_screen_oracle.py`, 5 251 checks, 0 mismatches (`--export
+  --n 400`: 4 085; the map parts at `--n 100`: 1 166); mutation against the fixture —
+  `ffd.mobile.text_layout` 296 mutants, 282 killed (the 14 survivors equivalent),
+  `ffd.mobile.field_text` 582 / 544 (38 survivors: 15 constructor defaults and table bounds the
+  oracle never varies, 21 equivalent, 2 on paths the screen never reaches).
+
 ## [0.32.0] - 2026-10-27
 
 **The field's backdrop and full-screen effects decoded and verified on both platforms: the

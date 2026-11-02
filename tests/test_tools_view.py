@@ -32,7 +32,7 @@ ARM_ORACLES = ['ability', 'action', 'anm', 'battle', 'bsc', 'btlmenu', 'charadra
                'mapdraw',
                'menu',
                'player_model',
-               'presentation', 'save', 'shop', 'texture', 'use']
+               'presentation', 'save', 'shop', 'text', 'texture', 'use']
 IN_SCOPE = ([f'tools/{n}_oracle.py' for n in ARM_ORACLES]
             + ['tools/mobile_oracle.py', 'tools/mobile_screen_oracle.py', 'tools/mutation_check.py',
                'tools/boot_data_analyze.py',

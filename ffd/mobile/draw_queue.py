@@ -19,9 +19,10 @@ kind    queued by    replayed as
 2       ``method_18`` whole palette slot *image* (priority 0), flip / alpha as kind 1
 3       ``method_20`` region of palette slot *image*, flip / alpha as kind 1
 5       ``method_21`` ``setColor(c)`` (``getColorOfRGB`` of its bytes), ``fillRect(x, y, a, b)``
-7, 12   ``method_13`` / ``method_12``: text (``class_20.method_987`` / ``method_988``)
+7       ``method_13``  ``setColor``, a string (``class_20.method_987``, :mod:`ffd.mobile.text_layout`)
+12      ``method_12``  ``setColor``, a multi-line string (``class_20.method_988``)
 8       ``method_22`` ``setClip(x, y, c, d)``
-9       ``method_23`` a window frame (``class_20.method_989``)
+9       ``method_23``  a window frame (``class_20.method_989``)
 10      ``method_24`` a ``class_18`` sprite (``method_841``) at its own priority
 11      ``method_25`` an icon (``class_20.method_957``)
 ======  ===========  =====================================================================
@@ -136,8 +137,8 @@ class DrawQueue:
         if self._room():
             self.entries.append(Entry(7, prio, x, y, c=colour, flip=flags, text=s))
 
-    def text_outlined(self, s: str, x: int, y: int, prio: int) -> None:
-        """``method_12``: kind 12, colour −1, flags 9."""
+    def text_lines(self, s: str, x: int, y: int, prio: int) -> None:
+        """``method_12``: kind 12 (multi-line, ``method_988``), colour −1, flags 9."""
         if self._room():
             self.entries.append(Entry(12, prio, x, y, c=-1, flip=9, text=s))
 
@@ -193,14 +194,16 @@ class DrawQueue:
 
     # ---------------------------------------------------------------- replay ---
     def flush(self, rec: Recorder, target: str = SCREEN, screen: bool = True,
-              exists=lambda image: True) -> None:
+              exists=lambda image: True, font=None) -> None:
         """``method_3(g, slots)``: the entries priority by priority (queue order within one),
         then the queue is empty; image entries whose buffer / slot is null (``exists``) draw
         nothing.  A full queue (512) draws its first entry at x = −1: the replay's end marker
         is written one past the last kind, into the x column.  Kind 10 draws its picture (``class_18.method_841``,
         :func:`ffd.mobile.display.picture_calls`) when it is a model
-        :class:`~ffd.mobile.effects.Picture`; kinds 7, 9, 11 and 12 draw through helpers outside
-        this model (``NotImplementedError``)."""
+        :class:`~ffd.mobile.effects.Picture`; kinds 7, 9 and 12 through
+        :mod:`ffd.mobile.text_layout` (*font*: the DoJa metrics, the oracle's stand-in by
+        default); kind 11 (an icon of the layout table) draws through a helper outside this
+        model (``NotImplementedError``)."""
         if len(self.entries) == N_ENTRIES:            # the end marker field_1[field_0 + 1] = -1
             self.entries[0].x = -1                   # lands on entry 0's x column (@512)
         order: List[Entry] = []
@@ -233,6 +236,16 @@ class DrawQueue:
                 rec.add(target, "fillRect", e.x, e.y, e.a, e.b)
             elif k == 8:
                 rec.add(target, "setClip", e.x, e.y, e.c, e.d)
+            elif k in (7, 12):
+                from ffd.mobile import text_layout as T
+                T.set_colour(rec, target, e.c)
+                if k == 7:
+                    T.draw_string(rec, target, e.text, e.x, e.y, e.flip, font or T.FONT)
+                else:
+                    T.draw_string_lines(rec, target, e.text, e.x, e.y, e.flip, font=font or T.FONT)
+            elif k == 9:
+                from ffd.mobile import text_layout as T
+                T.draw_window(rec, target, e.x, e.y, e.c, e.d)
             elif k == 10 and hasattr(e.obj, "slots"):     # a model picture: method_841
                 from ffd.mobile.display import picture_calls
                 picture_calls(e.obj, rec, target, lambda slot: exists(f"slot{slot}"))
