@@ -23,6 +23,77 @@ commit as the changelog entry.
 - Independent event review of Chapter 5 map 2000, with a combined map-2000/2001 manifest for genealogy assessment. Retains the conditional exit, limited plane alignment and analyst authorship; existing tile confidence, manual answers and reconstruction provenance are unchanged (`docs/development/tileset_genealogy_map2000_review.md`).
 - `tools/tileset_map_identity.py`: independent event/entrance dossiers for genealogy map review, using the existing native readers and variable models. Retains exact source/packet spans, competing map patterns and scoped connections; generated drafts remain unconfirmed. Includes a written Chapter 5 / map 2001 event review and an optional original-JVM destination check (`docs/development/tileset_genealogy_event_identity.md`). Parser contracts, mapping files and reconstruction grades are unchanged.
 
+## [0.34.0] - 2026-11-02
+
+**Menu text decoded and verified on both platforms: every Android menu screen, the touch widgets,
+the tag pipeline and the `layout.dat` engine (ARM, down to the OpenGL ES calls), and every Mobile
+menu screen with its layout engine (JVM, as display lists).**
+
+### Added
+
+- Android models (`ffd/menus/`, `ffd/text/tokens.py`):
+  - `tokens.py`: the tag pipeline — `StrParseMessageOneLine` / `StrParseMessage` /
+    `StrParseLine` / `StrParseWords` / `StrParseRegular` (`<tag n>` markers, nested numbers),
+    `StrGetRegularName`, `GetUserMemberString` (member fields 0..0x24), `GetSystemMessage`,
+    `GetTokenCount` / `SplitString`; every step a `_sprintf("%s%s")` into the 0x200-byte buffer;
+  - `mem.py`: the GameClass byte image and its tables at the oracle's addresses (packed regions:
+    deflate + base64; reads inside the world but outside every region see zeros, as on the ARM);
+  - `draw.py`: `layout.dat` — `GetLayoutDataParam`, `DrawLayoutData` (13 record kinds),
+    `DrawLayoutDataList`, the user registers (`SetUserValue` / `Message` / `Member` / `Anime`);
+  - `screens.py` → `screens_items.py` → `screens_jobs.py` → `screens_misc.py` →
+    `screens_shop.py` → `screens_save.py` (one class chain): `DrawMenu` (the dispatcher and the
+    fade) and every screen — main menu, status, item (the item rule, the Memory screen, the
+    detail and target windows), magic, equip, ability, job, config, name input, help, world map,
+    shop (twelve pieces), save / load, title, dialogs, `DrawCursorSpr`; the shared pieces
+    (`DrawLR`, `DrawMemberInfo` ×3, `DrawAbilityData` / `Window`, `check_jobMaster` …);
+  - `widgets.py`: `MenuWidget::Draw` and 12 of the 13 item classes (`MenuItem`, `MenuPanel`,
+    `MenuButton`, the Jobs-menu button / list / item list / member info / equip list / scroll
+    bar / move button / horizontal bar, `PurchaseItemCell`; not `JobsMenuSlidePad`), widgets
+    by class tag.
+- `ffd/menus/text_vectors.py` (`fforacle.menus.text/1`) and `tools/menutext_oracle.py`: 9 families
+  under Unicorn (`token`, `layout`, `screen`, `items`, `widget`, `jobs`, `misc`, `shop`, `save`);
+  windows, frames, scroll bars, icons, sprites, images and animation controllers are recorded
+  calls, `GetReferenceVariable`, `BSC_GetValue`, the save / teleport permissions, sprite sizes,
+  the world map's event charas and the save slots' images injected; the .so's sine table and the
+  title's load-error string replaced by synthetic ones; `export-vectors` writes
+  `tests/fixtures/menu_text_vectors.json` (380 vectors: 370 random, 10 edge cases).
+- Mobile model `ffd/mobile/menu_text.py`: `class_5.method_135` (`o.a(Graphics)`) — screens 0 / 9
+  main menu, 1 jobs, 2 abilities, 3 items, 4 magic, 5 equip, 6 status, 7 order, 8 config, 11
+  help, 13 shop, 14 party select / status, 15 name entry — and the `class_20` layout engine
+  (`method_957` / `958` / `959` / `960`, 13 record kinds, the user registers `field_1076` ..
+  `1079`), the member panels (`method_1084` / `1085`), the lists (`method_877` / `879` / `880`),
+  the cursors; `synth_world` (a seeded synthetic world at the jar's array sizes), `replay`.
+- `tools/mobile_menu_oracle.py`: synthetic worlds and cases written into the jar, every DoJa call
+  of `method_135` compared (Java exceptions included); `--retail` keeps the jar's own tables
+  (diff-only, never exported); `--export` writes `tests/fixtures/mobile_menu_vectors.json`
+  (260 vectors, `fforacle.mobile.menu/1`; worlds by seed, pinned by SHA-256).
+- `tests/test_menu_text.py` (synthetic, vectors, ARM oracle, Mobile tiers);
+  `docs/formats/menu_text.md`.
+
+### Verification
+
+- ARM: every family's random and edge cases agree with the .so (820 exported, 380 kept); the game's
+  own `layout.dat` in place of the synthetic tables (`diff --retail-layout`, diff-only): 183 / 183.
+  Mutation: `ffd.menus.widgets` 739 / 869, `ffd.text.tokens` 454 / 526.
+- JVM: 3 000 synthetic cases and 300 on the jar's own tables (`--retail`, diff-only), 0
+  mismatches. Mutation over the Mobile layout engine, panels and lists: 770 / 875.
+
+### Found
+
+- The Mobile **decompile drops code the bytecode has**: `method_146` (party select) poses each
+  sprite and sets `j.a:Z` around the selected member's records (a mastered job then shows its
+  level, not system string 105), and screen 14's list cursor moves 6 px down on an empty row — both
+  found by the oracle, confirmed with `javap`; the model follows the bytecode.
+- Android `DrawItem` writes its help pages into MenuClass +0x6cc..+0x6d4 (80 / 85 / 83); the
+  shop's party marks bob by `(frame % 8) / 2`, so a negative frame indexes the three words before
+  the table; a string ending in a truncated UTF-8 sequence makes the glyph reader run past its
+  NUL (undefined; the generators cut at character boundaries).
+
+### Not covered
+
+- `JobsMenuSlidePad::Draw`, `PurchaseScene::Draw`, `PasswordScene::Draw` (touch pad, in-app
+  store, transfer password); battle text (0.35.0), the mini-map (0.36.0).
+
 ## [0.33.0] - 2026-10-27
 
 **Text layout decoded and verified on both platforms: the Android font (the glyph cache and

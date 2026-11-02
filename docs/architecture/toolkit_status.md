@@ -258,6 +258,20 @@ and 544 / 582). Spec: `formats/text_layout.md`. Not covered: message tags, `Scri
 sentence / timer / map-name movers; menu text (0.34.0) and battle text (0.35.0) build on it.
 HIGH.
 
+## Menu text (2026-11-02, 0.34.0)
+
+Android, down to the OpenGL ES calls: `ffd/text/tokens.py` (the tag pipeline), `ffd/menus/mem.py`
+(the GameClass image), `draw.py` (`layout.dat`), `screens.py` → … → `screens_save.py` (`DrawMenu`
+and every screen: main, status, item, magic, equip, ability, job, config, name input, help, world
+map, shop, save / load, title, dialogs) and `widgets.py` (`MenuWidget::Draw`, 12 item classes) —
+ARM-verified by `tools/menutext_oracle.py` (9 families; 380 vectors `menu_text_vectors.json`,
+`fforacle.menus.text/1`; mutation `widgets` 739 / 869, `tokens` 454 / 526). Mobile: `ffd/mobile/menu_text.py` (`class_5.method_135`,
+every screen, and the `class_20` layout engine) — JVM-verified by `tools/mobile_menu_oracle.py`
+(3 000 synthetic + 300 retail cases, 0 mismatches; 260 vectors `mobile_menu_vectors.json`,
+`fforacle.mobile.menu/1`; mutation 770 / 875 over the layout engine, panels and lists); the decompile drops code here, the bytecode is the
+authority. Spec: `formats/menu_text.md`. Not covered: `JobsMenuSlidePad`, `PurchaseScene`,
+`PasswordScene`; battle text (0.35.0), the mini-map (0.36.0). HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).
