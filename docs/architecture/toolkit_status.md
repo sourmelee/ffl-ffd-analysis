@@ -272,6 +272,21 @@ every screen, and the `class_20` layout engine) — JVM-verified by `tools/mobil
 authority. Spec: `formats/menu_text.md`. Not covered: `JobsMenuSlidePad`, `PurchaseScene`,
 `PasswordScene`; battle text (0.35.0), the mini-map (0.36.0). HIGH.
 
+## Battle text (2026-11-02, 0.35.0)
+
+Android, down to the OpenGL ES calls: `ffd/battle/text.py` (`BattleText`: the top and bottom
+messages, `DrawPlayerParamWindow` and its target-mode form with the status and buff icons,
+`DrawEnemyParamWindow` with `CalcEnemyGroup`, `DrawSkillInfoWindow`, `BattleMenuDraw` and the
+four menus, `DrawMenuActCursor`, `StatusDispDraw`, `BattleScaduleWinDraw`, `BattleResultDraw`,
+`PlayDamageEfc` / `PlayMissEfc`) — ARM-verified by `tools/btltext_oracle.py` (5 families; 195
+vectors `battle_text_vectors.json`, `fforacle.battle.text/1`; mutation 1 449 / 1 641). Mobile:
+`ffd/mobile/battle_text.py` (`class_16`: the top message, the typewriter, the windows, the party
+and enemy windows, the result and the bag) — JVM-verified by `tools/mobile_btltext_oracle.py`
+(700 synthetic + 200 retail cases, 0 mismatches; 240 vectors `mobile_btltext_vectors.json`,
+`fforacle.mobile.btltext/1`; mutation 565 / 631); the decompile mislinks `method_556`'s arrays,
+the bytecode is the authority. Spec: `formats/battle_text.md`. Not covered: Mobile's damage
+numbers (`class_12` effects), `method_594`; the mini-map (0.36.0). HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).

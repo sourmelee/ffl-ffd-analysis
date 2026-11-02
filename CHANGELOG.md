@@ -23,6 +23,78 @@ commit as the changelog entry.
 - Independent event review of Chapter 5 map 2000, with a combined map-2000/2001 manifest for genealogy assessment. Retains the conditional exit, limited plane alignment and analyst authorship; existing tile confidence, manual answers and reconstruction provenance are unchanged (`docs/development/tileset_genealogy_map2000_review.md`).
 - `tools/tileset_map_identity.py`: independent event/entrance dossiers for genealogy map review, using the existing native readers and variable models. Retains exact source/packet spans, competing map patterns and scoped connections; generated drafts remain unconfirmed. Includes a written Chapter 5 / map 2001 event review and an optional original-JVM destination check (`docs/development/tileset_genealogy_event_identity.md`). Parser contracts, mapping files and reconstruction grades are unchanged.
 
+## [0.35.0] - 2026-11-02
+
+**Battle text decoded and verified on both platforms: every Android `BattleClass` routine that
+draws text — the top and bottom messages, the party, enemy, skill-info, victory and result
+windows, the battle menus, the status counters and the damage digits (ARM, down to the OpenGL ES
+calls) — and the Mobile battle messages and windows with the typewriter (JVM, as display lists).**
+
+### Added
+
+- Android model `ffd/battle/text.py` (`BattleText`, on the `ffd.menus` GameClass image and a
+  `BattleClass` image with 13 `BTLACT`s):
+  - messages: `StartTopMessage` / `StartTopMessageIcon` (the timer scaled by the battle speed),
+    `TopMessageExec` (−1 forever, −2 until a tap, counting up / down), `TopMessageDraw`,
+    `StartBottomMessage` / `EndBottomMessage` (the lines by `CalcStrLineCount` /
+    `CreateStrParseMessage`), `BottomMsgDraw` (four lines, the blinking arrow);
+  - windows: `DrawPlayerParamWindow` (names, HP / MP, the ATB gauges by speed class, the buff
+    icons `DrawPlayerMagicStatusIcon`), `DrawPlayerParamWindowTargetMode` (the status icons and
+    `DrawPlayerErrorStatus2Msg`), `DrawEnemyParamWindow` (`CheckEnemyPosition`,
+    `CalcEnemyGroup`), `DrawSkillInfoWindow`, `BattleMenuDraw` and `DrawBattleMenuMain` / `Skill` /
+    `Item` / `EquipChange` (the menu widgets), `DrawMenuActCursor`, `StatusDispDraw`,
+    `BattleScaduleWinDraw` (the victory window), `BattleResultDraw`;
+  - `PlayDamageEfc` / `PlayMissEfc` (the digits written into the effect's parts:
+    `SetImageList`, u / row / size / run offset), `DrawBtlIconAnime` / `DrawBtlStatusAnime`.
+- `ffd/battle/text_vectors.py` (`fforacle.battle.text/1`) and `tools/btltext_oracle.py`: 5 families
+  under Unicorn (`bmsg`, `bparam`, `bmenu`, `bwin`, `bdamage`); windows, icons, sprites, images,
+  animation controllers and `DrawImageEx` recorded calls, `GetUVDataSize`, `GetTouchInfo`,
+  `ReserveSE` and `EffectPlay` injected; the bottom message's heap lines compared by text;
+  `export-vectors` writes `tests/fixtures/battle_text_vectors.json` (195 vectors: 190 random,
+  5 edge cases).
+- Mobile model `ffd/mobile/battle_text.py` (`class_16`): `method_592` / `593` (top message, with an
+  icon), `method_595` / `596` / `597` (the bottom message's typewriter: `<C n>` colour, `<S n>`
+  speed, `<W n>` wait, `<K>` key, `<E>` end), `method_578` / `579` / `580` (the windows),
+  `method_699` (the party), `method_698` / `701` (the enemies' overlap and groups), `method_556`
+  (the result, then the items into the bag: `class_20.method_888`); `synth_monsters`, `replay`.
+- `tools/mobile_btltext_oracle.py`: synthetic cases (menu worlds, monsters, `class_16` statics,
+  13 `class_17` actors) written into the jar, every DoJa call and the final state compared (Java
+  exceptions included); `--retail` keeps the jar's own tables (diff-only, never exported);
+  `--export` writes `tests/fixtures/mobile_btltext_vectors.json` (240 vectors,
+  `fforacle.mobile.btltext/1`).
+- `tests/test_battle_text.py` (synthetic, vectors, ARM oracle, Mobile tiers);
+  `docs/formats/battle_text.md`.
+
+### Verification
+
+- ARM: 150 random cases a family (750) and the edge cases agree with the .so, every program
+  drawn again after a font sync so the text's quads (positions, colours) are compared and not
+  only the glyph queue; model coverage by the generators 97 %. Mutation: `ffd.battle.text`
+  1 449 / 1 641.
+- JVM: 700 synthetic cases and 200 on the jar's own tables (`--retail`, diff-only), 0 mismatches;
+  model coverage 94 %. Mutation: `ffd.mobile.battle_text` 565 / 631.
+
+### Found
+
+- Both platforms write the reserve enemies' group (id 0xDF = 223) at the index after the last
+  used row: with five groups Android writes past the table, Mobile throws
+  (`ArrayIndexOutOfBoundsException` on `int[5][2]`). Android `StatusDispDraw` skips an actor by
+  +0xb9 bit 2, the ATB mode is the damage word's third byte (+0xbe), and `PlayDamageEfc` /
+  `PlayMissEfc` write the effect's flags before any NULL test (a NULL effect crashes there);
+  `PlayDamageEfc` gives one part past the digits a "0" (`digits < k`, and ARM's division by zero
+  gives 0).
+- The Mobile **decompile mislinks fields**: `method_556` reads `field_625` / `field_626` in the
+  decompile but `c.s` / `c.t` in the bytecode (the result's items and counts) — found by the
+  oracle, confirmed with `javap`; `method_556` adds the items to the bag after drawing them (an id
+  of 640 throws in `method_888`).
+
+### Not covered
+
+- The command menu's logic and the target cursor (`battle_menu.md`, 0.22), the sprites' poses and
+  effect playback (`battle_presentation.md`, `effects.md`), Mobile's damage numbers (`class_12`
+  effects), `method_594` (the Mobile top message's timer); retail strings on Android (the battle
+  routines read no `layout.dat`: synthetic strings only); the mini-map (0.36.0).
+
 ## [0.34.0] - 2026-11-02
 
 **Menu text decoded and verified on both platforms: every Android menu screen, the touch widgets,
