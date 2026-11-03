@@ -776,6 +776,12 @@ indices restored, FC+0x5b8 = 0) and **`sentence_end` (0xa)** is queued — one t
 slots, so a script waiting on a sentence resumes only when the last caption has gone. A slot
 with a fade or shown count of 0 never leaves that state. Retail: op 0x01 × 763.
 
+The setup — `ScriptSentence`'s bytes, the slot's other words (mode, alignment, spacing, the box,
+the colours), the wrapped lines, the inits and releases and `IsSentenceActive` — is
+`text_layout.md` §5 "A new sentence" (ARM, `tools/text_oracle.py` family `script`, 0.37.0); a slot
+stores its lines under its number but is freed under its index word +0. Mobile's five text boxes
+(`class_10.method_322` and the same state machine inline in `method_180`) are §7 there.
+
 ### Boot conditions (the binary's names)
 
 | boot | name | starts when | retail events (first group) |

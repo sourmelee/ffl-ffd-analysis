@@ -2713,11 +2713,133 @@ def part_minimap(jvm, g, args):
     return n, bad
 
 
+SENT_BOXES, SENT_ON, SENT_LINES = ["i", "d:[[I"], ["i", "c:Z"], ["i", "a:[[Ljava/lang/String;"]   # field_294 / 293 / 295
+FIELD_MSGS = ["i", "b:[Ljava/lang/String;"]           # class_10.field_286 (the map's messages)
+SENT_SETUP = ("i", "a", "([B)[I")                     # class_10.method_322
+KEYS = ["j", "G:I"]                                   # class_20.field_886
+SENT_EXPORT = {"vectors": None, "caps": {"setup": 200, "move": 200}}
+
+
+def _syn_text(g):
+    words = ["Hi", "Bartz", "the", "crystal", "3", "?", "!!", "Lenna", "あい", "...", "x"]
+    out = []
+    for _ in range(g.choice((1, 1, 2, 3, 5))):
+        out.append(" ".join(g.choice(words) for _ in range(g.randint(1, 4))))
+    s = "\n".join(out)
+    return s + "\n" if g.random() < 0.1 else s
+
+
+def _syn_boxes(g):
+    boxes = []
+    idle = g.random() < 0.12                          # every box off: the all-clear and its trigger
+    for _ in range(5):
+        if idle or g.random() < 0.5:
+            boxes.append([0] * 17)
+            continue
+        st = g.choice((1, 2, 3))
+        v = [st, g.choice((st, st, 0, 1, 2, 3)), g.randint(0, 8), g.randint(1, 4), g.choice((0, 1, 3, 6)),
+             g.choice((0, 1, 4, 9)), g.choice((0, 1, 3, 5)), g.choice((0, 1, 2)), g.choice((0, 1, 2)), g.choice((0, 2)),
+             g.randint(0, 200), g.randint(0, 300), g.randint(0, 200), g.randint(0, 100), g.getrandbits(24),
+             g.getrandbits(24), g.getrandbits(3)]
+        boxes.append(v)
+    return boxes
+
+
+def part_sentence(jvm, g, args):
+    """The text boxes: ``method_322`` (op 0x01's setup) on synthetic records and messages, and
+    the boxes' state machine in ``method_180`` (with and without the keys) on synthetic boxes."""
+    from ffd.mobile import sentence as SN
+    goto_map(jvm, args.map2d)
+    quiet_field(jvm)
+    overlays_off(jvm)
+    n = bad = 0
+    msgs0 = jvm.get(FIELD_MSGS, depth=1)
+    n_syn = min(len(msgs0), 8) if msgs0 else 0
+    if n_syn == 0:
+        print("sentence: the map has no messages; skipped")
+        return 0, 0
+    for _ in range(args.n):
+        syn = [_syn_text(g) for _ in range(n_syn)]
+        for k, t in enumerate(syn):
+            jvm.set(FIELD_MSGS + [k], t)
+        boxes = _syn_boxes(g)
+        on = g.random() < 0.8
+        jvm.set(SENT_BOXES, boxes)
+        jvm.set(SENT_ON, on)
+        if g.random() < 0.5:                          # -- the setup --
+            rec = [g.randint(-128, 127) for _ in range(21)]
+            ident = g.randrange(n_syn)
+            rec[1], rec[2] = ident >> 8, ident & 255
+            rec[3] = g.choice((0, 1, 5, 30, -1))
+            rec[4] = g.choice((0, 0, 1, 10, 60))
+            rec[5] = g.choice((0, 1, 2, 2))
+            rec[14] = g.choice((0, 0, 1, rec[14]))    # the flag byte (bit 0 of [16])
+            jerr = False
+            try:
+                r = jvm.call(*SENT_SETUP, rec, depth=1)["ret"]
+            except J.OracleError:
+                jerr, r = True, None
+            mb = [list(v) for v in boxes]
+            ml = [None] * 5
+            err = None
+            try:
+                k = SN.setup(mb, ml, rec, lambda i: syn[i])
+            except (ZeroDivisionError, IndexError) as e:
+                err, k = type(e).__name__, None
+            got = {"err": jerr, "ret": r, "boxes": jvm.get(SENT_BOXES), "on": jvm.get(SENT_ON),
+                   "lines": None if r is None else jvm.get(SENT_LINES + [mb and (k if k is not None else 0)], depth=1)}
+            exp = {"err": err is not None, "ret": None if k is None else mb[k], "boxes": mb, "on": True,
+                   "lines": None if k is None else ml[k]}
+            n += 1
+            bad += _report("sentence setup", got, exp, args, f"rec {rec}")
+            if SENT_EXPORT["vectors"] is not None and got == exp and not jerr:
+                _sent_keep({"family": "setup", "case": {"boxes": boxes, "rec": rec, "messages": syn}, "expect": exp})
+        else:                                         # -- the state machine --
+            key = g.random() < 0.3
+            jvm.set(KEYS, SN.KEY_MASK if key else 0)
+            _set_triggers(jvm, [])                    # (method_439 drops a trigger when 32 are queued)
+            jerr = False
+            try:
+                jvm.call(*FIELD_UPDATE)
+            except J.OracleError:
+                jerr = True
+            if jvm.get(MODE) != 0x20000:
+                goto_map(jvm, args.map2d)
+                quiet_field(jvm)
+                overlays_off(jvm)
+                continue
+            mb = [list(v) for v in boxes]
+            on2, trig = SN.move(mb, on, key)
+            got = {"err": jerr, "boxes": jvm.get(SENT_BOXES), "on": jvm.get(SENT_ON),
+                   "trigger": [SN.TRIGGER_DONE, 0] in _triggers(jvm)}
+            exp = {"err": False, "boxes": mb, "on": on2, "trigger": trig}
+            n += 1
+            bad += _report("sentence move", got, exp, args, f"on {on} key {key} boxes {boxes}")
+            if SENT_EXPORT["vectors"] is not None and got == exp and not jerr:
+                _sent_keep({"family": "move", "case": {"boxes": boxes, "on": on, "key": key}, "expect": exp})
+            jvm.set(KEYS, 0)
+    for k in range(n_syn):
+        jvm.set(FIELD_MSGS + [k], msgs0[k])
+    return n, bad
+
+
+def _sent_keep(vec):
+    from ffd.mobile import sentence as SN
+    v = SENT_EXPORT["vectors"]
+    if sum(1 for x in v if x["family"] == vec["family"]) >= SENT_EXPORT["caps"][vec["family"]]:
+        return
+    ok, mine = SN.replay(json.loads(json.dumps(vec)))
+    if not ok:
+        raise SystemExit(f"sentence.replay disagrees with the jar: {vec} {mine}")
+    v.append(json.loads(json.dumps(vec)))
+
+
 PARTS = {"queue": part_queue, "ops": part_ops, "update": part_update, "draw": part_draw,
          "encount": part_encount, "far": part_far, "layers": part_layers, "charas": part_charas,
          "world": part_world, "boards": part_boards, "update3d": part_update3d, "palette": part_palette,
          "frame": part_frame, "capture": part_capture, "transition": part_transition, "view": part_view,
-         "text": part_text, "fieldtext": part_fieldtext, "minimap": part_minimap}
+         "text": part_text, "fieldtext": part_fieldtext, "minimap": part_minimap,
+         "sentence": part_sentence}
 
 
 def main(argv=None):
@@ -2731,6 +2853,8 @@ def main(argv=None):
     ap.add_argument("--export", default=None, metavar="FILE",
                     help="also write the synthetic cases that matched as conformance vectors "
                          "(parts queue, ops, update, draw, encount, palette, transition)")
+    ap.add_argument("--sentence-export", default=None, metavar="FILE",
+                    help="part sentence: write synthetic text-box vectors (setups and state machine frames)")
     ap.add_argument("--minimap-export", default=None, metavar="FILE",
                     help="part minimap: write synthetic mini-map vectors (pictures and draws)")
     ap.add_argument("--map2d", type=int, default=100, help="a 2D map of the chapter")
@@ -2745,6 +2869,8 @@ def main(argv=None):
         EXPORT["vectors"] = []
     if args.minimap_export:
         MINI_EXPORT["vectors"] = []
+    if args.sentence_export:
+        SENT_EXPORT["vectors"] = []
     with _jvm(args) as jvm:
         reach_field(jvm, args.sp)
         for part in args.part.split(","):
@@ -2752,6 +2878,19 @@ def main(argv=None):
             print(f"{part}: {n} cases, {b} mismatches")
             total += n
             bad += b
+    if args.sentence_export:
+        if bad:
+            raise SystemExit("mismatches: no text-box vectors written")
+        from ffd.mobile import sentence as SN
+        out = {"schema": SN.SCHEMA,
+               "about": "Synthetic text-box states, op 0x01 records and messages written into the user's FFL Mobile "
+                        "jar, and the boxes / lines its code produced (tools/mobile_screen_oracle.py --part sentence "
+                        "--sentence-export). No game data. Replay: ffd.mobile.sentence.replay.",
+               "seed": args.seed, "chapter": args.sp, "vectors": SENT_EXPORT["vectors"]}
+        with open(args.sentence_export, "w") as fh:
+            json.dump(out, fh, separators=(",", ":"))
+        fams = collections.Counter(v["family"] for v in SENT_EXPORT["vectors"])
+        print(f"wrote {args.sentence_export}: {len(SENT_EXPORT['vectors'])} vectors {dict(fams)}")
     if args.minimap_export:
         if bad:
             raise SystemExit("mismatches: no mini-map vectors written")

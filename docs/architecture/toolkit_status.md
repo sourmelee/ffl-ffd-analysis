@@ -254,8 +254,8 @@ game's printf, the window frame) and `field_text.py` (the text pieces of `method
 `method_310`); the draw queue replays texts, multi-line texts and windows — JVM-verified by
 `tools/mobile_screen_oracle.py` parts `text`, `fieldtext`, `queue` (18 parts, 5 251 checks, 0
 mismatches; families `text` / `fieldtext` in `mobile_screen_vectors.json`; mutation 282 / 296
-and 544 / 582). Spec: `formats/text_layout.md`. Not covered: message tags, `ScriptSentence`, the
-sentence / timer / map-name movers; menu text (0.34.0) and battle text (0.35.0) build on it.
+and 544 / 582). Spec: `formats/text_layout.md`. Not covered: message tags (the sentence setup is 0.37.0;
+the movers are the field frame's); menu text (0.34.0) and battle text (0.35.0) build on it.
 HIGH.
 
 ## Menu text (2026-11-02, 0.34.0)
@@ -299,6 +299,18 @@ JVM-verified by `tools/mobile_screen_oracle.py` part `minimap` (564 cases on the
 0 mismatches; 427 synthetic vectors `mobile_minimap_vectors.json`, `fforacle.mobile.minimap/1`;
 mutation 363 / 402). Spec: `formats/maps.md` "Minimap". Neither platform rebuilds the picture
 when a script changes cells. HIGH.
+
+## Text boxes (2026-11-03, 0.37.0)
+
+Android: `ffd/field/sentence.py` now holds the setup beside 0.26's `MoveSentence` —
+`ScriptSentence` (op 0x01: its bytes into the first free slot, the message wrapped at the slot's
+width), `InitSentence` / `InitSentenceInfo`, `ReleaseSentence`, `IsSentenceActive` — ARM-verified
+with the `DrawSentence` that follows by `tools/text_oracle.py` family `script` (200 cases + 2
+edge cases; 152 vectors `sentence_vectors.json`; mutation 227 / 233). Mobile:
+`ffd/mobile/sentence.py` (`method_322`, the boxes' state machine in `method_180`, `method_320`) —
+JVM-verified by `tools/mobile_screen_oracle.py` part `sentence` (500 cases, 0 mismatches; 400
+synthetic vectors `mobile_sentence_vectors.json`, `fforacle.mobile.sentence/1`; mutation
+183 / 191). Spec: `formats/text_layout.md` §5 / §7. HIGH.
 
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 

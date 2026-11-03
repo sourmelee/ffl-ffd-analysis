@@ -1,12 +1,14 @@
 # Format: Text layout — the font, the string routines and the field's text
 
-*2026-10-27 (FFOracle 0.33.0). Models: Android `ffd/text/font.py` (`MtxFont`),
-`ffd/text/layout.py` (`MtxGraphics3D` / `GameClass` string routines),
-`ffd/text/field_text.py` (`FieldClass` text pieces); Mobile `ffd/mobile/text_layout.py`
-(`class_20` string routines), `ffd/mobile/field_text.py` (`class_10.method_197`'s text pieces).
-Oracles: `tools/text_oracle.py` (ARM, families `utf8`, `font`, `gfx`, `game`, `field`) and
-`tools/mobile_screen_oracle.py` (JVM, parts `text`, `fieldtext`, `queue`). Menu text (0.34.0)
-and battle text (0.35.0) build on this page.*
+*2026-10-27 (FFOracle 0.33.0); the sentence / text-box setup 2026-11-03 (0.37.0). Models:
+Android `ffd/text/font.py` (`MtxFont`), `ffd/text/layout.py` (`MtxGraphics3D` / `GameClass`
+string routines), `ffd/text/field_text.py` (`FieldClass` text pieces), `ffd/field/sentence.py`
+(`ScriptSentence` and the rest); Mobile `ffd/mobile/text_layout.py` (`class_20` string
+routines), `ffd/mobile/field_text.py` (`class_10.method_197`'s text pieces),
+`ffd/mobile/sentence.py` (the text boxes). Oracles: `tools/text_oracle.py` (ARM, families
+`utf8`, `font`, `gfx`, `game`, `field`, `script`) and `tools/mobile_screen_oracle.py` (JVM, parts
+`text`, `fieldtext`, `queue`, `sentence`). Menu text (0.34.0) and battle text (0.35.0) build on
+this page.*
 
 What a string becomes on the screen: the glyphs, their widths, the line breaks, the alignment and
 the position, down to the OpenGL ES calls on Android and to the DoJa calls on Mobile. Neither
@@ -158,6 +160,25 @@ the 640 × 384 design space.
   (x, y, w, h: a scissor), colours A / B; lines 0x14 + spacing apart; a line above the box is
   skipped, the first below it ends the box. On one map (0x57D, scene 0xE) language types 1 and 2
   shrink the font to 14.
+* **A new sentence** (`ScriptSentence(buf)`, op 0x01; `ffd/field/sentence.py`): byte FC+0x5b8 =
+  1 — even when no slot is free —, then the first of the 16 slots whose state (+4) is 0 takes the
+  op's bytes, every word a **signed** big-endian 16-bit `GetBuffToWord`: [1..2] the message,
+  [3..4] the frames in (+0x14), [5..6] the frames shown (+0x18), the bytes [7] mode (+0x20), [8]
+  alignment (+0x24), [9] spacing (+0x28), the words [10..11] x, [12..13] y, [14..15] w, [16..17] h
+  (+0x2c..+0x38), the byte [0x12] (the script waits), colours A [0x13..0x15] and B [0x16..0x18]
+  (+0x3c / +0x40, RGB). The message (`GetMessageData`) is wrapped at w in the **App's font**
+  (`CalcStrLineCount` → +0x10, `CreateStrParseMessage` → the table FC+0xa40 + 8·k; at size 14 on
+  the map above, then back to 16). The frames out (+0x1c) are the frames in — in mode 2 divided
+  by the lines (0 without lines: the ARM divide gives 0) —; +0xc = 0; state and next state 1, or 2
+  without frames in; +0x44 = bit 0 byte [0x12] ≠ 0, bit 1 no frames shown (a key ends it), bit 2
+  frames out > 0. It returns the slot (NULL when all 16 are busy). The table is stored under the
+  **slot's number** but freed (`MoveSentence`, `ReleaseSentence`) under its **index word** +0 — the
+  same after `InitSentenceInfo` (which restores index = slot), and nothing else writes it.
+  `InitSentenceInfo` clears the slots (indices restored, FC+0x5b8 = 0); `InitSentence` clears the
+  16 table pointers without freeing; `ReleaseSentence(k)` frees one slot's strings and table,
+  `ReleaseSentence()` all of them then `InitSentenceInfo`; `IsSentenceActive` — as compiled — is
+  true only when **all 16** slots are busy (it ANDs the states). `SetSentenceNextMode(slot, mode)`
+  (+8 = mode) has no caller: `MoveSentence` writes +8 itself.
 
 ## 6. Mobile: `class_20`'s string routines — HIGH
 
@@ -205,6 +226,21 @@ alignment in 224 px from x 8 and in 40 px of the block, the typed line's first `
 widest + 16; the hand at the cursor), the five text boxes (`field_294`: Android's sentences with
 12 + spacing line steps) and the money box (system string 116 and "%d", 124 × 28).
 
+**A new text box** (`method_322(rec)`, op 0x01; `ffd/mobile/sentence.py`): `field_293` (Android's
+FC+0x5b8) is set, then the first of the five boxes whose state `[0]` is 0 takes the record — Java
+bytes, unsigned unless a short: [1..2] the message (`method_303`: the event's string), [3] the
+frames in, [4] the frames shown, [5] mode, [6] alignment, [7] spacing, [8] x, the short [9..10]
+y, [11] w, the short [12..13] h, [14] the flag (bit 0 of `[16]`), colours A [15..17] and B
+[18..20] — so the frames, x and w are bytes where Android's are words. The lines are the
+message cut at its newlines (`method_1048` / `1051`, as a message's); `[3]` their count, `[6]`
+the frames out (the frames in, divided by the lines in mode 2), `[16]` the flags as Android's,
+`[0]` = `[1]` = 1 or 2, `[2]` = 0; it returns the box (null when all five are busy). **The boxes'
+state machine** is inline in `method_180` while `field_293`: Android's `MoveSentence` step for
+step, the key any bit of mask 2032638 in `class_20.field_886` (`method_1058`); with no box on, `method_320`
+(`field_293` off, every box's 17 words cleared) and the trigger (10, 0) — dropped, like every
+trigger, when 32 are queued. Unlike Android, a box going off keeps its lines (only
+`method_319` clears `field_295`).
+
 ## 8. Android and Mobile side by side
 
 | | Android | Mobile |
@@ -231,6 +267,9 @@ widest + 16; the hand at the cursor), the five text boxes (`field_294`: Android'
 * Newline followed by 0xFE / 0xFF dereferences NULL in `DrawStringR`; 0xF8..0xFB leads are
   undefined in `GetUTF8Char`.
 * `calcUpper2Pow` past 2^30 loops forever.
+* `DrawSentence` on a slot whose table was freed (`InitSentence`, a release) dereferences NULL
+  for alignments 0..2 (other alignments draw nothing); a slot whose index word is not its number
+  frees another slot's table.
 * Mobile: a yes / no box with more than two entries throws (`getBBoxWidth(null)`); a scroll
   divisor const[108] of 0 throws.
 * The decompile of the jar types two locals as `byte` (the power of ten in `method_150`, the
@@ -239,10 +278,11 @@ widest + 16; the hand at the cursor), the five text boxes (`field_294`: Android'
 ## 10. Not covered here
 
 The message tags (`<name>` substitutions: `StrParseMessage*`, Mobile `ffd/mobile/text.py`) — the
-synthetic strings have none; the sentence setup `ScriptSentence` (it parses its script bytes);
-the state machines that move the pieces (`MoveSentence`, `MoveTimer`, `MoveMapName`; `MoveMessage`
-is `ffd/field/message.py`); menu text (0.34.0), battle text (0.35.0), the mini-map (0.36.0);
-Mobile queue kind 11 (icons of the layout table).
+synthetic strings have none; menu text (0.34.0), battle text (0.35.0), the mini-map (0.36.0);
+Mobile queue kind 11 (icons of the layout table). The state machines that move the pieces are
+specified with the field frame: `MoveSentence` (`events.md` "Sentences", `ffd/field/sentence.py`),
+`MoveMessage` (`ffd/field/message.py`), `MoveTimer` (`ffd/field/scheduler.py`) and the map name's
+close (`MoveMapName`, `ffd/field/frame.py`).
 
 ## 11. Verification
 
@@ -266,3 +306,19 @@ Mobile queue kind 11 (icons of the layout table).
   against the fixture: `ffd.mobile.text_layout` 296 mutants, 282 killed (the 14 survivors
   equivalent); `ffd.mobile.field_text` 582 / 544 (38 survivors: 15 constructor defaults and
   table bounds the oracle never varies, 21 equivalent, 2 on paths the screen never reaches).
+* The sentence setup (0.37.0), ARM: `tools/text_oracle.py diff --family script --n 200` — 200
+  random programs and 2 edge cases (seventeen setups; sixteen captions closing at once), 0
+  mismatches, the string tables' `_FREE`s compared line by line (the oracle follows every table
+  with zeros, so a count past a table's end reads NULLs, as the model stops at the end);
+  instruction coverage over 60 programs: `ScriptSentence`, `IsSentenceActive`, both
+  `ReleaseSentence`s, `InitSentence`, `InitSentenceInfo` and `GetBuffToWord` whole, `MoveSentence`
+  260 / 261; fixture `tests/fixtures/sentence_vectors.json` (152 vectors, `ffd.text.vectors`
+  family `script`). Mutation: `ffd.field.sentence` 233 mutants, 227 killed (with 0.26's
+  `field_sentence_vectors.json` for `MoveSentence`'s key path); the 6 survivors are equivalent —
+  the divide's zero-divisor branch the caller never reaches, its signs at 0, the line slice when
+  there are none.
+* The text boxes (0.37.0), JVM: `tools/mobile_screen_oracle.py --part sentence --n 500` on
+  Chapter 3's map 100 — 500 cases (`method_322` setups and `method_180` frames), 0 mismatches;
+  fixture `tests/fixtures/mobile_sentence_vectors.json` (400). Mutation: `ffd.mobile.sentence`
+  191 mutants, 183 killed; the 8 survivors are equivalent — the replay's own comparison, the
+  division's signs (its operands are never negative), the state compared just after it was set.

@@ -58,7 +58,8 @@ class FieldText:
         self.fw, self.gt = fw, gt
         self.lines = list(lines)                 # +0x370
         self.name = name                         # +0x378
-        self.sentences = [list(s) for s in sentences] + [[] for _ in range(N_SENTENCES - len(sentences))]
+        self.sentences = [None if s is None else list(s) for s in sentences] + \
+            [[] for _ in range(N_SENTENCES - len(sentences))]
 
     @property
     def g(self) -> Graphics3D:
@@ -374,7 +375,10 @@ class FieldText:
                 if y >= _s32(f(0x34) + f(0x2c)):
                     break
                 gt.set_color(gt.get_color(col[2], col[1], col[0], 0xff))
-                s = lines[j] if j < len(lines) else b''
+                if align in (0, 1, 2):                     # (other alignments read nothing)
+                    if lines is None:                      # the table freed (InitSentence): a NULL read
+                        raise RuntimeError('DrawSentence: no string table (a crash)')
+                    s = lines[j] if j < len(lines) else b''
                 if align == 0:
                     gt.draw_string(s, _s32(f(0x28) + L._half0(f(0x30))), y, 0xa)
                 elif align == 2:

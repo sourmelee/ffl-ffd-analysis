@@ -306,8 +306,93 @@ def model_field(case):
             'colour': [g.colour & 0xFFFFFFFF, gt.colour & 0xFFFFFFFF], 'font': font.state(), 'null': 0}
 
 
+def model_script(case):
+    """Family ``script`` (0.37.0): ``ScriptSentence`` / ``MoveSentence`` / ``IsSentenceActive`` /
+    the releases and inits on the field family's world, and ``DrawSentence`` of the result
+    (``ffd.field.sentence`` + ``ffd.text.field_text``): the returns, the sentence words, the
+    string tables (their lines' text), the injected calls (with the tables' ``_FREE`` s, as
+    [table] / [table, line]), the GL / Java / font output."""
+    from ffd.field.field_view import FieldWords
+    from ffd.field import sentence as SN
+    from ffd.field import vm_vars as VM
+    from ffd.text import field_text as FT
+    from ffd.text import layout as L
+    st = case['state']
+    java = SynthFont(**st['java'])
+    gs = st['gfx']
+    g = G.graphics_of(gs, None)
+    g.viewport = tuple(f32(v) for v in gs['viewport'])
+    g.vp_origin = tuple(gs['origin'])
+    g.ratio = tuple(gs['ratio'])
+    fs = st['font']
+    font = F.MtxFont(java.font_height, java.draw_font, scale=fs['scale'], tex_name=TEX_NAME, gl=g)
+    font.shadow = fs['shadow']
+    font.create(fs['size'])
+    font.set_language_type(fs['lang'])
+    g.font = font
+    c = st['gc']
+    gt = L.GameText(g, c['colour'], c['lang'], c['blink'], bytes.fromhex(c['colon']),
+                    sysmes={int(k): bytes.fromhex(v) for k, v in c['sysmes'].items()},
+                    const=bytes.fromhex(c['const']), money=c['money'],
+                    map_names=[bytes.fromhex(m) for m in c['maps']], scene=c['scene'], sin=_syn_sin)
+    f = st['fc']
+    m = VM.FieldMem()
+    fw = FieldWords(m.fc)
+    for off, (kind, v) in f['words'].items():
+        if kind == 'b':
+            m.fc[int(off, 16)] = v & 0xff
+        else:
+            fw.set_i(int(off, 16), v)
+    strings = {k: [bytes.fromhex(x) for x in sl] for k, sl in enumerate(f['sentences'])}
+    ft = FT.FieldText(fw, gt, [bytes.fromhex(x) for x in f['lines']], bytes.fromhex(f['name']))
+    msgs = {int(k): bytes.fromhex(v) for k, v in f.get('smsgs', {}).items()}
+
+    class _Calls(list):                               # the frees go in line with the other calls
+        def append(self, x):
+            super().append(list(x))
+    calls, ret = _Calls(), []
+    hooks = calls
+
+    def add_trigger(t, p):
+        calls.append(['AddTrigger', t, p])
+    for op in case['args']['ops']:
+        k, a = op[0], op[1:]
+        try:
+            if k == 'sync':
+                font.sync(bool(a[0] & 1)); ret.append(None)
+            elif k == 'script':
+                ret.append(SN.script_sentence(m, bytes.fromhex(a[0]), font, ft._small_font(),
+                                              lambda i: msgs.get(i, b''), strings, calls))
+            elif k == 'smove':
+                SN.move_sentence(m, strings, bool(a[0] or a[1]), add_trigger, hooks); ret.append(None)
+            elif k == 'sactive':
+                ret.append(int(SN.is_sentence_active(m)))
+            elif k == 'srelease':
+                SN.release_sentence(m, strings, a[0], hooks); ret.append(None)
+            elif k == 'sreleaseall':
+                SN.release_sentences(m, strings, hooks); ret.append(None)
+            elif k == 'sinit':
+                SN.init_sentence(m, strings); ret.append(None)
+            elif k == 'sinfo':
+                SN.init_sentence_info(m); ret.append(None)
+            elif k == 'sentence':
+                ft.sentences = [None if strings.get(i) is None else list(strings[i]) for i in range(FT.N_SENTENCES)]
+                ft.draw_sentence(g); ret.append(None)
+            else:
+                raise ValueError(k)
+        except RuntimeError:
+            ret.append('hang')
+            break
+    if 'hang' in ret:
+        return {'ret': ret}
+    return {'ret': ret, 'sent': [m.fc[SN.ACTIVE]] + [fw.i32(o) for o in range(SN.SLOTS, SN.STRINGS, 4)],
+            'tables': [None if strings.get(i) is None else [None if x is None else x.hex() for x in strings[i]]
+                       for i in range(SN.N_SLOTS)],
+            'calls': list(calls), 'gl': g.gl, 'java': _model_java_log(font), 'font': font.state(), 'null': 0}
+
+
 MODELS = {'utf8': model_utf8, 'font': model_font, 'gfx': model_text, 'game': model_text,
-          'field': model_field}
+          'field': model_field, 'script': model_script}
 
 
 def model_vector(case) -> dict:

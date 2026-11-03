@@ -23,6 +23,62 @@ commit as the changelog entry.
 - Independent event review of Chapter 5 map 2000, with a combined map-2000/2001 manifest for genealogy assessment. Retains the conditional exit, limited plane alignment and analyst authorship; existing tile confidence, manual answers and reconstruction provenance are unchanged (`docs/development/tileset_genealogy_map2000_review.md`).
 - `tools/tileset_map_identity.py`: independent event/entrance dossiers for genealogy map review, using the existing native readers and variable models. Retains exact source/packet spans, competing map patterns and scoped connections; generated drafts remain unconfirmed. Includes a written Chapter 5 / map 2001 event review and an optional original-JVM destination check (`docs/development/tileset_genealogy_event_identity.md`). Parser contracts, mapping files and reconstruction grades are unchanged.
 
+## [0.37.0] - 2026-11-03
+
+**The field text boxes' setup decoded and verified on both platforms: Android's `ScriptSentence`
+(op 0x01) with the sentence inits, releases and `IsSentenceActive` — down to the OpenGL ES calls
+of the `DrawSentence` that follows (ARM) — and Mobile's `method_322` with the boxes' state
+machine in `method_180` (JVM).**
+
+### Added
+
+- `ffd/field/sentence.py` (beside 0.26's `move_sentence`): `get_buff_to_word`,
+  `script_sentence` (the op's bytes into the first free slot, the message wrapped at the slot's
+  width in the App's font), `init_sentence_info`, `init_sentence`, `release_sentence` /
+  `release_sentences`, `is_sentence_active`.
+- `tools/text_oracle.py` family `script` (model `ffd.text.vectors` `script`): synthetic
+  FieldClass worlds, op 0x01 buffers and messages; `ScriptSentence`, `MoveSentence`,
+  `IsSentenceActive`, the releases and inits, then `DrawSentence`, under Unicorn — `GetBuffToWord`,
+  `CalcStrLineCount` and `CreateStrParseMessage` native, `GetMessageData` and `AddTrigger`
+  injected, the string tables' `_FREE`s compared line by line; `export-vectors --family script --out tests/fixtures/sentence_vectors.json`
+  (152 vectors, `fforacle.text/1`).
+- Mobile model `ffd/mobile/sentence.py`: `setup` (`class_10.method_322`), `move` (the boxes' part
+  of `method_180`, the all-clear `method_320` and its trigger), `model_vector` / `replay`
+  (`fforacle.mobile.sentence/1`).
+- `tools/mobile_screen_oracle.py` part `sentence` (synthetic records, messages and boxes on a
+  chapter map) and `--sentence-export` (→ `tests/fixtures/mobile_sentence_vectors.json`, 400
+  vectors).
+- `tests/test_sentence.py` (synthetic, vectors, ARM and JVM tiers); `docs/formats/text_layout.md`
+  §5 "A new sentence" and §7 "A new text box"; `events.md` "Sentences" points to them.
+
+### Changed
+
+- `ffd/text/field_text.py`: `DrawSentence` takes a freed string table — a crash (a NULL read) for
+  alignments 0..2, nothing drawn for the others.
+- `ffd/field/sentence.move_sentence` stops at the end of a string table shorter than the slot's
+  count (the original reads on into the heap; no retail table is short).
+- `text_layout.md` §10: the movers are specified with the field frame (`MoveSentence`,
+  `MoveMessage`, `MoveTimer`, `MoveMapName`), not "not covered".
+
+### Verification
+
+- ARM: 200 random programs and 2 edge cases (seventeen setups, the last finding no slot;
+  sixteen captions closing at once), 0 mismatches; the 152 fixture vectors; instruction
+  coverage of `ScriptSentence`, `IsSentenceActive`, the releases and inits 100 %. Mutation:
+  `ffd.field.sentence` 227 / 233 (the 6 survivors equivalent).
+- JVM: 500 cases (op 0x01 setups and field frames) on Chapter 3's map 100, 0 mismatches; 400
+  synthetic vectors. Mutation: `ffd.mobile.sentence` 183 / 191 (the 8 survivors equivalent).
+
+### Found
+
+- `IsSentenceActive` ANDs the 16 states as compiled: it is true only when every slot is busy.
+- `GetBuffToWord` is signed: frames in of 0x8000 or more count as none (state 2 at once, and no
+  fade out).
+- `ScriptSentence` sets FC+0x5b8 even when no slot is free; it stores a slot's lines under the
+  slot's number while `MoveSentence` and `ReleaseSentence` free them under the slot's index word
+  (the same unless something rewrites +0).
+- Mobile: the record's frames, x and w are single bytes (Android's are words); a box going off
+  keeps its lines; the all-clear trigger (10, 0) is dropped when 32 triggers are queued.
 ## [0.36.0] - 2026-11-03
 
 **The field mini-map decoded and verified on both platforms: Android's `FieldClass` mini-map —

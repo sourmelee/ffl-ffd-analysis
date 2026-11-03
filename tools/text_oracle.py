@@ -63,7 +63,7 @@ from arm_harness import DEFAULT_SO, HAVE_DEPS  # noqa: E402
 from ffd.effects.keyframe import f32  # noqa: E402
 from ffd.images import graphics3d as G  # noqa: E402
 from ffd.text import font as F  # noqa: E402
-from ffd.text.vectors import (TEX_NAME, SynthFont, _syn_sin, model_field, model_font,  # noqa: E402
+from ffd.text.vectors import (TEX_NAME, SynthFont, _syn_sin, model_field, model_font, model_script,  # noqa: E402
                               model_text, model_utf8)
 
 FONT = '_ZN7MtxFont'
@@ -1364,7 +1364,7 @@ EDGES = {'utf8': (edge_utf8,), 'font': (edge_font_queue, edge_font_lru, edge_fon
                    edge_field_short)}
 
 
-def _arm_field_env(o, case):
+def _arm_field_env(o, case, pad=0):
     st = case['state']
     g, fp, gc = _arm_text_env(o, case)
     gs = st['gfx']
@@ -1422,7 +1422,7 @@ def _arm_field_env(o, case):
     o.w64(fc + 0x370, la)
     o.w64(fc + 0x378, _put_str(o, bytes.fromhex(fs['name'])))
     for i, sl in enumerate(fs['sentences']):
-        sa = o.alloc(8 * len(sl) + 8)
+        sa = o.alloc(8 * len(sl) + 8 + pad)
         for k, x in enumerate(sl):
             o.w64(sa + 8 * k, _put_str(o, bytes.fromhex(x)))
         o.w64(fc + 0xa40 + 8 * i, sa)
@@ -1472,10 +1472,216 @@ def arm_field(o, case, max_ins=40_000_000):
             'font': font_state(o, fp), 'null': len(o.null_hits)}
 
 
+# ======================================================================= family script ===
+# ScriptSentence / MoveSentence / IsSentenceActive / the releases and inits (0.37.0) on the field
+# family's world, then DrawSentence; KeyTrigger / the touch press answered per op, AddTrigger
+# and GetMessageData(int) logged; the string tables read back through the allocator's sizes.
+SSYM = {'script': FC_ + '14ScriptSentenceEPc', 'smove': FC_ + '12MoveSentenceEv',
+        'sactive': FC_ + '16IsSentenceActiveEv', 'srelease': FC_ + '15ReleaseSentenceEPi',
+        'sreleaseall': FC_ + '15ReleaseSentenceEv', 'sinit': FC_ + '12InitSentenceEv',
+        'sinfo': FC_ + '16InitSentenceInfoEv', 'sentence': FSYM['sentence']}
+SNATIVE = tuple(SSYM.values()) + ('_Z13GetBuffToWordPci', GC_ + '16CalcStrLineCountER7MtxFontPKci',
+                                  GC_ + '21CreateStrParseMessageER7MtxFontPKciPS3_')
+
+
+def _script_buf(r, n_msgs):
+    """A sentence record of op 0x01 (0x19 bytes)."""
+    b = bytearray(r.getrandbits(8) for _ in range(0x19))
+
+    def w(off, v):
+        b[off], b[off + 1] = v >> 8 & 0xff, v & 0xff
+    w(1, r.randrange(max(n_msgs, 1)) if r.random() < 0.95 else r.randrange(0x10000))
+    w(3, r.choice((0, 1, 2, 10, 30, 60, 255, 0x8000)))
+    w(5, r.choice((0, 0, 1, 5, 30, 120)))
+    b[7] = r.choice((0, 1, 2, 2, 3))
+    b[8] = r.choice((0, 1, 2))
+    b[9] = r.choice((0, 2, 4, 8))
+    w(10, r.choice((0, 40, 120, 320, 0xfff0)))
+    w(12, r.choice((0, 40, 100, 200)))
+    w(14, r.choice((0, 24, 80, 160, 320, 560, 640, 0xffff)))
+    w(16, r.choice((24, 48, 100, 200, 0)))
+    b[0x12] = r.choice((0, 0, 1, 0x80))
+    return bytes(b)
+
+
+def gen_script(r):
+    case = gen_field(r)
+    st = case['state']
+    f = st['fc']
+    for i in range(16):                                   # proper indices (now and then not)
+        f['words'][f'{0x5bc + 0x48 * i:#x}'] = ['i', i if r.random() < 0.95 else r.randrange(16)]
+    if r.random() < 0.3:
+        f['words']['0x5b8'] = ['b', r.choice((0, 1))]
+    n_msgs = r.choice((1, 3, 6))
+    f['smsgs'] = {str(k): r.choice((_message(r), _short(r), b'', _short(r) + b'\n\n' + _short(r))).hex()
+                  for k in range(n_msgs)}
+    ops = []
+    for _ in range(r.choice((2, 4, 8, 12))):
+        k = r.random()
+        if k < 0.35:
+            ops.append(['script', _script_buf(r, n_msgs).hex()])
+        elif k < 0.7:
+            ops.append(['smove', int(r.random() < 0.3), int(r.random() < 0.15)])
+        elif k < 0.75:
+            ops.append(['sactive'])
+        elif k < 0.8:
+            ops.append(['srelease', r.randrange(16)])
+        elif k < 0.83:
+            ops.append(['sreleaseall'])
+        elif k < 0.85:
+            ops.append(['sinit'])
+        elif k < 0.87:
+            ops.append(['sinfo'])
+        else:
+            ops.append(['sentence'])
+    if r.random() < 0.7:
+        ops += [['sync', 1], ['sentence']]
+    return {'case': 'script', 'state': st, 'args': {'ops': ops}}
+
+
+def edge_script_full(r):
+    """Seventeen ScriptSentence calls: the sixteenth fills the last box, the seventeenth finds
+    none (NULL, FC+0x5b8 still set); IsSentenceActive then true."""
+    case = gen_script(r)
+    f = case['state']['fc']
+    for i in range(16):
+        f['words'][f'{0x5c0 + 0x48 * i:#x}'] = ['i', 0]
+    case['args']['ops'] = [['script', _script_buf(r, len(f['smsgs'])).hex()] for _ in range(17)] + [
+        ['sactive'], ['smove', 0, 0], ['sync', 1], ['sentence']]
+    return case
+
+
+def edge_script_closing(r):
+    """Sixteen captions shown at once for one frame (no frames in, one shown, no way out): after
+    the first move every next state is 0 while the states are still 2 — ``IsSentenceActive``
+    reads the states, not the next states —; the second move closes them all, the third clears."""
+    case = gen_script(r)
+    f = case['state']['fc']
+    for i in range(16):
+        f['words'][f'{0x5bc + 0x48 * i:#x}'] = ['i', i]
+        f['words'][f'{0x5c0 + 0x48 * i:#x}'] = ['i', 0]
+    b = bytearray(_script_buf(r, len(f['smsgs'])))
+    b[3:7] = bytes((0, 0, 0, 1))
+    b[7] = 0
+    b[14:16] = bytes((1, 0x40))                       # a 320-unit box (no word wider than it)
+    case['args']['ops'] = [['script', bytes(b).hex()]] * 16 + [
+        ['sactive'], ['smove', 0, 0], ['sactive'], ['smove', 0, 0], ['sactive'], ['smove', 0, 0], ['sactive'],
+        ['sync', 1], ['sentence']]
+    return case
+
+
+EDGES['script'] = (edge_script_full, edge_script_closing)
+
+
+#: zeros after every string table: a slot whose count passes its table's end (an index word that is
+#: not the slot's number) reads NULLs there, not the next allocation (the model stops at the end)
+TABLE_PAD = 0x400
+
+
+def arm_script(o, case, max_ins=40_000_000):
+    from unicorn import UcError
+    g, fp, gc, fc = _arm_field_env(o, case, TABLE_PAD)
+    st = case['state']
+    f = st['fc']
+    sizes = {o.r64(fc + 0xa40 + 8 * i): len(sl) for i, sl in enumerate(f['sentences'])}
+    R = o.retval
+    new0 = R['_Z7_MALLOCi']
+
+    def malloc(a):
+        p = new0([(a[0] & 0xffffffff) + TABLE_PAD] + list(a[1:]))
+        sizes[p] = (a[0] & 0xffffffff) // 8
+        return p
+    R['_Z7_MALLOCi'] = malloc
+    msgs = {int(k): bytes.fromhex(v) for k, v in f.get('smsgs', {}).items()}
+    calls = []
+
+    def message(a):
+        i = o.s32(a[1])
+        calls.append(['GetMessageData', i])
+        return _put_str(o, msgs.get(i, b''))
+    R[FC_ + '14GetMessageDataEi'] = message
+    R[FC_ + '10AddTriggerEii'] = lambda a: calls.append(['AddTrigger', o.s32(a[1]), o.s32(a[2])]) or 0
+    touch = o.alloc(0x40)
+    R['_Z12GetTouchInfov'] = touch
+    labels = {}
+
+    def free(a):                                      # the string tables' frees, by table / line
+        if a[0] in labels:
+            calls.append(['_FREE'] + labels.pop(a[0]))
+        return 0
+    free0 = R.get('_Z5_FREEPv')
+    R['_Z5_FREEPv'] = free
+    native0 = o.native
+    o.native = tuple(native0) + SNATIVE
+    ret = []
+    try:
+        for op in case['args']['ops']:
+            k, a = op[0], op[1:]
+            n0 = len(ret)
+            labels.clear()
+            for i in range(16):
+                p = o.r64(fc + 0xa40 + 8 * i)
+                if p:
+                    labels[p] = [i]
+                    for j in range(sizes.get(p, 0)):
+                        q = o.r64(p + 8 * j)
+                        if q:
+                            labels[q] = [i, j]
+            try:
+                if k == 'sync':
+                    o.call(o.syms[SYM['sync']], fp, a[0], max_ins=max_ins); ret.append(None)
+                elif k == 'script':
+                    buf = bytes.fromhex(a[0])
+                    p = o.alloc(len(buf) + 16)
+                    o.write(p, buf)
+                    v = o.call(o.syms[SSYM[k]], fc, p, max_ins=max_ins)
+                    ret.append(0 if v == 0 else v - fc)
+                elif k == 'smove':
+                    R[GC_ + '10KeyTriggerEi'] = lambda aa, key=a[0]: int(bool(key) and aa[1] == 0x1f03fe)
+                    o.w8(touch + 0x10, a[1])
+                    o.call(o.syms[SSYM[k]], fc, max_ins=max_ins); ret.append(None)
+                elif k == 'sactive':
+                    ret.append(o.call(o.syms[SSYM[k]], fc, max_ins=max_ins) & 1)
+                elif k == 'srelease':
+                    o.call(o.syms[SSYM[k]], fc, fc + 0x5bc + 0x48 * a[0], max_ins=max_ins); ret.append(None)
+                elif k == 'sentence':
+                    o.call(o.syms[SSYM[k]], fc, g, max_ins=max_ins); ret.append(None)
+                else:
+                    o.call(o.syms[SSYM[k]], fc, max_ins=max_ins); ret.append(None)
+                if o.uc.reg_read(_PC) != _SENT or o.null_hits:       # the budget ran out / a NULL read
+                    raise _Hang()
+            except (_Hang, UcError):
+                del ret[n0:]
+                ret.append('hang')
+                break
+    finally:
+        o.native = native0
+        R['_Z5_FREEPv'] = free0
+    if 'hang' in ret:
+        return {'ret': ret}
+    tables = []
+    for i in range(16):
+        p = o.r64(fc + 0xa40 + 8 * i)
+        if p == 0:
+            tables.append(None)
+            continue
+        out = []
+        for j in range(sizes.get(p, 0)):
+            q = o.r64(p + 8 * j)
+            out.append(None if q == 0 else _cstr(o, q).hex())
+        tables.append(out)
+    return {'ret': ret, 'sent': [o.r8(fc + 0x5b8)] + [o.r32(fc + off, True) for off in range(0x5bc, 0xa40, 4)],
+            'tables': tables, 'calls': calls, 'gl': o.gl, 'java': o.java, 'font': font_state(o, fp),
+            'null': len(o.null_hits)}
+
+
 # ======================================================================= driver ===
-GEN = {'utf8': gen_utf8, 'font': gen_font, 'gfx': gen_gfx, 'game': gen_game, 'field': gen_field}
-ARM = {'utf8': arm_utf8, 'font': arm_font, 'gfx': arm_text, 'game': arm_text, 'field': arm_field}
-MODEL = {'utf8': model_utf8, 'font': model_font, 'gfx': model_text, 'game': model_text, 'field': model_field}
+GEN = {'utf8': gen_utf8, 'font': gen_font, 'gfx': gen_gfx, 'game': gen_game, 'field': gen_field,
+       'script': gen_script}
+ARM = {'utf8': arm_utf8, 'font': arm_font, 'gfx': arm_text, 'game': arm_text, 'field': arm_field,
+       'script': arm_script}
+MODEL = {'utf8': model_utf8, 'font': model_font, 'gfx': model_text, 'game': model_text, 'field': model_field,
+         'script': model_script}
 
 
 def run(o, case):
@@ -1518,7 +1724,7 @@ def cmd_diff(o, a):
     return bad
 
 
-EXPORT_N = {'utf8': 150, 'font': 120, 'gfx': 120, 'game': 120, 'field': 150}
+EXPORT_N = {'utf8': 150, 'font': 120, 'gfx': 120, 'game': 120, 'field': 150, 'script': 150}
 
 
 def cmd_export(o, a):

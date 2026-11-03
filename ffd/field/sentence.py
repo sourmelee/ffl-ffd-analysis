@@ -14,6 +14,14 @@ fade-out frames.  When every slot's state is 0 the sentence system is reset (all
 cleared, indices restored, byte FC+0x5b8 = 0) and ``sentence_end`` (0xa) is queued.
 
 HIGH (ARM, ``tools/event_oracle.py`` family ``sentence``).
+
+**The setup and the rest (0.37.0)** — ``script_sentence`` (``ScriptSentence``, op 0x01: the
+script's bytes into the first free slot, the message wrapped at the slot's width into its
+strings), ``init_sentence_info`` / ``init_sentence``, ``release_sentence`` (one slot / all) and
+``is_sentence_active``; the slot's other words: +0x20 the mode (0 fade, 1 scroll, 2 line by
+line — its fade frames divided by the lines), +0x24 the alignment, +0x28 the spacing, +0x2c /
++0x30 x, y, +0x34 / +0x38 w, h, +0x3c / +0x40 colours A / B (RGB). HIGH (ARM,
+``tools/text_oracle.py`` family ``script``; the drawing is ``ffd.text.field_text.draw_sentence``).
 """
 
 from __future__ import annotations
@@ -47,7 +55,7 @@ def move_sentence(m, strings, key, add_trigger, hooks):
                 arr = strings.get(idx)
                 if arr is not None:
                     for j in range(_s32(m.r32(b + 0x10))):
-                        if arr[j] is not None:
+                        if j < len(arr) and arr[j] is not None:    # (past the table: heap bytes)
                             hooks.append(('_FREE', idx, j))
                             arr[j] = None
                     hooks.append(('_FREE', idx))
@@ -77,3 +85,112 @@ def move_sentence(m, strings, key, add_trigger, hooks):
         for k in range(N_SLOTS):
             m.w32(SLOTS + k * SLOT_SIZE, k)
         add_trigger(SENTENCE_END, 0)
+
+
+# ================================================================== the setup (0.37.0) ===
+def get_buff_to_word(buf: bytes, off: int) -> int:
+    """``GetBuffToWord``: two bytes, big-endian, **signed** (0x8000 is −32768)."""
+    v = buf[off] << 8 | buf[off + 1]
+    return v - 0x10000 if v & 0x8000 else v
+
+
+def _cdiv(a: int, b: int) -> int:
+    a, b = _s32(a), _s32(b)
+    if b == 0:
+        return 0
+    q = abs(a) // abs(b)
+    return _s32(q if (a >= 0) == (b >= 0) else -q)
+
+
+def init_sentence_info(m) -> None:
+    """``InitSentenceInfo`` (and the clear ``MoveSentence`` / ``ReleaseSentence()`` end with):
+    byte FC+0x5b8 = 0, every slot cleared, its index restored."""
+    m.fc[ACTIVE] = 0
+    for off in range(SLOTS, SLOTS + N_SLOTS * SLOT_SIZE, 4):
+        m.w32(off, 0)
+    for k in range(N_SLOTS):
+        m.w32(SLOTS + k * SLOT_SIZE, k)
+
+
+def init_sentence(m, strings) -> None:
+    """``InitSentence``: the 16 string-table pointers FC+0xa40.. cleared (not freed)."""
+    for k in range(N_SLOTS):
+        strings[k] = None
+
+
+def _free_slot(m, strings, k, hooks) -> None:
+    b = SLOTS + k * SLOT_SIZE
+    idx = _s32(m.r32(b))
+    arr = strings.get(idx)
+    if arr is None:
+        return
+    for j in range(_s32(m.r32(b + 0x10))):
+        if j < len(arr) and arr[j] is not None:
+            hooks.append(('_FREE', idx, j))
+            arr[j] = None
+    hooks.append(('_FREE', idx))
+    strings[idx] = None
+
+
+def release_sentence(m, strings, k, hooks) -> None:
+    """``ReleaseSentence(slot)``: the slot's strings and their table freed (by its index)."""
+    _free_slot(m, strings, k, hooks)
+
+
+def release_sentences(m, strings, hooks) -> None:
+    """``ReleaseSentence()``: every slot's strings freed, then ``InitSentenceInfo``."""
+    for k in range(N_SLOTS):
+        _free_slot(m, strings, k, hooks)
+    init_sentence_info(m)
+
+
+def is_sentence_active(m) -> bool:
+    """``IsSentenceActive`` — as compiled it ANDs the 16 states: true only when every slot is
+    in use (op 0x01's callers test a single slot instead)."""
+    return all(m.r32(SLOTS + k * SLOT_SIZE + 4) != 0 for k in range(N_SLOTS))
+
+
+def script_sentence(m, buf: bytes, font, small: bool, message, strings, calls) -> int:
+    """``ScriptSentence(buf)``: byte FC+0x5b8 = 1; the first slot whose state is 0 takes
+    the frames in ``buf[3..4]``, the frames shown ``[5..6]``, the mode, alignment and spacing
+    ``[7..9]``, x, y, w, h ``[10..17]``, the flag byte ``[0x12]`` and colours A / B
+    ``[0x13..0x18]``; the message ``GetMessageData(buf[1..2])`` is wrapped at w
+    (``CalcStrLineCount`` / ``CreateStrParseMessage`` in the App's font — at size 14 when
+    *small*: language types 1 / 2 on map 0x57d of story bank 0xe, then back to 16); the frames
+    out are the frames in (divided by the lines in mode 2); state and next state 1, or 2
+    without frames in.  Returns the slot's offset in the FieldClass, 0 when every slot is busy.
+    *strings* (index → strings) receives the slot's lines under its number."""
+    from ffd.text import layout as L
+    ident = get_buff_to_word(buf, 1)
+    m.fc[ACTIVE] = 1
+    k = next((j for j in range(N_SLOTS) if m.r32(SLOTS + j * SLOT_SIZE + 4) == 0), None)
+    if k is None:
+        return 0
+    b = SLOTS + k * SLOT_SIZE
+    if small and font is not None:
+        font.set_size(14)
+    for off, v in ((0x14, get_buff_to_word(buf, 3)), (0x18, get_buff_to_word(buf, 5)), (0x20, buf[7]),
+                   (0x24, buf[8]), (0x28, buf[9]), (0x2c, get_buff_to_word(buf, 10)),
+                   (0x30, get_buff_to_word(buf, 12)), (0x34, get_buff_to_word(buf, 14)),
+                   (0x38, get_buff_to_word(buf, 16)), (0x3c, buf[0x13] << 16 | buf[0x14] << 8 | buf[0x15]),
+                   (0x40, buf[0x16] << 16 | buf[0x17] << 8 | buf[0x18])):
+        m.w32(b + off, v)
+    calls.append(['GetMessageData', ident])
+    msg = message(ident)
+    width = _s32(m.r32(b + 0x34))
+    n = L.calc_str_line_count(font, msg, width)
+    fin = _s32(m.r32(b + 0x14))
+    m.w32(b + 0x10, n)
+    fout = fin
+    if _s32(m.r32(b + 0x20)) == 2:
+        fout = _cdiv(fin, n) if n != 0 else 0
+    state = 1 if fin >= 1 else 2
+    m.w32(b + 0x1c, fout)
+    m.w32(b + 0xc, 0)
+    m.w32(b + 8, state)
+    m.w32(b + 0x44, int(buf[0x12] != 0) | int(m.r32(b + 0x18) == 0) << 1 | int(fout > 0) << 2)
+    m.w32(b + 4, state)
+    strings[k] = list(L.create_str_parse_message(font, msg, width))[:max(n, 0)]
+    if small and font is not None:
+        font.set_size(16)
+    return b
