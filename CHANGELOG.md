@@ -23,6 +23,62 @@ commit as the changelog entry.
 - Independent event review of Chapter 5 map 2000, with a combined map-2000/2001 manifest for genealogy assessment. Retains the conditional exit, limited plane alignment and analyst authorship; existing tile confidence, manual answers and reconstruction provenance are unchanged (`docs/development/tileset_genealogy_map2000_review.md`).
 - `tools/tileset_map_identity.py`: independent event/entrance dossiers for genealogy map review, using the existing native readers and variable models. Retains exact source/packet spans, competing map patterns and scoped connections; generated drafts remain unconfirmed. Includes a written Chapter 5 / map 2001 event review and an optional original-JVM destination check (`docs/development/tileset_genealogy_event_identity.md`). Parser contracts, mapping files and reconstruction grades are unchanged.
 
+## [0.36.0] - 2026-11-03
+
+**The field mini-map decoded and verified on both platforms: Android's `FieldClass` mini-map —
+the view, the wrap, the image's four rectangles, the backing and the marks — down to the OpenGL
+ES calls (ARM), and Mobile's picture, view and draw (JVM, as draw-queue entries).**
+
+### Added
+
+- Android model `ffd/field/minimap.py` (`MiniMap`, on the menu text's GameClass image and a
+  `FieldClass` image): `InitMiniMap`, `GetMiniMapStartX` / `Y`, `GetMiniMapRangeX` / `Y`,
+  `MoveMiniMap`, `GetMiniMapDistanceX` / `Y`, `IsValidMiniMapRange`, `IsMiniMapVisible`,
+  `GetMiniMapFloorPositions` with `SetMiniMapFloorPositionOutRangeFaceLB` / `RB`,
+  `DrawMiniMap`, `DrawMiniMapOfFloor`, `DrawMiniMapOfEvent`, `DrawMiniMapOfPlayer`,
+  `DrawMiniMapOfPoint` (the texture itself, `CreateMiniMapImage`, is 0.31's `chips.py`).
+- `ffd/field/minimap_vectors.py` (`fforacle.field.minimap/1`) and `tools/minimap_oracle.py`: 5
+  families under Unicorn (`range`, `floor`, `point`, `event`, `draw`) on synthetic FieldClass
+  worlds; the fills native (`GameClass::FillRect`), the image a recorded `DrawImage`,
+  `CheckEventAppear`, `GetEventPosition`, `IsFlagEnabled`, `GetReferenceVariable`,
+  `GetCharaOfEventID` and `GetTexture` injected; `export-vectors` writes
+  `tests/fixtures/minimap_vectors.json` (210 vectors).
+- Mobile model `ffd/mobile/minimap.py`: the picture (`method_498`, palette slot 61), the view
+  (`method_180`'s `field_424`), the draw of `method_197` (`method_520`..`530`: the backing, the
+  four rectangles across the wrap, the events' and the player's marks); `field_frame.draw_frame`
+  now draws it (`minimap=`) instead of raising.
+- `tools/mobile_screen_oracle.py` part `minimap` (the picture on random palettes and classes,
+  the view on the world map, `method_197` whole with the mini-map on) and `--minimap-export`
+  (synthetic pictures, draws and views → `tests/fixtures/mobile_minimap_vectors.json`, 427 vectors,
+  `fforacle.mobile.minimap/1`).
+- `tests/test_minimap.py` (synthetic, vectors, ARM oracle, Mobile tiers); the "Minimap" section
+  of `docs/formats/maps.md`.
+
+### Verification
+
+- ARM: 300 random cases a family (1 500), 0 mismatches; model coverage by the generators 99 %.
+  Mutation: `ffd.field.minimap` 410 / 446.
+- JVM: 564 cases on the chapter's maps (diff-only) and the 427 synthetic vectors, 0 mismatches;
+  model coverage 96 %. Mutation: `ffd.mobile.minimap` 363 / 402.
+
+### Found
+
+- Android draws the view as four rectangles of the texture split at the wrap; the parts past a
+  non-looping edge get no size. `GetMiniMapFloorPositions` `_MALLOC`s its array of four pointers
+  every frame and nothing frees it (a leak of 32 bytes a frame while the mini-map shows).
+- The texture (Android `LoadMiniMap`: map load and view switch only) and the picture (Mobile
+  `method_498`: map load) are not rebuilt when a script changes cells: the mini-map keeps the
+  map as it was loaded (seen on the jar: a chapter map's picture differs from its cells after
+  the first updates).
+- Mobile's view (`field_424`) moves only in the 3D branch of `method_180`: on a 2D map it keeps
+  what the last world map left. Mobile has no blinking marks (Android's five
+  `field_constant` +0x128.. charas) and its backing is at the full opacity (Android 0.7).
+
+### Not covered
+
+- The field's touch pad and the other field HUD sprites; Mobile event appearance / places
+  (`method_446` / `method_452`) are inputs from the jar, as Android's are injected.
+
 ## [0.35.0] - 2026-11-02
 
 **Battle text decoded and verified on both platforms: every Android `BattleClass` routine that

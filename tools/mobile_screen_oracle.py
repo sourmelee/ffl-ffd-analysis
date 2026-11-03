@@ -2408,11 +2408,316 @@ def part_fieldtext(jvm, g, args):
     return n, bad
 
 
+MINI_ALPHA, MINI_RECTS, MINI_IMAGE = ["i", "K:I"], ["i", "r:[[I"], ["i", "L:I"]   # class_10.field_423 / 425 / 426
+EVENT_RECS = ["i", "b:[[B"]                          # class_10.field_379
+COND_SIZES = ["i", "P:[I"]                           # class_10.field_391 (method_446's condition sizes)
+MINI_EXPORT = {"vectors": None, "caps": {"image": 120, "draw": 240, "view": 120}}
+EV_APPEARS = ("i", "a", "([B)Z")                      # class_10.method_446
+EV_POSITION = ("i", "b", "([B)I")                     # class_10.method_452
+
+
+def _mini_classes(jvm):
+    """Layer 0's mini-map class per cell (``method_268(0, x, y)[9]``), as the jar reads it."""
+    W, H = jvm.get(MAP_SIZE[0]), jvm.get(MAP_SIZE[1])
+    cells = jvm.get(CELLS, depth=2)
+    recs = jvm.get(CHIP_RECORDS, depth=3)
+    flags = jvm.get(MAP_FLAGS)
+
+    def cls(x, y):
+        chip = (cells[0][y * W + x] & 0xFFFF) if flags & 1 and cells and cells[0] is not None else 0
+        return recs[chip >> 8][chip & 0xFF][9]
+    return W, H, cls
+
+
+def _no_conditions(jvm):
+    """Every event without appearance conditions (``method_446``'s six present bytes 0), so
+    that its appearance is synthetic too (``--minimap-export``)."""
+    sizes = jvm.get(COND_SIZES)
+    for k in range(jvm.get(EVENTS_N[0])):
+        path = EVENT_RECS + [k]
+        if jvm.get(path, depth=0) is None:
+            continue
+        p = 9
+        for j in range(6):
+            jvm.set(path + [p], 0)
+            p += 1 + sizes[j]
+
+
+def _mini_keep(vec, expect):
+    v = MINI_EXPORT["vectors"]
+    if sum(1 for x in v if x["family"] == vec["family"]) >= MINI_EXPORT["caps"][vec["family"]]:
+        return
+    from ffd.mobile import minimap as MMP
+    vec = dict(vec, expect=expect)
+    ok, mine = MMP.replay(json.loads(json.dumps(vec)))
+    if not ok:
+        raise SystemExit(f"minimap.replay disagrees with the jar: {vec} {mine}")
+    v.append(json.loads(json.dumps(vec)))
+
+
+def _mini_events(jvm, g, W, H, synth=False):
+    """The map's events with random colours, sizes and places, and each one's appearance and
+    position from the jar (``method_446`` / ``method_452``; a throw kept as None).  Most get
+    +7 set — the place from the record: on the quiet field an event chara's lookup finds no
+    chara (the charas are switched off) and ``method_452`` throws."""
+    n = jvm.get(EVENTS_N[0])
+    out = []
+    for k in range(n):
+        path = EVENT_RECS + [k]
+        rec = jvm.get(path, depth=1)
+        if rec is None:
+            continue
+        for b, vals in ((47, (0, 2, 3, 5, 7, 1, 4, 6) * 4 + (-1,)), (4, (1, 2, 3, 0)), (5, (1, 2, 3, 0)),
+                        (7, (1, 1, 1, 1, 1, 1, 1, 1, 1, 0)), (2, (g.randrange(max(W, 1)), 0, W - 1)),
+                        (3, (g.randrange(max(H, 1)), 0, H - 1)), (46, (0, 1, 2))):
+            if synth:                                       # every byte the draw reads synthetic
+                v = g.choice(tuple(x for x in vals if x != -1) if b == 47 else vals)
+                if b == 7:
+                    v = 1
+            else:
+                v = g.choice(vals + (rec[b],))
+            jvm.set(path + [b], v)
+            rec[b] = v
+        try:
+            appears = bool(jvm.call(*EV_APPEARS, {"path": path}, depth=0)["ret"])
+        except J.OracleError:
+            appears = False
+        try:
+            pos = jvm.call(*EV_POSITION, {"path": path}, depth=0)["ret"]
+        except J.OracleError:
+            pos = None
+        out.append((rec, appears, pos))
+    return out
+
+
+def _mini_image_vectors(jvm, g, W, H, args):
+    """Synthetic pictures (``--minimap-export``): a size within the map's, every cell a chip of
+    sheet 0 in 0..15, those chips' classes, the palette and the class → index bytes random;
+    ``method_498``, the picture drawn over :data:`ffd.mobile.minimap.MARK` (MD5 of the target).
+    Changes the map's cells: last thing on a map."""
+    from ffd.mobile import minimap as MMP
+    G = "com.nttdocomo.ui.Graphics"
+    k = 0
+    for _ in range(max(1, args.n // 20)):
+        w, h = g.randint(1, max(W, 1)), g.randint(1, max(H, 1))
+        jvm.set(MAP_SIZE[0], w)
+        jvm.set(MAP_SIZE[1], h)
+        chips = [g.randrange(16) for _ in range(w * h)]
+        cells = jvm.get(CELLS + [0], depth=1)
+        for i, c in enumerate(chips):
+            cells[i] = c
+        jvm.set(CELLS + [0], cells)
+        classes = [g.randrange(16) for _ in range(16)]
+        for c in range(16):
+            jvm.set(CHIP_RECORDS + [0, c, 9], classes[c])
+        npal = g.choice((1, 2, 4, 9, 16))
+        const = {"170": npal}
+        for i in range(171, 171 + 3 * npal):
+            const[str(i)] = g.randint(0, 255)
+        for i in range(177, 177 + 16):
+            const[str(i)] = g.randrange(npal + 1) if g.random() < 0.9 else g.randrange(256)
+        for i, v in const.items():
+            jvm.set(CONST + [int(i)], v - 256 if v > 127 else v)
+        jerr = False
+        try:
+            jvm.call("i", "h", "()I", depth=0)            # method_498
+            mark = DQ.color_of_rgb(*MMP.MARK, 255)
+            jvm.call(G, "setColor", "(I)V", mark, self_obj={"h": "tg"}, depth=0)
+            jvm.call(G, "fillRect", "(IIII)V", 0, 0, 240, 320, self_obj={"h": "tg"}, depth=0)
+            jvm.call(G, "drawImage", "(Lcom/nttdocomo/ui/Image;II)V", {"path": IMG_SLOTS + [MMP.SLOT]}, 0, 0,
+                     self_obj={"h": "tg"}, depth=0)
+            got = {"md5": jvm.request("pixels", store="tgimg", digest=True)["md5"], "err": False}
+        except J.OracleError:
+            jerr = True
+            got = {"err": True}
+        vec = {"family": "image", "case": {"W": w, "H": h, "flags": jvm.get(MAP_FLAGS) & 1, "chips": chips,
+                                           "classes": classes, "const": const}}
+        ok, mine = MMP.replay(dict(vec, expect=got))
+        k += 1
+        if not ok:
+            _report("minimap image (synthetic)", got, mine, args, f"{w}x{h}")
+            continue
+        _mini_keep(vec, got)
+    jvm.set(MAP_SIZE[0], W)
+    jvm.set(MAP_SIZE[1], H)
+    return k
+
+
+def part_minimap(jvm, g, args):
+    """The mini-map: the image ``method_498`` builds at map load (palette slot 61, its pixels),
+    the view ``method_180`` keeps around the camera chara (``field_424``) and ``method_197`` with
+    the mini-map on (map flag 512, ``j.field_978``) — random views, opacities, wrap flags, event
+    colours and sizes — on 2D, far-backdrop and world maps."""
+    from ffd.mobile import minimap as MMP
+    target_canvas(jvm)
+    n = bad = 0
+    stats = collections.Counter()
+    for mid in _frame_maps(args) + [101, 103, 104, 105, 106]:
+        try:
+            present, names_3d, is3d = _setup_map(jvm, mid)
+        except (RuntimeError, J.OracleError):
+            continue
+        # -- the image: method_498 again on random palettes and classes (the picture of the map
+        # load is not rebuilt when scripts change cells afterwards) --
+        const0 = list(jvm.get(CONST))
+        recs = jvm.get(CHIP_RECORDS, depth=3)
+        if g.random() < 0.8:
+            npal = g.choice((1, 2, 4, 9, 16))
+            jvm.set(CONST + [170], npal)
+            for k in range(171, 171 + 3 * npal):
+                jvm.set(CONST + [k], g.randint(-128, 127))
+            for k in range(177, 177 + 16):
+                jvm.set(CONST + [k], g.randrange(npal + 1))
+            for sh, sheet in enumerate(recs or []):
+                for c, rec in enumerate(sheet or []):
+                    if rec is not None and g.random() < 0.5:
+                        jvm.set(CHIP_RECORDS + [sh, c, 9], g.randrange(16))
+        jvm.call("i", "h", "()I", depth=0)                  # method_498
+        W, H, cls = _mini_classes(jvm)
+        if jvm.get(IMG_SLOTS + [MMP.SLOT], depth=0) is not None:
+            # drawn on the target over a marker colour (index 0 is transparent): the top left
+            # 240 x 320 of the picture
+            G = "com.nttdocomo.ui.Graphics"
+            mark = DQ.color_of_rgb(255, 0, 255, 255)
+            jvm.call(G, "setColor", "(I)V", mark, self_obj={"h": "tg"}, depth=0)
+            jvm.call(G, "fillRect", "(IIII)V", 0, 0, 240, 320, self_obj={"h": "tg"}, depth=0)
+            jvm.call(G, "drawImage", "(Lcom/nttdocomo/ui/Image;II)V", {"path": IMG_SLOTS + [MMP.SLOT]}, 0, 0,
+                     self_obj={"h": "tg"}, depth=0)
+            tw, th, rgb = jvm.pixels("tgimg")
+            vw, vh = min(W, tw), min(H, th)
+            got_px = b"".join(rgb[3 * tw * y:3 * (tw * y + vw)] for y in range(vh))
+            err = None
+            try:
+                exp_px = MMP.image_rgb(vw, vh, cls, field_const(jvm), transparent=(255, 0, 255))
+            except IndexError as e:
+                err, exp_px = type(e).__name__, b""
+            n += 1
+            bad += _report("minimap image", {"rgb": got_px.hex()}, {"rgb": None if err else exp_px.hex()}, args,
+                           f"map {mid} {W}x{H}")
+        flags0 = jvm.get(MAP_FLAGS)
+        for _ in range(max(1, args.n // 10)):
+            # -- the view (method_180) --
+            flags = flags0
+            if is3d:                                        # the view moves on the 3D field only
+                cam_i = jvm.get(CAMERA)
+                vW, vH = W, H
+                if MINI_EXPORT["vectors"] is not None:      # a synthetic size for the vector
+                    vW, vH = g.randint(1, max(W, 1)), g.randint(1, max(H, 1))
+                    jvm.set(MAP_SIZE[0], vW)
+                    jvm.set(MAP_SIZE[1], vH)
+                for k, v in ((3, g.randint(-2, vW + 2)), (4, g.randint(-2, vH + 2))):
+                    if g.random() < 0.5 or vW != W:
+                        jvm.set(FX_CHARAS + [cam_i, k], v)
+                try:
+                    jvm.call(*FIELD_UPDATE)
+                except J.OracleError:
+                    jvm.set(MAP_SIZE[0], W)
+                    jvm.set(MAP_SIZE[1], H)
+                    _setup_map(jvm, mid)
+                    continue
+                jvm.set(MAP_SIZE[0], W)
+                jvm.set(MAP_SIZE[1], H)
+                if jvm.get(MODE) != 0x20000:
+                    _setup_map(jvm, mid)
+                    continue
+                cam = jvm.get(FX_CHARAS + [jvm.get(CAMERA)], depth=1)
+                got_v = {"view": jvm.get(MINI_VIEW)}
+                exp_v = {"view": MMP.move(vW, vH, jvm.get(MAP_FLAGS), cam[3], cam[4])}
+                n += 1
+                bad += _report("minimap view", got_v, exp_v, args, f"map {mid} flags {flags:#x} cam {cam_i}")
+                if MINI_EXPORT["vectors"] is not None and got_v == exp_v:
+                    _mini_keep({"family": "view", "case": {"W": vW, "H": vH, "flags": jvm.get(MAP_FLAGS) & (
+                        MMP.LOOP_X | MMP.LOOP_Y), "cx": cam[3], "cy": cam[4]}}, got_v)
+            # -- the draw (method_197); the wrap flags at random (only the draw reads them here) --
+            loops = g.choice((0, 0, MMP.LOOP_X, MMP.LOOP_Y, MMP.LOOP_X | MMP.LOOP_Y))
+            jvm.set(MAP_FLAGS, (jvm.get(MAP_FLAGS) | MMP.FLAG_MINIMAP) ^ loops)
+            jvm.set(MINIMAP_ON, 1)
+            view = jvm.get(MINI_VIEW)
+            k = g.random()
+            if k < 0.5:                                      # where the field update would put it
+                view = MMP.move(W, H, jvm.get(MAP_FLAGS), g.randint(-3, W + 3), g.randint(-3, H + 3))
+            elif k < 0.8:
+                view = [g.choice((v, v + g.randint(-90, 90), -1, 0, W, H, W + 3)) for v in view]
+            jvm.set(MINI_VIEW, view)
+            alpha = g.choice((100, 100, 62, 0, 50, 1, g.randint(0, 100)))
+            jvm.set(MINI_ALPHA, alpha)
+            rects = [[g.randint(-5, 5) for _ in range(6)] for _ in range(4)]
+            jvm.set(MINI_RECTS, rects)
+            image = jvm.get(MINI_IMAGE)
+            synth = MINI_EXPORT["vectors"] is not None
+            dW, dH = W, H
+            if synth:                                       # a smaller synthetic size, colours, conditions
+                dW, dH = g.randint(1, max(W, 1)), g.randint(1, max(H, 1))
+                jvm.set(MAP_SIZE[0], dW)
+                jvm.set(MAP_SIZE[1], dH)
+                for k in range(182, 182 + 3 * 8 + 4):
+                    jvm.set(CONST + [k], g.randint(-128, 127))
+                _no_conditions(jvm)
+            evs = _mini_events(jvm, g, dW, dH, synth)
+            player = jvm.get(PLAYER, depth=1)
+            if synth:
+                for k, v in ((3, g.randint(-2, dW + 2)), (4, g.randint(-2, dH + 2))):
+                    jvm.set(PLAYER + [k], v)
+                    player[k] = v
+            if g.random() < 0.3:
+                player[18] ^= 2048
+                jvm.set(PLAYER + [18], player[18])
+            mstate = MMP.MiniMapState(dW, dH, jvm.get(MAP_FLAGS), view, rects, alpha, image, field_const(jvm),
+                                      evs, player)
+            hurt = jar_hurt(jvm)
+            s = jar_scene(jvm, present, names_3d)
+            fx = FS.FieldFx(jvm.get(FX_FADE), jvm.get(FX_SHAKE))
+            rec, q = DQ.Recorder(), DQ.DrawQueue()
+            err = None
+            try:
+                FF.draw_frame(s, fx, rec, q, "target", hurt=hurt, overlays=("minimap",), minimap=mstate)
+            except (IndexError, KeyError, FS.JavaArithmetic, FS.JavaNull) as e:
+                err = type(e).__name__
+            names = sprite_names(jvm)
+            jvm.call(*Q_RESET)
+            jvm.glog(on=True)
+            jerr = False
+            try:
+                jvm.call(*FIELD_DRAW, {"h": "tg"})
+            except J.OracleError:
+                jerr = True
+            lst = jvm.glog(on=False)
+            got = {"err": jerr, "list": lst, "queue": queue_view(jvm, names), "rects": jvm.get(MINI_RECTS)}
+            exp = {"err": err is not None, "list": rec.calls, "queue": q.view(), "rects": mstate.rects}
+            n += 1
+            bad += _report("minimap draw", got, exp, args, f"map {mid} view {view} alpha {alpha}")
+            if synth:
+                const = field_const(jvm)
+                vec = {"family": "draw", "case": {
+                    "W": dW, "H": dH, "flags": jvm.get(MAP_FLAGS) & (MMP.LOOP_X | MMP.LOOP_Y), "view": view,
+                    "rects": rects, "alpha": alpha, "image": image,
+                    "const": {str(k): const[k] for k in range(182, 182 + 3 * 8 + 4)},
+                    "events": [[r[4] & 255, r[5] & 255, r[7] & 255, r[47] & 255, bool(a), p] for r, a, p in evs],
+                    "player": [player[3], player[4], player[18] & 2048]}}
+                if got == exp and not jerr:                 # (a throw may come from another part of the frame)
+                    _mini_keep(vec, {"err": False, "entries": [e for e in got["queue"] if e[1] == MMP.PRIO],
+                                     "rects": got["rects"]})
+                jvm.set(MAP_SIZE[0], W)
+                jvm.set(MAP_SIZE[1], H)
+            for e in q.view():
+                if e[1] == MMP.PRIO:
+                    stats[("fill", "image", "other")[0 if e[0] == 5 else 1 if e[0] == 3 else 2]] += 1
+            stats["err:" + str(err)] += err is not None
+            stats["3d"] += is3d
+            jvm.set(MINIMAP_ON, 0)
+            jvm.set(MAP_FLAGS, flags0)
+        if MINI_EXPORT["vectors"] is not None and not is3d:
+            n += _mini_image_vectors(jvm, g, W, H, args)
+        jvm.set(CONST, const0)
+    print("minimap:", dict(stats))
+    return n, bad
+
+
 PARTS = {"queue": part_queue, "ops": part_ops, "update": part_update, "draw": part_draw,
          "encount": part_encount, "far": part_far, "layers": part_layers, "charas": part_charas,
          "world": part_world, "boards": part_boards, "update3d": part_update3d, "palette": part_palette,
          "frame": part_frame, "capture": part_capture, "transition": part_transition, "view": part_view,
-         "text": part_text, "fieldtext": part_fieldtext}
+         "text": part_text, "fieldtext": part_fieldtext, "minimap": part_minimap}
 
 
 def main(argv=None):
@@ -2426,6 +2731,8 @@ def main(argv=None):
     ap.add_argument("--export", default=None, metavar="FILE",
                     help="also write the synthetic cases that matched as conformance vectors "
                          "(parts queue, ops, update, draw, encount, palette, transition)")
+    ap.add_argument("--minimap-export", default=None, metavar="FILE",
+                    help="part minimap: write synthetic mini-map vectors (pictures and draws)")
     ap.add_argument("--map2d", type=int, default=100, help="a 2D map of the chapter")
     ap.add_argument("--map3d", type=int, default=1, help="a world map of the chapter")
     ap.add_argument("--map-far", type=int, default=2,
@@ -2436,6 +2743,8 @@ def main(argv=None):
     total = bad = 0
     if args.export:
         EXPORT["vectors"] = []
+    if args.minimap_export:
+        MINI_EXPORT["vectors"] = []
     with _jvm(args) as jvm:
         reach_field(jvm, args.sp)
         for part in args.part.split(","):
@@ -2443,6 +2752,20 @@ def main(argv=None):
             print(f"{part}: {n} cases, {b} mismatches")
             total += n
             bad += b
+    if args.minimap_export:
+        if bad:
+            raise SystemExit("mismatches: no mini-map vectors written")
+        from ffd.mobile import minimap as MMP
+        out = {"schema": MMP.SCHEMA,
+               "about": "Synthetic mini-map states (sizes, views, rectangles, opacities, colours, event bytes, the "
+                        "player, chips / classes / palettes of the picture) written into the user's FFL Mobile jar, "
+                        "and the queue entries / picture its code produced (tools/mobile_screen_oracle.py --part "
+                        "minimap --minimap-export). No game data. Replay: ffd.mobile.minimap.replay.",
+               "seed": args.seed, "chapter": args.sp, "vectors": MINI_EXPORT["vectors"]}
+        with open(args.minimap_export, "w") as fh:
+            json.dump(out, fh, separators=(",", ":"))
+        fams = collections.Counter(v["family"] for v in MINI_EXPORT["vectors"])
+        print(f"wrote {args.minimap_export}: {len(MINI_EXPORT['vectors'])} vectors {dict(fams)}")
     if args.export:
         if bad:
             raise SystemExit("mismatches: no vectors written")

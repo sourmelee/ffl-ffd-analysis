@@ -242,6 +242,7 @@ state it leaves, with the model.
 | `update3d` | the 3D part of `method_180`: tilt / zoom animations, camera height, mini-map window | 200 |
 | `palette` | `class_2` call programs on synthetic banks; ops 0x27..0x29 on synthetic selections; a field update and a whole game frame | 442 |
 | `frame` | `method_197` whole on 2D, far-backdrop and world maps (text and mini-map off) | 200 |
+| `minimap` | the mini-map: `method_498`'s picture on random palettes and classes, the view of `method_180` on the world map, `method_197` whole with the mini-map on | 564 |
 | `capture` | mode 0x40000 (the capture, the next mode) and the player's flag-2 redraw | 400 |
 | `transition` | one main-loop frame of the mode transitions: state, update gate, overlay | 200 |
 | `view` | op 0x42 there and back: the resources each view keeps, then a whole frame in the new view | 400 |
@@ -318,8 +319,8 @@ pictures (`class_16.method_627`: active, not flag 128, in list order, kind 10); 
 (§9.7); the mini-map (map flag 512 with `j.field_978`); the map name (`field_291`); the message
 window (`field_283`) and its choice box (`field_283[3]` bit 8); the five scrolling text boxes
 (`field_294`); the money box (`field_290`); the fade and the flash (§9.7). The text pieces are
-`text_layout.md` §7 (`ffd/mobile/field_text.py`, 2026-10-27); the mini-map is not modelled yet
-(the model raises when it is on). The update (`method_180`,
+`text_layout.md` §7 (`ffd/mobile/field_text.py`, 2026-10-27); the mini-map is `maps.md`
+"Minimap" (`ffd/mobile/minimap.py`, 2026-11-03). The update (`method_180`,
 mode 0x20000) does the screen parts of §9.3–§9.9 — the shake, fade and flash, the palette blends,
 the far accumulator, the layer scroll and dirty cells, the 3D camera animations — and at its end
 the view switch (§9.10).

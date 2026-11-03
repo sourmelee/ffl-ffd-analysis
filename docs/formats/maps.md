@@ -146,6 +146,64 @@ each axis whose layer flag (record byte 3 / 4) is set: c = W + c − ((W + c) / 
 on each axis layer 0 wraps, else 0x812f (clamp); pixels for max(map, texture) size, cell (x mod
 W, y mod H) of layer 0 (chip 0 without tiles) → colour `field_constant[0xb8 + word 9]` of the
 palette `field_constant` 0xab (count), 0xac + 3k (RGB); colour 0 has alpha 0, the others 255.
+`LoadMiniMap` keeps its id at FC+0xfa9c; its only callers are the map load (`SceneMain`) and
+the view switch (`UpdateViewMode`), so cells a script changes in between keep their old colour
+(Mobile too: §"Mobile" below).
+
+**The drawing — HIGH (ARM, 2026-11-03; `ffd/field/minimap.py`, `tools/minimap_oracle.py`).**
+`DrawMiniMap` (in `DrawMainProcess`, after the timer) draws when the map has FC+0xdc33 and the
+config GameClass +0x1a15c is on. A 60-cell view, 2 px a cell, at (6, 6) — or (514, 0x34) when
+`g_FiledMiniMapPosition` is set — plus half of what the map lacks of 60 on each axis:
+
+* **The view** (`MoveMiniMap`, FC+0xfa2c..+0xfa38 = x0, y0, x1, y1): 30 cells each side of the
+  chara the camera looks at (FC+0x9d78), or 0..W on an axis under 60 cells that does not loop
+  (`IsLayerLoopXEnable(0)` / `Y`: layer 0's record bytes 3 / 4). `GetMiniMapDistanceX` / `Y`
+  give a cell's place in it — across the wrap on a looping axis — and `IsValidMiniMapRange(x,
+  y, w, h)` whether a w × h block shows.
+* **The floor** (`DrawMiniMapOfFloor`): a black 120 × 120 backing at 0.7 of the opacity (FC+0xfa28,
+  percent; `InitMiniMap` 62; the float product truncated), then the texture as four rectangles
+  (`GetMiniMapFloorPositions`, FC+0xfa3c, 6 ints each: x, y, w, h, u, v): (0, 0, w1, h1, u1, v1),
+  (w1, 0, w2, h1, 0, v1), (0, h1, w1, h2, u1, 0), (w1, h1, w2, h2, 0, 0) — w1 the columns before
+  the wrap (−x0 for a view starting left of 0; x1 − x0 − x1 mod W past the right edge), w2 the
+  rest, u1 = x0 (+ W when negative); the parts past a non-looping edge get no size
+  (`SetMiniMapFloorPositionOutRangeFaceLB` / `RB` for the lower two). Each is a `DrawImage` at
+  2 px a cell in the opacity. The function `_MALLOC`s its array of four pointers every frame and
+  nothing frees it.
+* **The marks** (`DrawMiniMapOfPoint(colour, x, y, w, h)`): a fill from one cell before (x, y) to
+  (x + w, y + h), clamped to the view, in `field_constant` colour 0xbf + 3·colour (RGB) at the
+  opacity — so a 1 × 1 mark is 4 × 4 px. `DrawMiniMapOfEvent`: every appearing event
+  (`CheckEventAppear`) with a colour (record +0x2f) at its cell (`GetEventPosition`; its +4 × +5
+  cells when +7 is set); then, three frames in four of eight (FC+0xc24 >> 3, mod 4 < 3), the five
+  marks of `field_constant` +0x128..+0x12c (flag 0x126 + k on, the event chara 0x127 + k shown
+  and in view while the player has flag 0x800, colour 0x12d + k) — not the one the variable
+  +0x30 names while flag +0x125 is on. Last the player (colour 1) when its chara has flag 0x800.
+
+Verification: 5 families (`range`, `floor`, `point`, `event`, `draw`) on synthetic FieldClass
+worlds — map sizes 0..255, the loop flags, 64 charas, events, `field_constant` — 300 cases a
+family, 0 mismatches; `tests/fixtures/minimap_vectors.json` (210 vectors,
+`fforacle.field.minimap/1`). `CheckEventAppear`, `GetEventPosition`, `IsFlagEnabled`,
+`GetReferenceVariable`, `GetCharaOfEventID` and `GetTexture` are injected; the fills go through
+`GameClass::FillRect` natively, the image is a recorded `DrawImage`. Mutation against the
+fixture: 410 / 446 (the survivors: the float helpers' saturation, `max(·, 0)` → `max(·, 1)` under
+a `>> 1`, layer records past layer 0, the blink's rounding of negative frames).
+
+**Mobile — HIGH (JVM, 2026-11-03; `ffd/mobile/minimap.py`).** The ancestor, at 1 px a cell in an
+80-cell view at (152, 232) (plus half of what the map lacks of 80), drawn by `method_197` when the
+map has flag 512 and `j.field_978` is on: a black 80 × 80 fill at the full opacity (`field_423`,
+percent = `field_constant[168]` · 100 / 255), the picture as the same four rectangles
+(`field_425`, rewritten every frame; map flags 16777216 / 67108864 the X / Y wrap), the events'
+marks (`method_446` appearance, colour byte 47, `method_452` place, the size bytes 4 / 5 with
+byte 7) and the player's (`field_330` flag 2048) — `method_527`: the same one-cell-before block,
+colours from `field_constant` 184 + 3·colour. No blinking marks. The view `field_424` moves only
+in the 3D branch of `method_180` (the world map); on a 2D map it keeps what it had. The picture
+(`method_498`, palette slot 61) is an 8-bit BMP built at the map load: palette `field_constant`
+[170] entries from 171 (written as blue, green, red), cell (x, y) of layer 0 → index
+`field_constant[177 + class]`, index 0 transparent. Verified on the jar (`tools/mobile_screen_oracle.py`
+part `minimap`): the picture on random palettes and classes, the view on the world map, and
+`method_197` whole with the mini-map on (random views, opacities, wrap flags, event colours and
+sizes) on 2D, far-backdrop and world maps — 564 cases, 0 mismatches; synthetic vectors
+`tests/fixtures/mobile_minimap_vectors.json` (427, `fforacle.mobile.minimap/1`: pictures, draws,
+views); mutation 363 / 402.
 
 ### Terrain battle backgrounds and the header bytes
 
@@ -600,7 +658,7 @@ the **damage tint** — a fill in 0x00800040 (RGBA) when `IsMovePlayerActiveOfTr
 pending (FC+0xc20 ≠ FC+0xc18 in the high half) or the menu lock FC+0xe46c > 0; `DrawFade` of the
 live record; `DrawMessage`; `DrawMessageSelect`; the live fade record copied to FC+0x40; depth
 test on. The text pieces (timer, map name, sentence, money, message) are `text_layout.md` §5
-(`ffd/text/field_text.py`, 2026-10-27); the mini-map has its own section ("Minimap" above).
+(`ffd/text/field_text.py`, 2026-10-27); the mini-map is "Minimap" above (`ffd/field/minimap.py`, 2026-11-03).
 
 ## The field screen (Mobile) — HIGH (JVM, 2026-10-27)
 

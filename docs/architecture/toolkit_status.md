@@ -287,6 +287,19 @@ and enemy windows, the result and the bag) — JVM-verified by `tools/mobile_btl
 the bytecode is the authority. Spec: `formats/battle_text.md`. Not covered: Mobile's damage
 numbers (`class_12` effects), `method_594`; the mini-map (0.36.0). HIGH.
 
+## Mini-map (2026-11-03, 0.36.0)
+
+Android, down to the OpenGL ES calls: `ffd/field/minimap.py` (`MiniMap`: `MoveMiniMap`, the
+distance and range checks, `GetMiniMapFloorPositions` — the view as four rectangles of the
+texture across the wrap — and `DrawMiniMap` with its floor, event, player and point parts) —
+ARM-verified by `tools/minimap_oracle.py` (5 families; 210 vectors `minimap_vectors.json`,
+`fforacle.field.minimap/1`; mutation 410 / 446). Mobile: `ffd/mobile/minimap.py` (the picture
+of `method_498`, the view, the draw of `method_197`; `field_frame.draw_frame` draws it) —
+JVM-verified by `tools/mobile_screen_oracle.py` part `minimap` (564 cases on the chapter's maps,
+0 mismatches; 427 synthetic vectors `mobile_minimap_vectors.json`, `fforacle.mobile.minimap/1`;
+mutation 363 / 402). Spec: `formats/maps.md` "Minimap". Neither platform rebuilds the picture
+when a script changes cells. HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).
