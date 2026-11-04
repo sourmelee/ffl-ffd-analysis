@@ -2834,12 +2834,110 @@ def _sent_keep(vec):
     v.append(json.loads(json.dumps(vec)))
 
 
+SK_PENDING, SK_SHOWN, SK_O, SK_WANT = (["j", "L:I"], ["j", "M:I"]), ["j", "p:[I"], ["j", "O:I"], ["j", "d:Z"]
+SK_VOLUME, SK_DELAY, SK_TABLE = ["j", "b:I"], ["j", "Q:I"], ["j", "b:[Ljava/lang/String;"]
+FIELD_U = ["i", "u:I"]
+SK_EXPORT = {"vectors": None, "caps": {"request": 200, "frame": 200}}
+
+
+def _sk_preds(jvm):
+    """The field predicates the soft-key request reads (``i.n``, ``i.g(player)``, ``i.q``,
+    ``i.m``, ``i.d(player)``, ``i.g()``), asked of the jar before the frame."""
+    c = lambda name, desc, *a: bool(jvm.call("i", name, desc, *a)["ret"])
+    pl = {"path": ["i", "k:[I"]}
+    menu_ok = c("n", "()Z") and not c("g", "([I)Z", pl) and not c("q", "()Z")
+    examine = c("m", "()Z") and c("d", "([I)Z", pl)
+    return menu_ok, examine, c("g", "()Z")
+
+
+def _sk_keep(vec):
+    from ffd.mobile import soft_keys as SK
+    v = SK_EXPORT["vectors"]
+    if v is None or sum(1 for x in v if x["family"] == vec["family"]) >= SK_EXPORT["caps"][vec["family"]]:
+        return
+    ok, mine = SK.replay(json.loads(json.dumps(vec)))
+    if not ok:
+        raise SystemExit(f"soft_keys.replay disagrees with the jar: {vec} {mine}")
+    v.append(json.loads(json.dumps(vec)))
+
+
+def part_softkeys(jvm, g, args):
+    """The soft keys: ``method_180``'s request (called directly, every mode family, ``field_u``
+    and ``j.O``), and whole frames on the quiet field (the request, the sound label with and
+    without the left soft key, the latch against random shown labels, the save countdown)."""
+    from ffd.mobile import soft_keys as SK
+    goto_map(jvm, args.map2d)
+    quiet_field(jvm)
+    overlays_off(jvm)
+    table = jvm.get(SK_TABLE, depth=1)
+    n = bad = 0
+    jvm.request("softlabels")
+    for i in range(args.n):
+        if i % 2 == 0:                                     # -- the request alone --
+            mode = g.choice((0x20000, 0x20000, 0x20000, 0x20101, 0x20102, 0x20100, 0x20000))
+            o = g.choice((3, 3, 3, 2))
+            u = g.choice((0, 1, 1, 3))
+            pend = [g.choice((-1, 0, 4, 9)), g.choice((-1, 0, 1, 4))]
+            jvm.set(MODE, mode); jvm.set(MODE_NEXT, mode)
+            jvm.set(FIELD_U, u); jvm.set(SK_O, o)
+            jvm.set(SK_PENDING[0], pend[0]); jvm.set(SK_PENDING[1], pend[1]); jvm.set(SK_WANT, False)
+            try:
+                menu_ok, examine, choice = _sk_preds(jvm)
+                jvm.call(*FIELD_UPDATE)
+            except J.OracleError:
+                goto_map(jvm, args.map2d); quiet_field(jvm); overlays_off(jvm)
+                continue
+            case = {"o": o, "mode": mode, "u": u, "menu_ok": menu_ok, "examine": examine, "choice": choice,
+                    "pending": pend}
+            got = {"pending": [jvm.get(SK_PENDING[0]), jvm.get(SK_PENDING[1])], "want": bool(jvm.get(SK_WANT))}
+            exp = SK.model_vector({"family": "request", "case": case})
+            n += 1
+            bad += _report("softkeys request", got, exp, args, f"case {case}")
+            if got == exp:
+                _sk_keep({"family": "request", "case": case, "expect": exp})
+            jvm.set(SK_O, 3)
+            if jvm.get(MODE) != 0x20000 or mode != 0x20000:
+                goto_map(jvm, args.map2d); quiet_field(jvm); overlays_off(jvm)
+        else:                                              # -- a whole frame --
+            u = g.choice((0, 1, 1, 3))
+            shown = [g.choice((0, 4, 5, 6, 7, 8, 17, 99)), g.choice((0, 1, 4, 99))]
+            pend = [g.choice((-1, 0, 6)), g.choice((-1, 4))]
+            vol, delay = g.randrange(4), g.choice((0, 0, 1, 2, 15))
+            pressed = g.random() < 0.35
+            jvm.set(FIELD_U, u)
+            jvm.set(SK_SHOWN + [0], shown[0]); jvm.set(SK_SHOWN + [1], shown[1])
+            jvm.set(SK_PENDING[0], pend[0]); jvm.set(SK_PENDING[1], pend[1])
+            jvm.set(SK_VOLUME, vol); jvm.set(SK_DELAY, delay); jvm.set(SK_WANT, False)
+            try:
+                menu_ok, examine, choice = _sk_preds(jvm)
+            except J.OracleError:
+                continue
+            jvm.request("softlabels")
+            jvm.step(1, input=[[0, None, [J.KEY_SOFT1]]] if pressed else None)
+            calls = jvm.request("softlabels")
+            if jvm.get(MODE) != 0x20000:
+                goto_map(jvm, args.map2d); quiet_field(jvm); overlays_off(jvm)
+                continue
+            case = {"o": 3, "mode": 0x20000, "u": u, "menu_ok": menu_ok, "examine": examine, "choice": choice,
+                    "pending": pend, "shown": shown, "volume": vol, "delay": delay, "pressed": pressed}
+            exp = SK.frame(case)
+            got = {"calls": [[c["key"], c["label"]] for c in calls], "shown": jvm.get(SK_SHOWN, depth=1),
+                   "volume": jvm.get(SK_VOLUME), "delay": jvm.get(SK_DELAY)}
+            want = {"calls": [[k, table[v] if 0 <= v < len(table) else None] for k, v in exp["calls"]],
+                    "shown": exp["shown"], "volume": exp["volume"], "delay": exp["delay"]}
+            n += 1
+            bad += _report("softkeys frame", got, want, args, f"case {case}")
+            if got == want:
+                _sk_keep({"family": "frame", "case": case, "expect": exp})
+    return n, bad
+
+
 PARTS = {"queue": part_queue, "ops": part_ops, "update": part_update, "draw": part_draw,
          "encount": part_encount, "far": part_far, "layers": part_layers, "charas": part_charas,
          "world": part_world, "boards": part_boards, "update3d": part_update3d, "palette": part_palette,
          "frame": part_frame, "capture": part_capture, "transition": part_transition, "view": part_view,
          "text": part_text, "fieldtext": part_fieldtext, "minimap": part_minimap,
-         "sentence": part_sentence}
+         "sentence": part_sentence, "softkeys": part_softkeys}
 
 
 def main(argv=None):
@@ -2853,6 +2951,8 @@ def main(argv=None):
     ap.add_argument("--export", default=None, metavar="FILE",
                     help="also write the synthetic cases that matched as conformance vectors "
                          "(parts queue, ops, update, draw, encount, palette, transition)")
+    ap.add_argument("--softkeys-export", default=None, metavar="FILE",
+                    help="part softkeys: write synthetic soft-key vectors (requests and frames; label ids only)")
     ap.add_argument("--sentence-export", default=None, metavar="FILE",
                     help="part sentence: write synthetic text-box vectors (setups and state machine frames)")
     ap.add_argument("--minimap-export", default=None, metavar="FILE",
@@ -2871,6 +2971,8 @@ def main(argv=None):
         MINI_EXPORT["vectors"] = []
     if args.sentence_export:
         SENT_EXPORT["vectors"] = []
+    if args.softkeys_export:
+        SK_EXPORT["vectors"] = []
     with _jvm(args) as jvm:
         reach_field(jvm, args.sp)
         for part in args.part.split(","):
@@ -2878,6 +2980,20 @@ def main(argv=None):
             print(f"{part}: {n} cases, {b} mismatches")
             total += n
             bad += b
+    if args.softkeys_export:
+        if bad:
+            raise SystemExit("mismatches: no soft-key vectors written")
+        from ffd.mobile import soft_keys as SK
+        out = {"schema": SK.SCHEMA,
+               "about": "Synthetic field states (mode, field_u, the field predicates' answers, pending and shown "
+                        "label ids, volume, save delay, the left soft key) and the soft-key requests / setSoftLabel "
+                        "calls the user's FFL Mobile jar made (tools/mobile_screen_oracle.py --part softkeys "
+                        "--softkeys-export); label ids only, no text. Replay: ffd.mobile.soft_keys.replay.",
+               "seed": args.seed, "chapter": args.sp, "vectors": SK_EXPORT["vectors"]}
+        with open(args.softkeys_export, "w") as fh:
+            json.dump(out, fh, separators=(",", ":"))
+        fams = collections.Counter(v["family"] for v in SK_EXPORT["vectors"])
+        print(f"wrote {args.softkeys_export}: {len(SK_EXPORT['vectors'])} vectors {dict(fams)}")
     if args.sentence_export:
         if bad:
             raise SystemExit("mismatches: no text-box vectors written")

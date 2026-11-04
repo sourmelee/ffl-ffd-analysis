@@ -48,7 +48,13 @@ public final class Host {
         trace.add(m);
     }
     static synchronized void traceMap(Map<String, Object> m) { m.put("f", frame); trace.add(m); }
-    public static void softLabel(int key, String label) { }
+    // ---- soft keys (0.38.0): Frame.setSoftLabel calls, in order -----------------------
+    static final List<Map<String, Object>> softLabels = new ArrayList<>();
+    public static synchronized void softLabel(int key, String label) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("f", frame); m.put("key", key); m.put("label", label);
+        softLabels.add(m);
+    }
 
     // ---- frame hand-off ---------------------------------------------------
     static final Object lock = new Object();

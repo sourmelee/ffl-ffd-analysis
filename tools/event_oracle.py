@@ -47,7 +47,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
-from arm_harness import DEFAULT_SO, RET_SENTINEL  # noqa: E402
+from arm_harness import DEFAULT_SO, RET_SENTINEL, FRet  # noqa: E402
+from ffd.effects.keyframe import f32  # noqa: E402
 try:                                          # the model side runs without Unicorn
     from unicorn.arm64_const import UC_ARM64_REG_PC as UC_PC, UC_ARM64_REG_X1, UC_ARM64_REG_X5, UC_ARM64_REG_X6, UC_ARM64_REG_X30  # noqa: E402
 except ImportError:                           # pragma: no cover
@@ -623,7 +624,7 @@ def main(argv=None):
     x = sub.add_parser('export-vectors'); x.add_argument('--n', type=int, default=300)
     x.add_argument('--seed', type=int, default=20261101); x.add_argument('--out', required=True)
     for q in (d, x):
-        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame', 'hits', 'screen', 'producers', 'message', 'sentence'))
+        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame', 'ftouch', 'hits', 'screen', 'producers', 'message', 'sentence'))
     a = ap.parse_args(argv)
     fam = {'sched': (gen, arm, model), 'evref': (gen_ref, arm_ref, model_ref),
            'reload': (gen_reload, arm_reload, model_reload),
@@ -632,6 +633,7 @@ def main(argv=None):
            'scene': (gen_scene, arm_scene, model_scene),
            'calls': (gen_calls, arm_calls, model_calls),
            'frame': (gen_frame, arm_frame, model_frame),
+           'ftouch': (gen_ftouch, arm_frame, model_frame),
            'hits': (gen_hits, arm_hits, model_hits),
            'screen': (gen_screen, arm_screen, model_screen),
            'producers': (gen_producers, arm_producers, model_producers),
@@ -2365,6 +2367,51 @@ def gen_frame(r):
     return st
 
 
+SP_ = '_ZN16JobsMenuSlidePad'
+TOUCH_NATIVE = (FN + '20ResetSystemMenuStateEv', FN + '30IsScriptButtonSelectPushEnableEv',
+                '_ZN13MtxTouchPanel11GetPositionEi', '_ZN7vector2mIERKS_', '_ZN7vector26LengthEv',
+                '_ZNK7vector26LengthEv')
+TOUCH_HOOKS = {SP_ + '7CalcDirEPf': ('JobsMenuSlidePad::CalcDir', 0), SP_ + '10CalcSubDirEv': ('JobsMenuSlidePad::CalcSubDir', 0),
+               SP_ + '10GetPadSizeEv': ('JobsMenuSlidePad::GetPadSize', 0), '_Z6IsIPadv': ('IsIPad', 0),
+               '_ZN9GameClass8KeyStateEi': ('GameClass::KeyState', 1),
+               '_ZN10MenuWidget15ResetActiveItemEv': ('MenuWidget::ResetActiveItem', 0),
+               '_ZN10MenuWidget13SetActiveItemEP8MenuItem': ('MenuWidget::SetActiveItem', 0)}
+
+
+def gen_ftouch(r):
+    """Family ``frame`` with the touch block live (0.38.0): the touch panel (held, a second finger,
+    released, tapped, the point), the field widget's active item and result (a button, a script
+    button, the pad's tap), the pad (shown, steered, its centre), the pad's direction / length /
+    diagonal / size answers, iPad, KeyState, the GameClass key masks and pad type, script-button
+    slots; the App key words and the touch bytes are compared after every frame."""
+    st = gen_frame(r)
+    st['family'] = 'ftouch'
+    st['active'] = r.choice((None, None, None, 'pad', 'menu', 'save'))
+    ids = [r.randrange(6) for _ in range(8)]
+    st['touch'] = {'shown': int(r.random() < 0.6), 'steered': int(r.random() < 0.3),
+                   'centre': [f32(r.uniform(60, 600)), f32(r.uniform(60, 330))],
+                   'slots': [[r.random() < 0.4, ids[k] if r.random() < 0.85 else -1, r.random() < 0.5] for k in range(8)]}
+    for off, vals in ((0x17544, (0, 0, 0x20000, 0xf0000)), (0x17548, (0, 0, 0x80000)), (0x1a140, (0, 0, 1, 2, 3))):
+        st['gc'][hex(off)] = r.choice(vals)
+    st['fw'][hex(FR.FRAMES)] = r.choice((14, 15, 16, 16, 30, 30, 30))
+    if r.random() < 0.7:                                   # mostly quiet frames: the block's main path
+        st['fc'][hex(S.NEXT_MODE)] = st['fc'][hex(S.MODE)]
+        st['fw'][hex(FR.CNT7)] = r.choice((0, 0, 0, 1))
+    cx, cy = st['touch']['centre']
+    for fr in st['frames']:
+        near = r.random() < 0.5
+        res = r.choice(((0, 0), (0, 0), (0, 0), (1, 1), (1, 2), (1, 3), (1, 0x10000 | r.choice(ids)), (1, 7), (2, 1)))
+        fr['touch'] = {'held': r.random() < 0.5, 'held2': r.random() < 0.1, 'up': r.random() < 0.3,
+                       'tap': r.random() < 0.5,
+                       'pos': [f32(cx + r.uniform(-40, 40)) if near else f32(r.uniform(0, 640)),
+                               f32(cy + r.uniform(-40, 40)) if near else f32(r.uniform(0, 384))],
+                       'result': list(res), 'dir': r.choice((0, 1, 2, 4, 8, 8, 3, 6, 16)),
+                       'length': f32(r.choice((0.0, 0.004, 0.005, 0.03, 0.05, 0.06, 0.4, 1.0))),
+                       'sub': r.choice((0, 0, 5, 6, 9, 10, 3, 12)), 'size': f32(r.choice((48.0, 64.0, 64.0, 100.0))),
+                       'ipad': r.random() < 0.2, 'key_state': r.random() < 0.2}
+    return st
+
+
 def _frame_const(st):
     const = bytearray(FC_CONST_LEN)
     const[S.TIMER_MAX:S.TIMER_MAX + 4] = _s32b(st['timer_max'])
@@ -2408,6 +2455,19 @@ def arm_frame(o, st):
         o.w32(MENU_TABLE + 4 * k, v)
     o.retval['_ZN9GameClass19GetControlMemberPosEv'] = st['control_pos']
     o.native = FRAME_NATIVE
+    tch = st.get('touch')
+    if tch:                                                # family ftouch: the touch block live
+        cell = o.alloc(0x80); o.set_applet(A, cell)        # (App +0x2c / +0x30: the keys it ORs in)
+        touch = o.alloc(0x700); o.retval['_Z12GetTouchInfov'] = touch
+        o.write(touch + 0x674, struct.pack('<4f', 1.0, 1.0, 0.0, 0.0))
+        pad = o.r64(F + 0xfbe0)
+        o.w8(pad + 0xa2, tch['shown']); o.w8(pad + 0xa4, tch['steered'])
+        o.write(pad + 0xac, struct.pack('<2f', *tch['centre']))
+        o.w64(widget, {'menu': btn[0], 'save': btn[1], 'pad': pad, None: 0}[st['active']])
+        for k, (present, sid, sel) in enumerate(tch['slots']):
+            o.w64(F + 0xfc30 + 8 * k, o.alloc(0x40) if present else 0)
+            o.w32(F + 0xfc70 + 4 * k, sid); o.w8(F + 0xfc90 + k, int(sel))
+        o.native = FRAME_NATIVE + TOUCH_NATIVE
     frames, hooks, prints, rands = [], [], 0, 0
     try:
         for fr in st['frames']:
@@ -2435,10 +2495,26 @@ def arm_frame(o, st):
             o.w32(o.player + 8, layer); o.w32(o.player + 0xc, x); o.w32(o.player + 0x10, y)
             o.w32(o.player + 0x44, 0); o.w32(o.player + 0x68, int(fr['player_action']))
             o.w32(o.player + 0x74, 4 if fr['player_state_event'] else 1)
+            if tch:
+                ft = fr['touch']
+                for off, key in ((6, 'held'), (7, 'held2'), (0x10, 'up'), (0x14, 'tap')):
+                    o.w8(touch + off, int(ft[key]))
+                o.write(touch + 0x20, struct.pack('<2f', *ft['pos']))
+                o.w32(widget + 0x40, ft['result'][0]); o.w32(widget + 0x44, ft['result'][1])
+
+                def calc_dir(a, ft=ft):
+                    if a[1]:
+                        o.write(a[1], struct.pack('<f', ft['length']))
+                    return ft['dir']
+                o.retval[SP_ + '7CalcDirEPf'] = calc_dir
+                o.retval[SP_ + '10CalcSubDirEv'] = ft['sub']
+                o.retval[SP_ + '10GetPadSizeEv'] = FRet((ft['size'],))
+                o.retval['_Z6IsIPadv'] = int(ft['ipad'])
+                o.retval['_ZN9GameClass8KeyStateEi'] = int(ft['key_state'])
             o.call(FN + '9SceneMainEv', F, max_ins=MAX_INS)
             if o.uc.reg_read(UC_PC) != RET_SENTINEL:
                 raise S.Runaway('SceneMain')
-            hooks.extend(_hooks(o, FRAME_HOOKS))
+            hooks.extend(_hooks(o, dict(FRAME_HOOKS, **TOUCH_HOOKS) if tch else FRAME_HOOKS))
             prints += sum(1 for n, _ in o.calls if '_sprintf' in n)
             rands += sum(1 for n, _ in o.calls if n == '_Z7GetRandv')
             n = o.r32(F + S.TRIG_COUNT)
@@ -2447,6 +2523,11 @@ def arm_frame(o, st):
             buttons = [[struct.unpack('<H', o.read(b + 0xc, 2))[0], o.r32(b + 0xb0), o.r32(b + 0x74)] for b in btn]
             frames.append(_frame_snap(lambda off: o.r32(F + off), lambda off: o.r8(F + off),
                                       _snapshot(o, st, trig), buttons))
+            if tch:
+                pad = o.r64(F + 0xfbe0)
+                frames[-1]['touch'] = {'tap': o.r8(touch + 0x14), 'shown': o.r8(pad + 0xa2),
+                                       'steered': o.r8(pad + 0xa4), 'keys': o.r32(cell + 0x2c),
+                                       'trigger': o.r32(cell + 0x30)}
     finally:
         o.native = NATIVE
     return {'frames': frames, 'hooks': hooks, 'prints': prints, 'null': len(o.null_hits), 'rand_used': rands}
@@ -2467,6 +2548,14 @@ def model_frame(st):
     hooks = []
     sched.hooks = hooks
     frames = []
+    tch = st.get('touch')
+    t = None
+    if tch:
+        from ffd.field import hud as HU
+        t = HU.FrameTouch(shown=bool(tch['shown']), steered=bool(tch['steered']), centre=tuple(tch['centre']),
+                          active=st['active'], slots=[tuple(x) for x in tch['slots']],
+                          masks=(st['gc'].get(hex(0x17544), 0), st['gc'].get(hex(0x17548), 0)),
+                          pad_type=st['gc'].get(hex(0x1a140), 0))
     for fr in st['frames']:
         nm = m.r32(S.NEXT_MODE)
         if nm >> 16 not in (2, 3, 5, 6):
@@ -2481,12 +2570,20 @@ def model_frame(st):
                      message_select=fr['message_select'], e3=bool(st['e3']), active_item=st['active'],
                      menu_done=fr['menu_done'], message_active=fr['message_active'],
                      bgm_playing=fr['bgm_playing'], connect_busy=fr['connect_busy'],
-                     control_pos=st['control_pos'], menu_table=st['menu_table'])
+                     control_pos=st['control_pos'], menu_table=st['menu_table'], touch=t)
+        if t is not None:
+            ft = fr['touch']
+            for key in ('held', 'held2', 'up', 'tap', 'dir', 'length', 'sub', 'size', 'ipad', 'key_state'):
+                setattr(t, key, ft[key])
+            t.pos, t.result = tuple(ft['pos']), tuple(ft['result'])
         FR.field_frame(sched, const, env, hooks, menu, save)
         _sync_trig_mem(sched)
         trig = [list(x) for x in sched.triggers]
         buttons = [[b.shown, b.alpha, b.rgba & 0xFFFFFFFF] for b in (menu, save)]
         frames.append(_frame_snap(lambda off: m.r32(off), lambda off: m.fc[off], _msnap(sched, trig), buttons))
+        if t is not None:
+            frames[-1]['touch'] = {'tap': int(t.tap), 'shown': int(t.shown), 'steered': int(t.steered),
+                                   'keys': t.keys & 0xFFFFFFFF, 'trigger': t.trigger & 0xFFFFFFFF}
     return {'frames': frames, 'hooks': [list(h) for h in hooks], 'prints': m.prints, 'null': 0,
             'rand_used': used[0]}
 

@@ -36,8 +36,10 @@ fx:100596 (``docs/formats/events.md`` "One field frame"), on top of the schedule
 ``ModeMain`` then: 0x21000 → next 0x100000 (title); main_select 0x20101 → ``MoveMessageSelect``
 until it ends; **main_main 0x20000 → ``MovePlayer``**; main_wait → main_main once
 ``IsRootEventWait(param)`` is false (unless a mode of another family is pending); FC+0xc34 += 1.
-Touch / slide-pad input handling is not modelled (the oracle keeps it inert).  HIGH (ARM,
-``tools/event_oracle.py`` family ``frame``).
+The touch block (0.38.0, ``ffd.field.hud`` ``touch_busy`` / ``touch_main`` / ``touch_tail``: the
+pad and the buttons as keys) runs when the frame's ``Env`` carries a ``FrameTouch``; without one
+it is inert, as the ``frame`` family keeps it.  HIGH (ARM, ``tools/event_oracle.py`` families
+``frame`` and ``ftouch``).
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ import struct
 from . import vm_vars as VM
 from . import scheduler as S
 from . import modes as MD
+from . import hud as HU
 
 MAP_NAME, TRIG_CLEARED, SUSPEND_SAVED, MENU_TOUCH = 0x5b1, 0xfc21, 0xfc23, 0xfbf8
 CNT5, CNT7, FRAMES, MENU_WAIT = 0xe468, 0xe46c, 0xfbd0, 0xfc10
@@ -82,8 +85,9 @@ class Env(MD.Env):
     """Per-frame answers: pause-mode stubs (``modes.Env``) plus the field frame's inputs."""
 
     def __init__(self, step=False, map_key=False, key_select=False, player_action=False,
-                 player_state_event=False, message_select=False, e3=False, active_item=None, **kw):
+                 player_state_event=False, message_select=False, e3=False, active_item=None, touch=None, **kw):
         super().__init__(**kw)
+        self.touch = touch                      # an ffd.field.hud.FrameTouch, or None (inert)
         self.step, self.map_key, self.key_select = step, map_key, key_select
         self.player_action, self.player_state_event = player_action, player_state_event
         self.message_select, self.e3 = message_select, e3
@@ -103,12 +107,15 @@ def is_save_menu_enabled(sched, const):
     return sched.is_save_enabled(const, const)
 
 
-def _reset_buttons(sched, env, menu, save, hooks, param=0):
-    """ResetSystemMenuButtonState(param, _) (the touch flag it clears is not modelled)."""
+def _reset_buttons(sched, env, menu, save, hooks, param=0, clear_tap=False):
+    """ResetSystemMenuButtonState(param, clear_tap): with *clear_tap* the touch's tap is consumed."""
     if env.active_item == 'menu':
         hooks.append(('MenuWidget::ResetSelectState',))
     menu.hide(); save.hide()
     sched.m.w32(MENU_WAIT, param + 5)
+    t = getattr(env, 'touch', None)
+    if clear_tap and t is not None:
+        t.tap = False
 
 
 def main_process(sched, const, env, hooks, menu, save, af0=None):
@@ -160,10 +167,15 @@ def main_process(sched, const, env, hooks, menu, save, af0=None):
     hooks.append(('MenuWidget::Update',))
     hooks.append(('FieldClass::SyncScriptButton',))
     busy = sched.sync_event_active() or (m.r32(S.NEXT_MODE) ^ m.r32(S.MODE)) >> 16 != 0
+    t = getattr(env, 'touch', None)              # (None: no touch input — the block is inert)
     if busy or _s32(m.r32(CNT7)) >= 1:
-        fc[MENU_TOUCH] = 0                       # (touch / slide-pad input otherwise: inert)
+        if t is not None:
+            HU.touch_busy(t, hooks)
+        fc[MENU_TOUCH] = 0
+    elif t is not None and _s32(m.r32(FRAMES)) >= 16:
+        HU.touch_main(t, hooks)
     if busy:
-        _reset_buttons(sched, env, menu, save, hooks)
+        _reset_buttons(sched, env, menu, save, hooks, clear_tap=True)
     else:
         show_save = False
         if not is_move_player_active(sched, env):
@@ -195,6 +207,8 @@ def main_process(sched, const, env, hooks, menu, save, af0=None):
             menu.fade()
         if save.shown & 0xff:
             save.fade()
+        if t is not None:
+            HU.touch_tail(t, fc[MENU_TOUCH], hooks)
         fc[MENU_TOUCH] = 1
     m.w32(FRAMES, m.r32(FRAMES) + 1)
 

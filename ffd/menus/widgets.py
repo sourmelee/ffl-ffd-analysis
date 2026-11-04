@@ -547,7 +547,8 @@ def _draw_purchase_cell(sc, it: int) -> None:
 
 
 def _draw_slide_pad(sc, it: int) -> None:
-    raise NotImplementedError('JobsMenuSlidePad::Draw (the field\'s touch pad: sprites only) is not modelled')
+    raise NotImplementedError('JobsMenuSlidePad::Draw needs the touch panel and the pad\'s sprite rect: '
+                              'ffd.menus.slide_pad.SlidePad.draw (0.38.0)')
 
 
 DRAW: Dict[str, Callable] = {

@@ -178,6 +178,13 @@ public final class Oracle {
                 for (int i = 0; i < l.size() && i < Host.completeAfter.length; i++) Host.completeAfter[i] = ((Number) l.get(i)).intValue();
                 return null;
             }
+            case "softlabels": {   // the soft-key labels set since the last call (and clears them)
+                synchronized (Host.class) {
+                    List<Object> out = new ArrayList<>(Host.softLabels);
+                    Host.softLabels.clear();
+                    return out;
+                }
+            }
             case "quit": stopGame(); return null;
             default: throw new IllegalArgumentException("unknown op " + op);
         }
