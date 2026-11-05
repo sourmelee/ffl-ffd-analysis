@@ -146,7 +146,9 @@ class PortSession:
 
     def ctx(self) -> dict:
         try:
-            return {"tileset_builds": self.data.custom_palettes()}
+            return {"tileset_builds": self.data.custom_palettes(),
+                    "sp_paths": {**self._sp_dir_paths(),
+                                 **(getattr(self.data, "sp_paths", {}) or {})}}
         except Exception:
             return {}
 

@@ -4,6 +4,9 @@ Milestone 1, 2026-10-20. Implementation: `ffd/tileset_genealogy/`;
 entry point: `tools/tileset_genealogy.py`. This document describes an additive
 analysis layer, not a changed reverse-engineering contract.
 
+Mapping-policy audit update: 2026-11-04; the live lookup now honors stored
+per-palette statistical candidates (see the precedence note below).
+
 **Current implementation:** milestone 2 adds deterministic palette-independent
 Mobile evidence; see [palette genealogy](tileset_genealogy_palette.md). Milestone 3
 adds [leave-one-chapter-out validation](tileset_genealogy_leave_one_out.md).
@@ -99,11 +102,13 @@ answer. A disagreement is reported, never used to replace the human answer.
 Explicit slot labels can supply a manual-evidence lookup when the filename has no
 manual record; filename identity remains intact.
 
-The stored per-palette statistical record is also exposed verbatim. The current
-`lookup_mc_for_cpk` implementation does not select `by_palette` before its
-chapter-level answer; this tool preserves that implementation behavior rather
-than changing it to match the lookup's descriptive docstring. Such stored
-candidates remain separate evidence for future review.
+**HIGH — current lookup policy (2026-11-04):** stored per-palette statistical
+records remain exposed verbatim, and `lookup_mc_for_cpk` now selects `by_palette`
+before the chapter-level statistical answer. Manual answers retain priority.
+This fixes a live converter lookup omission; it does not establish new historical
+identity or promote statistical links to human confirmations. The analyzer
+continues to report the current live lookup. Saved graphs whose binding metadata
+differs must be regenerated before a source-bound context assessment is reused.
 
 ## Schema version 1
 

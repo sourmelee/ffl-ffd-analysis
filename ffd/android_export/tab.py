@@ -619,225 +619,35 @@ class AndroidExportTab(TabBase):
         self._mt_run_btn.config(state="normal")
 
     def _mt_impl(self, out_path):
-        """Iterate every Mobile cpk entry across loaded .sp slots, run
-        the tileset converter, write mc{id}_0.png. Optionally also
-        write non-zero variants via verbatim copy or palette swap.
-        """
-        import os
-        from ..tilesets.parser import MobileTilesetResolver
-        from ..sprites.mobile_tile_to_android import (
-            convert_mobile_tileset_to_android,
-            apply_variant_palette_swap,
-            lookup_mc_for_cpk,
-            load_android_mc_png,
-            list_android_mc_variants,
-            make_tileset_starter_spec,
-            produce_build_tile,
-            render_tileset_variant,
-            make_source_provider,
-        )
-        from ..maps.mc_overrides import (
-            resolve_tileset_build, bound_variants_for_cpk,
-        )
-
-        obb = self.data.obb_files or {}
-        cpk_to_mc = self.data.cpk_to_mc() or {}
-        try:
-            builds_data = self.data.custom_palettes()
-        except Exception:
-            builds_data = {}
-        prov = make_source_provider(self.data.sp_slots or {})
-
-        # Cache loaded cpk_to_mc for telemetry
-        self._mt_logln(f"Output:         {out_path}")
-        self._mt_logln(f"Fill missing:   {bool(self._mt_fill_from_android.get())}")
-        self._mt_logln(f"Include var>0:  {bool(self._mt_include_variants.get())}")
-        self._mt_logln(f"Strategy:       {self._mt_palette_strategy.get()}")
-        self._mt_logln(f"cpk_to_mc.json: "
-                       f"{len(cpk_to_mc)} chapter entries loaded" if cpk_to_mc
-                       else "cpk_to_mc.json: MISSING (numeric fallback only)")
-        self._mt_logln("")
-
-        n_done = 0
-        n_skipped = 0
-        n_failed = 0
-        n_variants = 0
-
-        # Track which mc_ids we've already emitted to avoid re-writing variants
-        # multiple times when several cpk entries map to the same mc_id.
-        emitted = set()  # (mc_id, variant)
-
-        for slot_label, files in (self.data.sp_slots or {}).items():
-            if not files:
+        """Use the same source selection and sheet renderer as Maps/extraction."""
+        from ..tilesets.substitution import mobile_tileset_provider, export_targets
+        provider = mobile_tileset_provider(
+            self.data, fill_from_android=bool(self._mt_fill_from_android.get()),
+            strategy=self._mt_palette_strategy.get())
+        targets = export_targets(provider, self.data.obb_files or {},
+                                 self.data.custom_palettes(),
+                                 bool(self._mt_include_variants.get()))
+        self._mt_logln(f"Output: {out_path}; {len(targets)} target sheets")
+        done = skipped = failed = 0
+        for mc, variant in targets:
+            output = Path(out_path) / f"mc{mc}_{variant}.png"
+            if self._mt_skip_existing.get() and output.exists():
+                skipped += 1
                 continue
             try:
-                resolver = MobileTilesetResolver(files)
-            except Exception as e:
-                self._mt_logln(f"[{slot_label}] resolver failed: {e}")
-                continue
-            cpks = sorted(resolver.cpk_index.keys())
-            if not cpks:
-                continue
-            self._mt_logln(f"[{slot_label}] {len(cpks)} cpk entries")
-
-            for cpk_entry in cpks:
-                try:
-                    mobile_img = resolver.get(cpk_entry, 0)
-                except Exception as e:
-                    self._mt_logln(f"  cpk[{cpk_entry:02d}]: render failed: {e}")
-                    n_failed += 1
+                image = provider(mc, variant)
+                if image is None:
+                    self._mt_logln(f"  {output.name}: source unavailable, skipped")
+                    skipped += 1
                     continue
-                if mobile_img is None:
-                    n_skipped += 1
-                    continue
-
-                # Look up Android mc_id
-                mc_id, variant, source = lookup_mc_for_cpk(
-                    cpk_to_mc, slot_label, cpk_entry)
-                if mc_id is None:
-                    self._mt_logln(
-                        f"  cpk[{cpk_entry:02d}]: no mc_id "
-                        f"(source: {source})")
-                    n_skipped += 1
-                    continue
-
-                # Load Android original for fill_missing + size
-                android_orig = load_android_mc_png(obb, mc_id, 0)
-                # Build a base spec
-                spec = make_tileset_starter_spec(
-                    f"cpk{cpk_entry}", cpk_entry=cpk_entry,
-                    mc_id=mc_id, variant=0,
-                    chapter=slot_label,
-                    fill_from_android=bool(self._mt_fill_from_android.get()),
-                    palette_strategy=self._mt_palette_strategy.get(),
-                )
-
-                # Emit variant 0 (always Mobile-sourced)
-                key0 = (mc_id, 0)
-                out_file = os.path.join(out_path, f"mc{mc_id}_0.png")
-                if (self._mt_skip_existing.get()
-                        and os.path.exists(out_file)) or key0 in emitted:
-                    pass
-                else:
-                    try:
-                        _c0, _b0 = resolve_tileset_build(
-                            builds_data, cpk_entry, 0)
-                        if _b0 is not None:
-                            out_img = produce_build_tile(
-                                resolver, cpk_entry, mc_id, 0,
-                                builds_data, obb=obb, source_provider=prov)
-                        else:
-                            # EXACT preview-pane logic (shared render fn)
-                            out_img = render_tileset_variant(
-                                mobile_img, android_orig, android_orig,
-                                mc_id=mc_id, variant=0,
-                                fill=bool(self._mt_fill_from_android.get()),
-                                strategy=self._mt_palette_strategy.get(),
-                                obb=obb, spec=spec, source_provider=prov)
-                        out_img.save(out_file)
-                        emitted.add(key0)
-                        n_done += 1
-                        self._mt_logln(
-                            f"  cpk[{cpk_entry:02d}] -> "
-                            f"mc{mc_id}_0.png  [{source}"
-                            f"{'+build' if _b0 is not None else ''}]")
-                    except Exception as e:
-                        self._mt_logln(
-                            f"  cpk[{cpk_entry:02d}] -> mc{mc_id}_0: "
-                            f"FAIL: {e}")
-                        n_failed += 1
-
-                # Emit non-zero variants if requested
-                if self._mt_include_variants.get():
-                    variants = list_android_mc_variants(obb, mc_id)
-                    strategy = self._mt_palette_strategy.get()
-                    for var in variants:
-                        if var == 0:
-                            continue
-                        keyN = (mc_id, var)
-                        if keyN in emitted:
-                            continue
-                        out_var = os.path.join(out_path,
-                                                f"mc{mc_id}_{var}.png")
-                        if (self._mt_skip_existing.get()
-                                and os.path.exists(out_var)):
-                            emitted.add(keyN)
-                            continue
-
-                        _cv, _bv = resolve_tileset_build(
-                            builds_data, cpk_entry, var)
-                        if _bv is not None:
-                            try:
-                                bimg = produce_build_tile(
-                                    resolver, cpk_entry, mc_id, var,
-                                    builds_data, obb=obb, source_provider=prov)
-                                if bimg is not None:
-                                    bimg.save(out_var)
-                                    emitted.add(keyN)
-                                    n_variants += 1
-                                    self._mt_logln(
-                                        f"    mc{mc_id}_{var}: built "
-                                        f"variant (custom)")
-                                    continue
-                            except Exception as e:
-                                self._mt_logln(
-                                    f"    mc{mc_id}_{var}: build FAIL: {e}")
-                                n_failed += 1
-                                continue
-
-                        try:
-                            # EXACT preview-pane logic (shared render fn): variant>0
-                            # verbatim returns the Android variant, swap converts the
-                            # Mobile base + palette LUT -- identical to the preview.
-                            av = load_android_mc_png(obb, mc_id, var)
-                            out = render_tileset_variant(
-                                mobile_img, android_orig, av,
-                                mc_id=mc_id, variant=var,
-                                fill=bool(self._mt_fill_from_android.get()),
-                                strategy=strategy, obb=obb, spec=spec, source_provider=prov)
-                            if out is None:
-                                self._mt_logln(
-                                    f"    mc{mc_id}_{var}: no output, skipped")
-                                continue
-                            out.save(out_var)
-                            emitted.add(keyN)
-                            n_variants += 1
-                        except Exception as e:
-                            self._mt_logln(
-                                f"    mc{mc_id}_{var}: FAIL: {e}")
-                            n_failed += 1
-
-                # Emit any user-built variants the OBB never shipped
-                # (e.g. a hand-authored mc{id}_3). Builds are explicit so
-                # they emit even when "include variants" is off.
-                for var in sorted(bound_variants_for_cpk(
-                        builds_data, cpk_entry)):
-                    keyB = (mc_id, var)
-                    if keyB in emitted:
-                        continue
-                    out_b = os.path.join(out_path, f"mc{mc_id}_{var}.png")
-                    if (self._mt_skip_existing.get()
-                            and os.path.exists(out_b)):
-                        emitted.add(keyB)
-                        continue
-                    try:
-                        bimg = produce_build_tile(
-                            resolver, cpk_entry, mc_id, var,
-                            builds_data, obb=obb, source_provider=prov)
-                        if bimg is not None:
-                            bimg.save(out_b)
-                            emitted.add(keyB)
-                            n_variants += 1
-                            self._mt_logln(
-                                f"  cpk[{cpk_entry:02d}] -> "
-                                f"mc{mc_id}_{var}.png  [build, "
-                                f"missing variant]")
-                    except Exception as e:
-                        self._mt_logln(
-                            f"    mc{mc_id}_{var}: build FAIL: {e}")
-                        n_failed += 1
-
-        self._mt_logln("")
-        self._mt_logln(f"DONE: {n_done} mc_0 converted, "
-                       f"{n_variants} variants, "
-                       f"{n_skipped} skipped, {n_failed} failed.")
+                image.save(output)
+                binding = provider.resolutions[(mc, variant)]
+                self._mt_logln(
+                    f"  {output.name}: {binding.chapter} cpk{binding.entry} "
+                    f"palette {binding.palette if binding.palette is not None else 0} "
+                    f"[{binding.method}]")
+                done += 1
+            except Exception as exc:
+                self._mt_logln(f"  {output.name}: FAIL: {exc}")
+                failed += 1
+        self._mt_logln(f"DONE: {done} sheets converted, {skipped} skipped, {failed} failed.")

@@ -101,65 +101,19 @@ def load_cpk_to_mc(path) -> dict:
 
 
 def invert_cpk_to_mc(cpk_to_mc: dict, overrides: dict = None) -> dict:
-    """Build the reverse map: (mc_id, variant) -> list of (chapter,
-    cpk_entry_id, best_sad). Sorted ascending by best_sad so the most
-    confident chapter wins.
+    """Legacy triple view of effective bindings; palette-aware code uses records.
 
-    When ``overrides`` is supplied (a ``cpk_to_mc_overrides.json``
-    dict), each override entry is also pushed into the inverse map
-    with ``best_sad = 0`` so it sorts FIRST — manual overrides win
-    over SAD-matched candidates. Handles both top-level overrides
-    (``{mc_id, variant}``) and per-palette overrides
-    (``by_palette[N] = {mc_id, variant}``); both contribute reverse
-    entries since either palette choice still maps the cpk to the
-    same Mobile sheet."""
+    Manual answers suppress the statistical links in their source scope. The
+    tuple shape remains (chapter, entry, SAD), with manual SAD=0 for compatibility.
+    """
+    from ..tilesets.matching import effective_bindings
     out = {}
-    for chap, entries in cpk_to_mc.items():
-        for eid_str, info in entries.items():
-            try:
-                eid = int(eid_str)
-                mc_id = int(info["mc_id"])
-                var = int(info.get("variant", 0))
-            except Exception:
-                continue
-            best_sad = info.get("best_sad", 10**9)
-            out.setdefault((mc_id, var), []).append((chap, eid, best_sad))
-
-    # Overlay manual overrides with sad=0 so they sort first.
-    if overrides and isinstance(overrides, dict):
-        for chap, chap_entries in (overrides.get("entries") or {}).items():
-            if not isinstance(chap_entries, dict):
-                continue
-            for eid_str, rec in chap_entries.items():
-                if not isinstance(rec, dict):
-                    continue
-                try:
-                    eid = int(eid_str)
-                except (TypeError, ValueError):
-                    continue
-                # Top-level override
-                if "mc_id" in rec:
-                    try:
-                        mc_id = int(rec["mc_id"])
-                        var = int(rec.get("variant", 0))
-                        out.setdefault((mc_id, var), []).insert(
-                            0, (chap, eid, 0))
-                    except (TypeError, ValueError):
-                        pass
-                # Per-palette overrides also contribute reverse entries
-                for pal_rec in (rec.get("by_palette") or {}).values():
-                    if not isinstance(pal_rec, dict) or "mc_id" not in pal_rec:
-                        continue
-                    try:
-                        mc_id = int(pal_rec["mc_id"])
-                        var = int(pal_rec.get("variant", 0))
-                        out.setdefault((mc_id, var), []).insert(
-                            0, (chap, eid, 0))
-                    except (TypeError, ValueError):
-                        pass
-
-    for key in out:
-        out[key].sort(key=lambda t: t[2])
+    for binding in effective_bindings(cpk_to_mc, overrides):
+        row = (binding.chapter, binding.entry,
+               0 if binding.manual else binding.sad if binding.sad is not None else 10**12)
+        rows = out.setdefault((binding.mc_id, binding.variant), [])
+        if row not in rows:
+            rows.append(row)
     return out
 
 
@@ -585,10 +539,12 @@ def _builds_root(data: dict) -> dict:
 
 def set_tileset_build(data: dict, chapter, cpk_entry, variant,
                       palette=None, cell_map=None, force_android_cells=None,
-                      fill_from_android=False, note="") -> None:
+                      fill_from_android=False, note="", mc_id=None,
+                      sharing=None, palette_adaptation=None) -> None:
     """Store/overwrite a build for (chapter, cpk_entry, variant). Chapter
     is normalised to dense form on write. ``palette`` is an inline list of
-    (r,g,b) (or None to use the cpk's native palette 0)."""
+    (r,g,b) (or None to use the cpk's native palette 0). Optional ``mc_id``
+    binds the destination; legacy records need no migration."""
     builds = data.setdefault("builds", {})
     chap = builds.setdefault(str(chapter).replace(" ", ""), {})
     cpk = chap.setdefault(str(cpk_entry), {})
@@ -596,6 +552,13 @@ def set_tileset_build(data: dict, chapter, cpk_entry, variant,
         "fill_from_android": bool(fill_from_android),
         "note": note or "",
     }
+    if mc_id is not None:
+        rec["mc_id"] = int(mc_id)
+    from copy import deepcopy
+    if sharing is not None:
+        rec["sharing"] = deepcopy(sharing)
+    if palette_adaptation is not None:
+        rec["palette_adaptation"] = deepcopy(palette_adaptation)
     if palette is not None:
         rec["palette"] = [[int(c[0]), int(c[1]), int(c[2])] for c in palette]
     if cell_map:
@@ -618,10 +581,51 @@ def get_tileset_build(data: dict, chapter, cpk_entry, variant):
     return None
 
 
-def resolve_tileset_build(data: dict, cpk_entry, variant):
-    """Chapter-agnostic lookup: scan every chapter's builds for
-    (cpk_entry, variant) and return ``(chapter, build)`` from the
-    highest-numbered chapter, or ``(None, None)`` if none exist."""
+def tileset_build_mc_id(build):
+    """Read an explicit destination, including the old editor-generated note.
+
+    Free-form notes are not guesses at a target. Unknown legacy targets retain
+    their old behavior until explicitly saved with destination metadata.
+    """
+    if "mc_id" in build:
+        return int(build["mc_id"])
+    import re
+    match = re.fullmatch(r"(?:build|hand-built) for mc(\d+)_(\d+)",
+                         str(build.get("note") or "").strip())
+    return int(match[1]) if match else None
+
+
+def _build_matches(build, mc_id=None, palette_size=None):
+    target = tileset_build_mc_id(build)
+    if mc_id is not None and target is not None and target != mc_id:
+        return False
+    palette = build.get("palette")
+    return not (palette is not None and palette_size is not None and len(palette) != palette_size)
+
+
+def _sharing_priority(build, chapter, source_identity):
+    policy = build.get("sharing") or {"mode": "legacy"}
+    mode = policy.get("mode", "legacy")
+    identity = str(source_identity or "").replace(" ", "").casefold()
+    owner = str(policy.get("owner") or chapter).replace(" ", "").casefold()
+    allowed = {str(c).replace(" ", "").casefold() for c in policy.get("chapters", [])}
+    if mode == "source" and (not identity or identity != owner):
+        return None
+    if mode == "selected" and (not identity or identity not in allowed | {owner}):
+        return None
+    if mode not in ("legacy", "source", "selected"):
+        return None
+    return (2 if identity == owner else 1) if mode != "legacy" else 0
+
+
+def resolve_tileset_build(data: dict, cpk_entry, variant, mc_id=None, palette_size=None,
+                          source_identity=None):
+    """Return the eligible owner recipe, explicit share, then legacy inheritance.
+
+    Chapter order breaks ties. Untouched records retain legacy precedence.
+    Restricted recipes require an actual source identity from the caller.
+    Destination/palette-size constraints still prevent unrelated recipe reuse.
+    """
     builds = _builds_root(data)
     ek = str(cpk_entry)
     vk = str(variant)
@@ -632,7 +636,13 @@ def resolve_tileset_build(data: dict, cpk_entry, variant):
         rec = (chap_entries.get(ek) or {}).get(vk)
         if not isinstance(rec, dict):
             continue
-        sk = _chapter_sort_key(chap)
+        if not _build_matches(rec, mc_id, palette_size):
+            continue
+        priority = _sharing_priority(rec, chap, source_identity)
+        if priority is None:
+            continue  # Unknown policies must not leak an edit into other sources.
+        # Explicit choices outrank old implicit inheritance; owner beats a share.
+        sk = (priority, _chapter_sort_key(chap))
         if best is None or sk > best[0]:
             best = (sk, chap, rec)
     if best is None:
@@ -654,7 +664,7 @@ def list_tileset_builds(data: dict):
                     yield (chap, ek, vk, rec)
 
 
-def bound_variants_for_cpk(data: dict, cpk_entry):
+def bound_variants_for_cpk(data: dict, cpk_entry, mc_id=None, source_identity=None):
     """Return the set of int variants that have a build for this cpk_entry
     in ANY chapter (used to emit missing variants in mass-convert)."""
     out = set()
@@ -664,7 +674,11 @@ def bound_variants_for_cpk(data: dict, cpk_entry):
             continue
         by_var = chap_entries.get(ek)
         if isinstance(by_var, dict):
-            for vk in by_var:
+            for vk, build in by_var.items():
+                if not isinstance(build, dict) or not _build_matches(build, mc_id):
+                    continue
+                if _sharing_priority(build, chap, source_identity) is None:
+                    continue
                 try:
                     out.add(int(vk))
                 except (TypeError, ValueError):

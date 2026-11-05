@@ -1,6 +1,6 @@
 # Format: Tilesets
 
-*Audit 2026-06-10; runtime loading 2026-10-19. Parsers: `ffd/tilesets/parser.py`, `ffd/maps/mc_overrides.py`, `ffd/sprites/mobile_tile_to_android.py`; tools `regenerate_cpk_to_mc.py`.*
+*Audit 2026-11-05; runtime loading 2026-10-19. Parsers: `ffd/tilesets/parser.py`, `ffd/maps/mc_overrides.py`, `ffd/sprites/mobile_tile_to_android.py`; tools `regenerate_cpk_to_mc.py`.*
 
 ## Mobile (cpk/mpk) — HIGH
 
@@ -15,11 +15,38 @@ Tile sheets ship as paletted PNGs in the OBB: `mc{id}_{variant}.png` (variant = 
 Three-layer resolution, in priority order:
 1. `data/cpk_to_mc_overrides.json` — manual picks (Sprite Converter "Save override"), optionally per-palette (`by_palette`). HIGH (human-confirmed).
 2. `data/cpk_to_mc.json` — palette-aware SAD matcher output (alpha+luminance sum-of-absolute-differences, masked to Mobile alpha>0; best match per (chapter, cpk, palette)). MEDIUM (statistical).
-3. Closest-numeric-ID fallback in the GUI auto-match. LOW.
+3. Cross-chapter statistical fallback for the same CPK entry, then exact numeric identity (`cpkN` → `mcN_0`). LOW.
+
+**HIGH — implementation policy, not a recovered engine table:**
+`ffd/tilesets/matching.py` supplies effective source/target bindings. Manual
+palette answers outrank manual chapter answers, then statistical palette answers
+outrank statistical chapter answers. Reverse bindings retain the source palette
+and omit statistical links superseded in that scope. Maps, extraction and batch
+export use `tilesets/substitution.py`; missing sources are filtered before ranking.
+Destination variant numbers are not assumed to be Mobile palette indices.
+The legacy tuple APIs remain available. See [implementation notes](../development/tileset_matching.md).
+
+**HIGH — saved-build compatibility (2026-11-04):** an optional build `mc_id`
+records the Android destination. Old editor-generated notes such as
+`build for mc79_0` supply that destination without a file migration. Production
+renderers exclude builds for a different MC or whose inline palette length
+differs from the source IC palette count. Legacy records retain highest-chapter
+precedence; explicit owner recipes outrank explicit selected-source shares, then
+legacy inheritance. Sharing uses the actual loaded SP stem. A matching count is a necessary check, not proof of
+index-layout equivalence across chapters. Existing source formats are unchanged.
 
 ## Mobile→Android tileset conversion — HIGH (toolkit feature, not an RE claim)
 
-`convert_mobile_tileset_to_android`: 2× nearest-neighbor upscale into the Android canvas; `fill_from_android` back-fills fully-transparent cells from the original mc png; optional `cell_map` remaps; variant strategies `verbatim` (use Android variant png) or `swap` (palette LUT extracted from mc{id}_0 vs mc{id}_v applied to Mobile pixels — breaks on RGBA-only mc34/mc60). **Custom palettes** (`data/custom_palettes.json`): hand-built Mobile palettes appear as extra palette indices; **builds** bind (palette + cell remaps + force-Android cells) to (cpk, variant), resolved chapter-agnostically (highest chapter wins), honored by the Maps mobile-tilesets view and both export paths.
+`convert_mobile_tileset_to_android`: 2× nearest-neighbor upscale into the Android canvas; `fill_from_android` back-fills fully-transparent cells from the original mc png; optional `cell_map` remaps; variant strategies `verbatim` (use Android variant png) or `swap` (palette LUT extracted from mc{id}_0 vs mc{id}_v applied to Mobile pixels — breaks on RGBA-only mc34/mc60). **Custom palettes** (`data/custom_palettes.json`): hand-built Mobile palettes appear as extra palette indices; **builds** bind (palette + cell remaps + force-Android cells) to (cpk, variant), resolved using optional source-sharing metadata (legacy records keep highest-chapter inheritance), honored by the Maps mobile-tilesets view and both export paths.
+
+**HIGH — optional recipe metadata (2026-11-05):** `sharing` stores `mode`
+(`source`, `selected`, `legacy`), `owner` (loaded SP stem) and optional `chapters`.
+New editor saves default to source-only; existing records are not migrated.
+`palette_adaptation` stores `mode` (`none`, `nearest_android`) and `strength`
+(0–100). Opt-in nearest RGB blending runs on Mobile material after remaps and
+before Android force/backfill, preserving alpha and authored palette arrays.
+Canvas gap overlays are review-only and do not alter converted PNGs. See the
+[review and editor guide](../development/tileset_review.md).
 
 ## Confidence notes / unknowns
 

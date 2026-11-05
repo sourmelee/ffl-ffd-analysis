@@ -18,8 +18,23 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+### Fixed
+
+- Nearest-color palette matching handles NumPy versions whose unique-color inverse indices retain an extra dimension.
+
+- Saved tileset builds now respect their Android destination and indexed-palette size. Fixes Prologue cpk9 → mc9 inheriting a Chapter 4 mc79 recipe and producing dark speckling. Existing editor-generated target notes are honored without rewriting sidecars; new saves include an explicit MC id, and loading a recipe restores its destination.
+- Tileset matching now honors per-palette statistical records and scoped manual overrides in both directions. Maps, extracted maps and mass tileset export share source selection; native palette identity reaches the shared renderer, and Port Builder retains the matched Android variant. Converter preview/export share palette strategies and secondary-source remaps. Existing mapping files, authored palettes and legacy build sharing remain intact; see `docs/development/tileset_matching.md`.
+
 ### Added
 
+- Palette-tolerant interior/alpha checks and independent event-pattern labels in seam reviews, plus combined event-support counts. Added a static all-context draft-audit API with clear-neighbor and adjacent-gap checks; broader MC17 validation retains the draft uninstalled after finding new contexts requiring assembly review (`docs/development/reconstruction_method.md`).
+- Cross-map reconstruction review in the seam checker: combine exported JSON/JSONL evidence, count distinct layouts rather than duplicate dumps, retain donor alternatives/conflicts and protect authored cell edits. Current map/graphic/port snapshots are validated on import/export. New seam reports distinguish Android-and-port transparency from lost coverage and normalize hidden RGB in crop fingerprints (`docs/development/seam_reconstruction.md`).
+- Maps seam checker with equal-dimension/full-map or layer-repetition candidates, explicit pair selection, native Mobile/Android/port edge comparisons, donor-origin and conflict tables, map occurrence navigation and read-only JSON reconstruction suggestions. Existing independent map confirmations, recipes and asset pixels remain unchanged (`docs/development/seam_checker.md`).
+- Cell-level coverage review in mixed Maps and Sprite Converter, highlighted by default. Review actual map occurrences or complete sheets, distinguish Android fill and animation candidates, and inspect gaps without modifying exported images.
+- Per-recipe source-only, selected-source or legacy sharing, plus opt-in nearest-Android palette blending with strength control. New choices reach previews, Maps, Port Builder and exports; Android fill, alpha and authored palette arrays are preserved. Existing recipes retain legacy inheritance and a save guard prevents silently replacing another MC's recipe.
+
+- Linked Maps tile inspector: click a cell in any presentation to compare the Android original, Mobile source and rendered replacement, with exact converter provenance for remaps, mixed-alpha contributors, forced Android cells, backfill and unverified fallbacks. Highlights follow exact Android identities and only independently reviewed Mobile layer alignments; includes source coordinates, palette/build details, transparency previews and reusable layer selection (`docs/development/tile_inspector.md`).
+- Maps now has separate Android, Mobile and Android-with-Mobile-tilesets tabs with linked selection, independent zoom/pan/layers, map search, background event/layout candidates and an explicit counterpart picker. Source-bound navigation choices can be remembered separately from genealogy confirmations; ambiguous or unreviewed matches are never selected automatically. The browser uses verified Android planes, including previously omitted small maps and absent-layer indices (`docs/development/linked_maps.md`).
 - Independent event review of Chapter 5 map 2000, with a combined map-2000/2001 manifest for genealogy assessment. Retains the conditional exit, limited plane alignment and analyst authorship; existing tile confidence, manual answers and reconstruction provenance are unchanged (`docs/development/tileset_genealogy_map2000_review.md`).
 - `tools/tileset_map_identity.py`: independent event/entrance dossiers for genealogy map review, using the existing native readers and variable models. Retains exact source/packet spans, competing map patterns and scoped connections; generated drafts remain unconfirmed. Includes a written Chapter 5 / map 2001 event review and an optional original-JVM destination check (`docs/development/tileset_genealogy_event_identity.md`). Parser contracts, mapping files and reconstruction grades are unchanged.
 

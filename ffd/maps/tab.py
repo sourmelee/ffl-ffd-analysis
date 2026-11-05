@@ -1,10 +1,7 @@
-"""Auto-extracted from the legacy ``ffd_toolkit.py`` mega-module.
+"""Three linked Maps presentations over the existing native map renderers.
 
-Imports below cover the full set of names the original file made
-available at module scope. Unused imports are kept rather than pruned
-so the relocated class body remains byte-for-byte identical to the
-original code; we apply only light tidy (a module docstring and
-consolidated import block).
+MapView owns independent display state. MapTab coordinates exact Android keys
+and source-bound, explicitly chosen or independently reviewed Mobile links.
 """
 
 from __future__ import annotations
@@ -40,7 +37,14 @@ from ..gui_core.base   import TabBase
 # TAB — MAPS (mobile + Android)
 # ============================================================================
 
-class MapTab(TabBase):
+class MapImagePanel(ImagePanel):
+    def _render(self):
+        super()._render()
+        if hasattr(self, "on_render"):
+            self.on_render()
+
+
+class MapView(TabBase):
     """
     Map browser. The renderer is shared with ExtractTab — for the GUI we
     render lazily on selection.
@@ -48,40 +52,60 @@ class MapTab(TabBase):
 
     LABEL = "Maps"
 
-    def __init__(self, parent, app):
-        super().__init__(parent, app)
-        self._extract_helper = None      # to share map-render code
-        self._mob_tiles = None           # entry_id -> ICImage
-        self._and_tiles = None           # entry_id -> Pillow image
-        self._mob_maps = []              # list of (slot, mpk_name, off, parsed)
-        self._and_maps = []              # list of (mid, parsed)
+    def __init__(self, parent, coordinator, mode):
+        # The container owns the single data listener for all three views.
+        ttk.Frame.__init__(self, parent)
+        self.data = coordinator.data
+        self.coordinator = coordinator
+        self.mode = mode
+        self._extract_helper = None
+        self._mob_tiles = self._and_tiles = None
+        self._mob_maps, self._and_maps, self._records = [], [], []
+        self._visible_indices = []
+        self._last_rendered_key = None
+        self._selection_key = None
+        self._pending_render = False
+        self._inspection_marker = None
+        self._seam_marker = None
+        self._render_context = {}
+        self._gap_groups = []
         self._build()
-        self.on_data_change()
 
     def _build(self):
         top = ttk.Frame(self); top.pack(fill="x", padx=8, pady=4)
-        self.src = tk.StringVar(value="mobile")
-        ttk.Label(top, text="Source:").pack(side="left")
-        ttk.Radiobutton(top, text="Mobile (.sp mpk*.dat)",
-                        variable=self.src, value="mobile",
-                        command=self._on_source_change).pack(side="left", padx=4)
-        ttk.Radiobutton(top, text="Android (.obb mpkh+mpk)",
-                        variable=self.src, value="android",
-                        command=self._on_source_change).pack(side="left", padx=4)
-        ttk.Radiobutton(top, text="Android, mobile tilesets",
-                        variable=self.src, value="android_mobile_ts",
-                        command=self._on_source_change).pack(side="left", padx=4)
-        ttk.Button(top, text="Obb inventory...",
-                   command=self._show_obb_inventory).pack(side="left", padx=8)
-        ttk.Button(top, text="Chunk hex...",
-                   command=self._show_chunk_hex).pack(side="left", padx=2)
+        self.src = tk.StringVar(value=self.mode)
+        ttk.Label(top, text="Native Mobile maps" if self.mode == "mobile" else
+                  "Android geometry · Mobile artwork" if self.mode == "android_mobile_ts" else
+                  "Native Android maps").pack(side="left", padx=(0, 12))
+        if self.mode != "mobile":
+            ttk.Button(top, text="Obb inventory...",
+                       command=self._show_obb_inventory).pack(side="left", padx=8)
+            ttk.Button(top, text="Chunk hex...",
+                       command=self._show_chunk_hex).pack(side="left", padx=2)
+        if self.mode == "android_mobile_ts":
+            review = ttk.Frame(self)
+            review.pack(fill="x", padx=8, pady=(0, 3))
+            self._gap_highlight = tk.BooleanVar(value=True)
+            self._gap_android = tk.BooleanVar(value=False)
+            ttk.Checkbutton(review, text="Highlight gap candidates", variable=self._gap_highlight,
+                            command=self._draw_cell_marker).pack(side="left")
+            ttk.Checkbutton(review, text="Mark Android-derived cells", variable=self._gap_android,
+                            command=self._draw_cell_marker).pack(side="left", padx=8)
+            from .gap_review import open_review
+            ttk.Button(review, text="Review used tiles...", command=lambda: open_review(self)).pack(side="left")
+            self._gap_status = ttk.Label(self, text="Gap review follows the visible layers.", wraplength=1000)
+            self._gap_status.pack(fill="x", padx=10)
 
         body = ttk.Panedwindow(self, orient="horizontal")
         body.pack(fill="both", expand=True, padx=8, pady=4)
 
         # Left: list of maps
         leftf = ttk.Frame(body); body.add(leftf, weight=1)
-        ttk.Label(leftf, text="Maps:").pack(anchor="w")
+        ttk.Label(leftf, text="Search maps (ID, chapter, name or dimensions):").pack(anchor="w")
+        self._search_var = tk.StringVar()
+        self._search = ttk.Entry(leftf, textvariable=self._search_var)
+        self._search.pack(fill="x", pady=(2, 4))
+        self._search_var.trace_add("write", lambda *_: self._filter_list())
         list_holder = ttk.Frame(leftf); list_holder.pack(fill="both", expand=True)
         self.listbox = tk.Listbox(list_holder, exportselection=False,
                                   font=("TkDefaultFont", 9))
@@ -95,7 +119,8 @@ class MapTab(TabBase):
         # Right: image viewer + info + tileset picker
         rightf = ttk.Frame(body); body.add(rightf, weight=4)
 
-        self.viewer = ImagePanel(rightf)
+        self.viewer = MapImagePanel(rightf)
+        self.viewer.on_render = self._draw_cell_marker
         self.viewer.pack(fill="both", expand=True)
 
         # Bind click on the viewer canvas for tile inspection (Android only)
@@ -111,7 +136,8 @@ class MapTab(TabBase):
 
         # Hint label
         ttk.Label(rightf,
-                  text="Tip: click any tile in the map to inspect it",
+                  text=("Switch tabs to compare a linked map." if self.mode == "mobile" else
+                        "Tip: click any tile in the map to inspect it"),
                   foreground="#666").pack(anchor="w", padx=4)
 
         # Layer toggles + decoder mode (Android only diagnostics)
@@ -120,26 +146,30 @@ class MapTab(TabBase):
         ttk.Label(diag_row, text="Show layers:",
                   font=("TkDefaultFont", 9, "bold")).pack(side="left")
         self._layer_visible = [tk.BooleanVar(value=True) for _ in range(2)]
+        self._layer_controls = ttk.Frame(diag_row)
+        self._layer_controls.pack(side="left")
+        self._layer_buttons = []
         for i, var in enumerate(self._layer_visible):
-            ttk.Checkbutton(diag_row, text=f"Layer {i}",
-                            variable=var,
-                            command=self._on_layer_toggle).pack(side="left", padx=4)
+            button = ttk.Checkbutton(self._layer_controls, text=f"Layer {i}",
+                                     variable=var, command=self._on_layer_toggle)
+            button.pack(side="left", padx=4)
+            self._layer_buttons.append(button)
 
-        ttk.Label(diag_row, text="    Layer count:").pack(side="left", padx=(12, 0))
+        self._advanced = ttk.Frame(rightf)
+        self._show_advanced = tk.BooleanVar(value=False)
+        if self.mode != "mobile":
+            ttk.Checkbutton(diag_row, text="Diagnostics / tileset overrides",
+                            variable=self._show_advanced,
+                            command=lambda: self._advanced.pack(fill="x") if self._show_advanced.get()
+                            else self._advanced.pack_forget()).pack(side="right")
         self._force_layers = tk.StringVar(value="auto")
-        for v in ("auto", "1", "2"):
-            ttk.Radiobutton(diag_row, text=v, variable=self._force_layers,
-                            value=v,
-                            command=self._on_layer_toggle).pack(side="left")
-        ttk.Label(diag_row,
-                  text="(force 1 if extra tiles look like NPC overlays)",
-                  foreground="#666").pack(side="left", padx=4)
-
-        # Experimental tile-routing rule. NOTE: kept for diagnostic / legacy
-        # use only. In real data the high byte is variant (0/1) and never
-        # selects a per-cell tileset — the map's tileset lives in
-        # mc_overrides.json. Use the Map Annotations tab to set it.
-        diag_row2 = ttk.Frame(rightf)
+        force_row = ttk.Frame(self._advanced)
+        force_row.pack(fill="x")
+        ttk.Label(force_row, text="Layer count:").pack(side="left", padx=4)
+        for value in ("auto", "1", "2"):
+            ttk.Radiobutton(force_row, text=value, variable=self._force_layers,
+                            value=value, command=self._on_layer_toggle).pack(side="left")
+        diag_row2 = ttk.Frame(self._advanced)
         diag_row2.pack(fill="x", padx=4, pady=(2, 0))
         ttk.Label(diag_row2, text="Routing (legacy):",
                   font=("TkDefaultFont", 9, "bold")).pack(side="left")
@@ -154,7 +184,7 @@ class MapTab(TabBase):
                             value=val,
                             command=self._on_layer_toggle).pack(side="left", padx=2)
 
-        sec_row = ttk.Frame(rightf)
+        sec_row = ttk.Frame(self._advanced)
         sec_row.pack(fill="x", padx=4, pady=(2, 0))
         ttk.Label(sec_row,
                   text="Secondary tileset (used when routing rule triggers):").pack(side="left")
@@ -168,7 +198,7 @@ class MapTab(TabBase):
 
         # Android tileset picker panel
         self._override_frame = ttk.LabelFrame(
-            rightf, text="Android tileset variants (pick replacement from dropdowns, then Apply)")
+            self._advanced, text="Android tileset variants (pick replacement from dropdowns, then Apply)")
         self._override_frame.pack(fill="x", padx=4, pady=(4, 4))
 
         # Column headers
@@ -215,6 +245,9 @@ class MapTab(TabBase):
         self._mob_tiles = None
         self._and_tiles = None
         self._mob_resolvers = {}
+        self._render_context = {}
+        self._gap_groups = []
+        self._seam_marker = None
         self.refresh_list()
 
     def _reload_overrides(self):
@@ -227,6 +260,13 @@ class MapTab(TabBase):
             self.data.custom_palettes(reload=True)
         except Exception:
             pass
+        self.coordinator._tile_provider = None
+        if self.coordinator._seam_checker is not None:
+            self.coordinator._seam_checker.invalidate()
+        self.coordinator.inspector.clear("Tileset overrides reloaded. Click a map cell again.")
+        mixed = self.coordinator.views["android_mobile_ts"]
+        mixed._and_tiles = None
+        mixed._pending_render = bool(mixed.selected_key())
         # invalidate the reverse-lookup cache so the new routing is seen
         if hasattr(self.data, "_cpk_to_mc_inv_cache"):
             self.data._cpk_to_mc_inv_cache = None
@@ -240,51 +280,108 @@ class MapTab(TabBase):
         except Exception:
             self.refresh_list()
 
-    def _on_source_change(self):
-        """Radio button changed: drop the cached tilesets so the new source's
-        cache gets built fresh on the next selection, then refresh the list."""
-        self._and_tiles = None
-        self._mob_tiles = None
-        self.refresh_list()
+    def selected_key(self):
+        selected = self.listbox.curselection()
+        if not selected or selected[0] >= len(self._visible_indices):
+            return self._selection_key
+        index = self._visible_indices[selected[0]]
+        return self._records[index].key
 
     def refresh_list(self):
-        self.listbox.delete(0, "end")
+        previous = self.selected_key()
+        catalogue = self.coordinator.catalogue
+        self._records = catalogue.mobile if self.mode == "mobile" else catalogue.android
+        self._selection_key = previous if any(r.key == previous for r in self._records) else None
+        self._mob_maps = [(r.slot, f"mpk{r.pack}.dat", r.offset, r.parsed)
+                          for r in catalogue.mobile]
+        self._and_maps = [(r.map_id, r.parsed) for r in catalogue.android]
+        self._last_rendered_key = None
+        self._filter_list(previous)
+        self._ov_available = []
+        self._current_parsed = None
         self.viewer.show(None)
-        if self.src.get() == "mobile":
-            self._collect_mobile_maps()
-            if not self._mob_maps:
-                self.warn.configure(
-                    text="No mobile maps found. Load .sp scratchpads with "
-                         "mpk*.dat and cpk*.dat plus boot_data.dat.")
-                return
-            self.warn.configure(
-                text=f"{len(self._mob_maps)} mobile maps")
-            for slot, mpk_name, off, p in self._mob_maps:
-                self.listbox.insert(
-                    "end", f"[{slot}] {mpk_name}  {p['w']}×{p['h']}  "
-                           f"{p['name']}")
-        else:
-            self._collect_android_maps()
-            if not self._and_maps:
-                self.warn.configure(
-                    text="No Android maps. Load .obb (mpkh*.dat + mc*.png).")
-                return
-            self.warn.configure(text=f"{len(self._and_maps)} Android maps")
-            # Sort by (mpkh source, pack, map_id) for stable, readable ordering
-            try:
-                self._and_maps.sort(
-                    key=lambda x: (int(x[1].get("_mpkh", "999")),
-                                    x[1].get("_pack", 999),
-                                    x[0]))
-            except Exception:
-                pass
-            for mid, p in self._and_maps:
-                mpkh_label = p.get("_mpkh", "?")
-                pack_label = p.get("_pack", "?")
-                self.listbox.insert(
-                    "end",
-                    f"mpkh{mpkh_label}/p{pack_label}/map{mid}  "
-                    f"{p['w']}×{p['h']}  L{p['n_layers']}")
+        self.warn.configure(text=f"{len(self._records)} maps; choose a map to display." if not previous
+                            else "Sources refreshed.")
+        if previous in catalogue.records:
+            self.select_key(previous, render=self.coordinator.active_view() is self)
+
+    def _filter_list(self, preferred=None):
+        key = preferred if preferred is not None else self.selected_key()
+        query = self._search_var.get().casefold().split()
+        self.listbox.delete(0, "end")
+        self._visible_indices = []
+        for index, record in enumerate(self._records):
+            text = record.label
+            if all(term in (text + " " + record.key).casefold() for term in query):
+                self._visible_indices.append(index)
+                self.listbox.insert("end", text)
+                if record.key == key:
+                    self.listbox.selection_set(len(self._visible_indices) - 1)
+
+    def select_key(self, key, render=False):
+        index = next((i for i, r in enumerate(self._records) if r.key == key), None)
+        if index is None:
+            return False
+        if index not in self._visible_indices:
+            self._search_var.set("")
+        row = self._visible_indices.index(index)
+        self.listbox.selection_clear(0, "end")
+        self.listbox.selection_set(row)
+        self.listbox.see(row)
+        self._selection_key = key
+        self._pending_render = key != self._last_rendered_key
+        if render and self._pending_render:
+            self._on_select(notify=False)
+        return True
+
+    def _on_select(self, _ev=None, notify=True):
+        key = self.selected_key()
+        if key is None:
+            return
+        if _ev is not None and key == self._last_rendered_key:
+            return
+        self._selection_key = key
+        record = self.coordinator.catalogue.records[key]
+        count = 2 if self.mode == "mobile" else len(record.parsed["layers"])
+        self._set_layer_count(count)
+        same = key == self._last_rendered_key
+        x, y = self.viewer.canvas.xview()[0], self.viewer.canvas.yview()[0]
+        if not same:
+            self.viewer.show(None)
+        self._gap_groups = []
+        if self._render_context.get("map_key") != key:
+            self._render_context = {}
+        self._render_selected()
+        if self.mode == "android_mobile_ts":
+            from .gap_review import review_map, summary
+            self._gap_groups = review_map(self._render_context, self.coordinator.mobile_tile_provider(),
+                                          self.data.obb_files or {})
+            self._gap_status.configure(text=summary(self._gap_groups))
+            self._draw_cell_marker()
+        self._last_rendered_key = key
+        self._pending_render = False
+        self.update_idletasks()
+        self.viewer.canvas.xview_moveto(x if same else 0)
+        self.viewer.canvas.yview_moveto(y if same else 0)
+        if notify:
+            self.coordinator.map_selected(self)
+
+    def _set_layer_count(self, count):
+        while len(self._layer_visible) < count:
+            index = len(self._layer_visible)
+            variable = tk.BooleanVar(value=True)
+            self._layer_visible.append(variable)
+            self._layer_buttons.append(ttk.Checkbutton(
+                self._layer_controls, text=f"Layer {index}", variable=variable, command=self._on_layer_toggle))
+        for index, button in enumerate(self._layer_buttons):
+            if index < count:
+                button.pack(side="left", padx=4)
+            else:
+                button.pack_forget()
+
+    def ensure_rendered(self):
+        if self._pending_render:
+            self._on_select(notify=False)
 
     def _show_chunk_hex(self):
         """Show a hex dump of the currently selected Android map chunk,
@@ -426,68 +523,27 @@ class MapTab(TabBase):
 
         ttk.Button(win, text="Close", command=win.destroy).pack(pady=6)
 
-    def _collect_mobile_maps(self):
-        self._mob_maps = []
-        for slot, files in self.data.sp_slots.items():
-            if not files: continue
-            boot = files.get("boot_data.dat")
-            mpk_index = (flat_pack_index(parse_mpk_index_mobile(boot))
-                         if boot else {})
-            by_pack = {}
-            for mid, (pi, off, sz) in mpk_index.items():
-                by_pack.setdefault(pi, []).append((mid, off, sz))
-            mpks = sorted(n for n in files
-                          if n.startswith("mpk") and n.endswith(".dat"))
-            for mi, mpk_name in enumerate(mpks):
-                blob = files[mpk_name]
-                pack_entries = by_pack.get(mi)
-                for entry in scan_mobile_mpk_chunks(blob, pack_entries):
-                    self._mob_maps.append(
-                        (slot, mpk_name, entry["offset"], entry["parsed"]))
-
-    def _collect_android_maps(self):
-        self._and_maps = []
-        if not self.data.obb_files:
-            return
-        mpkhs = sorted(k for k in self.data.obb_files
-                       if Path(k).name.startswith("mpkh"))
-        for mpkh_key in mpkhs:
-            mpkh_blob = self.data.obb_files[mpkh_key]
-            packs = parse_mpkh_index(mpkh_blob)
-            base_idx = "".join(c for c in Path(mpkh_key).stem if c.isdigit())
-            for pi, entries in enumerate(packs):
-                pname = f"mpk{base_idx}_{pi}.dat"
-                pk_key = next((k for k in self.data.obb_files
-                               if Path(k).name == pname), None)
-                if not pk_key: continue
-                pk = self.data.obb_files[pk_key]
-                for (mid, off, sz) in entries:
-                    if off + sz > len(pk): continue
-                    raw = pk[off:off+sz]
-                    parsed = parse_android_map_chunk(raw)
-                    if parsed:
-                        parsed["_hdr"] = raw[:min(40, len(raw))].hex(" ")
-                        parsed["_raw_chunk"] = raw
-                        parsed["_mpkh"] = base_idx       # which mpkh{N}.dat
-                        parsed["_pack"] = pi             # which pack within mpkh
-                        self._and_maps.append((mid, parsed))
-
-    def _on_select(self, _ev=None):
+    def _render_selected(self, _ev=None):
         sel = self.listbox.curselection()
         if not sel: return
-        idx = sel[0]
+        idx = self._visible_indices[sel[0]]
         if self.src.get() == "mobile":
             if idx >= len(self._mob_maps): return
             slot, mpk_name, off, parsed = self._mob_maps[idx]
             if self._mob_tiles is None:
                 self.warn.configure(text="Loading mobile tilesets…")
                 self.update_idletasks()
-                self._mob_tiles = self._collect_mobile_tilesets()
+                self._mob_resolvers = {s: MobileTilesetResolver(files)
+                                       for s, files in self.data.sp_slots.items() if files}
+                self._mob_tiles = {}  # native sheets are rendered on demand
             img = self._render_mobile(parsed, slot)
             if img is not None:
                 self.viewer.show(
                     img,
                     f"{slot} · {mpk_name} · @0x{off:x} · {parsed['name']}")
+                self.warn.configure(text=f"{parsed['w']}×{parsed['h']} · "
+                    f"cpk{parsed['ts0_id']} palette {parsed['pal0']} / "
+                    f"cpk{parsed['ts1_id']} palette {parsed['pal1']}")
         else:
             if idx >= len(self._and_maps): return
             mid, parsed = self._and_maps[idx]
@@ -683,183 +739,11 @@ class MapTab(TabBase):
         return get
 
     def _collect_android_with_mobile_tilesets(self):
-        """Return a callable (mc_id, variant) -> PIL Image, where the image is
-        rendered from the *mobile* cpk pack of whichever loaded .sp slot
-        contains a matching cpk entry. Uses cpk_to_mc.json (the SAD-matcher
-        translation table) to invert mc_id back to a (chapter, cpk_id) pair.
-
-        Key fix (2026-05-13): the previous version compared `cpk_to_mc.json`
-        chapter keys (e.g. "ChapterOnline", "ChapterGladiatorHall") against
-        the toolkit's slot LABELS (e.g. "Prologue", "Postgame"). Those don't
-        match for any non-numbered chapter, so the lookup silently returned
-        nothing and the map rendered as a black canvas. We now use the
-        loaded .sp file's stem (via `data.sp_paths[slot].stem`) as the join
-        key — the JSON's keys match those stems exactly.
-        """
-        # Build (or reuse) per-chapter mobile resolvers
-        resolvers = getattr(self, "_mob_resolvers", None)
-        if not resolvers:
-            self._mob_resolvers = resolvers = {}
-            for slot, files in self.data.sp_slots.items():
-                if not files:
-                    continue
-                try:
-                    resolvers[slot] = MobileTilesetResolver(files)
-                except Exception:
-                    pass
-
-        # Build slot → JSON-chapter-key map using the actual loaded .sp path
-        # stem. Example: slot label "Prologue" with sp_paths["Prologue"] =
-        # ".../ChapterOnline.sp" gives chapter_stem "ChapterOnline", which
-        # matches the cpk_to_mc.json top-level key. Fall back to the slot
-        # label itself if no path is recorded (e.g. file loaded from memory).
-        slot_to_stem = {}
-        stem_to_slot = {}
-        for slot in resolvers:
-            path = self.data.sp_paths.get(slot)
-            if path:
-                stem = Path(path).stem
-            else:
-                stem = slot.replace(" ", "")     # last-resort fallback
-            slot_to_stem[slot] = stem
-            stem_to_slot[stem.lower()] = slot
-            # Also accept whitespace-stripped slot label as a key, so old
-            # behaviour ("Chapter 1" → "Chapter1") still works.
-            stem_to_slot[slot.replace(" ", "").lower()] = slot
-
-        # Inverse lookup table (mc_id, variant) -> [(chapter_stem, cpk_id, sad), ...]
-        inv = self.data.cpk_to_mc_inverse()
-
-        # Diagnostic: log which JSON chapters have no matching loaded slot,
-        # and which loaded slots have no matching JSON chapter. This is a
-        # one-shot informational print so users can spot misalignment.
-        json_chapters = set(self.data.cpk_to_mc().keys())
-        loaded_stems = {st.lower() for st in slot_to_stem.values()}
-        unmatched_json = [c for c in json_chapters
-                          if c.lower() not in loaded_stems]
-        unmatched_slot = [slot for slot, st in slot_to_stem.items()
-                          if st.lower() not in {c.lower()
-                                                 for c in json_chapters}]
-        if unmatched_json or unmatched_slot:
-            print(f"[android_mobile_ts] cpk_to_mc.json chapters with no "
-                  f"loaded .sp: {unmatched_json}")
-            print(f"[android_mobile_ts] loaded slots with no matching "
-                  f"JSON chapter: {unmatched_slot}")
-
-        def find_resolver(chap_stem: str):
-            slot = stem_to_slot.get(chap_stem.lower())
-            return resolvers.get(slot) if slot else None
-
-        # Build (mc_id, any_variant) lookup for the second-pass fallback.
-        # Different variants of the same mc_id are usually palette swaps of
-        # the same physical tileset — visually meaningful as a preview even
-        # if not pixel-perfect to what the Android engine would show.
-        any_variant_match = {}     # mc_id -> first (chap, cpk_id) found
-        for (mc, var), entries in inv.items():
-            for chap, cpk_id, sad in entries:
-                if mc not in any_variant_match:
-                    any_variant_match[mc] = (chap, cpk_id, var, sad)
-                else:
-                    # Prefer lower-SAD entries
-                    if sad < any_variant_match[mc][3]:
-                        any_variant_match[mc] = (chap, cpk_id, var, sad)
-
-        # Build-aware production: pull any saved (cpk, variant) build and
-        # render via the converter so palette / cell_map / force-Android
-        # edits show up here too. normalize=True forces a uniform 512px
-        # (32px tile) sheet so the Android map renderer never mixes tile
-        # sizes across slots.
-        from ..sprites.mobile_tile_to_android import (
-            produce_build_tile, make_source_provider)
-        try:
-            builds_data = self.data.custom_palettes()
-        except Exception:
-            builds_data = {}
-        prov = make_source_provider(self.data.sp_slots or {})
-        obb = self.data.obb_files or {}
-
-        img_cache = {}
-        missing_log = set()
-
-        def get(mc_id, variant=0):
-            key = (mc_id, variant)
-            if key in img_cache:
-                return img_cache[key]
-
-            # Tier 1: exact (mc_id, variant)
-            for (chap, cpk_id, _sad) in inv.get(key, []):
-                res = find_resolver(chap)
-                if res is None: continue
-                img = produce_build_tile(res, cpk_id, mc_id, variant,
-                                         builds_data, obb=obb, normalize=True, source_provider=prov)
-                if img is not None:
-                    img_cache[key] = img
-                    return img
-
-            # Tier 2: (mc_id, 0) — the canonical / palette-0 form
-            for (chap, cpk_id, _sad) in inv.get((mc_id, 0), []):
-                res = find_resolver(chap)
-                if res is None: continue
-                img = produce_build_tile(res, cpk_id, mc_id, variant,
-                                         builds_data, obb=obb, normalize=True, source_provider=prov)
-                if img is not None:
-                    img_cache[key] = img
-                    return img
-
-            # Tier 3: ANY variant of the same mc_id. Different variants are
-            # usually palette swaps — gives a meaningful preview even when
-            # the SAD matcher didn't catalog the requested variant. This is
-            # what unblocks maps like mpkh0/p0/map400 where the engine
-            # returns mc13_0 but the JSON only has mc13_2.
-            if mc_id in any_variant_match:
-                chap, cpk_id, found_var, _sad = any_variant_match[mc_id]
-                res = find_resolver(chap)
-                if res is not None:
-                    img = produce_build_tile(res, cpk_id, mc_id, variant,
-                                             builds_data, obb=obb,
-                                             normalize=True, source_provider=prov)
-                    if img is not None:
-                        img_cache[key] = img
-                        if key not in missing_log:
-                            missing_log.add(key)
-                            print(f"[android_mobile_ts] mc{mc_id}_{variant} "
-                                  f"→ {chap}.cpk{cpk_id} (variant {found_var}, "
-                                  f"palette substitution)")
-                        return img
-
-            # Tier 4: naive id-equals-id rule across all loaded chapters —
-            # try cpk_id == mc_id directly, and PASS THROUGH THE VARIANT so
-            # mc{N}_{V} maps to cpk{N} palette V. Each cpk typically has up
-            # to ~8 palette variants (different in-game tints of the same
-            # artwork), and the variant the Android engine asks for is
-            # almost always available on the corresponding Mobile cpk.
-            # No blacklist: even when the SAD matcher cataloged this cpk
-            # under a different mc_id, the naive rule's render is the user-
-            # preferred behaviour — full maps render, even if a few tile
-            # positions land in transparent regions of the chosen sheet.
-            for slot, res in resolvers.items():
-                img = produce_build_tile(res, mc_id, mc_id, variant,
-                                         builds_data, obb=obb, normalize=True, source_provider=prov)
-                if img is not None:
-                    img_cache[key] = img
-                    if key not in missing_log:
-                        missing_log.add(key)
-                        print(f"[android_mobile_ts] mc{mc_id}_{variant} → "
-                              f"{slot}.cpk{mc_id} (naive id-equals-id rule, "
-                              f"unverified by SAD)")
-                    return img
-
-            # Truly missing — log once, return None
-            if key not in missing_log:
-                missing_log.add(key)
-                print(f"[android_mobile_ts] mc{mc_id}_{variant} not "
-                      f"present in cpk_to_mc.json AND no loaded chapter "
-                      f"has a cpk{mc_id} entry — probably content unique "
-                      f"to the Android version")
-            img_cache[key] = None
-            return None
-
-        return get
+        """Shared palette-aware Mobile substitution used by previews and exports."""
+        if hasattr(self, "coordinator"):
+            return self.coordinator.mobile_tile_provider()
+        from ..tilesets.substitution import mobile_tileset_provider
+        return mobile_tileset_provider(self.data, with_provenance=True)
 
     def _render_mobile(self, parsed, slot_label=None):
         # delegate to ExtractTab.render with our cached tilesets
@@ -868,7 +752,8 @@ class MapTab(TabBase):
             helper = self._extract_helper = ExtractTab(self, self.data)
             helper.pack_forget()  # invisible — we just borrow its methods
         helper._mob_resolvers = getattr(self, "_mob_resolvers", {}) or {}
-        return helper._render_mobile_map(parsed, slot_label=slot_label)
+        return helper._render_mobile_map(parsed, slot_label=slot_label,
+                                         visible_layers=[v.get() for v in self._layer_visible])
 
     def _rebuild_tileset_picker(self, parsed):
         """Repopulate the tileset picker table for the currently selected Android map."""
@@ -982,8 +867,9 @@ class MapTab(TabBase):
 
     def _on_tile_click(self, event):
         """Handler for clicks on the rendered map; shows tile inspector."""
-        if (self.src.get() not in ("android", "android_mobile_ts") or
-                self._current_parsed is None):
+        key = self.selected_key()
+        record = self.coordinator.catalogue.records.get(key)
+        if record is None or self.viewer._img is None:
             return
         # Translate canvas click → image coords (account for scroll + zoom)
         canvas = self.viewer.canvas
@@ -993,23 +879,52 @@ class MapTab(TabBase):
         ix = int(cx) // zoom
         iy = int(cy) // zoom
 
-        TS = self._current_render_tile_size
+        TS = self.viewer._img.width // record.parsed["w"]
         col = ix // TS
         row = iy // TS
 
-        parsed = self._current_parsed
+        parsed = record.parsed
         if not (0 <= col < parsed["w"] and 0 <= row < parsed["h"]):
             return
 
-        cell_idx = row * parsed["w"] + col
-        layer_data = []
-        for L, layer in enumerate(parsed["layers"]):
-            if cell_idx < len(layer):
-                mc_type, variant, tile_num = layer[cell_idx]
-                hb = (mc_type << 1) | variant
-                layer_data.append((L, mc_type, variant, tile_num, hb))
+        self.coordinator.inspector.inspect(self, col, row)
 
-        self._show_tile_inspector(col, row, cell_idx, layer_data)
+    def _draw_cell_marker(self):
+        canvas = self.viewer.canvas
+        canvas.delete("seam-review-edge")
+        if self._seam_marker and self.viewer._img is not None:
+            key, col, row, direction = self._seam_marker
+            if key == self.selected_key():
+                side = self._render_context.get("tile_size",32) * max(1,int(self.viewer._zoom))
+                x, y = col*side, row*side
+                points = (x+side,y,x+side,y+side) if direction == "right" else (x,y+side,x+side,y+side)
+                canvas.create_line(*points, fill="#ff38df", width=5, tags="seam-review-edge")
+        canvas.delete("coverage-review")
+        if self.mode == "android_mobile_ts" and self.viewer._img is not None:
+            from .gap_review import COLORS
+            size = self._render_context.get("tile_size", 32) * max(1, int(self.viewer._zoom))
+            for group in self._gap_groups:
+                if group["map_key"] != self.selected_key():
+                    continue
+                category = group["category"]
+                show = self._gap_android.get() if category == "android" else self._gap_highlight.get()
+                if show and category in COLORS:
+                    for col, row in group["positions"]:
+                        x, y = col * size, row * size
+                        canvas.create_rectangle(x+1, y+1, x+size-1, y+size-1,
+                            outline=COLORS[category], width=2, tags="coverage-review")
+        canvas.delete("linked-inspection-cell")
+        if not self._inspection_marker or self.viewer._img is None:
+            return
+        key, col, row, _layer = self._inspection_marker
+        record = self.coordinator.catalogue.records.get(key)
+        if key != self.selected_key() or record is None:
+            return
+        size = self.viewer._img.width // record.parsed["w"]
+        zoom = max(1, int(self.viewer._zoom))
+        x, y, side = col * size * zoom, row * size * zoom, size * zoom
+        canvas.create_rectangle(x, y, x+side, y+side, outline="#111111", width=4, tags="linked-inspection-cell")
+        canvas.create_rectangle(x, y, x+side, y+side, outline="#ffe14a", width=2, tags="linked-inspection-cell")
 
     def _show_tile_inspector(self, col, row, cell_idx, layer_data):
         """Pop a window showing the clicked tile's raw data + tileset preview."""
@@ -1228,7 +1143,7 @@ class MapTab(TabBase):
                 # attached to the original parsed dict — otherwise lookups
                 # like mc_overrides resolution silently fail because _mpkh /
                 # _pack go missing in the re-parse path.
-                for k in ("_hdr", "_raw_chunk", "_mpkh", "_pack"):
+                for k in ("_hdr", "_raw_chunk", "_mpkh", "_pack", "_key"):
                     if k in parsed:
                         re_parsed[k] = parsed[k]
                 re_parsed["_raw_chunk"] = raw_chunk  # ensure even if absent
@@ -1244,8 +1159,8 @@ class MapTab(TabBase):
         visible = getattr(self, "_layer_visible", None)
         layers = list(parsed["layers"])
         if visible is not None:
-            layers = [layer for i, layer in enumerate(layers)
-                      if i >= len(visible) or visible[i].get()]
+            layers = [layer if i >= len(visible) or visible[i].get() else []
+                      for i, layer in enumerate(layers)]
 
         # Apply routing rule (experimental): possibly remap (mc_type, variant)
         # based on the low byte (tile number).
@@ -1286,7 +1201,7 @@ class MapTab(TabBase):
 
         # Build a ts_cache that respects (mc_type, variant) overrides
         base_ts = self._and_tiles if self._and_tiles is not None else (lambda a,b: None)
-        override = getattr(self, "_ts_override", {})
+        override = dict(getattr(self, "_ts_override", {}))
         if override and callable(base_ts):
             def ts_with_override(mc_type, variant=0):
                 key = (mc_type, variant)
@@ -1354,14 +1269,290 @@ class MapTab(TabBase):
                 primary_mc_id = mc_id
                 primary_variant = variant if variant is not None else 0
 
+        self._render_context = {"map_key": parsed.get("_key"), "parsed": rendered_parsed,
+                                "raw_parsed": parsed, "overrides": override}
         return helper._render_android_map(
             rendered_parsed, ts_cache,
             primary_mc_id=primary_mc_id,
             primary_variant=primary_variant,
             slot1_mc_id=slot1_mc_id,
-            slot1_variant=slot1_variant)
+            slot1_variant=slot1_variant, render_context=self._render_context)
 
 
-# ============================================================================
-# TAB — TEXT (message.dat sections, names, audio, etc.)
-# ============================================================================
+class MapTab(TabBase):
+    """Three persistent presentations with explicit cross-platform navigation."""
+    LABEL = "Maps"
+    MODES = (("android", "Android"), ("mobile", "Mobile"),
+             ("android_mobile_ts", "Android with Mobile tilesets"))
+
+    # Retain the existing headless preview adapter used by callers/tests.
+    _collect_android_with_mobile_tilesets = MapView._collect_android_with_mobile_tilesets
+
+    def __init__(self, parent, app, pairs_path=None):
+        super().__init__(parent, app)
+        from .linking import MapCatalogue, PairChoices
+        self.catalogue = MapCatalogue()
+        self.index = None
+        self._generation = 0
+        self._poll_job = None
+        self._syncing = False
+        self._last_android_mode = "android"
+        self._tile_provider = None
+        self._seam_checker = None
+        self.choices = PairChoices(pairs_path or Path(__file__).resolve().parents[2] / "data/map_view_pairs.json")
+        bar = ttk.Frame(self)
+        bar.pack(fill="x", padx=8, pady=(6, 2))
+        self.link_selection = tk.BooleanVar(value=True)
+        ttk.Checkbutton(bar, text="Link map selection", variable=self.link_selection,
+                        command=lambda: self.map_selected(self.active_view())).pack(side="left")
+        self.match_button = ttk.Button(bar, text="Match Mobile ↔ Android…", command=self._open_candidates)
+        self.match_button.pack(side="left", padx=8)
+        ttk.Button(bar, text="Tile inspector…", command=lambda: self.inspector.open()).pack(side="left", padx=3)
+        ttk.Button(bar, text="Seam checker…", command=self._open_seam_checker).pack(side="left", padx=3)
+        ttk.Button(bar, text="Refresh maps / links", command=self.on_data_change).pack(side="left")
+        self.link_status = ttk.Label(self, text="Choose a map.", anchor="w", wraplength=1100)
+        self.link_status.pack(fill="x", padx=10, pady=(2, 6))
+        self.bind("<Configure>", lambda event: self.link_status.configure(wraplength=max(300, event.width - 20)))
+        self.notebook = ttk.Notebook(self)
+        self.notebook.pack(fill="both", expand=True)
+        self.views = {}
+        for mode, label in self.MODES:
+            view = MapView(self.notebook, self, mode)
+            self.views[mode] = view
+            self.notebook.add(view, text=label)
+        from .tile_inspector import LinkedTileInspector
+        self.inspector = LinkedTileInspector(self)
+        self.notebook.enable_traversal()
+        self.notebook.bind("<<NotebookTabChanged>>", self._tab_changed)
+        self.bind("<Map>", lambda _e: self.after_idle(self._show_active))
+        self.on_data_change()
+        if not self.catalogue.android and self.catalogue.mobile:
+            self.notebook.select(self.views["mobile"])
+
+    def active_view(self):
+        selected = self.notebook.select()
+        return next((view for view in self.views.values() if str(view) == selected), None)
+
+    def _open_seam_checker(self):
+        if self._seam_checker is None:
+            from .seam_checker import SeamChecker
+            self._seam_checker = SeamChecker(self)
+        self._seam_checker.open()
+
+    def _show_active(self):
+        view = self.active_view()
+        if view is not None:
+            view.ensure_rendered()
+
+    def _tab_changed(self, _event=None):
+        view = self.active_view()
+        if view is None:
+            return
+        if view.mode != "mobile":
+            self._last_android_mode = view.mode
+        view.ensure_rendered()
+        self.map_selected(view)
+
+    def on_data_change(self):
+        if not hasattr(self, "views"):
+            return
+        if self._seam_checker is not None:
+            self._seam_checker.invalidate()
+        from .linking import MapCatalogue, CounterpartIndex
+        import queue
+        import threading
+        self._generation += 1
+        self._tile_provider = None
+        self.inspector.clear()
+        generation = self._generation
+        self.index = None
+        self.catalogue = MapCatalogue.collect(self.data)
+        for view in self.views.values():
+            view.on_data_change()
+        self.match_button.configure(state="disabled")
+        self.link_status.configure(text="Indexing event and layout candidates… Android views already share map selection.")
+        slots, paths = dict(self.data.sp_slots), dict(getattr(self.data, "sp_paths", {}))
+        obb = dict(self.data.obb_files or {})
+        catalogue, choices = self.catalogue, self.choices
+        results = queue.SimpleQueue()
+
+        def work():
+            try:
+                results.put((CounterpartIndex.build(catalogue, slots, paths, obb, choices), None))
+            except Exception as exc:
+                results.put((None, str(exc)))
+
+        threading.Thread(target=work, daemon=True, name="map-counterparts").start()
+        if self._poll_job:
+            self.after_cancel(self._poll_job)
+
+        def poll():
+            self._poll_job = None
+            if generation != self._generation:
+                return
+            try:
+                index, error = results.get_nowait()
+            except queue.Empty:
+                self._poll_job = self.after(60, poll)
+                return
+            if error:
+                # Manual browsing/pairing still works if optional analysis fails.
+                index = CounterpartIndex(catalogue.records, choices=choices)
+                index.warnings.append(error)
+            self.index = index
+            self.map_selected(self.active_view())
+
+        self._poll_job = self.after(60, poll)
+
+    def map_selected(self, view):
+        if self._syncing or view is None:
+            return
+        key = view.selected_key()
+        other_loaded = bool(self.catalogue.android if view.mode == "mobile" else self.catalogue.mobile)
+        self.match_button.configure(state="normal" if key and other_loaded and self.index else "disabled")
+        if key is None:
+            self.link_status.configure(text="Choose a map. Search by map ID, chapter, location name or dimensions.")
+            self.inspector.active_view_changed(view)
+            return
+        record = self.catalogue.records[key]
+        if self.link_selection.get():
+            self._syncing = True
+            try:
+                if view.mode != "mobile":
+                    for mode in ("android", "android_mobile_ts"):
+                        if mode != view.mode:
+                            self.views[mode].select_key(key)
+                preferred = self.index.preferred(key) if self.index else None
+                if preferred:
+                    targets = ("android", "android_mobile_ts") if view.mode == "mobile" else ("mobile",)
+                    for mode in targets:
+                        self.views[mode].select_key(preferred.key)
+            finally:
+                self._syncing = False
+        if not self.index:
+            text = "Indexing possible Mobile/Android counterparts…"
+        else:
+            candidates = self.index.candidates(key)
+            preferred = self.index.preferred(key)
+            if preferred:
+                label = self.catalogue.records[preferred.key].label
+                detail = " (layer alignment is limited)" if preferred.status == "reviewed pair" else " (navigation choice)"
+                text = f"{preferred.status.capitalize()}{detail}: {label}"
+            elif candidates:
+                text = f"{len(candidates)} possible counterpart(s) — choose with Match Mobile ↔ Android. Candidates are unverified."
+            elif other_loaded:
+                text = "No supported candidate found. Match Mobile ↔ Android lets you browse and choose a counterpart."
+            else:
+                text = "Load the other platform's sources to link Mobile and Android maps."
+            if self.index.warnings:
+                text += f"  · {len(self.index.warnings)} source/analysis warning(s)."
+            if self.choices.error:
+                text += "  · Saved choices could not be read; originals are preserved."
+        if not self.link_selection.get():
+            text = "Selection linking is off. " + text
+        self.link_status.configure(text=text)
+        self.inspector.active_view_changed(view)
+
+    def mobile_tile_provider(self):
+        if self._tile_provider is None:
+            from ..tilesets.substitution import mobile_tileset_provider
+            self._tile_provider = mobile_tileset_provider(self.data, with_provenance=True)
+        return self._tile_provider
+
+    def link_pair(self, source_key, target_key, remember=False):
+        left, right = self.catalogue.records[source_key], self.catalogue.records[target_key]
+        self.choices.remember(left, right, persist=remember)
+        mode = "mobile" if right.platform == "mobile" else self._last_android_mode
+        self.views[mode].select_key(right.key)
+        if right.platform == "android" and self.link_selection.get():
+            for android_mode in ("android", "android_mobile_ts"):
+                self.views[android_mode].select_key(right.key)
+        self.notebook.select(self.views[mode])
+        self._tab_changed()
+
+    def _open_candidates(self):
+        view = self.active_view()
+        key = view.selected_key() if view else None
+        if not key or not self.index:
+            return
+        record = self.catalogue.records[key]
+        candidates = {c.key: c for c in self.index.candidates(key)}
+        others = self.catalogue.android if record.platform == "mobile" else self.catalogue.mobile
+        window = tk.Toplevel(self)
+        window.title("Choose a corresponding map")
+        window.geometry("1120x570")
+        window.transient(self.winfo_toplevel())
+        ttk.Label(window, text=f"From: {record.label}", wraplength=1060).pack(fill="x", padx=12, pady=8)
+        ttk.Label(window, text="Event/layout matches are suggestions. Your choice links navigation; it does not confirm historical identity.",
+                  wraplength=1060).pack(fill="x", padx=12)
+        controls = ttk.Frame(window)
+        controls.pack(fill="x", padx=12, pady=8)
+        query = tk.StringVar()
+        ttk.Label(controls, text="Search:").pack(side="left")
+        entry = ttk.Entry(controls, textvariable=query, width=40)
+        entry.pack(side="left", padx=5)
+        show_all = tk.BooleanVar(value=not bool(candidates))
+        ttk.Checkbutton(controls, text="Browse all maps", variable=show_all).pack(side="left", padx=10)
+        count = ttk.Label(controls)
+        count.pack(side="right")
+        tree_frame = ttk.Frame(window)
+        tree_frame.pack(fill="both", expand=True, padx=12)
+        tree = ttk.Treeview(tree_frame, columns=("map", "status", "evidence"), show="headings", selectmode="browse")
+        for name, title, width in (("map", "Map / source", 480), ("status", "Match status", 130),
+                                   ("evidence", "Evidence", 420)):
+            tree.heading(name, text=title)
+            tree.column(name, width=width)
+        scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        tree.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+        shown = {}
+
+        def fill(*_):
+            tree.delete(*tree.get_children())
+            shown.clear()
+            terms = query.get().casefold().split()
+            ordered = sorted(others, key=lambda r: (r.key not in candidates, r.key))
+            for other in ordered:
+                if not show_all.get() and other.key not in candidates:
+                    continue
+                candidate = candidates.get(other.key)
+                evidence = "; ".join(candidate.reasons) if candidate else "No automatic evidence; manual browsing"
+                status = candidate.status if candidate else "unmatched"
+                if all(term in (other.label + " " + other.key + " " + evidence).casefold() for term in terms):
+                    item = tree.insert("", "end", values=(other.label, status, evidence))
+                    shown[item] = other.key
+            count.configure(text=f"{len(shown)} maps shown · {len(candidates)} candidates")
+
+        query.trace_add("write", fill)
+        show_all.trace_add("write", fill)
+        bottom = ttk.Frame(window)
+        bottom.pack(fill="x", padx=12, pady=12)
+        remember = tk.BooleanVar(value=True)
+        ttk.Checkbutton(bottom, text="Remember this pair for these source files", variable=remember).pack(side="left")
+
+        def apply():
+            selection = tree.selection()
+            if not selection:
+                return
+            try:
+                self.link_pair(key, shown[selection[0]], remember.get())
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Map pair", str(exc), parent=window)
+                return
+            window.destroy()
+
+        ttk.Button(bottom, text="Link selected map", command=apply).pack(side="right", padx=5)
+        ttk.Button(bottom, text="Cancel", command=window.destroy).pack(side="right")
+        tree.bind("<Double-1>", lambda _e: apply())
+        fill()
+        window.grab_set()
+        entry.focus_set()
+
+    def destroy(self):
+        self.inspector.close()
+        self._generation += 1
+        if self._poll_job:
+            self.after_cancel(self._poll_job)
+            self._poll_job = None
+        super().destroy()

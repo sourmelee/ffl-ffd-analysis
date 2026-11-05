@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "pairs": [
+    {
+      "mobile": "mobile/Chapter1/mpk/0/map/1",
+      "android": "android/mpkh/0/pack/0/map/1",
+      "mobile_sha256": "0446723fc8feb9bd87549961412e232e7748bab99fe5598667ebeb791a7db7ed",
+      "android_sha256": "b94a9569deebdc7edd7b8a0b5633895f90d51aa5d4a82fcb948ef14cef5e1ed2",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/0/map/2",
+      "android": "android/mpkh/0/pack/0/map/2",
+      "mobile_sha256": "9c5b791a8654e9cc92af3475f1c5a714c10c3214e73f4e6d36c5b7ba141ce76e",
+      "android_sha256": "abf6535625db6801f59a8f53abcf27db34ea2969a3cd982eb1ef32a8774e2a8c",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/0/map/100",
+      "android": "android/mpkh/0/pack/0/map/100",
+      "mobile_sha256": "53b915830aa9448bb93cff4dfc603851a84a9ff9d4047cb7edcdb67af336196b",
+      "android_sha256": "901fbc863f16b6da9193dc94d3b22a1ac61f4e5e0e551e235c0d083eb7bfe760",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/0/map/101",
+      "android": "android/mpkh/0/pack/0/map/101",
+      "mobile_sha256": "98d212d0ab89fd2f10bfa89db0ca94f75e8ea3b06a78afead0af1003bdff3b11",
+      "android_sha256": "9c2dad4c68c308e7a8fa9a45646c135e0d8fac2842634189eb07d598df0798cb",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/0/map/200",
+      "android": "android/mpkh/0/pack/0/map/200",
+      "mobile_sha256": "b05caafd3a9ceb136a3b24da98dc2bbd65c2d406994b1544453a0f46e5d55105",
+      "android_sha256": "c795fce662cd953e6fd4522c4f6c2a3e88db942d76093aaad47d657e7f96bb79",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/0/map/300",
+      "android": "android/mpkh/0/pack/0/map/300",
+      "mobile_sha256": "67630cbd40ddec4adce50007d24c072fbff938a2e4b34d70767142e0e1c2431d",
+      "android_sha256": "81139821e29554dc8f5c3817cf2da148aa72edb2ac3b0a74f3312811dc59be29",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/0/map/400",
+      "android": "android/mpkh/0/pack/0/map/400",
+      "mobile_sha256": "0de55379d2a920afbf78a70770caba999681237db1b706e42123e629918c9eb0",
+      "android_sha256": "c9f57bd561428d63301843bc4acc1bd2c81050474ee4f3ed4a3ba65ecb73134b",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/0/map/500",
+      "android": "android/mpkh/0/pack/0/map/500",
+      "mobile_sha256": "f1baad46296e0c97a8ea2327a08b968d1c94a316fd74a438f2bfe8cc38df6757",
+      "android_sha256": "447f0979951fdaa52baee07e80d94059307cff11d32f0b524ad394e0393baab1",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/0/map/501",
+      "android": "android/mpkh/0/pack/0/map/501",
+      "mobile_sha256": "bc6a656564481df5b7330d84da874811e3b5465a116e7799db0e9fdd88ee4d5d",
+      "android_sha256": "0e63486c43f380a9369185af37072d876ad4bb9f6579042fbd51cb0aeff2c3df",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/1/map/503",
+      "android": "android/mpkh/0/pack/0/map/503",
+      "mobile_sha256": "c80fde449a7bcc36516b57c443328aa052c789c778a661ee5f7027f150bee8ca",
+      "android_sha256": "906b6ef9334655db6f57f47e8fdf29efc0be836acb6e6bc9f6d38d38575208c7",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/1/map/504",
+      "android": "android/mpkh/0/pack/0/map/504",
+      "mobile_sha256": "3d939432ea9a224e338ee2459a8b7e5b3842c6fa90c3e4e820caf8e29295a367",
+      "android_sha256": "d3460b2506960bf64cb6226064daf84313656617da11f33d9deaacec39035186",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/1/map/505",
+      "android": "android/mpkh/0/pack/0/map/505",
+      "mobile_sha256": "50a9e933a42a62fb076654b8b0d1b1d47cd487e507895ae952c1dba12ad58ec6",
+      "android_sha256": "8fa4fbef6ab7ab08db28e9752416ea3c91f19cfe3c0c605706079f712e564b69",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/1/map/506",
+      "android": "android/mpkh/0/pack/0/map/506",
+      "mobile_sha256": "c92f6ea5960f7b7338b49e0cc1880078c894532974f9d941eab24e28c403dcfb",
+      "android_sha256": "83a580773d8bd9104ac5405c83615076c2cbcc15f3a09bf00bf41f0f54b2a0b6",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/1/map/507",
+      "android": "android/mpkh/0/pack/0/map/507",
+      "mobile_sha256": "277b3bdf77fb3c10384a7b892c26f265ad2b1fa7391665473997a8afb14a3e46",
+      "android_sha256": "99ef10e8a8111b23deaab8a766e9098cc5d8a410bea87f149f61f92003250d85",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/1/map/508",
+      "android": "android/mpkh/0/pack/0/map/508",
+      "mobile_sha256": "74c9e5f1450452bc03e112cb2f76fe103bc0f6fbdc7ae0725505235e2f148bf0",
+      "android_sha256": "3cfb346301f5fe85a39bba9c0541058c9424ec22ebd08a8dbdfa9efc1972c3a0",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/1/map/600",
+      "android": "android/mpkh/0/pack/1/map/600",
+      "mobile_sha256": "0ca60a6bfede5347f8abaa6ee27f056370b8ba84011a5888061825af9b807aad",
+      "android_sha256": "eef706ee8b4b6c90a24675e977290c183164b06d59704aafb22d4bf5b92d7263",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/1/map/601",
+      "android": "android/mpkh/0/pack/1/map/601",
+      "mobile_sha256": "5266f4ba1a2879bed95cd366b3893ce9b41216785139d57c9c4c2da4370e724d",
+      "android_sha256": "fa83665b85050ea4372764c1ec2fb61b248a6de87abade851f3d8576d2784c0e",
+      "kind": "navigation_choice"
+    },
+    {
+      "mobile": "mobile/Chapter1/mpk/1/map/602",
+      "android": "android/mpkh/0/pack/1/map/602",
+      "mobile_sha256": "62e6aa0e5b58dceec6f39369829cde4a81cc1f200e8c996f50f9204ac49aaace",
+      "android_sha256": "bd1a6ee2305c3be01327ab06e2cfb89987f21e85c04e2c2a6ca29bbe78a8b956",
+      "kind": "navigation_choice"
+    }
+  ]
+}

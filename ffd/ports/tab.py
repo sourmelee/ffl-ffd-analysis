@@ -346,16 +346,14 @@ class PortBuilderTab(TabBase):
                 return {"stem": stems[entry], "mode": "replace"}
             return {"stem": f"mobile_{os.path.splitext(pack.replace('#', '_'))[0]}{entry}_{pal}", "mode": "add"}
         if kind == "tileset":
-            mc = entry
-            try:
-                from ..sprites.mobile_tile_to_android import lookup_mc_for_cpk
-                m, _v, _s = lookup_mc_for_cpk(self.data.cpk_to_mc() or {}, slot.replace(" ", ""), entry, pal,
-                                              overrides=self.data.cpk_to_mc_overrides())
-                if m is not None:
-                    mc = m
-            except Exception:
-                pass
-            return {"id": mc, "variant": 0, "mode": "replace"}
+            from ..tilesets.matching import resolve_forward, source_chapter, loaded_mapping_tables
+            paths = getattr(self.data, "sp_paths", {})
+            table, overrides = loaded_mapping_tables(
+                self.data.cpk_to_mc(), self.data.cpk_to_mc_overrides(),
+                self.data.sp_slots, paths)
+            chapter = source_chapter(paths, slot)
+            match = resolve_forward(table, chapter, entry, pal, overrides)
+            return {"id": match.mc_id, "variant": match.variant, "mode": "replace"}
         return {"id": entry, "variant": pal, "mode": "replace"}
 
     def _load_item(self, item: PortItem):

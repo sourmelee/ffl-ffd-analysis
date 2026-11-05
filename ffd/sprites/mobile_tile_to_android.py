@@ -163,128 +163,29 @@ def save_tileset_mapping_spec(spec: dict, path: str) -> None:
 # ---------------------------------------------------------------------------
 
 def lookup_mc_for_cpk(cpk_to_mc: dict, chapter: Optional[str],
-                      cpk_entry: int,
-                      palette: Optional[int] = None,
-                      overrides: Optional[dict] = None
-                      ) -> Tuple[Optional[int], int, str]:
-    """Resolve (mc_id, variant) for a given (chapter, cpk_entry, palette).
+                      cpk_entry: int, palette: Optional[int] = None,
+                      overrides: Optional[dict] = None):
+    """Resolve manual, per-palette, chapter, aggregate, then numeric matches.
 
-    Order of preference:
-      0. ``overrides`` (cpk_to_mc_overrides.json) — manual user
-         overrides take precedence. Palette-specific entries beat
-         chapter-level ones.
-      0a. cpk_to_mc[chapter][cpk_entry].by_palette[palette] when the
-          v3 JSON has per-palette data and palette is supplied.
-      1. cpk_to_mc[chapter][str(cpk_entry)] when both keys exist.
-      2. Aggregate match across ALL chapters: pick the entry with the
-         lowest best_sad value for str(cpk_entry).
-      3. Numeric identity fallback: cpk{N} -> mc{N}_0.
-
-    Returns ``(mc_id, variant, source)``. Source tags: ``"override_*"``
-    (manual), ``"palette"`` (v3 per-palette), ``"chapter"``,
-    ``"aggregate"``, ``"numeric_fallback"``.
+    Compatibility tuple API; structured provenance lives in tilesets.matching.
     """
     if cpk_entry is None or cpk_entry < 0:
         return (None, 0, "numeric_fallback")
-
-    # (0) Manual overrides take absolute precedence.
-    if overrides is not None:
-        try:
-            from ..maps.mc_overrides import lookup_cpk_to_mc_override
-            mc, var, src = lookup_cpk_to_mc_override(
-                overrides, chapter, cpk_entry, palette=palette)
-            if mc is not None:
-                return (mc, var, src)
-        except Exception:
-            pass
-
-    eid_str = str(cpk_entry)
-
-    # (1) Exact chapter+entry hit. Slot labels ("Chapter 5") have
-    # spaces; cpk_to_mc.json uses the dense form ("Chapter5"). Try
-    # both the literal and a strip-spaces variant so the GUI's
-    # SP_SLOTS labels map correctly onto the JSON's chapter keys.
-    if chapter and isinstance(cpk_to_mc, dict):
-        keys_to_try = [chapter]
-        dense = chapter.replace(" ", "")
-        if dense != chapter:
-            keys_to_try.append(dense)
-        chap_entries = None
-        for k in keys_to_try:
-            chap_entries = cpk_to_mc.get(k)
-            if chap_entries:
-                break
-        chap_entries = chap_entries or {}
-        info = chap_entries.get(eid_str)
-        if info and "mc_id" in info:
-            try:
-                return (int(info["mc_id"]),
-                        int(info.get("variant", 0)),
-                        "chapter")
-            except (TypeError, ValueError):
-                pass
-
-    # (2) Aggregate across all chapters for this entry id.
-    if isinstance(cpk_to_mc, dict):
-        best = None  # (sad, mc_id, variant, chapter)
-        for chap, entries in cpk_to_mc.items():
-            if not isinstance(entries, dict):
-                continue
-            info = entries.get(eid_str)
-            if not info or "mc_id" not in info:
-                continue
-            try:
-                sad = int(info.get("best_sad", 10**12))
-                mc_id = int(info["mc_id"])
-                var = int(info.get("variant", 0))
-            except (TypeError, ValueError):
-                continue
-            if best is None or sad < best[0]:
-                best = (sad, mc_id, var, chap)
-        if best is not None:
-            return (best[1], best[2], "aggregate")
-
-    # (3) Numeric fallback.
-    return (cpk_entry, 0, "numeric_fallback")
+    from ..tilesets.matching import resolve_forward
+    match = resolve_forward(cpk_to_mc, chapter, cpk_entry, palette, overrides)
+    return match.mc_id, match.variant, match.method
 
 
-def lookup_cpk_for_mc(cpk_to_mc: dict, mc_id: int,
-                      variant: int = 0) -> Tuple[Optional[str],
-                                                 Optional[int], str]:
-    """Reverse: find (chapter, cpk_entry) most likely to be the
-    Mobile source for a given Android ``mc_id``. Returns
-    ``(chapter, cpk_entry, source)``. ``source`` is one of
-    ``"exact" | "any_variant" | "numeric_fallback"``.
-    """
+def lookup_cpk_for_mc(cpk_to_mc: dict, mc_id: int, variant: int = 0,
+                      overrides: Optional[dict] = None):
+    """Compatibility reverse tuple; palette-aware consumers use binding records."""
     if mc_id is None or mc_id < 0:
         return (None, None, "numeric_fallback")
-
-    if isinstance(cpk_to_mc, dict):
-        best_exact = None     # (sad, chapter, cpk_entry)
-        best_any = None       # (sad, chapter, cpk_entry)
-        for chap, entries in cpk_to_mc.items():
-            if not isinstance(entries, dict):
-                continue
-            for eid_str, info in entries.items():
-                try:
-                    if int(info["mc_id"]) != mc_id:
-                        continue
-                    var = int(info.get("variant", 0))
-                    sad = int(info.get("best_sad", 10**12))
-                    eid = int(eid_str)
-                except (KeyError, TypeError, ValueError):
-                    continue
-                if var == variant:
-                    if best_exact is None or sad < best_exact[0]:
-                        best_exact = (sad, chap, eid)
-                if best_any is None or sad < best_any[0]:
-                    best_any = (sad, chap, eid)
-        if best_exact is not None:
-            return (best_exact[1], best_exact[2], "exact")
-        if best_any is not None:
-            return (best_any[1], best_any[2], "any_variant")
-
-    # Numeric fallback: assume cpk{N} == mc{N}
+    from ..tilesets.matching import effective_bindings, reverse_candidates
+    matches = reverse_candidates(effective_bindings(cpk_to_mc, overrides), mc_id, variant)
+    if matches:
+        match = matches[0]
+        return match.chapter, match.entry, "exact" if match.variant == variant else "any_variant"
     return (None, mc_id, "numeric_fallback")
 
 
@@ -309,6 +210,7 @@ def _fill_missing_cells_from_android(
     android_orig: Image.Image,
     cell_w: int = ANDROID_TILE_CELL,
     cell_h: int = ANDROID_TILE_CELL,
+    trace=None,
 ) -> Image.Image:
     """For every (cell_w x cell_h) tile-aligned region in ``converted``
     that is fully transparent, copy the corresponding region from
@@ -335,6 +237,8 @@ def _fill_missing_cells_from_android(
                 continue
             src_tile = src.crop(box)
             out.paste(src_tile, box)
+            if trace is not None:
+                trace.android((x // cell_w, y // cell_h), src, "Android backfill")
             n_filled += 1
     return out
 
@@ -349,6 +253,7 @@ def _apply_cell_map(
     dst_cell_h: int,
     scale: int,
     source_provider=None,
+    trace=None,
 ) -> Image.Image:
     """Apply per-tile rearrangement on top of an already-upscaled base.
 
@@ -376,8 +281,12 @@ def _apply_cell_map(
             mc = int(val.get("mobile_col", -1))
             mr = int(val.get("mobile_row", -1))
         except (ValueError, AttributeError, TypeError):
+            if trace is not None:
+                trace.warn_key(key, "Invalid saved remap; renderer kept the underlying cell.")
             continue
         src_img, scols, srows = mobile_native, prim_cols, prim_rows
+        source_info = dict(trace.source) if trace is not None else {}
+        source_warning = None
         scpk = val.get("src_cpk")
         if scpk is not None and source_provider is not None:
             try:
@@ -389,7 +298,20 @@ def _apply_cell_map(
                 src_img = alt
                 scols = alt.size[0] // src_cell_w
                 srows = alt.size[1] // src_cell_h
+                source_info = {"chapter": val.get("src_chapter"), "cpk_entry": scpk,
+                               "palette": val.get("src_palette", 0), "palette_kind": "native"}
+                if trace is not None and hasattr(source_provider, "describe_source"):
+                    source_info = source_provider.describe_source(val.get("src_chapter"), scpk,
+                                                                   val.get("src_palette", 0))
+            else:
+                source_warning = "Secondary donor unavailable; renderer used the primary sheet."
+        elif scpk is not None:
+            source_warning = "No secondary-source provider; renderer used the primary sheet."
         if not (0 <= mc < scols and 0 <= mr < srows):
+            if trace is not None:
+                trace.warn_key(key, "Saved remap is outside the donor grid; renderer kept the underlying cell.")
+                if source_warning:
+                    trace.warn_key(key, source_warning)
             continue
         sx, sy = mc * src_cell_w, mr * src_cell_h
         cell = src_img.crop((sx, sy, sx + src_cell_w, sy + src_cell_h))
@@ -398,15 +320,21 @@ def _apply_cell_map(
         scaled = cell.resize((src_cell_w * scale, src_cell_h * scale),
                              Image.NEAREST)
         out.paste(scaled, (dc * dst_cell_w, dr * dst_cell_h), scaled)
+        if trace is not None:
+            trace.remap((dc, dr), src_img, (mc, mr), source_info,
+                        flip=val.get("flip_h"), warning=source_warning)
     return out
 
 
-def make_source_provider(sp_slots):
+def make_source_provider(sp_slots, sp_paths=None):
     """Build a ``provider(chapter, cpk, palette) -> native RGBA Image`` over a
     project's ``sp_slots`` (chapter -> {filename: bytes}), for resolving
     multi-source ``cell_map`` cells.  Resolvers + rendered images are cached;
     returns ``None`` for an unknown chapter/cpk.  ``sp_slots`` may be empty."""
-    sp_slots = sp_slots or {}
+    sp_slots = dict(sp_slots or {})
+    from ..tilesets.matching import source_chapter
+    for slot, files in list(sp_slots.items()):
+        sp_slots.setdefault(source_chapter(sp_paths, slot), files)
     _res, _cache = {}, {}
 
     def _find_files(chapter):
@@ -438,6 +366,16 @@ def make_source_provider(sp_slots):
             img = m.convert("RGBA") if m is not None else None
         _cache[key] = img
         return img
+    def describe_source(chapter, cpk, palette=0):
+        files = _find_files(chapter)
+        requested = int(palette or 0)
+        count = count_cpk_palettes(files, int(cpk)) if files else 0
+        actual = requested if 0 <= requested < count else 0
+        slot = next((k for k, v in sp_slots.items() if v is files and k in (sp_paths or {})), chapter)
+        return {"chapter": source_chapter(sp_paths, slot), "slot": slot,
+                "cpk_entry": int(cpk), "palette": actual, "requested_palette": requested,
+                "palette_kind": "native", "palette_fallback": actual != requested}
+    provider.describe_source = describe_source
     return provider
 
 
@@ -446,6 +384,7 @@ def convert_mobile_tileset_to_android(
     spec: Optional[dict] = None,
     android_orig_img: Optional[Image.Image] = None,
     source_provider=None,
+    trace=None,
 ) -> Image.Image:
     """Convert a Mobile cpk tileset PNG into an Android mc PNG layout.
 
@@ -484,6 +423,8 @@ def convert_mobile_tileset_to_android(
     # (feedback-pixel-art-scaling).
     src = mobile_img.convert("RGBA")
     mw, mh = src.size
+    if trace is not None:
+        trace.begin(src, spec)
     upscaled = src.resize((mw * scale, mh * scale), Image.NEAREST)
 
     # Step 2: paste upscaled Mobile into an Android-size canvas
@@ -498,7 +439,19 @@ def convert_mobile_tileset_to_android(
         out = _apply_cell_map(out, src, cell_map,
                               src_cell_w, src_cell_h,
                               dst_cell_w, dst_cell_h, scale,
-                              source_provider=source_provider)
+                              source_provider=source_provider, trace=trace)
+
+    # Recolour only the Mobile composition, before any Android material is copied.
+    adaptation = at.get("palette_adaptation") or {}
+    adaptation_label = "native"
+    if adaptation.get("mode") == "nearest_android":
+        strength = max(0, min(100, int(adaptation.get("strength", 100))))
+        if android_orig_img is not None and strength:
+            adapted = apply_nearest_variant(out, android_orig_img)
+            out = Image.blend(out, adapted, strength / 100)
+            adaptation_label = f"nearest Android colors ({strength}%, Mobile pixels only)"
+        elif android_orig_img is None and trace is not None:
+            trace.context["adaptation_warning"] = "Palette adaptation unavailable: Android reference missing."
 
     # Step 3.5 (optional): force-Android cells. For each "col,row" in
     # ``android_target.force_android_cells``, paste the Android original
@@ -507,24 +460,27 @@ def convert_mobile_tileset_to_android(
     # transparent-tile backfill (so explicit force takes priority over
     # the heuristic fill).
     force_cells = at.get("force_android_cells") or []
+    if trace is not None and force_cells and android_orig_img is None:
+        for key in force_cells:
+            trace.warn_key(key, "Forced Android tile unavailable; the Android original could not be loaded.")
     if force_cells and android_orig_img is not None:
         out = _apply_force_android_cells(
             out, android_orig_img, force_cells,
-            cell_w=dst_cell_w, cell_h=dst_cell_h)
+            cell_w=dst_cell_w, cell_h=dst_cell_h, trace=trace)
 
     # Step 4 (optional): backfill transparent tiles from the Android
     # original sheet.
     if fill_from_android and android_orig_img is not None:
         out = _fill_missing_cells_from_android(out, android_orig_img,
                                                cell_w=dst_cell_w,
-                                               cell_h=dst_cell_h)
+                                               cell_h=dst_cell_h, trace=trace)
 
-    return out
+    return trace.finish(out, adaptation_label) if trace is not None else out
 
 
 def render_tileset_variant(mobile_img, android_fill_img, android_variant_img,
                            *, mc_id, variant, fill, strategy, obb, spec=None,
-                           source_provider=None):
+                           source_provider=None, custom_palette=False, trace=None):
     """Single source of truth for converting one Mobile cpk tileset into one
     Android ``mc{id}_{variant}`` image.
 
@@ -542,11 +498,13 @@ def render_tileset_variant(mobile_img, android_fill_img, android_variant_img,
                            (preview: ``self._android_img``).
       mc_id, variant:      target tileset identity.
       fill:                fill-missing-cells-from-Android toggle.
-      strategy:            ``"verbatim"`` | ``"swap"`` (only matters variant>0).
+      strategy:            ``"native"``, ``"verbatim"``, ``"swap"`` or ``"nearest"``.
       obb:                 loaded OBB files dict (palette-swap source).
       spec:                optional working spec (carries cell_map /
                            force_android / mobile_source.palette); a starter
                            spec is synthesised when ``None``.
+      custom_palette:      preserve authored colors, bypassing automatic variant
+                           copying and recoloring. The input spec is never mutated.
 
     Variant 0 always converts from Mobile.  variant>0 + ``verbatim`` returns the
     Android variant unchanged.  variant>0 + ``swap`` converts the Mobile base
@@ -555,7 +513,8 @@ def render_tileset_variant(mobile_img, android_fill_img, android_variant_img,
     if mobile_img is None:
         return None
     variant = int(variant or 0)
-    spec = spec or make_tileset_starter_spec(
+    from copy import deepcopy
+    spec = deepcopy(spec) if spec else make_tileset_starter_spec(
         "export", cpk_entry=0, mc_id=mc_id or 0, variant=variant)
     at = spec.setdefault("android_target", {})
     at["variant"] = variant
@@ -563,26 +522,31 @@ def render_tileset_variant(mobile_img, android_fill_img, android_variant_img,
     at["palette_strategy"] = strategy
     if android_variant_img is not None:
         at["output_size"] = list(android_variant_img.size)
-    if variant > 0 and strategy == "verbatim":
-        return (android_variant_img.convert("RGBA")
-                if android_variant_img is not None else None)
+    explicit_adaptation = at.get("palette_adaptation", {}).get("mode") == "nearest_android"
+    if explicit_adaptation:
+        # Saved per-build adaptation supersedes the old whole-sheet strategy.
+        strategy = "native"
+    if not custom_palette and variant > 0 and strategy == "verbatim":
+        image = android_variant_img.convert("RGBA") if android_variant_img is not None else None
+        return trace.verbatim(image, mc_id, variant) if trace is not None and image is not None else image
     base_out = convert_mobile_tileset_to_android(
-        mobile_img, spec, android_fill_img, source_provider=source_provider)
-    if variant > 0 and strategy == "swap":
+        mobile_img, spec, android_fill_img, source_provider=source_provider, trace=trace)
+    if not custom_palette and variant > 0 and strategy == "swap":
         base_pal_img = load_android_mc_png(obb, mc_id, 0, preserve_palette=True)
         target_pal_img = load_android_mc_png(
             obb, mc_id, variant, preserve_palette=True)
         if base_pal_img is not None and target_pal_img is not None:
-            return apply_variant_palette_swap(
-                base_out, base_pal_img, target_pal_img)
-    if strategy == "nearest":
+            result = apply_variant_palette_swap(base_out, base_pal_img, target_pal_img)
+            return trace.finish(result, "swap") if trace is not None else result
+    if not custom_palette and strategy == "nearest":
         # Applies to ANY variant (incl 0): snap the converted Mobile base to the
         # nearest colour in this variant's Android palette -- recolours variant>0
         # AND cleans the washed Mobile palette on variant 0.
         av = (android_variant_img if android_variant_img is not None
               else load_android_mc_png(obb, mc_id, variant))
         if av is not None:
-            return apply_nearest_variant(base_out, av)
+            result = apply_nearest_variant(base_out, av)
+            return trace.finish(result, "nearest") if trace is not None else result
     return base_out
 
 
@@ -590,7 +554,8 @@ def _apply_force_android_cells(base: Image.Image,
                                 android_orig: Image.Image,
                                 force_cells,
                                 cell_w: int = ANDROID_TILE_CELL,
-                                cell_h: int = ANDROID_TILE_CELL
+                                cell_h: int = ANDROID_TILE_CELL,
+                                trace=None
                                 ) -> Image.Image:
     """For every ``"col,row"`` string in ``force_cells``, paste the
     corresponding ``(cell_w x cell_h)`` tile from ``android_orig`` into
@@ -614,6 +579,8 @@ def _apply_force_android_cells(base: Image.Image,
             continue
         tile = src.crop((x, y, x + cell_w, y + cell_h))
         out.paste(tile, (x, y))
+        if trace is not None:
+            trace.android((c, r), src, "Forced Android cell")
     return out
 
 
@@ -715,7 +682,8 @@ def apply_nearest_variant(base_out, target_variant_img):
     d = ((uniq[:, None, :] - pal[None, :, :]) ** 2).sum(axis=2)
     nearest = pal[d.argmin(axis=1)]
     out = a.copy()
-    out[op, :3] = nearest[inv].astype(a.dtype)
+    # NumPy 2.0 may retain a trailing dimension on unique's inverse indices.
+    out[op, :3] = nearest[inv.reshape(-1)].astype(a.dtype)
     return Image.fromarray(out, "RGBA")
 
 
@@ -858,6 +826,8 @@ def _spec_for_build(build, output_size=(512, 512)):
     }
     if build and build.get("force_android_cells"):
         at["force_android_cells"] = list(build["force_android_cells"])
+    if build and build.get("palette_adaptation"):
+        at["palette_adaptation"] = dict(build["palette_adaptation"])
     spec = {
         "name": "build",
         "mobile_source": {"cell_w": MOBILE_TILE_CELL, "cell_h": MOBILE_TILE_CELL},
@@ -867,70 +837,63 @@ def _spec_for_build(build, output_size=(512, 512)):
     return spec
 
 
+def resolve_build_for_source(resolver, cpk_id, mc_id, variant, builds_data, source_identity=None):
+    """Reject a different destination or an incompatible indexed palette."""
+    from ..maps.mc_overrides import resolve_tileset_build
+    count, _palette = resolver.get_palette(cpk_id, 0)
+    return resolve_tileset_build(builds_data or {}, cpk_id, variant,
+                                 mc_id=mc_id, palette_size=count or None,
+                                 source_identity=source_identity)
+
+
 def produce_build_tile(resolver, cpk_id, mc_id, variant, builds_data,
                        obb=None, normalize=False, output_size=(512, 512),
-                       source_provider=None):
-    """Produce an Android-layout tile sheet for (mc_id, variant) sourced
-    from Mobile ``cpk_id`` via ``resolver``, honouring any stored build.
+                       source_provider=None, palette=0, fill_from_android=None,
+                       strategy="native", source_files=None, chapter=None, trace=None, source_identity=None):
+    """Render a selected native palette or saved build through the shared renderer.
 
-    Resolution (chapter-agnostic, highest-chapter-wins) is delegated to
-    ``ffd.maps.mc_overrides.resolve_tileset_build``.
-
-    * Build present -> render the cpk through the build's inline palette
-      (or native palette 0), then run the converter with the build's
-      cell_map / force_android_cells / fill_from_android. Output is a
-      ``output_size`` RGBA sheet (32px tiles).
-    * No build, ``normalize=True`` -> plain integer 2x upscale into an
-      ``output_size`` canvas (no Android pixels) so the map renderer sees
-      a uniform 32px tile size across every slot.
-    * No build, ``normalize=False`` -> the raw resolver image (legacy
-      16px), unchanged.
-
-    Returns None if the underlying cpk image can't be produced (so callers
-    can fall through to the next resolution tier).
+    Legacy inheritance and authored inline palettes are retained; explicit
+    sharing policies use the loaded source identity. Destination variant is
+    never used as a native palette index.
+    Explicit conversion failures propagate instead of returning a 16px sheet as
+    a successful Android result. A missing source image still returns None.
     """
-    chap = build = None
-    if builds_data:
-        try:
-            from ..maps.mc_overrides import resolve_tileset_build
-            chap, build = resolve_tileset_build(builds_data, cpk_id, variant)
-        except Exception:
-            chap = build = None
-
-    if build is not None:
-        pal = build.get("palette")
-        try:
-            if pal:
-                base = resolver.get_with_palette(
-                    cpk_id, [tuple(int(x) for x in c[:3]) for c in pal])
-            else:
-                base = resolver.get(cpk_id, 0)
-        except Exception:
-            base = resolver.get(cpk_id, 0)
-        if base is None:
-            return None
-        spec = _spec_for_build(build, output_size)
-        android_orig = None
-        if obb is not None and (build.get("fill_from_android")
-                                or build.get("force_android_cells")):
-            android_orig = load_android_mc_png(obb, mc_id, variant)
-            if android_orig is None:
-                android_orig = load_android_mc_png(obb, mc_id, 0)
-        try:
-            return convert_mobile_tileset_to_android(
-                base.convert("RGBA"), spec, android_orig,
-                source_provider=source_provider)
-        except Exception:
-            return base.convert("RGBA")
-
-    base = resolver.get(cpk_id, 0)
+    _chapter, build = resolve_build_for_source(resolver, cpk_id, mc_id, variant, builds_data,
+                                              source_identity=source_identity or chapter)
+    inline_palette = build.get("palette") if build else None
+    if inline_palette is None and source_files is not None:
+        count = count_cpk_palettes(source_files, cpk_id)
+        if palette >= count:
+            from ..maps.mc_overrides import get_custom_palette
+            inline_palette = get_custom_palette(builds_data or {}, chapter, cpk_id, palette - count)
+            if inline_palette is None:
+                return None
+    base = (resolver.get_with_palette(cpk_id, inline_palette) if inline_palette
+            else resolver.get(cpk_id, palette))
     if base is None:
         return None
-    if normalize:
-        spec = _spec_for_build(None, output_size)
-        try:
-            return convert_mobile_tileset_to_android(
-                base.convert("RGBA"), spec, None)
-        except Exception:
-            return base.convert("RGBA")
-    return base
+    if build is None and not normalize and fill_from_android is None and strategy == "native":
+        return base
+    spec = _spec_for_build(build, output_size)
+    spec["mobile_source"].update(chapter=source_identity or chapter, slot=chapter, cpk_entry=cpk_id, palette=palette,
+        palette_kind="saved build" if build and inline_palette else "custom" if inline_palette else "native")
+    spec["android_target"].update(mc_id=mc_id, variant=variant)
+    if trace is not None:
+        from copy import deepcopy
+        trace.context.update(build_chapter=_chapter, build_note=build.get("note") if build else None,
+                             build_sharing=deepcopy(build.get("sharing", {"mode": "legacy"})) if build else None,
+                             fill_variant=variant)
+    fill = bool(build.get("fill_from_android")) if build else False
+    if fill_from_android is not None:
+        fill = bool(fill_from_android) and (fill if build else True)
+    original = load_android_mc_png(obb or {}, mc_id, variant)
+    fill_image = original
+    if fill_image is None and (fill or (build and build.get("force_android_cells"))):
+        fill_image = load_android_mc_png(obb or {}, mc_id, 0)
+        if trace is not None and fill_image is not None:
+            trace.context["fill_variant"] = 0
+    return render_tileset_variant(
+        base, fill_image, original, mc_id=mc_id, variant=variant,
+        fill=fill, strategy="native" if build is not None else strategy,
+        obb=obb or {}, spec=spec, source_provider=source_provider,
+        custom_palette=bool(inline_palette), trace=trace)

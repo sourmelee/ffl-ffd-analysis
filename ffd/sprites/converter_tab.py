@@ -1932,7 +1932,7 @@ class SpriteConverterTab(TabBase):
         at = (self._spec or {}).get("android_target", {}) or {}
         self._t_fill_from_android.set(bool(at.get("fill_from_android", True)))
         ps = at.get("palette_strategy", "verbatim")
-        if ps in ("verbatim", "swap", "nearest"):
+        if ps in ("native", "verbatim", "swap", "nearest"):
             self._t_palette_strategy.set(ps)
 
     # ------------------------------------------------------------------
@@ -2102,6 +2102,8 @@ class SpriteConverterTab(TabBase):
         if self._tileset_mc_id is not None:
             self._android_label.config(
                 text=f"mc{self._tileset_mc_id}_{v}.png")
+        if not getattr(self, "_suppress_auto_match", False):
+            self._auto_match_mobile_tileset(self._tileset_mc_id, v)
         self._refresh_all()
 
     def _on_tileset_option_change(self, field):
@@ -2166,51 +2168,47 @@ class SpriteConverterTab(TabBase):
                  f"[{source}]")
 
     def _auto_match_mobile_tileset(self, mc_id, variant=0):
-        """Android->Mobile: pick the cpk option whose cpk_to_mc entry
-        best matches (mc_id, variant); fall back to numeric cpk_entry.
-        No-op when the user has unticked 'Link auto-match'."""
-        if not self._is_link_enabled():
+        """Pick an available source occurrence, including its matched palette."""
+        if not self._is_link_enabled() or mc_id is None:
             return
-        if mc_id is None:
-            return
-        cpk_to_mc = {}
-        try:
-            cpk_to_mc = self.data.cpk_to_mc() or {}
-        except Exception:
-            pass
-        chapter, cpk_entry, source = lookup_cpk_for_mc(cpk_to_mc, mc_id,
-                                                       variant)
-        self._tileset_match_source = source
-        if cpk_entry is None:
-            return
-        # Find the Mobile cpk option (prefer matching chapter, then any)
+        from ..tilesets.matching import (chapter_key, effective_bindings,
+                                        reverse_candidates, source_chapter, loaded_mapping_tables)
+        table, overrides = loaded_mapping_tables(
+            self.data.cpk_to_mc(), self._get_overrides(), self.data.sp_slots,
+            getattr(self.data, "sp_paths", {}))
+        bindings = effective_bindings(table, overrides)
         opts = getattr(self, "_mobile_pick_options", [])
-        chosen = None
-        for opt in opts:
-            if (opt.get("cpk_entry") == cpk_entry
-                    and (chapter is None or opt.get("sp_slot") == chapter)):
-                chosen = opt
-                break
-        if chosen is None:
+        paths = getattr(self.data, "sp_paths", {})
+        chosen = binding = None
+        for candidate in reverse_candidates(bindings, mc_id, variant):
             for opt in opts:
-                if opt.get("cpk_entry") == cpk_entry:
-                    chosen = opt
+                labels = (opt.get("sp_slot"), source_chapter(paths, opt.get("sp_slot")))
+                if opt.get("cpk_entry") == candidate.entry and any(
+                        chapter_key(label).casefold() == chapter_key(candidate.chapter).casefold()
+                        for label in labels):
+                    chosen, binding = opt, candidate
                     break
+            if chosen is not None:
+                break
+        source = "exact" if binding and binding.variant == variant else "any_variant"
         if chosen is None:
-            self._status.config(
-                text=f"Auto-match Mobile: cpk{cpk_entry} not loaded "
-                     f"[{source}]")
-            return
-        if self._mobile_pick_var.get() == chosen["label"]:
+            chosen = next((o for o in opts if o.get("cpk_entry") == mc_id), None)
+            source = "numeric_fallback"
+        self._tileset_match_source = source
+        if chosen is None:
+            self._status.config(text=f"Auto-match Mobile: no loaded source for mc{mc_id}_{variant}")
             return
         self._suppress_auto_match = True
         try:
-            self._mobile_pick_var.set(chosen["label"])
-            self._on_mobile_pick_selected()
+            if self._mobile_pick_var.get() != chosen["label"]:
+                self._mobile_pick_var.set(chosen["label"])
+                self._on_mobile_pick_selected()
+            palette = binding.palette if binding and binding.palette is not None else 0
+            self._tileset_mobile_palette_var.set(str(palette))
+            self._on_tileset_mobile_palette_change()
         finally:
             self._suppress_auto_match = False
-        self._status.config(
-            text=f"Auto-match Mobile -> {chosen['label']} [{source}]")
+        self._status.config(text=f"Auto-match Mobile -> {chosen['label']} palette {palette} [{source}]")
 
     # ------------------------------------------------------------------
     # Tileset drawing
@@ -2273,6 +2271,7 @@ class SpriteConverterTab(TabBase):
 
     def _draw_preview_tileset(self):
         c = self._preview_canvas
+        c.delete("all")
         if self._mobile_img is None:
             return
         try:
@@ -2290,6 +2289,9 @@ class SpriteConverterTab(TabBase):
         self._photo_preview = ImageTk.PhotoImage(zoomed)
         c.create_image(0, 0, image=self._photo_preview, anchor="nw")
         c.configure(scrollregion=(0, 0, zoomed.size[0], zoomed.size[1]))
+
+        from ..tilesets.review import draw_review
+        draw_review(self, out)
 
     def _render_tileset_preview(self):
         """Build the converted preview image based on the current spec +
@@ -2597,6 +2599,12 @@ class SpriteConverterTab(TabBase):
         if self._spec is not None:
             ms = self._spec.setdefault("mobile_source", {})
             ms["palette"] = pal
+        if not getattr(self, "_suppress_auto_match", False):
+            self._suppress_auto_match = True
+            try:
+                self._auto_match_android_tileset(opt.get("sp_slot"), opt.get("cpk_entry"))
+            finally:
+                self._suppress_auto_match = False
         self._refresh_all()
         self._status.config(
             text=f"Mobile palette: {pal}")
@@ -2965,50 +2973,66 @@ class SpriteConverterTab(TabBase):
         self._tileset_bar = ttk.Frame(self)
         self._tileset_bar.pack(side="bottom", fill="x", padx=4, pady=2)
 
-        ttk.Label(self._tileset_bar, text="Mobile palette:"
+        settings = ttk.Frame(self._tileset_bar)
+        settings.pack(side="bottom", fill="x", pady=(3, 0))
+        from ..tilesets.editor_settings import open_settings
+        ttk.Button(settings, text="Sharing / palette settings...",
+                   command=lambda: open_settings(self)).pack(side="left", padx=4)
+        from ..tilesets.review import open_sheet_review
+        ttk.Button(settings, text="Review tileset cells...",
+                   command=lambda: open_sheet_review(self)).pack(side="left", padx=4)
+        self._tileset_gap_highlight = tk.BooleanVar(value=True)
+        ttk.Checkbutton(settings, text="Highlight gaps", variable=self._tileset_gap_highlight,
+                        command=self._draw_preview_tileset).pack(side="left", padx=4)
+        ttk.Label(settings, text="Per-tileset source sharing and reversible color adaptation",
+                  foreground="#666").pack(side="left", padx=8)
+        controls = ttk.Frame(self._tileset_bar)
+        controls.pack(fill="x")
+
+        ttk.Label(controls, text="Mobile palette:"
                   ).pack(side="left")
         self._tileset_mobile_palette_combo = ttk.Combobox(
-            self._tileset_bar,
+            controls,
             textvariable=self._tileset_mobile_palette_var,
             values=("0",), width=4, state="readonly")
         self._tileset_mobile_palette_combo.pack(side="left", padx=2)
 
-        ttk.Label(self._tileset_bar, text="  Variant:"
+        ttk.Label(controls, text="  Variant:"
                   ).pack(side="left", padx=(8,0))
         self._tileset_variant_combo = ttk.Combobox(
-            self._tileset_bar, textvariable=self._tileset_variant_var,
+            controls, textvariable=self._tileset_variant_var,
             values=("0",), width=4, state="readonly")
         self._tileset_variant_combo.pack(side="left", padx=2)
 
-        ttk.Checkbutton(self._tileset_bar,
+        ttk.Checkbutton(controls,
                         text="Fill missing tiles from Android",
                         variable=self._t_fill_from_android
                         ).pack(side="left", padx=8)
 
-        ttk.Label(self._tileset_bar, text="Variant strategy:"
+        ttk.Label(controls, text="Variant strategy:"
                   ).pack(side="left", padx=(8,2))
-        ttk.Combobox(self._tileset_bar,
+        ttk.Combobox(controls,
                      textvariable=self._t_palette_strategy,
-                     values=("verbatim", "swap", "nearest"), width=10,
+                     values=("native", "verbatim", "swap", "nearest"), width=10,
                      state="readonly").pack(side="left", padx=2)
 
-        ttk.Button(self._tileset_bar, text="Convert tileset...",
+        ttk.Button(controls, text="Convert tileset...",
                    command=self._export_tileset_png
                    ).pack(side="left", padx=8)
 
-        ttk.Button(self._tileset_bar, text="Save override",
+        ttk.Button(controls, text="Save override",
                    command=self._save_tileset_override
                    ).pack(side="left", padx=4)
 
-        ttk.Button(self._tileset_bar, text="Build custom palette...",
+        ttk.Button(controls, text="Build custom palette...",
                    command=self._open_custom_palette_dialog
                    ).pack(side="left", padx=4)
 
-        ttk.Button(self._tileset_bar, text="Save tileset build",
+        ttk.Button(controls, text="Save tileset build",
                    command=self._save_tileset_build
                    ).pack(side="left", padx=4)
 
-        ttk.Label(self._tileset_bar, text="Pick from:").pack(side="left", padx=(10, 0))
+        ttk.Label(controls, text="Pick from:").pack(side="left", padx=(10, 0))
         if not hasattr(self, "_pickfrom_var"):
             self._pickfrom_var = tk.StringVar(value="(primary)")
         if not hasattr(self, "_pickfrom_source"):
@@ -3016,22 +3040,22 @@ class SpriteConverterTab(TabBase):
         if not hasattr(self, "_pickfrom_img"):
             self._pickfrom_img = None
         self._pickfrom_combo = ttk.Combobox(
-            self._tileset_bar, textvariable=self._pickfrom_var,
+            controls, textvariable=self._pickfrom_var,
             values=("(primary)",), width=22, state="readonly")
         self._pickfrom_combo.pack(side="left", padx=2)
         self._pickfrom_var.trace_add(
             "write", lambda *a: self._on_pickfrom_change())
         self._refresh_pickfrom_values()
 
-        ttk.Button(self._tileset_bar, text="Manage overrides...",
+        ttk.Button(controls, text="Manage overrides...",
                    command=self._open_overrides_manager
                    ).pack(side="left", padx=4)
 
-        ttk.Checkbutton(self._tileset_bar, text="Link auto-match",
+        ttk.Checkbutton(controls, text="Link auto-match",
                         variable=self._link_auto_match
                         ).pack(side="left", padx=8)
 
-        ttk.Label(self._tileset_bar,
+        ttk.Label(controls,
                   text=("Click Mobile, then Android to remap. "
                         "Right-click Android cell for source override. "
                         "Save override pins the current Mobile/Android pick."),
@@ -3216,7 +3240,7 @@ class SpriteConverterTab(TabBase):
         all three panes. Best-effort -- each step is guarded so a not-loaded
         source degrades gracefully rather than raising."""
         from ..maps.mc_overrides import (get_tileset_build,
-                                         lookup_cpk_to_mc_override)
+                                         lookup_cpk_to_mc_override, tileset_build_mc_id)
         from ..sprites.mobile_tile_to_android import lookup_mc_for_cpk
         cpk_entry = int(cpk_entry)
         try:
@@ -3234,28 +3258,24 @@ class SpriteConverterTab(TabBase):
         except Exception:
             pass
 
-        # 1) resolve mc_id: routing override -> cpk_to_mc.json -> build note.
-        mc_id = None
-        try:
-            m, _v, _by = lookup_cpk_to_mc_override(
-                self._get_overrides() or {}, chapter, cpk_entry)
-            if m is not None:
-                mc_id = int(m)
-        except Exception:
-            pass
+        # A saved recipe's destination precedes the current auto-match.
+        build = get_tileset_build(self.data.custom_palettes(), chapter,
+                                  cpk_entry, variant) or {}
+        mc_id = tileset_build_mc_id(build)
+        if mc_id is None:
+            try:
+                m, _v, _by = lookup_cpk_to_mc_override(
+                    self._get_overrides() or {}, chapter, cpk_entry)
+                if m is not None:
+                    mc_id = int(m)
+            except Exception:
+                pass
         if mc_id is None:
             try:
                 mc_id, _v, _s = lookup_mc_for_cpk(
                     self.data.cpk_to_mc() or {}, chapter, cpk_entry)
             except Exception:
                 mc_id = None
-        build = get_tileset_build(self.data.custom_palettes(), chapter,
-                                  cpk_entry, variant) or {}
-        if mc_id is None:
-            import re as _re
-            mm = _re.search(r"mc(\d+)_", build.get("note", "") or "")
-            if mm:
-                mc_id = int(mm.group(1))
 
         # 2) select Android mc/variant, then Mobile cpk (auto-match off).
         self._suppress_auto_match = True
@@ -3303,6 +3323,9 @@ class SpriteConverterTab(TabBase):
         except Exception:
             pass
 
+        from ..tilesets.editor_settings import restore_editor_settings
+        restore_editor_settings(self, build)
+
         # 5) apply the build's palette by rendering the Mobile image through it.
         pal = build.get("palette")
         if pal:
@@ -3349,9 +3372,12 @@ class SpriteConverterTab(TabBase):
             palette = int(self._tileset_mobile_palette_var.get())
         except (ValueError, AttributeError):
             palette = None
+        from ..tilesets.matching import source_chapter, loaded_mapping_tables
+        cpk_to_mc, overrides = loaded_mapping_tables(
+            cpk_to_mc, overrides, self.data.sp_slots, getattr(self.data, "sp_paths", {}))
+        actual = source_chapter(getattr(self.data, "sp_paths", {}), chapter)
         mc_id, variant, source = lookup_mc_for_cpk(
-            cpk_to_mc, chapter, cpk_entry,
-            palette=palette, overrides=overrides)
+            cpk_to_mc, actual, cpk_entry, palette=palette, overrides=overrides)
         self._tileset_match_source = source
         if mc_id is None:
             return
@@ -3368,7 +3394,12 @@ class SpriteConverterTab(TabBase):
         if self._android_pick_var.get() == chosen["label"]:
             if int(self._tileset_variant_var.get() or 0) != variant:
                 if variant in (chosen.get("variants") or [0]):
-                    self._tileset_variant_var.set(str(variant))
+                    previous = self._suppress_auto_match
+                    self._suppress_auto_match = True
+                    try:
+                        self._tileset_variant_var.set(str(variant))
+                    finally:
+                        self._suppress_auto_match = previous
             return
         self._suppress_auto_match = True
         try:
@@ -3585,38 +3616,21 @@ class SpriteConverterTab(TabBase):
             return
 
     def _render_tileset_preview(self):
-        """Override: when a custom Mobile palette is selected, always
-        render from Mobile pixels through that palette (skip the
-        verbatim/swap variant short-circuits) so the user can author the
-        missing variant. Otherwise identical to the v3 behaviour."""
-        if self._mobile_img is None:
-            return None
-        spec = self._spec or make_tileset_starter_spec(
-            "preview", cpk_entry=0, mc_id=0, variant=0)
-        at = spec.setdefault("android_target", {})
-        at["variant"] = int(self._tileset_variant_idx or 0)
-        at["fill_from_android"] = bool(self._t_fill_from_android.get())
-        at["palette_strategy"] = self._t_palette_strategy.get()
-        if self._android_img is not None:
-            at["output_size"] = list(self._android_img.size)
-        variant = int(self._tileset_variant_idx or 0)
-        strategy = self._t_palette_strategy.get()
-        is_custom = self._selected_palette_is_custom()
-        if not is_custom and variant > 0 and strategy == "verbatim":
-            return (self._android_img.convert("RGBA")
-                    if self._android_img else None)
-        base_out = convert_mobile_tileset_to_android(
-            self._mobile_img, spec, self._tileset_android_orig_img)
-        if not is_custom and variant > 0 and strategy == "swap":
-            obb = self.data.obb_files or {}
-            base_pal_img = load_android_mc_png(obb, self._tileset_mc_id, 0,
-                                               preserve_palette=True)
-            target_pal_img = load_android_mc_png(
-                obb, self._tileset_mc_id, variant, preserve_palette=True)
-            if base_pal_img is not None and target_pal_img is not None:
-                return apply_variant_palette_swap(
-                    base_out, base_pal_img, target_pal_img)
-        return base_out
+        """Use the export renderer, retaining authored palette and remote-cell edits."""
+        from .mobile_tile_to_android import make_source_provider
+        from ..tilesets.editor_settings import editor_metadata
+        editor_metadata(self)
+        from ..tilesets.provenance import TileProvenance
+        self._tileset_preview_trace = TileProvenance()
+        return render_tileset_variant(
+            self._mobile_img, self._tileset_android_orig_img, self._android_img,
+            mc_id=self._tileset_mc_id, variant=self._tileset_variant_idx or 0,
+            fill=bool(self._t_fill_from_android.get()),
+            strategy=self._t_palette_strategy.get(), obb=self.data.obb_files or {},
+            spec=self._spec,
+            source_provider=make_source_provider(self.data.sp_slots,
+                                                getattr(self.data, "sp_paths", {})),
+            custom_palette=self._selected_palette_is_custom(), trace=self._tileset_preview_trace)
 
     def _sample_android_pixel(self, ev):
         """Return the (r,g,b) of the Android pane pixel under the event,
@@ -3893,6 +3907,9 @@ class SpriteConverterTab(TabBase):
         try:
             from ..maps.mc_overrides import add_custom_palette
             data = self.data.custom_palettes()
+            from ..tilesets.editor_settings import editor_metadata, check_destination
+            check_destination(data, sp_slot, cpk_entry, int(self._tileset_variant_idx or 0), self._tileset_mc_id)
+            metadata = editor_metadata(self)
             note = ""
             if self._tileset_mc_id is not None:
                 note = (f"hand-built for mc{self._tileset_mc_id}_"
@@ -3910,11 +3927,12 @@ class SpriteConverterTab(TabBase):
             set_tileset_build(
                 data, sp_slot, cpk_entry,
                 int(self._tileset_variant_idx or 0),
+                mc_id=self._tileset_mc_id,
                 palette=self._custom_palette_working,
                 cell_map=dict(_spec.get("cell_map") or {}),
                 force_android_cells=list(_at.get("force_android_cells") or []),
                 fill_from_android=bool(self._t_fill_from_android.get()),
-                note=note)
+                note=note, **metadata)
             ok = self.data.save_custom_palettes()
         except Exception as e:
             messagebox.showerror("Save failed", str(e))
@@ -4058,8 +4076,8 @@ class SpriteConverterTab(TabBase):
         (native or custom), cell_map remaps, force-Android cells, and the
         fill-from-Android flag — as a build bound to (chapter, cpk,
         current variant). Maps 'Android, mobile tilesets' and the export
-        pipelines consult these builds (chapter-agnostic, highest-numbered
-        chapter wins) so the edit shows up everywhere."""
+        pipelines consult these builds with the selected source-sharing policy
+        so the edit shows up consistently in previews and exports."""
         opt = self._get_current_mobile_pick()
         if opt is None:
             messagebox.showinfo("Nothing to save",
@@ -4094,12 +4112,16 @@ class SpriteConverterTab(TabBase):
             note = f"build for mc{self._tileset_mc_id}_{variant}"
         try:
             from ..maps.mc_overrides import set_tileset_build
+            from ..tilesets.editor_settings import editor_metadata, check_destination
             data = self.data.custom_palettes()
+            check_destination(data, sp_slot, cpk_entry, variant, self._tileset_mc_id)
+            metadata = editor_metadata(self)
             set_tileset_build(
                 data, sp_slot, cpk_entry, variant,
+                mc_id=self._tileset_mc_id,
                 palette=palette, cell_map=cell_map,
                 force_android_cells=force, fill_from_android=fill,
-                note=note)
+                note=note, **metadata)
             ok = self.data.save_custom_palettes()
         except Exception as e:
             messagebox.showerror("Save failed", str(e))

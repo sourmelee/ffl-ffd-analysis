@@ -778,7 +778,7 @@ class ExtractTab(TabBase):
         return by_global
 
     def _render_mobile_map(self, parsed, tile_imgs=None, slot_label=None,
-                           resolver=None):
+                           resolver=None, visible_layers=None):
         """
         Render a mobile map. Tile encoding:
           bpt=3: 24-bit BE; layer0_id = v & 0xFFF; layer1_id = (v>>12) & 0xFFF
@@ -840,6 +840,9 @@ class ExtractTab(TabBase):
                 canvas.paste(tile, (px, py), tile)
 
         n = w * h
+        single_layer = 0 if parsed.get("layer0", True) else 1
+        if bpt != 3 and visible_layers is not None and not visible_layers[single_layer]:
+            return canvas
         if bpt == 3:
             for y in range(h):
                 for x in range(w):
@@ -847,8 +850,10 @@ class ExtractTab(TabBase):
                     if p + 3 > len(td):
                         continue
                     v = (td[p] << 16) | (td[p+1] << 8) | td[p+2]
-                    place(v & 0xFFF,         x * TILE, y * TILE)
-                    place((v >> 12) & 0xFFF, x * TILE, y * TILE)
+                    if visible_layers is None or visible_layers[0]:
+                        place(v & 0xFFF, x * TILE, y * TILE)
+                    if visible_layers is None or visible_layers[1]:
+                        place((v >> 12) & 0xFFF, x * TILE, y * TILE)
         elif bpt == 2:
             for y in range(h):
                 for x in range(w):
@@ -899,100 +904,9 @@ class ExtractTab(TabBase):
         dest.alpha_composite(crop, (cx*16, cy*16))
 
     def _make_mobile_ts_cache_for_extract(self):
-        """
-        Build a (mc_id, variant) -> PIL Image callable backed by the loaded
-        .sp mobile cpk tilesets. Same 4-tier fallback logic the MapTab's
-        'Android, mobile tilesets' mode uses (exact → variant 0 → any
-        variant → naive id-equals-id). Returns None for mc_ids with no
-        mobile equivalent in any loaded chapter.
-        """
-        # Per-chapter MobileTilesetResolver lookup
-        resolvers = {}
-        for slot, files in self.data.sp_slots.items():
-            if not files:
-                continue
-            try:
-                resolvers[slot] = MobileTilesetResolver(files)
-            except Exception:
-                pass
-        if not resolvers:
-            return lambda mc, v=0: None
-
-        # Slot label → JSON chapter stem map
-        stem_to_slot = {}
-        for slot in resolvers:
-            path = self.data.sp_paths.get(slot)
-            stem = Path(path).stem if path else slot.replace(" ", "")
-            stem_to_slot[stem.lower()] = slot
-            stem_to_slot[slot.replace(" ", "").lower()] = slot
-
-        inv = self.data.cpk_to_mc_inverse()
-
-        # Build "any variant of mc_id" lookup (lowest SAD wins)
-        any_variant = {}
-        for (mc, var), entries in inv.items():
-            for chap, cpk_id, sad in entries:
-                cur = any_variant.get(mc)
-                if cur is None or sad < cur[3]:
-                    any_variant[mc] = (chap, cpk_id, var, sad)
-
-        def find_resolver(stem):
-            slot = stem_to_slot.get(stem.lower())
-            return resolvers.get(slot) if slot else None
-
-        # Build-aware production (palette / cell_map / force-Android edits)
-        # + normalize to 512px so map tiles are uniform 32px.
-        from ..sprites.mobile_tile_to_android import (
-            produce_build_tile, make_source_provider)
-        try:
-            builds_data = self.data.custom_palettes()
-        except Exception:
-            builds_data = {}
-        prov = make_source_provider(self.data.sp_slots or {})
-        obb = self.data.obb_files or {}
-
-        img_cache = {}
-
-        def get(mc_id, variant=0):
-            key = (mc_id, variant)
-            if key in img_cache:
-                return img_cache[key]
-            # Tier 1: exact
-            for (chap, cpk_id, _sad) in inv.get(key, []):
-                res = find_resolver(chap)
-                if res is None: continue
-                img = produce_build_tile(res, cpk_id, mc_id, variant,
-                                         builds_data, obb=obb, normalize=True, source_provider=prov)
-                if img is not None:
-                    img_cache[key] = img; return img
-            # Tier 2: (mc_id, 0)
-            for (chap, cpk_id, _sad) in inv.get((mc_id, 0), []):
-                res = find_resolver(chap)
-                if res is None: continue
-                img = produce_build_tile(res, cpk_id, mc_id, variant,
-                                         builds_data, obb=obb, normalize=True, source_provider=prov)
-                if img is not None:
-                    img_cache[key] = img; return img
-            # Tier 3: any variant of mc_id
-            if mc_id in any_variant:
-                chap, cpk_id, _var, _sad = any_variant[mc_id]
-                res = find_resolver(chap)
-                if res is not None:
-                    img = produce_build_tile(res, cpk_id, mc_id, variant,
-                                             builds_data, obb=obb,
-                                             normalize=True, source_provider=prov)
-                    if img is not None:
-                        img_cache[key] = img; return img
-            # Tier 4: naive id-equals-id rule, variant-aware
-            for slot, res in resolvers.items():
-                img = produce_build_tile(res, mc_id, mc_id, variant,
-                                         builds_data, obb=obb, normalize=True, source_provider=prov)
-                if img is not None:
-                    img_cache[key] = img; return img
-            img_cache[key] = None
-            return None
-
-        return get
+        """Shared palette-aware Mobile substitution used by previews and exports."""
+        from ..tilesets.substitution import mobile_tileset_provider
+        return mobile_tileset_provider(self.data)
 
     def _wrap_extract_with_magenta(self, base_cb):
         """Wrap a callable so None results render as a 512x512 magenta tile."""
@@ -1124,7 +1038,7 @@ class ExtractTab(TabBase):
 
     def _render_android_map(self, parsed, ts_cache,
                             primary_mc_id=None, primary_variant=None,
-                            slot1_mc_id=None, slot1_variant=None):
+                            slot1_mc_id=None, slot1_variant=None, render_context=None):
         """
         Render an Android map.
 
@@ -1201,6 +1115,9 @@ class ExtractTab(TabBase):
                 break
         if TS is None:
             TS = 32
+
+        if render_context is not None:
+            render_context.update(resolve_cell=resolve_cell, tile_size=TS)
 
         out = Image.new("RGBA", (w * TS, h * TS), (0, 0, 0, 255))
 

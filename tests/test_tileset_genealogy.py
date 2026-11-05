@@ -248,11 +248,12 @@ class TestEvidenceAndProvenance(unittest.TestCase):
         self.assertEqual(len(r["canonical_families"]), 2)
         self.assertTrue(all(not f["android_candidates"] for f in r["canonical_families"]))
 
-    def test_raw_per_palette_statistics_not_reinterpreted(self):
+    def test_current_lookup_selects_palette_statistics_without_mutating_evidence(self):
         data = {"A": {"7": {"mc_id": 17, "by_palette": {"1": {"mc_id": 99}}}}}
         m = mapping_evidence("A", 7, 1, data, {})
-        # Mirrors current lookup implementation, even if stored candidates differ.
-        self.assertEqual(m["mc_id"], 17)
+        self.assertEqual(m["mc_id"], 99)
+        self.assertEqual(m["source"], "palette")
+        self.assertEqual(m["stored_statistical_record"]["mc_id"], 17)
         self.assertEqual(m["stored_palette_candidate"]["mc_id"], 99)
 
     def test_all_reconstruction_grades(self):

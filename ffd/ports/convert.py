@@ -355,42 +355,33 @@ def _character(item, sources, base, opts, ctx, companions=None):
 
 
 def _tileset(item, sources, base, opts, ctx):
-    """cpk -> mc through the tileset builds (ffd.sprites.mobile_tile_to_android)."""
-    from ..sprites.mobile_tile_to_android import produce_build_tile, make_source_provider
+    """Render the selected native palette/build using the shared sheet renderer."""
+    from ..sprites.mobile_tile_to_android import (produce_build_tile, make_source_provider,
+                                                 resolve_build_for_source)
     s, t = item.source, item.target
     slot, cid = s["slot"], int(s["entry"])
-    resolver = sources.tile_resolver(slot)
-    builds = ctx.get("tileset_builds") if opts.get("use_build", True) else None
+    pal = int(s.get("palette", 0))
     mc = int(t.get("id")) if t.get("id") is not None else cid
     var = int(t.get("variant", 0))
-    pal = int(s.get("palette", 0))
-    notes = []
-    obb = base.proper if opts.get("fill_from_android", True) else None
-    img = None
-    if builds:
-        from ..maps.mc_overrides import resolve_tileset_build
-        try:
-            chap, build = resolve_tileset_build(builds, cid, var)
-        except Exception:
-            build = None
-        if build is not None:
-            img = produce_build_tile(resolver, cid, mc, var, builds, obb=obb, normalize=True,
-                                     source_provider=make_source_provider(sources.slots))
-            if img is not None:
-                notes.append(f"saved tileset build ({chap})")
+    builds = ctx.get("tileset_builds") if opts.get("use_build", True) else None
+    resolver = sources.tile_resolver(slot)
+    from ..tilesets.matching import source_chapter
+    identity = source_chapter(ctx.get("sp_paths") or {}, slot)
+    chapter, build = resolve_build_for_source(resolver, cid, mc, var, builds, identity)
+    fill = bool(opts.get("fill_from_android", True))
+    img = produce_build_tile(
+        resolver, cid, mc, var, builds,
+        obb=base.proper, normalize=True, palette=pal,
+        fill_from_android=fill, strategy=opts.get("palette_strategy", "native"),
+        source_provider=make_source_provider(sources.slots, ctx.get("sp_paths")),
+        source_files=sources.slots[slot], chapter=slot, source_identity=identity)
     if img is None:
-        base_img = sources.tileset(slot, cid, pal)
-        if base_img is None:
-            raise LookupError(f"{slot}: cpk {cid} palette {pal} not found")
-        canvas, _pos, _c = place(base_img, {"scale": 2, "canvas": "custom", "canvas_size": [512, 512]})
-        img = canvas
-        notes = [f"plain 2x of cpk {cid} palette {pal}"]
-        orig = base.original_image(f"mc{mc}_{var}") if opts.get("fill_from_android", True) else None
-        if orig is not None and orig.size == img.size:
-            img = _fill_empty_cells(img, orig, 32)
-            notes.append("empty 32 px cells filled from the Android original")
-    src = sources.tileset(slot, cid, pal)
-    return img.convert("RGBA"), [n for n in notes if n], src
+        raise LookupError(f"{slot}: cpk {cid} palette {pal} not found")
+    notes = ([f"saved tileset build ({chapter})"] if build is not None else
+             [f"plain 2x of cpk {cid} palette {pal}"])
+    if fill and (build is None or build.get("fill_from_android")):
+        notes.append("empty 32 px cells may be filled from the Android original")
+    return img.convert("RGBA"), notes, sources.tileset(slot, cid, pal)
 
 
 def _fill_empty_cells(img: Image.Image, orig: Image.Image, cell: int) -> Image.Image:
