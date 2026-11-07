@@ -59,6 +59,20 @@ def trace_shape(reference, tile):
     return np.asarray(cell(reference, tile, 32).resize((16, 16), Image.Resampling.NEAREST))
 
 
+def relight(assembly, reference, parameters):
+    tile, donor = parameters["tile"], parameters["donor"]
+    palette_tiles = parameters["palette_tiles"]
+    native = assembly.sources[0]
+    pixels = np.array(cell(native, donor))
+    before, after = (trace_shape(reference, t)[..., :3].astype(float) for t in (donor, tile))
+    # A black offset keeps lighting estimates stable at the edge of the rocks.
+    gain = np.clip((after + 16) / (before + 16), .3, 2.3)
+    pixels[..., :3] = np.clip(np.rint((pixels[..., :3].astype(float) + 16) * gain - 16), 0, 255)
+    pixels = recolor(pixels, native_colors(native, palette_tiles))
+    assembly.put(tile, pixels, "Mobile rock with fitted variant lighting",
+                 *((0, t) for t in dict.fromkeys([donor, *palette_tiles])))
+
+
 def ship(assembly, reference, parameters):
     native = assembly.sources[0]
     trim_tiles = (67, 68, 69, 111, 209, 210)
@@ -267,4 +281,4 @@ def water(assembly, reference, parameters):
 
 
 OPERATIONS = {"remap": remap, "stairs": stairs, "water": water, "ship": ship, "linked_ship": linked_ship,
-              "sepia": sepia, "rift": rift}
+              "sepia": sepia, "rift": rift, "relight": relight}

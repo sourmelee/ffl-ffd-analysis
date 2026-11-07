@@ -21,6 +21,7 @@ tileset item, **use saved build / palette** also enables automatic recipes.
 | Approved | `mc36_0` | Original CPK36 water frames |
 | Approved | `mc54_0` | MC35 ship material with CPK10 fittings and an adapted cannon cap |
 | Native source | `mc55_0`, `mc58_0` | Gladiator Hall village and Chapter 3 forest for map `10:1:500` |
+| Review | `mc7_0` | Nine native CPK7 cliff and ladder remaps, including the original cave entrance from Mobile map 902. A separate draft also relights tile 18 for the rock at index 176. |
 | Scoped | `mc9_0` | Two approved cliff substitutes for `0:0:200`, using Chapter 4 CPK9 custom palette 4 |
 | Review | `mc35_0` | Earlier deck and trim stair alternatives |
 | Approved | `mc59_0` | Mobile ladder and lip with the yellow left railing base and matching top rail gold on `10:0:200` |
