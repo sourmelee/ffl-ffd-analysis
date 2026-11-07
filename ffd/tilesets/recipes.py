@@ -55,6 +55,14 @@ def render_recipe(key, source_provider, android_provider, *, fill=False, trace=N
             raise RecipeUnavailable(f"{label} requires {chapter} CPK{entry} palette {palette}.")
         sources.append(image)
 
+    if colors := recipe.get("source_palette"):
+        recolor = getattr(source_provider, "with_palette", None)
+        chapter, entry, _ = identities[0]
+        recolored = recolor(chapter, entry, colors) if recolor else None
+        if recolored is None or recolored.size != sources[0].size:
+            raise RecipeUnavailable(f"{label} requires indexed access to {chapter} CPK{entry}.")
+        sources[0] = recolored
+
     operation = recipe["operation"]
     assembly = Assembly(sources, clear=operation == "rift")
     if trace is not None:
@@ -67,6 +75,8 @@ def render_recipe(key, source_provider, android_provider, *, fill=False, trace=N
         identities = [source_info(identity) for identity in identities]
         if recipe.get("custom_source_sha256"):
             identities[0]["palette_kind"] = "custom"
+        if colors:
+            identities[0]["palette_kind"] = "bundled fitted"
         mc, variant = recipe["target"]
         primary = Image.new("RGBA", (256, 256)) if operation == "linked_ship" else assembly.image.copy()
         trace.begin(primary, {"mobile_source": identities[0],

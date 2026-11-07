@@ -346,6 +346,16 @@ def make_source_provider(sp_slots, sp_paths=None):
                 return v
         return None
 
+    def _resolver(chapter):
+        files = _find_files(chapter)
+        if files is None:
+            return None
+        from ..tilesets.parser import MobileTilesetResolver
+        rid = id(files)
+        if rid not in _res:
+            _res[rid] = MobileTilesetResolver(files)
+        return _res[rid]
+
     def provider(chapter, cpk, palette=0):
         try:
             cpk = int(cpk); palette = int(palette or 0)
@@ -354,18 +364,16 @@ def make_source_provider(sp_slots, sp_paths=None):
         key = (str(chapter), cpk, palette)
         if key in _cache:
             return _cache[key]
-        files = _find_files(chapter)
-        img = None
-        if files is not None:
-            from ..tilesets.parser import MobileTilesetResolver
-            rid = id(files)
-            r = _res.get(rid)
-            if r is None:
-                r = MobileTilesetResolver(files); _res[rid] = r
-            m = r.get(cpk, palette)
-            img = m.convert("RGBA") if m is not None else None
+        resolver = _resolver(chapter)
+        image = resolver.get(cpk, palette) if resolver is not None else None
+        img = image.convert("RGBA") if image is not None else None
         _cache[key] = img
         return img
+
+    def with_palette(chapter, cpk, colors):
+        resolver = _resolver(chapter)
+        return resolver.get_with_palette(cpk, colors) if resolver is not None else None
+
     def describe_source(chapter, cpk, palette=0):
         files = _find_files(chapter)
         requested = int(palette or 0)
@@ -376,6 +384,7 @@ def make_source_provider(sp_slots, sp_paths=None):
                 "cpk_entry": int(cpk), "palette": actual, "requested_palette": requested,
                 "palette_kind": "native", "palette_fallback": actual != requested}
     provider.describe_source = describe_source
+    provider.with_palette = with_palette
     return provider
 
 

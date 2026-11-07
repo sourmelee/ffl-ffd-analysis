@@ -5,6 +5,7 @@
     "Chapter3/19/0": "233c89a54d61c259c3691b6efcd0ea2127ebfc50cf53383ea888f60c2ea2beff",
     "Chapter4/32/1": "c0aa65408f6310fc513983fb30f9291d509dc9092c69e1ab42dd88be604d3bfa",
     "Chapter5/32/2": "a131eebe17020c94240d87d27804c2aee7e9656ca471ee89a35493ac1067a4a8",
+    "Chapter5/49/2": "8564d9025cc2d8b1153150279326d4e0d803dc1b681ec24d3548dc0c6f66306d",
     "Chapter4/17/0": "76a7307400eadd80766aa58788861686c176162e82c99dd52113ae71afe58b05",
     "Chapter3/25/0": "dc00ca4049389b7cf4fbe12d8afd1a0b293551c6ce11e054070304a77971603a",
     "Chapter3/24/0": "2cd2d6fee11cd5fc522b6fdf5fb59d5113d2e1b45eda88bec08f3e85033649fc",
@@ -656,7 +657,7 @@
     "mc5-gate-floor": {
       "label": "MC5 native Mobile gate floor",
       "target": [5, 0],
-      "approved": false,
+      "approved": true,
       "operation": "remap",
       "sources": [["ChapterOnline", 5, 0]],
       "android_sha256": "04a5a21292c7e38cbff3d2b0d8a43c3b541ea03617d0628cbd9024a6aeb1ec15",
@@ -665,10 +666,37 @@
         "cells": {"61": 62}
       }
     },
+    "mc5_2-fitted-palette": {
+      "label": "MC5_2 fitted Mobile castle palette",
+      "target": [5, 2],
+      "approved": false,
+      "operation": "copy",
+      "base_recipe": "mc5-gate-floor",
+      "sources": [["ChapterOnline", 5, 0]],
+      "android_sha256": "7d1e2e851643b336b53d181cbd8a150fbdef222252f46c00001b3a6ed709716f",
+      "result_sha256": "d83f9572c031828344d7bd06f8a1d2f80132ef4e6ef29e301d1e571c6a87f16c",
+      "source_palette": [
+        [255,0,255], [54,38,27], [86,38,24], [103,55,40], [123,75,60], [140,92,77],
+        [158,111,96], [176,128,112], [198,150,135], [218,170,154], [234,187,172], [182,135,119],
+        [232,185,169], [233,186,170], [238,190,174], [246,198,184], [130,82,68], [151,104,90],
+        [156,110,96], [164,120,108], [184,136,121], [203,156,140], [210,162,147], [69,23,8],
+        [99,32,16], [129,43,24], [252,103,60], [252,154,123], [244,195,180], [41,38,33],
+        [53,38,33], [60,45,40], [67,50,45], [84,64,58], [96,72,65], [113,83,74],
+        [129,95,84], [150,114,104], [53,16,22], [74,21,28], [92,24,34], [116,32,44],
+        [149,49,64], [187,66,84], [252,96,118], [57,49,41], [81,59,53], [92,64,56],
+        [96,68,60], [134,93,81], [153,106,91], [158,112,97], [164,120,109], [51,46,43],
+        [73,61,56], [99,74,67], [120,98,92], [164,134,124], [206,168,158], [244,206,196],
+        [88,54,34], [107,82,41], [148,107,49], [212,126,49], [247,222,90], [255,247,198],
+        [74,28,13], [66,49,33], [108,60,46], [107,90,74], [132,115,99], [181,181,165],
+        [244,223,215], [224,184,155], [238,211,189], [254,230,215], [68,39,32], [103,64,54],
+        [124,81,70], [149,104,92], [165,118,102], [173,148,107], [208,158,144], [206,189,140],
+        [224,175,160], [128,78,62], [132,140,123], [220,167,149], [246,199,184]
+      ]
+    },
     "mc19_0-native-palette": {
       "label": "MC19_0 native Mobile interior palette 0",
       "target": [19, 0],
-      "approved": false,
+      "approved": true,
       "operation": "copy",
       "sources": [["Chapter3", 19, 0]],
       "android_sha256": "6e0f8f80c840c956f3e0115cdc8360525ce307be77289bf65378cb954da30498",
@@ -677,7 +705,7 @@
     "mc32_1-native-palette": {
       "label": "MC32_1 native Mobile cave palette 1",
       "target": [32, 1],
-      "approved": false,
+      "approved": true,
       "operation": "copy",
       "sources": [["Chapter4", 32, 1]],
       "android_sha256": "f812b6328183c27d493245ae0491369c125896e94d20a8f009318bac1cdfeedc",
@@ -686,11 +714,20 @@
     "mc32_2-native-palette": {
       "label": "MC32_2 native Mobile cave palette 2",
       "target": [32, 2],
-      "approved": false,
+      "approved": true,
       "operation": "copy",
       "sources": [["Chapter5", 32, 2]],
       "android_sha256": "f4710096e3a18ef2be01f225eaf4cd551828f73054fb319c6d4980465fa3a276",
       "result_sha256": "b7e5196cb89c6e6dfa375bd6a45d2a46b35e22774d6c782f64df86150178c6b7"
+    },
+    "mc49_2-native-companion": {
+      "label": "MC49_2 native Mobile cave companion",
+      "target": [49, 2],
+      "approved": false,
+      "operation": "copy",
+      "sources": [["Chapter5", 49, 2]],
+      "android_sha256": "70ac56994843f2095afb60f2d7ced6e67d73bec432ac2de4bc99f9087253ff03",
+      "result_sha256": "754dc6f2180b7749aabd4175d6727d5a684d24db92fbfa2993568346860db31c"
     },
     "mc7-cliff-remaps": {
       "label": "MC7 native Mobile cliff and ladder joins",
