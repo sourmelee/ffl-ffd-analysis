@@ -679,7 +679,7 @@
         25,
         1
       ],
-      "approved": false,
+      "approved": true,
       "operation": "shoreline",
       "geometry_reference": "mc27-water",
       "sources": [
