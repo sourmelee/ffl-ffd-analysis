@@ -26,6 +26,7 @@ tileset item, **use saved build / palette** also enables automatic recipes.
 | Approved | `mc59_0` | Mobile ladder and lip with the yellow left railing base on `10:0:200` |
 | Approved | `mc74_0`, `mc58_1`, `mc75_1` | Revised sepia palette with restored shade separation |
 | Scoped | `mc75_0` | Approved Rift terrain for `12:4:2500` and `15:0:2500` |
+| Review | `mc25_1`, `mc14_1` | Missing shoreline cycles and shadows reconstructed in each Mobile palette |
 
 The recipe table stores input and output pixel hashes, tile correspondences,
 and authored parameters. Each recipe requires the verified Android image and

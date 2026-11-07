@@ -11,7 +11,9 @@
     "Chapter3/24/1": "0a44ed871013642bbee7419fc81460bbc998485f5265c663667d0ed9352ae43e",
     "Chapter3/24/2": "2cd2d6fee11cd5fc522b6fdf5fb59d5113d2e1b45eda88bec08f3e85033649fc",
     "Chapter4/13/0": "15ae9c1a13e5b9dd529adc3ccc3bfcd73354b09e27830f9d5e6355b564a207f8",
-    "ChapterGladiatorHall/63/0": "4455f1d794b6b15b0fdefccfb0dc9b2355d96e002824bd556a4c08a22bd2ab2c"
+    "ChapterGladiatorHall/63/0": "4455f1d794b6b15b0fdefccfb0dc9b2355d96e002824bd556a4c08a22bd2ab2c",
+    "Chapter5/25/1": "fa389c0fed014b9c181a108bb261888573373fb9ff08a70b59d7d489ddccc636",
+    "Chapter5/14/1": "a70fd75f758e2ac4fee9bb5bc96356c011c8cac74f0be126b7bad89fb695fe63"
   },
   "recipes": {
     "mc17-stairs": {
@@ -670,6 +672,44 @@
         ]
       },
       "reviewed": true
+    },
+    "mc25_1-shoreline": {
+      "label": "MC25_1 Mobile shoreline cycles",
+      "target": [
+        25,
+        1
+      ],
+      "approved": false,
+      "operation": "shoreline",
+      "geometry_reference": "mc27-water",
+      "sources": [
+        [
+          "Chapter5",
+          25,
+          1
+        ]
+      ],
+      "android_sha256": "dd206294d5319e25ef7026499bcfbdc79a240fd18595f01169aa9349a5b2753b",
+      "result_sha256": "4e345cb3bd41686408002fc656ea664ed2f2476f38d99fa9a9561c5d90d18e83"
+    },
+    "mc14_1-shoreline": {
+      "label": "MC14_1 Mobile shoreline cycles",
+      "target": [
+        14,
+        1
+      ],
+      "approved": false,
+      "operation": "shoreline",
+      "geometry_reference": "mc27-water",
+      "sources": [
+        [
+          "Chapter5",
+          14,
+          1
+        ]
+      ],
+      "android_sha256": "0506603e5c29ac4dd0d9bc3411d921671bc34566c3d82b29818b688ec9a22463",
+      "result_sha256": "45e1388d1df28f921e29b8a830dc9a961568b0fb082425b51d9da719229fd6a9"
     }
   },
   "sepia_palette": [

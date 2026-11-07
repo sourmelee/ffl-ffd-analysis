@@ -79,7 +79,10 @@ def render_recipe(key, source_provider, android_provider, *, fill=False, trace=N
             raise ValueError(f"{label} must use the same sources as {base['label']}.")
         OPERATIONS[base["operation"]](assembly, checked_reference(base), base["parameters"])
 
-    if operation != "copy":
+    if operation == "shoreline":
+        from .shoreline import fill_shoreline
+        fill_shoreline(assembly, android, checked_reference(recipes()[recipe["geometry_reference"]]))
+    elif operation != "copy":
         parameters = recipe.get("parameters", {})
         if operation == "sepia":
             parameters = {"colors": _bundle()["sepia_palette"]}
