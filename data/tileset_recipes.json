@@ -1,6 +1,10 @@
 {
   "native_sources": {
+    "ChapterOnline/5/0": "620526619f176d6769c8c780500034e3f456bcbbededa359856ae045e486d70c",
     "Chapter3/7/0": "c06cc9a68c1db2250555df71ba185d7e260eb887eec0eae8a700fc9274386e6c",
+    "Chapter3/19/0": "233c89a54d61c259c3691b6efcd0ea2127ebfc50cf53383ea888f60c2ea2beff",
+    "Chapter4/32/1": "c0aa65408f6310fc513983fb30f9291d509dc9092c69e1ab42dd88be604d3bfa",
+    "Chapter5/32/2": "a131eebe17020c94240d87d27804c2aee7e9656ca471ee89a35493ac1067a4a8",
     "Chapter4/17/0": "76a7307400eadd80766aa58788861686c176162e82c99dd52113ae71afe58b05",
     "Chapter3/25/0": "dc00ca4049389b7cf4fbe12d8afd1a0b293551c6ce11e054070304a77971603a",
     "Chapter3/24/0": "2cd2d6fee11cd5fc522b6fdf5fb59d5113d2e1b45eda88bec08f3e85033649fc",
@@ -648,6 +652,45 @@
           "204": 202
         }
       }
+    },
+    "mc5-gate-floor": {
+      "label": "MC5 native Mobile gate floor",
+      "target": [5, 0],
+      "approved": false,
+      "operation": "remap",
+      "sources": [["ChapterOnline", 5, 0]],
+      "android_sha256": "04a5a21292c7e38cbff3d2b0d8a43c3b541ea03617d0628cbd9024a6aeb1ec15",
+      "result_sha256": "64378f1a5a970a9c2ee4f90124e0346729f5c23a94aca801ff042470c9e10aa3",
+      "parameters": {
+        "cells": {"61": 62}
+      }
+    },
+    "mc19_0-native-palette": {
+      "label": "MC19_0 native Mobile interior palette 0",
+      "target": [19, 0],
+      "approved": false,
+      "operation": "copy",
+      "sources": [["Chapter3", 19, 0]],
+      "android_sha256": "6e0f8f80c840c956f3e0115cdc8360525ce307be77289bf65378cb954da30498",
+      "result_sha256": "6f4395ac15db07b6a2ce6cb9432c026cf284737e3a7624a02cf43fdd6e77d019"
+    },
+    "mc32_1-native-palette": {
+      "label": "MC32_1 native Mobile cave palette 1",
+      "target": [32, 1],
+      "approved": false,
+      "operation": "copy",
+      "sources": [["Chapter4", 32, 1]],
+      "android_sha256": "f812b6328183c27d493245ae0491369c125896e94d20a8f009318bac1cdfeedc",
+      "result_sha256": "0f229882998f0e890221ab6d93ab7d0c3227bdc28cdf762cfec764c704697839"
+    },
+    "mc32_2-native-palette": {
+      "label": "MC32_2 native Mobile cave palette 2",
+      "target": [32, 2],
+      "approved": false,
+      "operation": "copy",
+      "sources": [["Chapter5", 32, 2]],
+      "android_sha256": "f4710096e3a18ef2be01f225eaf4cd551828f73054fb319c6d4980465fa3a276",
+      "result_sha256": "b7e5196cb89c6e6dfa375bd6a45d2a46b35e22774d6c782f64df86150178c6b7"
     },
     "mc7-cliff-remaps": {
       "label": "MC7 native Mobile cliff and ladder joins",
