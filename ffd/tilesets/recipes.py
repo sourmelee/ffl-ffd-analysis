@@ -81,7 +81,8 @@ def render_recipe(key, source_provider, android_provider, *, fill=False, trace=N
 
     if operation == "shoreline":
         from .shoreline import fill_shoreline
-        fill_shoreline(assembly, android, checked_reference(recipes()[recipe["geometry_reference"]]))
+        fill_shoreline(assembly, android, checked_reference(recipes()[recipe["geometry_reference"]]),
+                       **recipe.get("parameters", {}))
     elif operation != "copy":
         parameters = recipe.get("parameters", {})
         if operation == "sepia":

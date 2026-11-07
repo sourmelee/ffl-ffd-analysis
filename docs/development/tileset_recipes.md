@@ -16,18 +16,18 @@ tileset item, **use saved build / palette** also enables automatic recipes.
 | Status | Destination | Conversion |
 | --- | --- | --- |
 | Approved | `mc17_0` | CPK17 stair shadows and joined stair cap |
-| Approved | `mc27_0` | CPK25 shoreline, grass from CPK24 and fitted animated shadows |
+| Approved | `mc27_0` | CPK25 shoreline, grass from CPK24 and fitted animated shadows, including the join from cycle 48 to 121 |
 | Approved | `mc35_0` | CPK35 steps and rails with the original CPK21 pier plate |
 | Approved | `mc36_0` | Original CPK36 water frames |
 | Approved | `mc54_0` | MC35 ship material with CPK10 fittings and an adapted cannon cap |
 | Native source | `mc55_0`, `mc58_0` | Gladiator Hall village and Chapter 3 forest for map `10:1:500` |
 | Scoped | `mc9_0` | Two approved cliff substitutes for `0:0:200`, using Chapter 4 CPK9 custom palette 4 |
 | Review | `mc35_0` | Earlier deck and trim stair alternatives |
-| Approved | `mc59_0` | Mobile ladder and lip with the yellow left railing base on `10:0:200` |
+| Approved | `mc59_0` | Mobile ladder and lip with the yellow left railing base and matching top rail gold on `10:0:200` |
 | Approved | `mc74_0`, `mc58_1`, `mc75_1` | Revised sepia palette with restored shade separation |
 | Scoped | `mc75_0` | Approved Rift terrain for `12:4:2500` and `15:0:2500` |
 | Approved | `mc25_1` | Shoreline cycles and shadows reconstructed in the CPK25 palette |
-| Review | `mc14_1` | Shoreline cycles in the CPK14 palette, with corner shade under review |
+| Review | `mc14_1` | CPK14 shoreline cycles with shadow across the native bank corner in cycle 51 |
 
 The recipe table stores input and output pixel hashes, tile correspondences,
 and authored parameters. Each recipe requires the verified Android image and

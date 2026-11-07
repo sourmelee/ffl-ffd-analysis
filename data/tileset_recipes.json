@@ -95,7 +95,10 @@
         ]
       ],
       "android_sha256": "f9c66e88f5533e1fe7dd4fd673c69e9079199e039d8a3442f0e4af271aeb77d3",
-      "result_sha256": "176aaff46bcf1d61866d940ca8b6083cbb79cb27410aa8c59a4aa14ffd79ebe2"
+      "result_sha256": "edc199920e9b9cfc7acdfaebb9c374840d75bc94d4a5be5dc6ce94c55a3ff548",
+      "parameters": {
+        "connected_shade": true
+      }
     },
     "mc35-pier": {
       "label": "MC35 ship and pier",
@@ -484,7 +487,7 @@
       "reviewed": true
     },
     "mc59-fittings": {
-      "label": "MC59 ship, Mobile ladder and yellow railing base",
+      "label": "MC59 ship, Mobile ladder and matched gold rail",
       "target": [
         59,
         0
@@ -510,8 +513,9 @@
         ]
       ],
       "android_sha256": "4e4ba25a8daf69437ce6d5fef752fd225e0e25b45507070d29a32468edd0ad4d",
-      "result_sha256": "7d4d5b9604ba4bbe148de40b18d71e19291f913017f669cb1e11532cdfa9de98",
+      "result_sha256": "5d6c3dbeff4be09b0849e9d4025caab98f1256a722a760db08b8c424b11addb0",
       "parameters": {
+        "match_top_gold": true,
         "same_ship_cells": [
           1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
           21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 41,
@@ -693,7 +697,7 @@
       "result_sha256": "4e345cb3bd41686408002fc656ea664ed2f2476f38d99fa9a9561c5d90d18e83"
     },
     "mc14_1-shoreline": {
-      "label": "MC14_1 Mobile shoreline cycles",
+      "label": "MC14_1 Mobile shoreline cycles with connected bank shade",
       "target": [
         14,
         1
@@ -709,7 +713,10 @@
         ]
       ],
       "android_sha256": "0506603e5c29ac4dd0d9bc3411d921671bc34566c3d82b29818b688ec9a22463",
-      "result_sha256": "45e1388d1df28f921e29b8a830dc9a961568b0fb082425b51d9da719229fd6a9"
+      "result_sha256": "6eb0006345eaa34fe5c5e2774415cd46c33fd08b5043b6ebef469e5d7114f11d",
+      "parameters": {
+        "connected_shade": true
+      }
     }
   },
   "sepia_palette": [

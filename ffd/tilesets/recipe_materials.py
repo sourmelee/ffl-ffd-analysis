@@ -143,6 +143,34 @@ def linked_ship(assembly, reference, parameters):
             assembly.put(int(target), piece, "Mobile ladder and platform lip with native deck grain",
                          (2, donor), (0, 35))
 
+    if parameters.get("match_top_gold"):
+        _match_top_gold(assembly)
+
+
+def _match_top_gold(assembly):
+    def gold(pixels):
+        red = pixels[..., 0]
+        return (pixels[..., 3] > 0) & (red >= 110) & (red.astype(int) - pixels[..., 2] > 25)
+
+    left, bracket = (np.asarray(cell(assembly.image, t)) for t in (56, 72))
+    ramp = np.unique(np.vstack((left[gold(left), :3], bracket[gold(bracket), :3])), axis=0)
+    dark = ramp[np.argmin(ramp.astype(float).sum(axis=1))]
+    beam_colors = (left[1, 3, :3], left[1, 4, :3], dark)
+    for tile in (198, 199, 200):
+        pixels = np.array(cell(assembly.image, tile))
+        trim = gold(pixels)
+        delta = pixels[trim, :3].astype(float)[:, None, :] - ramp
+        pixels[trim, :3] = ramp[np.argmin(np.sum(delta**2, axis=-1), axis=1)]
+        for y, rgb in enumerate(beam_colors):
+            pixels[y, trim[y] & (pixels[y, :, 0] >= 180), :3] = rgb
+        if tile == 198:
+            # Carry the Mobile left rail's highlight down through the corner.
+            strip = pixels[10:, 2:6, :3]
+            visible = pixels[10:, 2:6, 3] > 0
+            strip[visible] = np.broadcast_to(left[0, 2:6, :3], strip.shape)[visible]
+        _, donors = assembly.changes[tile]
+        assembly.put(tile, pixels, "Traced top rail matched to Mobile left rail gold", *donors, (0, 56), (0, 72))
+
 
 def sepia(assembly, reference, parameters):
     native = [np.asarray(sheet) for sheet in assembly.sources]
@@ -181,12 +209,19 @@ def _mobile_grid(array):
     return array.reshape(16, 2, 16, 2).mean(axis=(1, 3))
 
 
+def _shade(light, dark, mask, levels):
+    weight = np.rint(mask * (levels - 1)) / (levels - 1)
+    return np.rint(light + (dark - light) * weight[None, :, :, None]).astype(np.uint8)
+
+
 def water(assembly, reference, parameters):
     assembly.copy(15, 1, 36)
     native = assembly.sources[0]
     open_water, dark_water, corner, bank = 76, 215, 124, 51
     shadows = dict.fromkeys((121, 215, 218, 221, 228, 231, 234, 237, 244, 247, 250), open_water)
     shadows[105] = 54
+    if parameters.get("connected_shade"):
+        shadows[48] = open_water
     for base, donor, still in ((0, 0, True), (16, 16, True), (89, 12, False),
                               (92, 28, False), (108, 25, False)):
         for phase in range(3):
@@ -221,9 +256,8 @@ def water(assembly, reference, parameters):
         for target, mask in masks.items():
             light_base = bank if target == corner else shadows[target]
             pixels = corner_light.copy() if target == corner else _cycle(native, light_base, 16)
-            alpha = np.rint(mask * (levels - 1)) / (levels - 1)
             light = pixels[..., :3].astype(float)
-            pixels[..., :3] = np.rint(light + (dark - light) * alpha[None, :, :, None]).astype(np.uint8)
+            pixels[..., :3] = _shade(light, dark, mask, levels)
             for phase, frame in enumerate(pixels):
                 donors = tuple((0, t + phase) for t in sorted({light_base, open_water}))
                 assembly.put(target + phase, frame, "Mobile water with fitted shadow", *donors)
