@@ -406,7 +406,7 @@ def _tileset(item, sources, base, opts, ctx):
             else:
                 notes = [f"Bundled tileset recipe: {recipe['label']}"]
                 if not recipe["approved"]:
-                    notes.append("Review candidate")
+                    notes.append("Visually approved for the listed maps" if recipe.get("reviewed") else "Review candidate")
                 scope = recipe.get("parameters", {}).get("map_scope", ())
                 if scope:
                     notes.append("Verified map records: " + ", ".join(scope))

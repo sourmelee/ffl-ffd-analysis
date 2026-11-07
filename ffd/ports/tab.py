@@ -82,7 +82,8 @@ class PortBuilderTab(TabBase):
                 recipe_menu.add_separator()
             for key, recipe in recipes().items():
                 if recipe["approved"] == approved:
-                    label = recipe["label"] if approved else f"Review · {recipe['label']}"
+                    prefix = "" if approved else "Scoped · " if recipe.get("reviewed") else "Review · "
+                    label = prefix + recipe["label"]
                     recipe_menu.add_command(label=label, command=lambda name=key: self._load_recipe(name))
         recipe_button.pack(side="left", padx=3)
         self.dirty_lbl = ttk.Label(top, text="", foreground="#a60")

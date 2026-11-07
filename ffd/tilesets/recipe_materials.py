@@ -129,6 +129,20 @@ def linked_ship(assembly, reference, parameters):
             pixels = recolor(trace_shape(reference, target), palette)
             assembly.put(target, pixels, "Traced ship fitting with Mobile trim colors", *donors)
 
+    lip = parameters.get("native_lip")
+    if lip:
+        deck = np.asarray(cell(assembly.sources[0], 35))
+        for target, donor in lip.items():
+            piece = np.array(cell(assembly.sources[2], donor))
+            if int(target) == 202:
+                # Preserve the ladder stiles where they rise into the wood.
+                piece[:3] = deck[:3]
+                piece[3:9, 4:12] = deck[3:9, 4:12]
+            else:
+                piece[:10] = deck[:10]
+            assembly.put(int(target), piece, "Mobile ladder and platform lip with native deck grain",
+                         (2, donor), (0, 35))
+
 
 def sepia(assembly, reference, parameters):
     native = [np.asarray(sheet) for sheet in assembly.sources]

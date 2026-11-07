@@ -290,7 +290,7 @@
         74,
         0
       ],
-      "approved": false,
+      "approved": true,
       "operation": "sepia",
       "sources": [
         [
@@ -318,7 +318,7 @@
         58,
         1
       ],
-      "approved": false,
+      "approved": true,
       "operation": "sepia",
       "sources": [
         [
@@ -346,7 +346,7 @@
         75,
         1
       ],
-      "approved": false,
+      "approved": true,
       "operation": "sepia",
       "sources": [
         [
@@ -478,15 +478,16 @@
           "android/mpkh/12/pack/4/map/2500",
           "android/mpkh/15/pack/0/map/2500"
         ]
-      }
+      },
+      "reviewed": true
     },
     "mc59-fittings": {
-      "label": "MC59 ship and traced fittings",
+      "label": "MC59 ship, Mobile ladder and yellow railing base",
       "target": [
         59,
         0
       ],
-      "approved": false,
+      "approved": true,
       "operation": "linked_ship",
       "base_recipe": "mc54-cannon",
       "sources": [
@@ -507,7 +508,7 @@
         ]
       ],
       "android_sha256": "4e4ba25a8daf69437ce6d5fef752fd225e0e25b45507070d29a32468edd0ad4d",
-      "result_sha256": "f735b117d3b6e75d7cefabe6b77da5f41c9c630c1cff43bd807b3ab074c75f22",
+      "result_sha256": "7d4d5b9604ba4bbe148de40b18d71e19291f913017f669cb1e11532cdfa9de98",
       "parameters": {
         "same_ship_cells": [
           1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
@@ -604,10 +605,7 @@
           198,
           199,
           200,
-          201,
-          202,
-          203,
-          204
+          201
         ],
         "trace_palette": [
           [
@@ -636,7 +634,12 @@
               118
             ]
           ]
-        ]
+        ],
+        "native_lip": {
+          "202": 217,
+          "203": 206,
+          "204": 202
+        }
       }
     },
     "mc9-cliffs": {
@@ -665,7 +668,8 @@
         "map_scope": [
           "android/mpkh/0/pack/0/map/200"
         ]
-      }
+      },
+      "reviewed": true
     }
   },
   "sepia_palette": [

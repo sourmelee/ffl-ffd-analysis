@@ -21,11 +21,11 @@ tileset item, **use saved build / palette** also enables automatic recipes.
 | Approved | `mc36_0` | Original CPK36 water frames |
 | Approved | `mc54_0` | MC35 ship material with CPK10 fittings and an adapted cannon cap |
 | Native source | `mc55_0`, `mc58_0` | Gladiator Hall village and Chapter 3 forest for map `10:1:500` |
-| Review | `mc9_0` | Two approximate cliff substitutes using Chapter 4 CPK9 custom palette 4 |
+| Scoped | `mc9_0` | Two approved cliff substitutes for `0:0:200`, using Chapter 4 CPK9 custom palette 4 |
 | Review | `mc35_0` | Earlier deck and trim stair alternatives |
-| Review | `mc59_0` | Linked MC54 ship material, relocated CPK10 and CPK21 cells, and eight traced fittings on `10:0:200` |
-| Review | `mc74_0`, `mc58_1`, `mc75_1` | Revised sepia palette with restored shade separation |
-| Review | `mc75_0` | Rift terrain scoped to `12:4:2500` and `15:0:2500` |
+| Approved | `mc59_0` | Mobile ladder and lip with the yellow left railing base on `10:0:200` |
+| Approved | `mc74_0`, `mc58_1`, `mc75_1` | Revised sepia palette with restored shade separation |
+| Scoped | `mc75_0` | Approved Rift terrain for `12:4:2500` and `15:0:2500` |
 
 The recipe table stores input and output pixel hashes, tile correspondences,
 and authored parameters. Each recipe requires the verified Android image and
@@ -37,4 +37,5 @@ The earlier [CPK9 conversion and chapter fix](tileset_matching.md#cpk9--mc9-scre
 is part of the shared converter. Choose the cliff recipe explicitly to apply
 the two approximate fills with the saved custom palette. The forest recipes
 retain Mobile alpha, including the transparent MC24 backing cell. The Rift
-recipe supplies the nineteen cells used by the two reviewed records.
+recipe supplies the nineteen cells used by the two reviewed records. The
+MC9 and Rift recipes are selected explicitly for their reviewed scopes.
