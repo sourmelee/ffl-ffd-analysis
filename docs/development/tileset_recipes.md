@@ -1,0 +1,35 @@
+# Bundled tileset recipes
+
+Open **Port Builder → Tileset recipes**, choose a recipe, compare the
+three previews, and use **Add to set**. The selection persists in the
+port set. Recipe presets leave Android backfill off so missing artwork
+remains visible in gap review. Port Output writes the selected recipe
+using the normal Android texture encoder.
+
+Approved recipes also apply in **Maps → Android with Mobile tilesets**,
+map extraction and **Android Export → Mass tileset convert**. Maps can
+inspect the Mobile tile sources of the rebuilt cells. Saved project
+builds take priority during automatic selection. Selecting a recipe
+by name in Port Builder uses that recipe for the item.
+
+| Status | Destination | Conversion |
+| --- | --- | --- |
+| Approved | `mc17_0` | CPK17 stair shadows and joined stair cap |
+| Approved | `mc27_0` | CPK25 shoreline, grass from CPK24 and fitted animated shadows |
+| Approved | `mc35_0` | CPK35 steps and rails with the original CPK21 pier plate |
+| Approved | `mc36_0` | Original CPK36 water frames |
+| Approved | `mc54_0` | MC35 ship material with CPK10 fittings and an adapted cannon cap |
+| Native source | `mc55_0`, `mc58_0` | Gladiator Hall village and Chapter 3 forest for map `10:1:500` |
+| Review | `mc35_0` | Earlier deck and trim stair alternatives |
+| Review | `mc74_0`, `mc58_1`, `mc75_1` | Revised sepia palette with restored shade separation |
+| Review | `mc75_0` | Rift terrain scoped to `12:4:2500` and `15:0:2500` |
+
+The recipe table stores input and output pixel hashes, tile correspondences,
+and authored parameters. Each recipe requires the verified Android image and
+all listed Mobile scratchpads. Automatic selection falls back to regular
+matching when the inputs differ. An explicitly named recipe reports the
+missing or differing input. The game files supply all source artwork.
+
+The earlier [CPK9 transparency and chapter fix](tileset_matching.md#cpk9--mc9-screenshot-follow-up)
+is part of the shared converter. The MC24 backing cell stays transparent,
+and the Rift preview leaves cells outside its reviewed scope transparent.

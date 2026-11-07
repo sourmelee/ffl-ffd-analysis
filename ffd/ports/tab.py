@@ -73,6 +73,18 @@ class PortBuilderTab(TabBase):
         for txt, cmd in (("New", self._new), ("Open…", self._open), ("Save", self._save),
                          ("Save as…", lambda: self._save(ask=True))):
             ttk.Button(top, text=txt, command=cmd).pack(side="left", padx=1)
+        from ..tilesets.recipes import recipes
+        recipe_button = ttk.Menubutton(top, text="Tileset recipes")
+        recipe_menu = tk.Menu(recipe_button, tearoff=False)
+        recipe_button.configure(menu=recipe_menu)
+        for approved in (True, False):
+            if not approved:
+                recipe_menu.add_separator()
+            for key, recipe in recipes().items():
+                if recipe["approved"] == approved:
+                    label = recipe["label"] if approved else f"Review · {recipe['label']}"
+                    recipe_menu.add_command(label=label, command=lambda name=key: self._load_recipe(name))
+        recipe_button.pack(side="left", padx=3)
         self.dirty_lbl = ttk.Label(top, text="", foreground="#a60")
         self.dirty_lbl.pack(side="left", padx=6)
         ttk.Button(top, text="Raw folder…", command=self._choose_raw).pack(side="right", padx=1)
@@ -461,6 +473,8 @@ class PortBuilderTab(TabBase):
         if kind == "tileset":
             o["use_build"] = bool(self.v["use_build"].get())
             o["fill_from_android"] = bool(self.v["fill_from_android"].get())
+            if it.options.get("tileset_recipe"):
+                o["tileset_recipe"] = it.options["tileset_recipe"]
         o["container"] = self.v["container"].get()
         f = self.v["filter"].get()
         o["filter"] = "auto" if f == "auto" else int(f.split()[0])
@@ -548,6 +562,27 @@ class PortBuilderTab(TabBase):
             d = copy.deepcopy(self.draft)
             d.options = {}
             self._load_item(d)
+
+    def _load_recipe(self, key):
+        from ..tilesets.matching import source_chapter
+        from ..tilesets.recipes import recipes
+        recipe = recipes()[key]
+        chapter, entry, palette = recipe["sources"][0]
+        paths = self.sess.ctx().get("sp_paths", {})
+        slot = next((slot for slot in self.sess.sources().slots if source_chapter(paths, slot) == chapter), None)
+        if slot is None:
+            messagebox.showinfo("Tileset recipe", f"Load the {chapter} Mobile scratchpad to use this recipe.")
+            return
+        mc, variant = recipe["target"]
+        item = PortItem("tileset", {"slot": slot, "pack": "cpk", "entry": entry, "palette": palette},
+                        {"id": mc, "variant": variant, "mode": "replace"},
+                        {"tileset_recipe": key, "fill_from_android": False}, note=recipe["label"])
+        self.kind_var.set(dict(KIND_LABELS)["tileset"])
+        self.slot_var.set(slot)
+        self.editing = None
+        self.update_btn.configure(state="disabled")
+        self._reload_assets()
+        self._load_item(item)
 
     def _add(self):
         if self.draft is None:

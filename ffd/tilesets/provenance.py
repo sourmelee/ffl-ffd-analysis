@@ -85,6 +85,17 @@ class TileProvenance:
         if col >= 0 and row >= 0:
             self.cell(col, row)["warnings"].append(message)
 
+    def recipe_cell(self, destination, action, donors):
+        cell = self.cell(*destination)
+        steps = []
+        for image, coordinates, source in donors:
+            image_key = ("recipe", id(image))
+            self.images[image_key] = image
+            steps.append(self._step(image_key, coordinates, {"platform": "mobile", **source}, action))
+        cell["history"].extend(steps)
+        cell["contributors"] = steps
+        cell["action"] = action
+
     def android(self, destination, image, action):
         cell = self.cell(*destination)
         self.images["android"] = image

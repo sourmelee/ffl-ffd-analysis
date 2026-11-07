@@ -269,6 +269,53 @@ class ConsumerTests(unittest.TestCase):
             "tileset", "Prologue", "cpk", 1, 1)
         self.assertEqual(target, {"id": 5, "variant": 2, "mode": "replace"})
 
+    def _recipe_fixture(self, approved):
+        from ffd.maps.seam_analysis import crop_fingerprint
+        source = Image.new("RGBA", (256, 256), (1, 2, 3, 255))
+        original = Image.new("RGBA", (512, 512), (8, 9, 10, 255))
+        self.obb["mc6_0.png"] = png(original)
+        bundle = {"native_sources": {"Actual/1/0": crop_fingerprint(source)}, "recipes": {
+            "fixture": {"label": "Fixture", "target": [6, 0], "approved": approved,
+                        "operation": "copy", "sources": [["Actual", 1, 0]],
+                        "android_sha256": crop_fingerprint(original),
+                        "result_sha256": crop_fingerprint(source.resize(original.size))}}}
+        patcher = patch("ffd.tilesets.recipes._bundle", return_value=bundle)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return source
+
+    def test_bundled_default_is_exported_and_saved_project_build_takes_priority(self):
+        source = self._recipe_fixture(approved=True)
+        with patch("ffd.tilesets.substitution.make_source_provider", return_value=lambda *_: source):
+            provider = mobile_tileset_provider(self.data, with_provenance=True)
+            self.assertIn((6, 0), export_targets(provider, self.obb, self.builds, False))
+            self.assertEqual(provider(6).getpixel((0, 0)), (1, 2, 3, 255))
+            self.assertEqual(provider.provenance[(6, 0)].context["recipe"], "fixture")
+
+            set_tileset_build(self.builds, "Actual", 1, 0, mc_id=6)
+            provider = mobile_tileset_provider(self.data, with_provenance=True)
+            self.assertEqual(provider(6).getpixel((0, 0)), (210, 20, 30, 255))
+            self.assertEqual(provider.provenance[(6, 0)].context["build_chapter"], "Actual")
+
+    def test_named_review_recipe_requires_an_explicit_port_and_verified_source(self):
+        from ffd.ports.android import AndroidBase
+        from ffd.tilesets.recipes import RecipeUnavailable
+        source = self._recipe_fixture(approved=False)
+        self.assertIsNone(mobile_tileset_provider(self.data)(6))
+        port = PortItem("tileset", {"slot": "Prologue", "entry": 1, "palette": 0}, {"id": 6})
+        sources = SimpleNamespace(slots=self.data.sp_slots, tile_resolver=lambda _: Resolver(),
+                                  tileset=lambda *_: source)
+        ctx = {"sp_paths": self.data.sp_paths}
+        base = AndroidBase(proper=self.obb)
+        options = {"tileset_recipe": "fixture", "fill_from_android": False}
+        with patch("ffd.sprites.mobile_tile_to_android.make_source_provider", return_value=lambda *_: source):
+            output, notes, _ = _tileset(port, sources, base, options, ctx)
+        self.assertEqual(output.getpixel((0, 0)), (1, 2, 3, 255))
+        self.assertIn("Review candidate", notes)
+        with patch("ffd.sprites.mobile_tile_to_android.make_source_provider", return_value=lambda *_: None):
+            with self.assertRaisesRegex(RecipeUnavailable, "Actual CPK1 palette 0"):
+                _tileset(port, sources, base, options, ctx)
+
     def test_explicit_port_and_map_match_when_fill_policy_matches(self):
         sources = SimpleNamespace(slots=self.data.sp_slots,
             tile_resolver=lambda slot: Resolver(), tileset=lambda slot, entry, palette: Resolver().get(entry, palette))

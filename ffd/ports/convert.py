@@ -366,14 +366,43 @@ def _tileset(item, sources, base, opts, ctx):
     builds = ctx.get("tileset_builds") if opts.get("use_build", True) else None
     resolver = sources.tile_resolver(slot)
     from ..tilesets.matching import source_chapter
-    identity = source_chapter(ctx.get("sp_paths") or {}, slot)
+    from ..tilesets.recipes import RecipeUnavailable, approved_recipes, recipes, render_recipe
+    paths = ctx.get("sp_paths") or {}
+    identity = source_chapter(paths, slot)
     chapter, build = resolve_build_for_source(resolver, cid, mc, var, builds, identity)
     fill = bool(opts.get("fill_from_android", True))
+    provider = make_source_provider(sources.slots, paths)
+    explicit = opts.get("tileset_recipe")
+    recipe_key = explicit
+    if not explicit and opts.get("use_build", True) and build is None:
+        recipe_key = approved_recipes().get((mc, var))
+    if recipe_key:
+        recipe = recipes().get(recipe_key)
+        matches = (recipe and recipe["target"] == [mc, var] and recipe["sources"][0] == [identity, cid, pal]
+                   and t.get("mode", "replace") == "replace")
+        if explicit and not matches:
+            raise ValueError("The bundled tileset recipe requires its listed source and replacement target.")
+        if matches:
+            try:
+                image = render_recipe(recipe_key, provider, base.original_image(f"mc{mc}_{var}"), fill=fill)
+            except RecipeUnavailable:
+                if explicit:
+                    raise
+            else:
+                notes = [f"Bundled tileset recipe: {recipe['label']}"]
+                if not recipe["approved"]:
+                    notes.append("Review candidate")
+                scope = recipe.get("parameters", {}).get("map_scope", ())
+                if scope:
+                    notes.append("Verified map records: " + ", ".join(scope))
+                if fill:
+                    notes.append("Empty cells may be filled from the Android original")
+                return image, notes, sources.tileset(slot, cid, pal)
     img = produce_build_tile(
         resolver, cid, mc, var, builds,
         obb=base.proper, normalize=True, palette=pal,
         fill_from_android=fill, strategy=opts.get("palette_strategy", "native"),
-        source_provider=make_source_provider(sources.slots, ctx.get("sp_paths")),
+        source_provider=provider,
         source_files=sources.slots[slot], chapter=slot, source_identity=identity)
     if img is None:
         raise LookupError(f"{slot}: cpk {cid} palette {pal} not found")

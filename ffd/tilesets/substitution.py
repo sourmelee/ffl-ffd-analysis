@@ -4,18 +4,23 @@ from __future__ import annotations
 from .matching import (TilesetBinding, chapter_key, effective_bindings,
                        reverse_candidates, source_chapter, loaded_mapping_tables)
 from .parser import MobileTilesetResolver
+from .provenance import TileProvenance
+from .recipes import RecipeUnavailable, approved_recipes, recipes, render_recipe
 from ..sprites.mobile_tile_to_android import (
-    make_source_provider, produce_build_tile, list_android_mc_variants,
+    load_android_mc_png, make_source_provider, produce_build_tile,
+    list_android_mc_variants, resolve_build_for_source,
 )
 
 
-def mobile_tileset_provider(data, *, fill_from_android=None, strategy="native", with_provenance=False):
+def mobile_tileset_provider(data, *, fill_from_android=None, strategy="native", with_provenance=False,
+                            use_bundled=True):
     """Return cached ``get(mc, variant)`` plus selected binding provenance.
 
     Available sources are filtered before ranking; an unloaded best candidate
     cannot hide a loaded alternative. The final numeric fallback remains tagged
     unverified. Untouched builds retain legacy inheritance; scoped builds use
-    the actual loaded source identity.
+    the actual loaded source identity. Use ``use_bundled=False`` when comparing
+    the original pre-reconstruction conversion.
     """
     slots = data.sp_slots or {}
     paths = getattr(data, "sp_paths", {}) or {}
@@ -38,6 +43,15 @@ def mobile_tileset_provider(data, *, fill_from_android=None, strategy="native", 
     obb = data.obb_files or {}
     provider = make_source_provider(slots, paths)
     images, selected, fallbacks, provenance = {}, {}, [], {}
+    bundled = {target: name for target, name in approved_recipes().items()
+               if all(slot_for(source[0]) is not None for source in recipes()[name]["sources"])
+               and "mc%d_%d.png" % target in obb} if use_bundled else {}
+
+    def has_saved_build(binding):
+        slot = slot_for(binding.chapter)
+        _, build = resolve_build_for_source(resolvers[slot], binding.entry, binding.mc_id,
+                                            binding.variant, builds, source_chapter(paths, slot))
+        return build is not None
 
     def get(mc_id, variant=0):
         key = (mc_id, variant)
@@ -52,10 +66,28 @@ def mobile_tileset_provider(data, *, fill_from_android=None, strategy="native", 
             if controlled and all(b.mc_id != mc_id for b in controlled):
                 continue
             candidates.append(TilesetBinding(slot, mc_id, 0, mc_id, variant, "numeric_fallback"))
+        if key in bundled and (variant == 0 or strategy == "native"):
+            name = bundled[key]
+            chapter, entry, palette = recipes()[name]["sources"][0]
+            recipe_binding = TilesetBinding(chapter, entry, palette, mc_id, variant, "bundled_recipe")
+            # Project-authored builds retain priority over bundled defaults.
+            if has_saved_build(recipe_binding):
+                candidates.insert(0, recipe_binding)
+            elif not any(has_saved_build(binding) for binding in candidates):
+                trace = TileProvenance() if with_provenance else None
+                try:
+                    images[key] = render_recipe(name, provider, load_android_mc_png(obb, *key),
+                                                fill=bool(fill_from_android), trace=trace)
+                except RecipeUnavailable:
+                    pass
+                else:
+                    selected[key] = recipe_binding
+                    if trace is not None:
+                        provenance[key] = trace
+                    return images[key]
         for binding in candidates:
             slot = slot_for(binding.chapter)
             resolver = resolvers[slot]
-            from .provenance import TileProvenance
             trace = TileProvenance() if with_provenance else None
             image = produce_build_tile(
                 resolver, binding.entry, mc_id, variant, builds, obb=obb,
@@ -91,7 +123,7 @@ def mobile_tileset_provider(data, *, fill_from_android=None, strategy="native", 
             base_bindings.append(binding)
             if binding.method == "aggregate":
                 fallbacks.append(binding)
-    get.base_targets = base_targets
+    get.base_targets = base_targets | bundled.keys()
     get.base_bindings = base_bindings
     return get
 
