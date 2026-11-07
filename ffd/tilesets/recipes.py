@@ -26,7 +26,7 @@ def approved_recipes():
     return {tuple(recipe["target"]): key for key, recipe in recipes().items() if recipe["approved"]}
 
 
-def render_recipe(key, source_provider, android, *, fill=False, trace=None):
+def render_recipe(key, source_provider, android_provider, *, fill=False, trace=None):
     """Replay a recipe using verified source images, with optional Android backfill."""
     from ..maps.seam_analysis import crop_fingerprint
     from ..sprites.mobile_tile_to_android import _fill_missing_cells_from_android
@@ -34,14 +34,23 @@ def render_recipe(key, source_provider, android, *, fill=False, trace=None):
 
     recipe = recipes()[key]
     label = recipe["label"]
-    if android is None or android.size != (512, 512) or crop_fingerprint(android) != recipe["android_sha256"]:
-        raise RecipeUnavailable(f"{label} requires the matching original Android texture.")
+
+    def checked_reference(rule):
+        mc, variant = rule["target"]
+        image = android_provider(mc, variant)
+        if image is None or image.size != (512, 512) or crop_fingerprint(image) != rule["android_sha256"]:
+            raise RecipeUnavailable(f"{label} requires the matching original Android mc{mc}_{variant} texture.")
+        return image
+
+    android = checked_reference(recipe)
 
     identities = recipe["sources"]
     sources = []
-    for chapter, entry, palette in identities:
+    for index, (chapter, entry, palette) in enumerate(identities):
         image = source_provider(chapter, entry, palette)
-        expected = _bundle()["native_sources"][f"{chapter}/{entry}/{palette}"]
+        expected = recipe.get("custom_source_sha256") if index == 0 else None
+        if expected is None:
+            expected = _bundle()["native_sources"][f"{chapter}/{entry}/{palette}"]
         if image is None or image.size != (256, 256) or crop_fingerprint(image) != expected:
             raise RecipeUnavailable(f"{label} requires {chapter} CPK{entry} palette {palette}.")
         sources.append(image)
@@ -56,10 +65,19 @@ def render_recipe(key, source_provider, android, *, fill=False, trace=None):
             return {"chapter": chapter, "cpk_entry": entry, "palette": palette, "palette_kind": "native"}
 
         identities = [source_info(identity) for identity in identities]
+        if recipe.get("custom_source_sha256"):
+            identities[0]["palette_kind"] = "custom"
         mc, variant = recipe["target"]
-        trace.begin(assembly.image.copy(), {"mobile_source": identities[0],
+        primary = Image.new("RGBA", (256, 256)) if operation == "linked_ship" else assembly.image.copy()
+        trace.begin(primary, {"mobile_source": identities[0],
                     "android_target": {"mc_id": mc, "variant": variant}})
         trace.context.update(recipe=key, build_note=label, binding_method="bundled_recipe", fill_variant=variant)
+
+    if base_key := recipe.get("base_recipe"):
+        base = recipes()[base_key]
+        if base["sources"] != recipe["sources"]:
+            raise ValueError(f"{label} must use the same sources as {base['label']}.")
+        OPERATIONS[base["operation"]](assembly, checked_reference(base), base["parameters"])
 
     if operation != "copy":
         parameters = recipe.get("parameters", {})

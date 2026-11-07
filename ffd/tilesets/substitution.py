@@ -76,7 +76,7 @@ def mobile_tileset_provider(data, *, fill_from_android=None, strategy="native", 
             elif not any(has_saved_build(binding) for binding in candidates):
                 trace = TileProvenance() if with_provenance else None
                 try:
-                    images[key] = render_recipe(name, provider, load_android_mc_png(obb, *key),
+                    images[key] = render_recipe(name, provider, lambda *target: load_android_mc_png(obb, *target),
                                                 fill=bool(fill_from_android), trace=trace)
                 except RecipeUnavailable:
                     pass

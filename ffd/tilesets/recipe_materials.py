@@ -26,6 +26,11 @@ class Assembly:
         self.put(tile, cell(self.sources[source], donor), "Mobile cell remap", (source, donor))
 
 
+def remap(assembly, reference, parameters):
+    for target, donor in parameters["cells"].items():
+        assembly.copy(int(target), 0, donor)
+
+
 def stairs(assembly, reference, parameters):
     native = assembly.sources[0]
     floor = np.asarray(cell(native, 119))
@@ -100,6 +105,29 @@ def ship(assembly, reference, parameters):
         barrel, rows = parameters["barrel_join"]
         cap[-rows:] = np.asarray(cell(donor, barrel))[-rows:]
         assembly.put(222, cap, "Traced cannon cap with Mobile barrel join", *((2, t) for t in palette_tiles))
+
+
+def linked_ship(assembly, reference, parameters):
+    # Start from the approved ship material and place only verified cells in
+    # the related atlas. Its unrecovered cells must stay transparent.
+    ship_material, ship_changes = assembly.image, assembly.changes
+    assembly.image = Image.new("RGBA", (256, 256))
+    assembly.changes = {}
+    same = [(tile, -1, tile) for tile in parameters["same_ship_cells"]]
+    for target, source, donor in (*same, *parameters["relocated_cells"]):
+        if source == -1:
+            action, donors = ship_changes.get(donor, ("Mobile ship cell", ((0, donor),)))
+            assembly.put(target, cell(ship_material, donor), action, *donors)
+        else:
+            assembly.copy(target, source, donor)
+
+    if parameters.get("traced_cells"):
+        samples = parameters["trace_palette"]
+        palette = np.unique(np.concatenate([native_colors(assembly.sources[i], tiles) for i, tiles in samples]), axis=0)
+        donors = tuple((i, t) for i, tiles in samples for t in tiles)
+        for target in parameters["traced_cells"]:
+            pixels = recolor(trace_shape(reference, target), palette)
+            assembly.put(target, pixels, "Traced ship fitting with Mobile trim colors", *donors)
 
 
 def sepia(assembly, reference, parameters):
@@ -190,4 +218,5 @@ def water(assembly, reference, parameters):
     raise ValueError("Reconstructed water cannot fit the retail ICP palette")
 
 
-OPERATIONS = {"stairs": stairs, "water": water, "ship": ship, "sepia": sepia, "rift": rift}
+OPERATIONS = {"remap": remap, "stairs": stairs, "water": water, "ship": ship, "linked_ship": linked_ship,
+              "sepia": sepia, "rift": rift}

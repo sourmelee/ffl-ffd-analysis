@@ -383,8 +383,23 @@ def _tileset(item, sources, base, opts, ctx):
         if explicit and not matches:
             raise ValueError("The bundled tileset recipe requires its listed source and replacement target.")
         if matches:
+            recipe_provider = provider
+            source_image = sources.tileset(slot, cid, pal)
+            if recipe.get("custom_source_sha256"):
+                from ..maps.mc_overrides import get_custom_palette
+                from ..sprites.mobile_tile_to_android import count_cpk_palettes
+                count = count_cpk_palettes(sources.slots[slot], cid)
+                custom = get_custom_palette(ctx.get("tileset_builds") or {}, slot, cid, pal - count)
+                source_image = resolver.get_with_palette(cid, custom) if custom else None
+
+                def recipe_provider(chapter, entry, palette):
+                    if (chapter, entry, palette) == (identity, cid, pal):
+                        return source_image
+                    return provider(chapter, entry, palette)
+
             try:
-                image = render_recipe(recipe_key, provider, base.original_image(f"mc{mc}_{var}"), fill=fill)
+                image = render_recipe(recipe_key, recipe_provider,
+                                      lambda *target: base.original_image("mc%d_%d" % target), fill=fill)
             except RecipeUnavailable:
                 if explicit:
                     raise
@@ -397,7 +412,7 @@ def _tileset(item, sources, base, opts, ctx):
                     notes.append("Verified map records: " + ", ".join(scope))
                 if fill:
                     notes.append("Empty cells may be filled from the Android original")
-                return image, notes, sources.tileset(slot, cid, pal)
+                return image, notes, source_image
     img = produce_build_tile(
         resolver, cid, mc, var, builds,
         obb=base.proper, normalize=True, palette=pal,
