@@ -6,7 +6,14 @@ port set. Recipe presets leave Android backfill off so missing artwork
 remains visible in gap review. Port Output writes the selected recipe
 using the normal Android texture encoder.
 
-Approved recipes also apply in **Maps → Android with Mobile tilesets**,
+**Add approved conversions** adds every approved registry entry whose sources
+validate against the loaded files. It includes future entries as they are
+approved. Base recipes are applied in order as part of their final recipe.
+Map-scoped approvals enter the port set disabled because a texture export
+affects every map that uses that texture. Existing enabled targets take
+priority and their new alternatives enter disabled too.
+
+Recipes approved for automatic selection also apply in **Maps → Android with Mobile tilesets**,
 map extraction and **Android Export → Mass tileset convert**. Maps can
 inspect the Mobile tile sources of the rebuilt cells. Saved project
 builds take priority during automatic selection. Selecting a recipe
@@ -21,7 +28,7 @@ tileset item, **use saved build / palette** also enables automatic recipes.
 | Approved | `mc36_0` | Original CPK36 water frames |
 | Approved | `mc54_0` | MC35 ship material with CPK10 fittings and an adapted cannon cap |
 | Native source | `mc55_0`, `mc58_0` | Gladiator Hall village and Chapter 3 forest for map `10:1:500` |
-| Approved mapping | `mc0_2`, `mc1_2` | Original Mobile water colors. The default bindings use Chapter 3 CPK0 palette 2 and Chapter 5 CPK1 selection 5. All placed tiles and their animation frames match native palette 2 on the reviewed world maps. |
+| Approved mapping and preset | `mc0_2`, `mc1_2` | Original Mobile water colors. The default bindings and approved presets use Chapter 3 CPK0 palette 2 and Chapter 5 CPK1 selection 5. All placed tiles and their animation frames match native palette 2 on the reviewed world maps. |
 | Approved | `mc5_0` | Native CPK5 gate floor tile 62 in place of tile 61, as seen in Mobile map 400 |
 | Review | `mc5_2` | Map 450 castle palette fitted per Mobile index against the Android day and sunset sheets, with the native gate floor |
 | Approved | `mc13_3` | Sunset terrain fitted on the Mobile grass and tree pixels, also applied to the Chapter 4 saved build with both Mobile remaps |

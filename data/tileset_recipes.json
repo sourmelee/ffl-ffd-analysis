@@ -657,6 +657,27 @@
         }
       }
     },
+    "mc0_2-original-water": {
+      "label": "MC0_2 original Mobile world-map water",
+      "target": [0, 2],
+      "approved": true,
+      "automatic": false,
+      "operation": "copy",
+      "sources": [["Chapter3", 0, 2]],
+      "android_sha256": "3678d3c55f1e201d54377f8d76549037abcad79baa293d629c50ab116d7ddd83",
+      "result_sha256": "8c317e65a61b3599d644de981b9ddfa0189d188d24a089e0eca04f09faf14f1c"
+    },
+    "mc1_2-original-water": {
+      "label": "MC1_2 approved Mobile world-map water",
+      "target": [1, 2],
+      "approved": true,
+      "automatic": false,
+      "operation": "copy",
+      "sources": [["Chapter5", 1, 5]],
+      "custom_source_sha256": "27786218602b533cc775d00a338a10d5831611b952926b9a58908fc367973914",
+      "android_sha256": "ca380420314eb85d4718187cd66c8bc6113ea2677f4b0a6cd3cc98202863fb7f",
+      "result_sha256": "98952ce2621a53d3506cfe0e790eae4739a181cbd49b8cb5ffd33100906cb31d"
+    },
     "mc0_2-fitted-sand": {
       "label": "MC0_2 Android tan comparison",
       "target": [0, 2],

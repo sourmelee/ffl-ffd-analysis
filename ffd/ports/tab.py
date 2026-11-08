@@ -52,6 +52,17 @@ def _tileset_mappings(data):
                                  data.sp_slots, getattr(data, "sp_paths", {}))
 
 
+def _recipe_item(key, recipe, slots):
+    chapter, entry, palette = recipe["sources"][0]
+    slot = slots.get(chapter)
+    if slot is None:
+        return None
+    mc, variant = recipe["target"]
+    return PortItem("tileset", {"slot": slot, "pack": "cpk", "entry": entry, "palette": palette},
+                    {"id": mc, "variant": variant, "mode": "replace"},
+                    {"tileset_recipe": key, "fill_from_android": False}, note=recipe["label"])
+
+
 class PortBuilderTab(TabBase):
     LABEL = "Port Builder"
 
@@ -92,6 +103,7 @@ class PortBuilderTab(TabBase):
                     label = prefix + recipe["label"]
                     recipe_menu.add_command(label=label, command=lambda name=key: self._load_recipe(name))
         recipe_button.pack(side="left", padx=3)
+        ttk.Button(top, text="Add approved conversions", command=self._add_approved_conversions).pack(side="left", padx=1)
         self.dirty_lbl = ttk.Label(top, text="", foreground="#a60")
         self.dirty_lbl.pack(side="left", padx=6)
         ttk.Button(top, text="Raw folder…", command=self._choose_raw).pack(side="right", padx=1)
@@ -608,26 +620,95 @@ class PortBuilderTab(TabBase):
             d.options = {}
             self._load_item(d)
 
-    def _load_recipe(self, key):
+    def _recipe_slots(self, sources, context):
         from ..tilesets.matching import source_chapter
+        slots = {}
+        paths = context.get("sp_paths", {})
+        for slot in sources.slots:
+            slots.setdefault(source_chapter(paths, slot), slot)
+        return slots
+
+    def _load_recipe(self, key):
         from ..tilesets.recipes import recipes
         recipe = recipes()[key]
-        chapter, entry, palette = recipe["sources"][0]
-        paths = self.sess.ctx().get("sp_paths", {})
-        slot = next((slot for slot in self.sess.sources().slots if source_chapter(paths, slot) == chapter), None)
-        if slot is None:
+        slots = self._recipe_slots(self.sess.sources(), self.sess.ctx())
+        item = _recipe_item(key, recipe, slots)
+        if item is None:
+            chapter = recipe["sources"][0][0]
             messagebox.showinfo("Tileset recipe", f"Load the {chapter} Mobile scratchpad to use this recipe.")
             return
-        mc, variant = recipe["target"]
-        item = PortItem("tileset", {"slot": slot, "pack": "cpk", "entry": entry, "palette": palette},
-                        {"id": mc, "variant": variant, "mode": "replace"},
-                        {"tileset_recipe": key, "fill_from_android": False}, note=recipe["label"])
         self.kind_var.set(dict(KIND_LABELS)["tileset"])
-        self.slot_var.set(slot)
+        self.slot_var.set(item.source["slot"])
         self.editing = None
         self.update_btn.configure(state="disabled")
         self._reload_assets()
         self._load_item(item)
+
+    def _add_approved_conversions(self):
+        from ..tilesets.recipes import recipes
+        from .convert import convert_item
+
+        title = "Approved conversions"
+        try:
+            sources, base, context = self.sess.sources(), self.sess.base(), self.sess.ctx()
+        except Exception as exc:
+            messagebox.showerror(title, str(exc), parent=self)
+            return
+        slots = self._recipe_slots(sources, context)
+        items = self.sess.portset.items
+        active = {target_stem(item) for item in items if item.enabled}
+        added, unavailable = [], []
+        duplicates = scoped = conflicts = 0
+        old_cursor = self.cget("cursor")
+        self.configure(cursor="watch")
+        self.update_idletasks()
+        try:
+            for key, recipe in recipes().items():
+                if not (recipe["approved"] or recipe.get("reviewed")):
+                    continue
+                item = _recipe_item(key, recipe, slots)
+                if item is None:
+                    chapter = recipe["sources"][0][0]
+                    unavailable.append(f"{recipe['label']}: load the {chapter} Mobile scratchpad.")
+                    continue
+                stem = target_stem(item)
+                if any(old.kind == item.kind and old.source == item.source and target_stem(old) == stem
+                       and old.target.get("mode", "replace") == "replace"
+                       and old.options.get("tileset_recipe") == key
+                       and old.options.get("fill_from_android") is False for old in items):
+                    duplicates += 1
+                    continue
+                try:
+                    convert_item(item, sources, base, context, encode_files=False)
+                except Exception as exc:
+                    unavailable.append(f"{stem}: {exc}")
+                    continue
+                if not recipe["approved"] or recipe.get("parameters", {}).get("map_scope"):
+                    item.enabled = False
+                    item.note += " · map-scoped"
+                    scoped += 1
+                elif stem in active:
+                    item.enabled = False
+                    conflicts += 1
+                else:
+                    active.add(stem)
+                added.append(item)
+        finally:
+            self.configure(cursor=old_cursor)
+        self._append_batch(added)
+        summary = [f"Added {len(added)} approved conversions."]
+        if duplicates:
+            summary.append(f"{duplicates} already in the set.")
+        if scoped:
+            summary.append(f"{scoped} added disabled for their reviewed map scopes.")
+        if conflicts:
+            summary.append(f"{conflicts} added disabled because their targets already have an enabled item.")
+        if unavailable:
+            summary.append(f"{len(unavailable)} unavailable with the current files.")
+            summary.extend(unavailable[:6])
+            if len(unavailable) > 6:
+                summary.append(f"… and {len(unavailable) - 6} more.")
+        messagebox.showinfo(title, "\n".join(summary), parent=self)
 
     def _add(self):
         assets = self._asset_selection()
@@ -675,17 +756,21 @@ class PortBuilderTab(TabBase):
                 active_targets.add(stem)
             added.append(item)
 
-        if added:
-            items.extend(added)
-            self.sess.changed()
-            self.set_tree.selection_set([item.id for item in added])
-            self.set_tree.see(added[0].id)
+        self._append_batch(added)
         summary = [f"Added {len(added)} items."]
         if duplicates:
             summary.append(f"{duplicates} already in the set.")
         if disabled:
             summary.append(f"{disabled} added off because their targets already have an enabled item.")
         self.msg.configure(text=" ".join(summary))
+
+    def _append_batch(self, items):
+        if not items:
+            return
+        self.sess.portset.items.extend(items)
+        self.sess.changed()
+        self.set_tree.selection_set([item.id for item in items])
+        self.set_tree.see(items[0].id)
 
     def _update(self):
         if self.draft is None or self.editing is None:

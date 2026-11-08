@@ -316,6 +316,61 @@ class ConsumerTests(unittest.TestCase):
             with self.assertRaisesRegex(RecipeUnavailable, "Actual CPK1 palette 0"):
                 _tileset(port, sources, base, options, ctx)
 
+    def test_recipe_applies_nested_bases_and_rejects_cycles(self):
+        from ffd.maps.seam_analysis import crop_fingerprint
+        from ffd.tilesets.recipes import render_recipe
+
+        source = Image.new("RGBA", (256, 256))
+        color = (1, 2, 3, 255)
+        source.paste(color, (0, 0, 16, 16))
+        expected = source.copy()
+        expected.paste(color, (16, 0, 48, 16))
+        reference = Image.new("RGBA", (512, 512))
+        common = {"sources": [["Actual", 1, 0]], "android_sha256": crop_fingerprint(reference)}
+        registry = {
+            "root": dict(common, label="Root", target=[5, 0], operation="remap",
+                         parameters={"cells": {"1": 0}}),
+            "middle": dict(common, label="Middle", target=[6, 0], operation="remap",
+                           parameters={"cells": {"2": 0}}, base_recipe="root"),
+            "approved": dict(common, label="Approved", target=[7, 0], operation="copy", base_recipe="middle",
+                             result_sha256=crop_fingerprint(expected.resize(reference.size, Image.Resampling.NEAREST))),
+        }
+        bundle = {"recipes": registry, "native_sources": {"Actual/1/0": crop_fingerprint(source)}}
+        providers = (lambda *_: source, lambda *_: reference)
+        with patch("ffd.tilesets.recipes._bundle", return_value=bundle):
+            result = render_recipe("approved", *providers)
+            self.assertEqual(result.getpixel((32, 0)), color)
+            self.assertEqual(result.getpixel((64, 0)), color)
+            registry["root"]["base_recipe"] = "approved"
+            with self.assertRaisesRegex(ValueError, "cycle in its base recipes"):
+                render_recipe("approved", *providers)
+
+    def test_bulk_approved_action_picks_up_future_approvals(self):
+        def recipe(target, **flags):
+            return {"label": str(target), "sources": [["Actual", 1, 0]], "target": [target, 0],
+                    "approved": False, **flags}
+
+        registry = {"palette": recipe(6, approved=True, automatic=False),
+                    "scoped": recipe(7, reviewed=True), "future": recipe(8)}
+        items = [PortItem("tileset", {"slot": "Prologue", "entry": 2}, {"id": 6})]
+        session = SimpleNamespace(sources=lambda: None, base=lambda: None, ctx=lambda: {},
+                                  portset=SimpleNamespace(items=items))
+        tab = SimpleNamespace(sess=session, _recipe_slots=lambda *_: {"Actual": "Prologue"},
+                              cget=lambda _: "", configure=lambda **_: None, update_idletasks=lambda: None,
+                              _append_batch=items.extend)
+        with patch("ffd.tilesets.recipes.recipes", return_value=registry), \
+                patch("ffd.ports.convert.convert_item") as convert, patch("ffd.ports.tab.messagebox.showinfo"):
+            PortBuilderTab._add_approved_conversions(tab)
+            self.assertEqual([item.options["tileset_recipe"] for item in items[1:]], ["palette", "scoped"])
+            self.assertEqual([item.enabled for item in items], [True, False, False])
+            self.assertTrue(all(item.options["fill_from_android"] is False for item in items[1:]))
+            registry["future"]["approved"] = True
+            PortBuilderTab._add_approved_conversions(tab)
+            self.assertEqual(len(items), 4)
+            self.assertEqual(items[-1].options["tileset_recipe"], "future")
+            self.assertTrue(items[-1].enabled)
+            self.assertEqual(convert.call_count, 3)
+
     def test_explicit_port_and_map_match_when_fill_policy_matches(self):
         sources = SimpleNamespace(slots=self.data.sp_slots,
             tile_resolver=lambda slot: Resolver(), tileset=lambda slot, entry, palette: Resolver().get(entry, palette))

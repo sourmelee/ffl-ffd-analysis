@@ -243,6 +243,7 @@ Without an extracted folder, `AndroidBase` gives a lazily decoded proper view of
 - **Port Builder.**
   - *Left:* asset browser per kind and source. The Android column names the target and marks it `new` when the base lacks it.
   - Use Ctrl-click or Shift-click to select multiple rows, or **Select all assets** (Ctrl+A) for the default palette of each asset in the current filters. Select palette rows individually to include alternate palettes.
+  - **Add approved conversions** adds the current approved tileset palettes and recipes from the recipe registry, independent of the asset filters. It uses the named presets with Android backfill off. It reports unavailable inputs and adds map-scoped recipes and target conflicts disabled.
   - *Centre:* previews — Mobile source, converted (exactly what the port writes, with container, filter and logical size), and the Android original with its header metadata.
   - *Right:* the options above, Defaults, Add to set, Update item. With multiple assets selected, **Add selected** uses each asset's default target and options. It skips sources already added for the same target and adds target conflicts disabled. A note appears for rectangle-read families (`feimg`, `sysimg`, `efcimg`).
   - *Bottom:* the port set (edit, on / off, duplicate, reorder, remove), with Open / Save / Save as.

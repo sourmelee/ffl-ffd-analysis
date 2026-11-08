@@ -23,7 +23,9 @@ def recipes():
 
 
 def approved_recipes():
-    return {tuple(recipe["target"]): key for key, recipe in recipes().items() if recipe["approved"]}
+    """Return the approved recipes eligible for automatic map and export selection."""
+    return {tuple(recipe["target"]): key for key, recipe in recipes().items()
+            if recipe["approved"] and recipe.get("automatic", True)}
 
 
 def render_recipe(key, source_provider, android_provider, *, fill=False, trace=None):
@@ -32,7 +34,8 @@ def render_recipe(key, source_provider, android_provider, *, fill=False, trace=N
     from ..sprites.mobile_tile_to_android import _fill_missing_cells_from_android
     from .recipe_materials import Assembly, OPERATIONS
 
-    recipe = recipes()[key]
+    registry = recipes()
+    recipe = registry[key]
     label = recipe["label"]
 
     def checked_reference(rule):
@@ -83,21 +86,27 @@ def render_recipe(key, source_provider, android_provider, *, fill=False, trace=N
                     "android_target": {"mc_id": mc, "variant": variant}})
         trace.context.update(recipe=key, build_note=label, binding_method="bundled_recipe", fill_variant=variant)
 
-    if base_key := recipe.get("base_recipe"):
-        base = recipes()[base_key]
-        if base["sources"] != recipe["sources"]:
-            raise ValueError(f"{label} must use the same sources as {base['label']}.")
-        OPERATIONS[base["operation"]](assembly, checked_reference(base), base["parameters"])
+    def apply_rule(rule, reference, ancestors):
+        if base_key := rule.get("base_recipe"):
+            if base_key in ancestors:
+                raise ValueError(f"{label} has a cycle in its base recipes.")
+            base = registry[base_key]
+            if base["sources"] != recipe["sources"]:
+                raise ValueError(f"{label} must use the same sources as {base['label']}.")
+            apply_rule(base, checked_reference(base), ancestors | {base_key})
 
-    if operation == "shoreline":
-        from .shoreline import fill_shoreline
-        fill_shoreline(assembly, android, checked_reference(recipes()[recipe["geometry_reference"]]),
-                       **recipe.get("parameters", {}))
-    elif operation != "copy":
-        parameters = recipe.get("parameters", {})
-        if operation == "sepia":
-            parameters = {"colors": _bundle()["sepia_palette"]}
-        OPERATIONS[operation](assembly, android, parameters)
+        operation = rule["operation"]
+        parameters = rule.get("parameters", {})
+        if operation == "shoreline":
+            from .shoreline import fill_shoreline
+            geometry = checked_reference(registry[rule["geometry_reference"]])
+            fill_shoreline(assembly, reference, geometry, **parameters)
+        elif operation != "copy":
+            if operation == "sepia":
+                parameters = {"colors": _bundle()["sepia_palette"]}
+            OPERATIONS[operation](assembly, reference, parameters)
+
+    apply_rule(recipe, android, {key})
     output = assembly.image.resize((512, 512), Image.Resampling.NEAREST)
     if crop_fingerprint(output) != recipe["result_sha256"]:
         raise ValueError(f"{label} produced pixels that differ from its reviewed output.")
