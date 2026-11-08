@@ -242,8 +242,9 @@ Without an extracted folder, `AndroidBase` gives a lazily decoded proper view of
 
 - **Port Builder.**
   - *Left:* asset browser per kind and source. The Android column names the target and marks it `new` when the base lacks it.
+  - Use Ctrl-click or Shift-click to select multiple rows, or **Select all assets** (Ctrl+A) for the default palette of each asset in the current filters. Select palette rows individually to include alternate palettes.
   - *Centre:* previews — Mobile source, converted (exactly what the port writes, with container, filter and logical size), and the Android original with its header metadata.
-  - *Right:* the options above, Defaults, Add to set, Update item. A note appears for rectangle-read families (`feimg`, `sysimg`, `efcimg`).
+  - *Right:* the options above, Defaults, Add to set, Update item. With multiple assets selected, **Add selected** uses each asset's default target and options. It skips sources already added for the same target and adds target conflicts disabled. A note appears for rectangle-read families (`feimg`, `sysimg`, `efcimg`).
   - *Bottom:* the port set (edit, on / off, duplicate, reorder, remove), with Open / Save / Save as.
   - The base is `Android/raw_obb` (or `$FFD_RAW_OBB`), a loaded `.obb`, or one chosen with "Base main.obb…".
 - **Port Output.** "Check" converts everything and writes nothing. Then tick Android / FFSeraph / FFSmith with their paths and Build (threaded, with a log).

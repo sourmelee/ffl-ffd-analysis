@@ -46,6 +46,12 @@ def _spec_names():
     return sorted(x for x in os.listdir(d) if x.endswith(".json")) if os.path.isdir(d) else []
 
 
+def _tileset_mappings(data):
+    from ..tilesets.matching import loaded_mapping_tables
+    return loaded_mapping_tables(data.cpk_to_mc(), data.cpk_to_mc_overrides(),
+                                 data.sp_slots, getattr(data, "sp_paths", {}))
+
+
 class PortBuilderTab(TabBase):
     LABEL = "Port Builder"
 
@@ -121,7 +127,8 @@ class PortBuilderTab(TabBase):
         self.slot_cb.bind("<<ComboboxSelected>>", lambda _e: self._reload_assets())
         ttk.Button(row2, text="↻", width=3, command=lambda: (self.sess._data_changed(),
                                                              self._reload_assets())).pack(side="left", padx=2)
-        self.tree = ttk.Treeview(left, columns=("pal", "android"), show="tree headings", selectmode="browse")
+        ttk.Button(left, text="Select all assets", command=self._select_all_assets).pack(anchor="w", pady=(0, 2))
+        self.tree = ttk.Treeview(left, columns=("pal", "android"), show="tree headings", selectmode="extended")
         self.tree.heading("#0", text="asset")
         self.tree.heading("pal", text="palettes")
         self.tree.heading("android", text="Android")
@@ -133,6 +140,7 @@ class PortBuilderTab(TabBase):
         self.tree.pack(side="left", fill="both", expand=True)
         ys.pack(side="left", fill="y")
         self.tree.bind("<<TreeviewSelect>>", self._on_asset)
+        self.tree.bind("<Control-a>", self._select_all_assets)
 
         # -- centre: previews
         mid = ttk.Panedwindow(hp, orient="vertical")
@@ -265,8 +273,10 @@ class PortBuilderTab(TabBase):
 
         bar = ttk.Frame(form)
         bar.grid(row=r, column=0, columnspan=2, sticky="ew", pady=6); r += 1
-        ttk.Button(bar, text="Defaults", command=self._defaults).pack(side="left", padx=1)
-        ttk.Button(bar, text="Add to set", command=self._add).pack(side="left", padx=1)
+        self.defaults_btn = ttk.Button(bar, text="Defaults", command=self._defaults, state="disabled")
+        self.defaults_btn.pack(side="left", padx=1)
+        self.add_btn = ttk.Button(bar, text="Add to set", command=self._add, state="disabled")
+        self.add_btn.pack(side="left", padx=1)
         self.update_btn = ttk.Button(bar, text="Update item", command=self._update, state="disabled")
         self.update_btn.pack(side="left", padx=1)
         self.msg = ttk.Label(form, text="", wraplength=290, justify="left", foreground="#555")
@@ -301,8 +311,10 @@ class PortBuilderTab(TabBase):
         if self.slot_var.get() not in ["All sources"] + slots:
             self.slot_var.set("All sources")
         self.tree.delete(*self.tree.get_children())
+        self._meta_for.clear()
         stems = base.stems()
         fam = KINDS[kind][0]
+        mappings = _tileset_mappings(self.data) if kind == "tileset" else None
         for slot in slots:
             if self.slot_var.get() not in ("All sources", slot):
                 continue
@@ -319,7 +331,7 @@ class PortBuilderTab(TabBase):
             for e, pals, _k in ents:
                 and_txt = ""
                 if fam:
-                    t = self._default_target(kind, slot, pack, e, 0)
+                    t = self._default_target(kind, slot, pack, e, 0, mappings=mappings)
                     st = f"{fam}{t.get('id', e)}_{t.get('variant', 0)}"
                     and_txt = st if st in stems else f"({st} new)"
                 eid = self.tree.insert(sid, "end", text=f"#{e}", values=(pals, and_txt),
@@ -328,6 +340,7 @@ class PortBuilderTab(TabBase):
                 for p in range(pals if pals > 1 else 0):
                     pid = self.tree.insert(eid, "end", text=f"palette {p}", values=("", ""), tags=("asset",))
                     self._meta_for[pid] = (slot, pack, e, p)
+        self._on_asset()
 
     @property
     def _meta_for(self):
@@ -336,19 +349,50 @@ class PortBuilderTab(TabBase):
         return self._meta
 
     # ------------------------------------------------------------------ editor
-    def _on_asset(self, _e=None):
-        sel = self.tree.selection()
-        if not sel or sel[0] not in self._meta_for:
-            return
-        slot, pack, entry, pal = self._meta_for[sel[0]]
+    def _select_all_assets(self, _e=None):
+        assets = []
+        for chapter in self.tree.get_children():
+            self.tree.item(chapter, open=True)
+            assets.extend(self.tree.get_children(chapter))
+        self.tree.selection_set(assets)
+        if assets:
+            self.tree.focus(assets[0])
+            self.tree.focus_set()
+        return "break"
+
+    def _asset_selection(self):
+        selected = set(self.tree.selection())
+        # Use browser order and count an asset row and its palette 0 child once.
+        return list(dict.fromkeys(source for iid, source in self._meta_for.items() if iid in selected))
+
+    def _asset_item(self, source, mappings=None):
+        slot, pack, entry, pal = source
         kind = self._kind()
-        item = PortItem(kind, {"slot": slot, "pack": pack, "entry": entry, "palette": pal},
-                        self._default_target(kind, slot, pack, entry, pal))
+        return PortItem(kind, {"slot": slot, "pack": pack, "entry": entry, "palette": pal},
+                        self._default_target(kind, slot, pack, entry, pal, mappings=mappings))
+
+    def _on_asset(self, _e=None):
+        assets = self._asset_selection()
+        if len(assets) > 1 or (not assets and self.tree.selection()):
+            self.editing = self.draft = None
+            self.update_btn.configure(state="disabled")
+            self.defaults_btn.configure(state="disabled")
+            self.add_btn.configure(text=f"Add selected ({len(assets)})" if assets else "Add to set",
+                                   state="normal" if assets else "disabled")
+            for panel in self.panels.values():
+                panel.show(None, "")
+            self.msg.configure(text="Each selected asset uses its own default target and options." if assets else "")
+            return
+        if not assets:
+            if self.draft is None:
+                self.add_btn.configure(text="Add to set", state="disabled")
+                self.msg.configure(text="")
+            return
         self.editing = None
         self.update_btn.configure(state="disabled")
-        self._load_item(item)
+        self._load_item(self._asset_item(assets[0]))
 
-    def _default_target(self, kind, slot, pack, entry, pal) -> dict:
+    def _default_target(self, kind, slot, pack, entry, pal, *, mappings=None) -> dict:
         if kind == "picture":
             stems = {"img_etc.dat": {1: "TitleLogo"}}.get(pack, {})
             if pack == "feimg.dat":
@@ -359,11 +403,9 @@ class PortBuilderTab(TabBase):
                 return {"stem": stems[entry], "mode": "replace"}
             return {"stem": f"mobile_{os.path.splitext(pack.replace('#', '_'))[0]}{entry}_{pal}", "mode": "add"}
         if kind == "tileset":
-            from ..tilesets.matching import resolve_forward, source_chapter, loaded_mapping_tables
+            from ..tilesets.matching import resolve_forward, source_chapter
             paths = getattr(self.data, "sp_paths", {})
-            table, overrides = loaded_mapping_tables(
-                self.data.cpk_to_mc(), self.data.cpk_to_mc_overrides(),
-                self.data.sp_slots, paths)
+            table, overrides = mappings if mappings is not None else _tileset_mappings(self.data)
             chapter = source_chapter(paths, slot)
             match = resolve_forward(table, chapter, entry, pal, overrides)
             return {"id": match.mc_id, "variant": match.variant, "mode": "replace"}
@@ -371,6 +413,8 @@ class PortBuilderTab(TabBase):
 
     def _load_item(self, item: PortItem):
         self.draft = copy.deepcopy(item)
+        self.add_btn.configure(text="Add to set", state="normal")
+        self.defaults_btn.configure(state="normal")
         self._loading = True
         try:
             o = DEFAULTS.get(item.kind, {}).copy()
@@ -586,6 +630,10 @@ class PortBuilderTab(TabBase):
         self._load_item(item)
 
     def _add(self):
+        assets = self._asset_selection()
+        if len(assets) > 1:
+            self._add_assets(assets)
+            return
         if self.draft is None:
             return
         it = self._collect()
@@ -595,6 +643,49 @@ class PortBuilderTab(TabBase):
         self.editing = it.id
         self.update_btn.configure(state="normal")
         self._select_in_set(it.id)
+
+    def _add_assets(self, assets):
+        def identity(item, stem):
+            s = item.source
+            return (item.kind, s.get("slot"), s.get("pack"), str(s.get("entry")),
+                    str(s.get("palette", 0)), stem)
+
+        items = self.sess.portset.items
+        existing, active_targets = set(), set()
+        for item in items:
+            stem = target_stem(item)
+            existing.add(identity(item, stem))
+            if item.enabled and stem:
+                active_targets.add(stem)
+
+        mappings = _tileset_mappings(self.data) if self._kind() == "tileset" else None
+        added, duplicates, disabled = [], 0, 0
+        for source in assets:
+            item = self._asset_item(source, mappings)
+            stem = target_stem(item)
+            key = identity(item, stem)
+            if key in existing:
+                duplicates += 1
+                continue
+            existing.add(key)
+            if stem in active_targets:
+                item.enabled = False
+                disabled += 1
+            elif stem:
+                active_targets.add(stem)
+            added.append(item)
+
+        if added:
+            items.extend(added)
+            self.sess.changed()
+            self.set_tree.selection_set([item.id for item in added])
+            self.set_tree.see(added[0].id)
+        summary = [f"Added {len(added)} items."]
+        if duplicates:
+            summary.append(f"{duplicates} already in the set.")
+        if disabled:
+            summary.append(f"{disabled} added off because their targets already have an enabled item.")
+        self.msg.configure(text=" ".join(summary))
 
     def _update(self):
         if self.draft is None or self.editing is None:
@@ -656,6 +747,7 @@ class PortBuilderTab(TabBase):
                                      "battle_ui": "the battle UI is edited in the UI Ports view"}.get(
                                          it.kind, "battle effects are edited in the Effect Ports view"))
             return
+        self.tree.selection_remove(self.tree.selection())
         self.kind_var.set(dict(KIND_LABELS)[it.kind])
         self.editing = it.id
         self.update_btn.configure(state="normal")
