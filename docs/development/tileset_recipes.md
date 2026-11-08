@@ -21,6 +21,7 @@ tileset item, **use saved build / palette** also enables automatic recipes.
 | Approved | `mc36_0` | Original CPK36 water frames |
 | Approved | `mc54_0` | MC35 ship material with CPK10 fittings and an adapted cannon cap |
 | Native source | `mc55_0`, `mc58_0` | Gladiator Hall village and Chapter 3 forest for map `10:1:500` |
+| Review | `mc0_2`, `mc1_2` | Shared tan sand palette across the world-map base and pebble sheets. Select both recipes together for map `11:1:1`. |
 | Approved | `mc5_0` | Native CPK5 gate floor tile 62 in place of tile 61, as seen in Mobile map 400 |
 | Review | `mc5_2` | Map 450 castle palette fitted per Mobile index against the Android day and sunset sheets, with the native gate floor |
 | Approved | `mc13_3` | Sunset terrain fitted on the Mobile grass and tree pixels, also applied to the Chapter 4 saved build with both Mobile remaps |
