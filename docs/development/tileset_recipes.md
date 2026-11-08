@@ -23,7 +23,7 @@ tileset item, **use saved build / palette** also enables automatic recipes.
 | Native source | `mc55_0`, `mc58_0` | Gladiator Hall village and Chapter 3 forest for map `10:1:500` |
 | Approved | `mc5_0` | Native CPK5 gate floor tile 62 in place of tile 61, as seen in Mobile map 400 |
 | Review | `mc5_2` | Map 450 castle palette fitted per Mobile index against the Android day and sunset sheets, with the native gate floor |
-| Review | `mc13_3` | Sunset terrain fitted on the Mobile grass and tree pixels, with both saved Mobile remaps |
+| Approved | `mc13_3` | Sunset terrain fitted on the Mobile grass and tree pixels, also applied to the Chapter 4 saved build with both Mobile remaps |
 | Approved | `mc19_0` | Native CPK19 palette 0 for the interiors that fell back to palette 1, including map 508 |
 | Approved | `mc32_1`, `mc32_2` | Native CPK32 cave palettes 1 and 2 for the two variants that fell back to palette 0 |
 | Approved | `mc44_1`, `mc44_2` | Teal and rose Mobile skies, also applied to the two saved Prologue builds |

@@ -697,7 +697,7 @@
     "mc13_3-fitted-terrain": {
       "label": "MC13_3 fitted Mobile sunset terrain",
       "target": [13, 3],
-      "approved": false,
+      "approved": true,
       "operation": "remap",
       "sources": [["Chapter4", 13, 0]],
       "android_sha256": "54a714db83ab5a8c59f6ec9a4f68a813820fcf629bd9d728dd5d1a1c63782de3",
