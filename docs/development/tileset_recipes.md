@@ -21,7 +21,7 @@ tileset item, **use saved build / palette** also enables automatic recipes.
 | Approved | `mc36_0` | Original CPK36 water frames |
 | Approved | `mc54_0` | MC35 ship material with CPK10 fittings and an adapted cannon cap |
 | Native source | `mc55_0`, `mc58_0` | Gladiator Hall village and Chapter 3 forest for map `10:1:500` |
-| Review | `mc0_2`, `mc1_2` | Shared tan sand palette across the world-map base and pebble sheets. Select both recipes together for map `11:1:1`. |
+| Approved mapping | `mc0_2`, `mc1_2` | Original Mobile water colors. The default bindings use Chapter 3 CPK0 palette 2 and Chapter 5 CPK1 selection 5. All placed tiles and their animation frames match native palette 2 on the reviewed world maps. |
 | Approved | `mc5_0` | Native CPK5 gate floor tile 62 in place of tile 61, as seen in Mobile map 400 |
 | Review | `mc5_2` | Map 450 castle palette fitted per Mobile index against the Android day and sunset sheets, with the native gate floor |
 | Approved | `mc13_3` | Sunset terrain fitted on the Mobile grass and tree pixels, also applied to the Chapter 4 saved build with both Mobile remaps |
@@ -50,3 +50,7 @@ the two approximate fills with the saved custom palette. The forest recipes
 retain Mobile alpha, including the transparent MC24 backing cell. The Rift
 recipe supplies the nineteen cells used by the two reviewed records. The
 MC9 and Rift recipes are selected explicitly for their reviewed scopes.
+
+The two Android tan comparison recipes are opt-in references for the earlier
+world-map comparison. The approved Mobile water colors come from the default
+bindings.
