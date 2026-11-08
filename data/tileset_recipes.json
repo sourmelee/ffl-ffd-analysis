@@ -724,7 +724,7 @@
     "mc44_1-fitted-sky": {
       "label": "MC44_1 fitted Mobile teal sky",
       "target": [44, 1],
-      "approved": false,
+      "approved": true,
       "operation": "copy",
       "sources": [["Chapter1", 44, 0]],
       "android_sha256": "35d26a8100a20b9b50b8b654416e73e1f802e0c98832491ba70a328806403507",
@@ -739,7 +739,7 @@
     "mc44_2-fitted-sky": {
       "label": "MC44_2 fitted Mobile rose sky",
       "target": [44, 2],
-      "approved": false,
+      "approved": true,
       "operation": "copy",
       "sources": [["Chapter1", 44, 0]],
       "android_sha256": "c8c28250b5c5d4ecb724c2a2783ee884808d0a61d74ca4f79b1bf7e059275a14",
@@ -754,7 +754,7 @@
     "mc49_2-native-companion": {
       "label": "MC49_2 native Mobile cave companion",
       "target": [49, 2],
-      "approved": false,
+      "approved": true,
       "operation": "remap",
       "sources": [["Chapter5", 49, 2]],
       "android_sha256": "70ac56994843f2095afb60f2d7ced6e67d73bec432ac2de4bc99f9087253ff03",
