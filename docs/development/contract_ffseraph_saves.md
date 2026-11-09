@@ -56,7 +56,15 @@ also from the menu's Suspend command.
 `LoadSaveSlotInfo`: returns 1 for a summary or an empty slot, 0 for a bad version; **never
 checks the checksum**; chapter = the highest story bank with its flag bit 4 set.
 
-## 6. Round trip
+## 6. FFSeraph's own saves
+
+FFSeraph 0.1.205 saves natively to `*.ffsave` (FFSeraph `docs/NATIVE_SAVES.md`), using the
+record above as the reference for what a save holds but not its byte layout or its quirks.
+FFOracle reads and edits those files with `ffd/formats/ffseraph_save.py`
+(`formats/saves.md`). Exporting a native save as a retail record would be a separate,
+optional feature.
+
+## 7. Round trip
 
 Load → save of an unmodified record is byte-identical (verified on the user's retail file,
 model and original). Unnamed fields are preserved by copying: record bytes 0x2c0a..0x2c22

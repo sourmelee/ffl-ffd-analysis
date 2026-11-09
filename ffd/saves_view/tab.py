@@ -18,6 +18,7 @@ from ..gui_stub import tk, ttk, filedialog, messagebox, ScrolledText
 from ..gui_core.base import TabBase
 from ..formats import android_save as AS
 from ..formats import save_edit as E
+from ..formats import ffseraph_save as FS
 
 MONO = ('Consolas', 9)
 NOTES = {
@@ -58,7 +59,7 @@ class SaveEditorTab(TabBase):
     def _build(self):
         bar = ttk.Frame(self)
         bar.pack(fill='x', padx=4, pady=4)
-        ttk.Button(bar, text='Open save.bin…', command=self.open_file).pack(side='left')
+        ttk.Button(bar, text='Open save.bin / .ffsave…', command=self.open_file).pack(side='left')
         ttk.Button(bar, text='Save as…', command=self.save_as).pack(side='left', padx=(6, 0))
         ttk.Button(bar, text='Save (keep .bak)', command=self.save_in_place).pack(side='left', padx=(6, 0))
         ttk.Separator(bar, orient='vertical').pack(side='left', fill='y', padx=8)
@@ -109,17 +110,19 @@ class SaveEditorTab(TabBase):
         self.json_text = ScrolledText(jf, font=MONO, wrap='none')
         self.json_text.pack(fill='both', expand=True)
         pw.add(right, weight=3)
-        self.status = tk.StringVar(value='Open a save.bin (the game\'s own file) to begin.')
+        self.status = tk.StringVar(value='Open a save.bin (the game\'s own file) or an FFSeraph .ffsave to begin.')
         ttk.Label(self, textvariable=self.status, anchor='w').pack(fill='x', padx=4, pady=(0, 4))
 
     # --------------------------------------------------------------- file
     def open_file(self, path=None):
-        path = path or filedialog.askopenfilename(title='Open save.bin',
-                                                  filetypes=[('save.bin', '*.bin'), ('All files', '*.*')])
+        path = path or filedialog.askopenfilename(title='Open a save',
+                                                  filetypes=[('Original Android save.bin', '*.bin'),
+                                                             ('FFSeraph native save', '*.ffsave'), ('All files', '*.*')])
         if not path:
             return
         try:
-            self.file = E.SaveFile.load(path)
+            # Two separate save types: the original game's save.bin and FFSeraph's own *.ffsave.
+            self.file = FS.NativeSaveFile.load(path) if path.lower().endswith('.ffsave') else E.SaveFile.load(path)
         except (OSError, E.SaveEditError) as e:
             messagebox.showerror('Open failed', str(e))
             return
@@ -134,11 +137,15 @@ class SaveEditorTab(TabBase):
     def _fill_slots(self):
         sel = self.slots.selection()
         self.slots.delete(*self.slots.get_children())
-        for s in range(E.FILE_SLOTS):
-            label = f'{s}' + (' (suspend)' if s == AS.SUSPEND_SLOT else '')
+        native = self._native()
+        for s in range(FS.NativeSaveFile.SLOTS if native else E.FILE_SLOTS):
+            label = 'FFSeraph' if native else f'{s}' + (' (suspend)' if s == AS.SUSPEND_SLOT else '')
             self.slots.insert('', 'end', iid=str(s), text=label, values=(self.file.summary(s),))
         if sel:
             self.slots.selection_set(sel)
+
+    def _native(self):
+        return isinstance(self.file, FS.NativeSaveFile)
 
     def _write(self, path):
         self.file.save(path)
@@ -148,8 +155,9 @@ class SaveEditorTab(TabBase):
     def save_as(self):
         if self.file is None:
             return
-        p = filedialog.asksaveasfilename(title='Save edited save.bin as', defaultextension='.bin',
-                                         initialfile='save.bin')
+        ext = '.ffsave' if self._native() else '.bin'
+        p = filedialog.asksaveasfilename(title='Save edited save as', defaultextension=ext,
+                                         initialfile=os.path.basename(self.path or 'save' + ext))
         if p:
             if self.path and os.path.abspath(p) == os.path.abspath(self.path):
                 return self.save_in_place()
@@ -184,6 +192,9 @@ class SaveEditorTab(TabBase):
     def copy_slot(self):
         if self.file is None or self.slot is None:
             return
+        if self._native():
+            messagebox.showinfo('Copy slot', 'An FFSeraph .ffsave holds one game; use Save as… instead.')
+            return
         dst = _ask_int(self, 'Copy slot', f'Copy slot {self.slot} to slot (0..14):')
         if dst is None:
             return
@@ -198,6 +209,9 @@ class SaveEditorTab(TabBase):
 
     def clear_slot(self):
         if self.file is None or self.slot is None:
+            return
+        if self._native():
+            messagebox.showinfo('Mark empty', 'Not applicable to an FFSeraph .ffsave.')
             return
         if messagebox.askyesno('Mark empty', f'Mark slot {self.slot} empty (version byte 0)?'):
             self.file.clear_slot(self.slot)
@@ -219,7 +233,7 @@ class SaveEditorTab(TabBase):
             label = str(k)
             if isinstance(v, (dict, list)) and not (isinstance(v, dict) and set(v) == {'hex'}):
                 if path and path[0] == 'members' and len(path) == 1 and isinstance(v, dict):
-                    nm = v.get('name')
+                    nm = v.get('name', v.get('fields', {}).get('name'))
                     label = f"{k}  {nm if isinstance(nm, str) else ''}"
                 iid = self.tree.insert(parent, 'end', text=label, values=(self._brief(v), ''))
                 self.tree.insert(iid, 'end', text='…')          # lazy
