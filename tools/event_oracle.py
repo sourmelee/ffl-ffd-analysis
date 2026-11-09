@@ -2390,7 +2390,8 @@ def gen_ftouch(r):
     ids = [r.randrange(6) for _ in range(8)]
     st['touch'] = {'shown': int(r.random() < 0.6), 'steered': int(r.random() < 0.3),
                    'centre': [f32(r.uniform(60, 600)), f32(r.uniform(60, 330))],
-                   'slots': [[r.random() < 0.4, ids[k] if r.random() < 0.85 else -1, r.random() < 0.5] for k in range(8)]}
+                   'slots': [[r.random() < 0.4, ids[k] if r.random() < 0.85 else -1, r.random() < 0.5] for k in range(8)]
+                   if r.random() < 0.6 else [[False, -1, False]] * 8}
     for off, vals in ((0x17544, (0, 0, 0x20000, 0xf0000)), (0x17548, (0, 0, 0x80000)), (0x1a140, (0, 0, 1, 2, 3))):
         st['gc'][hex(off)] = r.choice(vals)
     st['fw'][hex(FR.FRAMES)] = r.choice((14, 15, 16, 16, 30, 30, 30))

@@ -343,8 +343,53 @@ def gen_field(r):
     return {'case': 'field', 'state': st, 'args': {'ops': ops}}
 
 
+def edge_field_results(r):
+    """The field widget's results and resets head on: script buttons up (synced with menus
+    enabled), ``GetPushScriptButtonID`` after every kind of result, the tap consumed or kept by
+    each reset, an active script button removed, the menu button active through a reset."""
+    st, mem, pool, gc, ti, scale = _base(r)
+    mem.w8(gc + 0x3447c, 1)
+    st['hud']['events'] = []
+    ops = [['init'], ['sbinit']]
+    for k, ident in enumerate((0, 3, 0x7fff)):
+        ops.append(['sbadd', ident, TEXTS[k].hex(), 20 + 120 * k, 300, 0x60, 0x28, k & 1, k == 2])
+    ops += [['sbsync', 0, 1], ['dump']]
+    for kind, ident in ((1, 0x10000), (1, 0x10003), (1, 0x17fff), (1, 0x10005), (1, 3), (2, 0x10003), (1, 0x30003),
+                        (0, 0x10003), (1, 0x1ffff)):
+        ops += [['wres', kind, ident], ['sbid'], ['sbpush']]
+    for flag in (0, 1):
+        ops += [['wtap', 1], ['rbtn', 2, flag], ['dump']]
+    ops += [['wtap', 1], ['rstate'], ['dump'], ['wact', 'menu'], ['rbtn', 0, 0], ['dump'], ['wact', 1], ['sbremove', 3],
+            ['dump'], ['wact', 0], ['sbrelease'], ['dump']]
+    st['world'] = M.encode(mem)
+    st['vtables'] = []
+    return {'case': 'field', 'state': st, 'args': {'ops': ops}}
+
+
 GEN = {'touch': gen_touch, 'paddraw': gen_paddraw, 'field': gen_field}
-EDGES = {'touch': (edge_pad_angles,)}
+def edge_field_slots(r):
+    """All eight script-button slots filled (a ninth finds none), *select* on the last one only;
+    removed from the back and refilled, each slot's id asked for, released."""
+    st, mem, pool, gc, ti, scale = _base(r)
+    mem.w8(gc + 0x3447c, 1)
+    st['hud']['events'] = []
+    ops = [['init'], ['sbinit']]
+    for ident in range(9):
+        ops.append(['sbadd', 10 + ident, TEXTS[ident % len(TEXTS)].hex(), 8 + 70 * (ident % 8), 300, 0x40, 0x28,
+                    int(ident == 7), int(ident == 6)])
+    ops += [['sbsync', 0, 1], ['sbpush'], ['dump']]
+    for ident in range(9):
+        ops += [['wres', 1, 0x10000 | (10 + ident)], ['sbid']]
+    for ident in (17, 16, 15, 14):
+        ops += [['sbremove', ident], ['sbpush'], ['dump']]
+    ops += [['sbadd', 30, TEXTS[0].hex(), 8, 300, 0x40, 0x28, 1, 0], ['sbpush'], ['dump'], ['sbrelease'], ['sbpush'],
+            ['dump'], ['sbadd', 31, TEXTS[1].hex(), 8, 300, 0x40, 0x28, 0, 0], ['dump']]
+    st['world'] = M.encode(mem)
+    st['vtables'] = []
+    return {'case': 'field', 'state': st, 'args': {'ops': ops}}
+
+
+EDGES = {'touch': (edge_pad_angles,), 'field': (edge_field_results, edge_field_slots)}
 
 
 # ================================================================== ARM side ===
@@ -515,6 +560,19 @@ def _arm_field(o, case, max_ins=60_000_000):
             return None
         if k == 'fdraw':
             o.call(o.syms[WSYM['wdraw']], o.r64(fc + HU.WIDGET), g, max_ins=mx)
+            return None
+        if k == 'wres':
+            w = o.r64(fc + HU.WIDGET)
+            o.w32(w + TC.W_RESULT, a[0]); o.w32(w + TC.W_RESULT + 4, a[1])
+            return None
+        if k == 'wtap':
+            o.w8(hud['ti'] + TC.T_TAP, a[0])
+            return None
+        if k == 'wact':
+            w = o.r64(fc + HU.WIDGET)
+            it = (o.r64(fc + HU.SB_ITEMS + 8 * a[0]) if isinstance(a[0], int)
+                  else o.r64(fc + {'menu': HU.MENU_BTN, 'save': HU.SAVE_BTN, 'pad': HU.PAD}[a[0]]))
+            o.w64(w + TC.W_ACTIVE, it)
             return None
         if k == 'wi':
             it = o.r64(fc + {'menu': HU.MENU_BTN, 'save': HU.SAVE_BTN, 'pad': HU.PAD}[a[0]])

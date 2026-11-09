@@ -561,3 +561,26 @@ rows), the flash blink mask (const[0x69] on Android, const[104] on Mobile), the 
 RGBA, Mobile 0x40008000 ARGB: the same 25 % green). Mobile has no screen filter (op 0x96) and no
 BG layer animation; Android's counterpart of the palette fades (`PaletteCtrlClass`, the variant
 env colours of `effects.md` §3.4) is not decoded.
+
+### 9.13 Soft keys (`class_20` `p(l, r)`, the main loop) — HIGH (JVM, 2026-11-09)
+
+`ffd/mobile/soft_keys.py`; `tools/mobile_screen_oracle.py` part `softkeys`. Mobile has no touch
+HUD: the handset's two soft keys carry labels — ids into the system string table `j.b[]`.
+`p(l, r)` asks for labels (−1: keep the pending one; pending `j.L` / `j.M`); the main loop, after
+the frame's update and draw, sets a pending label that differs from the shown one (`j.p[key]`)
+with `Frame.setSoftLabel(key, b[id])` — left first — and clears both pending labels. **On the
+field** (`method_180`, while `j.O` = 3): (0, 0), except in the field family once `field_u`
+(`i.u`) > 0 — on the map (0x20000) right 4 (the menu) when `i.n()` and not `i.g(player)` and not
+`i.q()`, left 17 when `i.m()` and `i.d(player)`; in 0x20101 right 1 when `i.g()`; in 0x20102
+right 1 — and with left 0 the **sound label** is wanted (`j.d`); family 3 asks for nothing,
+family 6 wants the sound label too. The sound label (the main loop, while `j.d`): the left soft
+key (mask 0x200000) steps the volume `j.b` (0..3, wrapping; `s.a(c[b])` at once, saved 15
+frames later through `j.Q` → `g(7, b)`) and the left label asks for 5 + volume. 106 call sites
+ask for labels (jar classes): `j` (`class_20`) 57, `o` (`class_5`, the menus) 43, `c` 5, `i`
+(`class_10`, the field) 1; the pairs most asked for are (0, 0) 46 and (0, 1) 32. Verification: 600 + 700 cases (the requests
+of every mode family — the families other than 2 at the end of a run, since they leave other
+screens' labels asked for — and whole frames), 0 mismatches; fixture
+`tests/fixtures/mobile_softkey_vectors.json` (460, label ids only); mutation `ffd.mobile.soft_keys`
+74 / 81 — the survivors: the replay's own comparison, an equivalent modulo, the −1 the field never
+passes, and two branches Chapter 3's quiet map never reaches (the examine label 17 and the yes /
+no choice's right 1).

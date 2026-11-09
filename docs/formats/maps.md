@@ -658,7 +658,78 @@ the **damage tint** — a fill in 0x00800040 (RGBA) when `IsMovePlayerActiveOfTr
 pending (FC+0xc20 ≠ FC+0xc18 in the high half) or the menu lock FC+0xe46c > 0; `DrawFade` of the
 live record; `DrawMessage`; `DrawMessageSelect`; the live fade record copied to FC+0x40; depth
 test on. The text pieces (timer, map name, sentence, money, message) are `text_layout.md` §5
-(`ffd/text/field_text.py`, 2026-10-27); the mini-map is "Minimap" above (`ffd/field/minimap.py`, 2026-11-03).
+(`ffd/text/field_text.py`, 2026-10-27); the mini-map is "Minimap" above (`ffd/field/minimap.py`, 2026-11-03);
+the menu widget is "The field HUD" below.
+
+### The field HUD (Android) — HIGH (ARM, 2026-11-09)
+
+`ffd/field/hud.py`; the widgets' touch input `menu_text.md` §7 (`ffd/menus/touch.py`,
+`ffd/menus/slide_pad.py`); checked by `tools/hud_oracle.py` family `field` and
+`tools/event_oracle.py` family `ftouch`.
+
+**The widget** (`FieldSceneInit`, FC+0xfbd8): first the **slide pad** (FC+0xfbe0: frame
+(0, 0, 640, 384), id 1, +0xa0 set — it catches a touch anywhere), then the **save** button
+(FC+0xfbf0: `JobsMenuButton` face 3, id 3, system string 0x20; x 0x204 − the label's width and
+width + 16 for a label 0x55 or wider, else (0x1b4, 0x60); y 6, height 0x28) and the **menu**
+button (FC+0xfbe8: face 3, id 2, system string 0x1bb, (0x21c, 6, 0x60, 0x28)), both added hidden
+(+0xc = 0) at alpha 200; FC+0xfc10 = 5 (the menu button's delay), byte FC+0xfbf8 = 1, an empty
+second widget at FC+0xfc00, eight `MtxPrimitive (4, 1, 0xccc)` at FC+0xdbb0, FC+0x40..0x5f,
+FC+0x60 and FC+0xfbd0 cleared. A button is touched from the last added: a script button over the
+menu button, any button over the pad.
+
+**Script buttons** (op 0xa0 `AddScriptButton(id, text, x, y, w, h, select, follow)`; the ninth
+argument on the stack): eight slots — FC+0xfc30 + 8·k the button, FC+0xfc70 + 4·k its id (−1
+free), FC+0xfc90 + k *select* (the confirm key presses it; `IsScriptButtonSelectPushEnable`:
+any such button up), FC+0xfc98 + k *follow*. An id already in use is relabelled and moved (its
+content size kept); a new one takes the **first slot with no button and a negative id**
+(none: nothing happens) — a `JobsMenuButton` face 3, id 0x10000 | *id*, hidden at alpha 200,
+font size 14 when its label is wider than *w* − 16, added to the field widget.
+`InitScriptButton` (from `FieldClass::Initialize`, the field's boot) empties the slots without
+freeing (ids −1, flags clear); a slot left at id 0 never takes a new button.
+`RemoveScriptButton(id)` (`ResetSelectState` first when it is the active item) and
+`ReleaseScriptButton` take buttons out of their widget — `MenuWidget::RemoveItem` frees the
+label (and the item, the widget owning it) but **does not lower the item count**: once a widget
+has emptied, its next `AddItem` writes through a NULL tail. `SyncScriptButton`, every frame:
+buttons shown and drawn only while no event waits in its root frame, no mode change is pending,
+the player can move and menus are enabled (GameClass +0x3447c bit 0); a *follow* button takes the
+menu button's shown, alpha and colour. `GetPushScriptButtonID` (and `GetReferenceEtc` 5): the
+id of the script button released on this frame (the widget's result (1, id | 0x10000)), else −1.
+
+**Resets**: `ResetSystemMenuState` — the widget's `ResetActiveItem` and `ResetSelectState`, the
+pad hidden and not steered, the touch's tap (`GetTouchInfo()` +0x14) consumed;
+`ResetSystemMenuButtonState(n, tap)` — `ResetSelectState` when the menu button is active, both
+buttons hidden at alpha 0 in white at alpha 0, FC+0xfc10 = *n* + 5, with *tap* the tap consumed.
+
+**The touch block of `MoveMainProcess`** (after `MenuWidget::Update` and `SyncScriptButton`; the
+keys go into App +0x2c (held) and App +0x30 (pressed), which the frame's key checks then read):
+
+* *busy* (an event runs, a mode change is pending or special 7 counts): a released tap is the
+  confirm key (App +0x30 |= 0x100020, the tap consumed); with no active item and the pad shown,
+  a touch `GetPadSize` or more from its centre resets it (`ResetActiveItem`,
+  `ResetSelectState`, hidden, not steered, the tap consumed); byte FC+0xfbf8 = 0;
+* *quiet*, from the 16th frame (FC+0xfbd0): the widget's result (1, id) — a *select* script
+  button the confirm key, save (3) 0x200000, menu (2) 0x400000, the pad (1, a release that
+  took no direction) the confirm key in both words when no *select* script button is up and the touch
+  tapped; with no result, the pad's direction (`CalcDir`, its length past **0.05** of the pad —
+  **0.005** on an iPad or with pad type 1): up / down / left / right 0x20000 / 0x80000 /
+  0x10000 / 0x40000, and `CalcSubDir`'s diagonal without the main bit adds its second key (table
+  0x179860); held always, pressed unless GameClass +0x17544 / +0x17548 mask the key, it is
+  already held (`KeyState`) or the touch did not tap;
+* at the end, when byte FC+0xfbf8 is clear and nothing is active, a held touch within
+  `GetPadSize` of a shown pad makes the pad active (`SetActiveItem`), else
+  `ResetSystemMenuState`; then FC+0xfbf8 = 1.
+
+`MoveCharaControl` (the player's steps from the pad's direction and the confirm press, its
++0xb8 ratio from App +0x184) is the player's movement and not modelled here.
+
+**Verification**: `tools/hud_oracle.py diff --family field --n 120` — 120 / 120 and 2 edge cases
+(all eight slots and a ninth, every result kind before `GetPushScriptButtonID`) (`FieldSceneInit`,
+script buttons added / moved / removed / released / synced, the resets, touches and draws of the
+field widget, compared as pointer-free dumps); `tools/event_oracle.py diff --family ftouch --n 400`
+— 359 cases compared (41 runaways skipped), 358 agree, the other one the scheduler model's
+3000-command guard stopping an event loop the ARM run finishes (the same with the touch block
+removed); fixtures `hud_vectors.json` (`field`, 102) and `field_ftouch_vectors.json` (164).
+Mutation: `ffd.field.hud` 460 / 518 mutants killed (the touch block's survivors re-run on the frames).
 
 ## The field screen (Mobile) — HIGH (JVM, 2026-10-27)
 

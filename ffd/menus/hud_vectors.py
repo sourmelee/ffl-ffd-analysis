@@ -177,6 +177,17 @@ def model_field(case) -> dict:
             hu.reset_system_menu_state()
         elif k == 'rbtn':
             hu.reset_system_menu_button_state(a[0], bool(a[1]))
+        elif k == 'wres':
+            w = env.mem.u64(hu.fc + HU.WIDGET)
+            env.mem.w32(w + TC.W_RESULT, a[0])
+            env.mem.w32(w + TC.W_RESULT + 4, a[1])
+        elif k == 'wtap':
+            env.mem.w8(t.ti + TC.T_TAP, a[0])
+        elif k == 'wact':
+            w = env.mem.u64(hu.fc + HU.WIDGET)
+            it = (env.mem.u64(hu.fc + HU.SB_ITEMS + 8 * a[0]) if isinstance(a[0], int)
+                  else env.mem.u64(hu.fc + {'menu': HU.MENU_BTN, 'save': HU.SAVE_BTN, 'pad': HU.PAD}[a[0]]))
+            env.mem.w64(w + TC.W_ACTIVE, it)
         elif k == 'wi':
             it = env.mem.u64(hu.fc + {'menu': HU.MENU_BTN, 'save': HU.SAVE_BTN, 'pad': HU.PAD}[a[0]])
             env.mem.write(it + a[1], (a[3] & ((1 << 8 * a[2]) - 1)).to_bytes(a[2], 'little'))

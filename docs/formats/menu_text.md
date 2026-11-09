@@ -143,6 +143,48 @@ clipped to its frame), `JobsMenuMemberInfoItem` (a member panel), `JobsMenuEquip
 vtable before the run and the tag back afterwards. The target window (`InitMenuItemCtrl(1)`) is
 a `JobsMenuItemListControl` of eight member rows plus the *all* button.
 
+**Touch (0.38.0, `ffd/menus/touch.py`; ARM family `touch` of `tools/hud_oracle.py`).** The touch
+panel (`GetTouchInfo()`): +4 a new touch, +6 held, +7 a second finger, +0x10 released, +0x14 a
+tap the field consumes; touch *k* at (raw +0x20 + 8·k − offset +0x67c) · scale +0x674. An item's
+touch bytes: +0xc shown, +0xe touching, **+0xf active**, +0x10 inside, +0x11 dragging (18 units
+from the touch-down point), +0x12 / +0x13 a toggle, +0x14 enabled, +0x15 remembered; +0x38 /
++0x3c touch margins, +0x48 / +0x4c the content size, +0x50 / +0x54 the scroll (dragging moves
+it, clamped to [size − content, 0] in whole units), +0x58 / +0x60 / +0x68 the touch-down,
+previous and current points, +0x8c / +0x90 the frame counts, +0xa0 catch touches anywhere; the
+widget: +0 active, +8 last remembered, +0x10 last released, +0x18 touched, +0x20 / +0x28 head /
+tail (nodes {next, prev, item}), +0x30 count, +0x40..+0x48 the result. **`MenuWidget::Update`**
+walks the items **from the last added**: a new touch (with nothing active) goes to the first item
+it lands on within its margins (or that catches anywhere) — every other item's +0xf cleared,
+`Enter`, +0xf, remembered when +0x15 — and stops the walk; a release gives the active item
+`TouchUp` (then every active item `Leave`s) and the others `TouchLeave`; held, the active item
+`TouchMove`s and the rest `TouchEnter` / `TouchLeave` as the point crosses their frames; no
+touch, an active or touched item `TouchLeave`s (and `Leave`s); then every shown item's `Update`
+(the touch frame count). `JobsMenuButton::TouchUp` (not dragged): its sound (+0xac,
+`ReserveSE`), its toggle flipped, the result (1, id, 0) — for kind 2 only when the previous release
+was on it too (it checks before `MenuItem::TouchUp` records this one). `SetActiveItem`, `ResetActiveItem`, `ResetSelectState` (also the result).
+
+**The slide pad** (`JobsMenuSlidePad`, `ffd/menus/slide_pad.py`; families `touch`, `paddraw`):
++0xa2 shown, +0xa3 held, +0xa4 steered (a release is then no tap), +0xa8 frames held, +0xac /
++0xb0 the centre, +0xb4 the idle time (+30 / GameClass +0x20 a frame), +0xb8 the screen ratio.
+Its picture is the system sprite data's second record (*(GameClass +0x4de58) + 0x90:
+`GetAnimeRect` → *w*, *h*; animation 0 the base, frames 1..4 lit up / down / left / right,
+animation 1 the knob). The pad type (GameClass +0x1a140, the option): **0** appears where the
+thumb lands (kept when within max(w, h)/2 of a pad still shown) and fades out over the last
+third of `s_SlidePadEraceTime` (45 frames) without a touch; **1** no pad drawn, the touch alone
+steers; **2** fixed at (min(w, h)/2 − 4, 384 − that), always shown; **3** like 0 but stays.
+Types 0 / 3 keep an idle pad within [w/2 − 18, 658 − w/2] × [h/2 − 18, 402 − h/2]; a move under
+min(w, h)/16 from the touch-down point takes no direction. **`CalcDir`** (active and held): the
+offset from the centre, at least min(w, h)/16 ÷ ratio (type 2: and under min(w, h)), its angle
+`Atan2ToDeg(dx, dy)` (degrees clockwise from straight down) **rounded up**: 315..44 down (2),
+45..134 right (8), 135..224 up (1), 225..314 left (4); the length out is |offset| ÷ (min(w, h) ÷
+ratio). `CalcSubDir` 20..70 / 110..160 / 200..250 / 290..340 → 10 / 9 / 5 / 6 (the diagonals),
+`CalcAngle` the same whole degrees (active or not). **`Draw`**: hidden, or type 1 idle, nothing;
+the base in white at alpha 0xa0 (active) or 0x6a (idle; type 0 fading); idle (or a second
+finger down) the knob centred (type 0 grey 0xc8c8c8 at the alpha, types 2 / 3 0xc8c8c8a0); else
+the lit frame of the direction and the knob toward the touch, at most min(w, h)/2 − 18 out (type
+2: nothing when the touch is min(w, h) or more away). The sprites are recorded
+`MtxAnmData::Draw` (`MtxTexture&` overload) calls of `GetTexture(3)` under the pad's translation.
+
 ## 8. Undefined and edge behaviour
 
 * A string ending in a **truncated UTF-8 sequence** makes `GetUTF8Char` read past its NUL; what
@@ -156,7 +198,7 @@ a `JobsMenuItemListControl` of eight member rows plus the *all* button.
 
 ## 9. Not covered here
 
-`JobsMenuSlidePad::Draw` (the field's touch pad: sprites only, touch state), `PurchaseScene::Draw`
+`PurchaseScene::Draw`
 and `PasswordScene::Draw` (the in-app store and the transfer password: JNI point balances and
 HTTP state), the battle text (0.35.0), the mini-map (0.36.0).
 
@@ -178,6 +220,15 @@ survivors are equivalent or out of the generators' reach: the float helpers' zer
 `get_item` misses, constructor-like defaults, buffer-overflow guards the 0x200-byte strings never
 reach, `<` / `>` edge forms of malformed tags. The screen modules were not mutation-run (their
 families replay at ≈ 0.15 s a vector; the oracle diff is their check).
+
+**Touch (0.38.0)**: `tools/hud_oracle.py diff --n 150` — `touch` 151 / 151 (with one edge case:
+the direction at every 5 degrees and on both sides of each boundary in pad types 0, 2 and 3),
+`paddraw` 150 / 150; fixture `tests/fixtures/hud_vectors.json` (`fforacle.menus.hud/1`: `touch`
+121, `paddraw` 80, `field` 102), replayed by `tests/test_hud.py`. Mutation against it:
+`ffd.menus.touch` 267 / 307 mutants killed, `ffd.menus.slide_pad` 263 / 300. The survivors are equivalent or unobservable
+— offsets of 0 (`w + 0` against `w − 0`), clears the next step repeats, the saturating
+conversions and zero-divisor helpers no pad state reaches — or exact boundaries the generators
+do not hit (a touch exactly on an item's edge, a pad centre exactly on its clamp).
 
 ## 11. Mobile — HIGH
 

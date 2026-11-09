@@ -38,6 +38,70 @@ commit as the changelog entry.
 - Independent event review of Chapter 5 map 2000, with a combined map-2000/2001 manifest for genealogy assessment. Retains the conditional exit, limited plane alignment and analyst authorship; existing tile confidence, manual answers and reconstruction provenance are unchanged (`docs/development/tileset_genealogy_map2000_review.md`).
 - `tools/tileset_map_identity.py`: independent event/entrance dossiers for genealogy map review, using the existing native readers and variable models. Retains exact source/packet spans, competing map patterns and scoped connections; generated drafts remain unconfirmed. Includes a written Chapter 5 / map 2001 event review and an optional original-JVM destination check (`docs/development/tileset_genealogy_event_identity.md`). Parser contracts, mapping files and reconstruction grades are unchanged.
 
+## [0.38.0] - 2026-11-09
+
+**The field HUD decoded and verified: Android's touch input for the widgets (`MenuWidget::Update`
+and the item touches), the slide pad (`JobsMenuSlidePad`: its touches, direction, frame and
+draw down to the GL calls), the field widget `FieldSceneInit` builds, op 0xa0's script buttons,
+the system-menu resets and the touch block of `MoveMainProcess` that turns them into keys (ARM);
+Mobile's soft keys (JVM).**
+
+### Added
+
+- `ffd/menus/touch.py`: the touch panel (`GetTouchInfo`, `GetPosition`), `MenuItem`'s touch
+  methods, `JobsMenuButton::TouchUp` (sound, toggle, result), `MenuWidget::Update` (which item a
+  touch goes to, from the last added), `SetActiveItem`, `ResetActiveItem`, `ResetSelectState`,
+  `SetResultParam`, `SoundCtrlClass::ReserveSE`.
+- `ffd/menus/slide_pad.py`: `JobsMenuSlidePad` — `TouchDown` / `TouchMove` / `TouchUp` /
+  `TouchLeave`, `CalcDir` / `CalcSubDir` / `CalcAngle` / `CalcLength` / `CalcMove` /
+  `GetPadSize`, `Update` (the four pad types, the fade, the clamp) and `Draw`.
+- `ffd/field/hud.py`: `FieldSceneInit`'s widget (the pad, the save and menu buttons), the script
+  buttons (`InitScriptButton`, `AddScriptButton`, `RemoveScriptButton`, `ReleaseScriptButton`,
+  `SyncScriptButton`, `IsScriptButtonSelectPushEnable`, `GetPushScriptButtonID`),
+  `ResetSystemMenuState`, `ResetSystemMenuButtonState`, and `MoveMainProcess`'s touch block
+  (`FrameTouch`, `touch_busy` / `touch_main` / `touch_tail`); `ffd/field/frame.py` runs the
+  block when a frame carries touch input (without one it stays inert, as before).
+- `tools/hud_oracle.py` (families `touch`, `paddraw`, `field` on the menu text's synthetic
+  GameClass world; the FieldClass and its objects on the routines' heap, compared as
+  pointer-free dumps) and `ffd/menus/hud_vectors.py` (`fforacle.menus.hud/1`;
+  `tests/fixtures/hud_vectors.json`, 303 vectors).
+- `tools/event_oracle.py` family `ftouch`: whole field frames with the touch block live (the
+  App key words, the touch and pad bytes compared after every frame;
+  `tests/fixtures/field_ftouch_vectors.json`, 164 vectors).
+- Mobile `ffd/mobile/soft_keys.py` (the requests, the latch, the field's labels, the sound label
+  and its volume key) and `tools/mobile_screen_oracle.py` part `softkeys` with
+  `--softkeys-export` (`tests/fixtures/mobile_softkey_vectors.json`, 460 vectors, label ids only);
+  the JVM oracle records `Frame.setSoftLabel` (request `softlabels`).
+- `tests/test_hud.py`; `menu_text.md` §7 "Touch" and "The slide pad", `maps.md` "The field HUD",
+  `mobile_graphics.md` §9.13 "Soft keys".
+
+### Verification
+
+- ARM: `hud_oracle.py diff --n 150` — touch 151 / 151 (1 edge case: every 5 degrees and both
+  sides of each boundary in three pad types), paddraw 150 / 150, field 120 / 120 and 2 edge
+  cases (all eight script-button slots; every widget result before `GetPushScriptButtonID`);
+  `event_oracle.py diff --family ftouch --n 400` — 359 cases compared, none differing in the
+  touch block (1 where the scheduler model's 3000-command guard stops an event loop the ARM run
+  finishes, the same with the touch block removed); instruction coverage over 70 programs:
+  `MenuWidget::Update` 195 / 197, the pad's touches, `CalcDir`, `CalcSubDir`, `Update`, the
+  resets and `SyncScriptButton` whole (but their stack checks), `AddScriptButton` 165 / 213 (the
+  slot scans past the fourth outside the random part). Mutation:
+  `ffd.menus.touch` 267 / 307, `ffd.menus.slide_pad` 263 / 300, `ffd.field.hud` 460 / 518.
+- JVM: 1 300 cases (requests in every mode family and whole frames on Chapter 3's map 100), 0
+  mismatches; 460 synthetic vectors. Mutation: `ffd.mobile.soft_keys` 74 / 81.
+
+### Found
+
+- `MenuWidget::Update` walks its items from the last added and gives a new touch to the first it
+  lands on; the field's pad catches touches anywhere, so the buttons (added after it) win over it.
+- `MenuWidget::RemoveItem` never lowers the item count: a widget that has been emptied writes its
+  next item through a NULL tail.
+- `CalcDir` and `CalcAngle` round the angle **up**; a direction needs min(w, h)/16 of travel;
+  the field takes it past 0.05 of the pad (0.005 on an iPad or with the pad type 1), and the
+  diagonal adds the second key.
+- A `JobsMenuButton` of kind 2 reports a release only when the previous release was on it too.
+- Mobile's left soft key on the field shows and cycles the sound volume (saved 15 frames later);
+  the right one opens the menu.
 ## [0.37.0] - 2026-11-03
 
 **The field text boxes' setup decoded and verified on both platforms: Android's `ScriptSentence`

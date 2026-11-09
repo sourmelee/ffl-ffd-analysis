@@ -312,6 +312,21 @@ JVM-verified by `tools/mobile_screen_oracle.py` part `sentence` (500 cases, 0 mi
 synthetic vectors `mobile_sentence_vectors.json`, `fforacle.mobile.sentence/1`; mutation
 183 / 191). Spec: `formats/text_layout.md` §5 / §7. HIGH.
 
+## Field HUD (2026-11-09, 0.38.0)
+
+Android: `ffd/menus/touch.py` (the touch panel, `MenuWidget::Update` and the item touches),
+`ffd/menus/slide_pad.py` (`JobsMenuSlidePad`: touches, direction, frame, draw) and
+`ffd/field/hud.py` (`FieldSceneInit`'s widget, the script buttons, the resets, the touch block of
+`MoveMainProcess`, which `ffd/field/frame.py` runs when a frame carries touch input) —
+ARM-verified by `tools/hud_oracle.py` (3 families; 303 vectors `hud_vectors.json`,
+`fforacle.menus.hud/1`) and `tools/event_oracle.py` family `ftouch` (164 vectors
+`field_ftouch_vectors.json`); mutation 267 / 307 / 263 / 300 / 460 / 518. Mobile:
+`ffd/mobile/soft_keys.py` (the soft-key labels) — JVM-verified by `tools/mobile_screen_oracle.py`
+part `softkeys` (1 300 cases, 0 mismatches; 460 vectors `mobile_softkey_vectors.json`,
+`fforacle.mobile.softkeys/1`; mutation 74 / 81). Specs: `formats/menu_text.md` §7,
+`formats/maps.md` "The field HUD", `formats/mobile_graphics.md` §9.13. Not covered:
+`MoveCharaControl` (the player's steps from the pad). HIGH.
+
 ## The FFSmith baker (`android_export/ffsmith_bake.py`)
 
 Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary data tables + text + font + ui + audio; since 0.16.1 also `data/btlchr.bin` (FBCH, the party battle animations and sheet rules) and the battle sheets it names — `tests/test_ffsmith_btlchr.py` round-trips it; since 0.17.0 `data/btlefc.bin` + `data/btlact.bin` (FBAC) for the battle presentation — `tests/test_ffsmith_btlefc.py`). Authoritative format spec: `asset_pipeline.md` (this docs tree). 1,655 maps / 141 tilesheets at last full bake. ffmpeg required for audio (skips with warning otherwise). **Module docstring still says FFM1 — stale** (contradictions #1).

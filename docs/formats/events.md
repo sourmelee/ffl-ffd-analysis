@@ -421,7 +421,7 @@ Waits use the script frame's words 11..16 ("Flow, wait and audio ops"). Unlike t
 | 0x54 WaitBattle | — | frame words 14..16 = (1, 0x100000, 1): mode 0x100000, **no wait kind** |
 | 0x77 OpenTextBox | `alt` | FC+0xfca8 = 0; wait kind 0x16 (mode 0x20100), or kind 0x17 (mode 0x60000) when *alt* ≠ 0 |
 | 0x78 WaitMessage | `alt` | only while `IsMessageActive`: wait kind 8 (mode 0x20100), or 0x17 (mode 0x60001) when *alt* ≠ 0 |
-| 0xa0 AddButton | `id, bank, msg s16, x, y, w, h s16, b13, b14` | `AddScriptButton(id, GetMessageData(bank, msg), x, y, w, h, b13 ≠ 0, b14 ≠ 0)` |
+| 0xa0 AddButton | `id, bank, msg s16, x, y, w, h s16, b13, b14` | `AddScriptButton(id, GetMessageData(bank, msg), x, y, w, h, b13 ≠ 0, b14 ≠ 0)` — *select*, *follow* (the buttons: `maps.md` "The field HUD", 0.38.0) |
 | 0xa1 RemoveButton | `id` | `RemoveScriptButton(id)` |
 
 Retail: 0x00 × 7 577 (1 523 distinct), 0x01 × 763, 0x3b × 414, 0x3c × 86, the menus a few times each.

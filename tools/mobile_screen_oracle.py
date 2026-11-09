@@ -2837,7 +2837,7 @@ def _sent_keep(vec):
 SK_PENDING, SK_SHOWN, SK_O, SK_WANT = (["j", "L:I"], ["j", "M:I"]), ["j", "p:[I"], ["j", "O:I"], ["j", "d:Z"]
 SK_VOLUME, SK_DELAY, SK_TABLE = ["j", "b:I"], ["j", "Q:I"], ["j", "b:[Ljava/lang/String;"]
 FIELD_U = ["i", "u:I"]
-SK_EXPORT = {"vectors": None, "caps": {"request": 200, "frame": 200}}
+SK_EXPORT = {"vectors": None, "caps": {"request": 200, "frame": 200, "other": 60}}
 
 
 def _sk_preds(jvm):
@@ -2853,7 +2853,10 @@ def _sk_preds(jvm):
 def _sk_keep(vec):
     from ffd.mobile import soft_keys as SK
     v = SK_EXPORT["vectors"]
-    if v is None or sum(1 for x in v if x["family"] == vec["family"]) >= SK_EXPORT["caps"][vec["family"]]:
+
+    def kind(x):                                      # (the other mode families have a quota of their own)
+        return "other" if x["family"] == "request" and x["case"]["mode"] >> 16 != 2 else x["family"]
+    if v is None or sum(1 for x in v if kind(x) == kind(vec)) >= SK_EXPORT["caps"][kind(vec)]:
         return
     ok, mine = SK.replay(json.loads(json.dumps(vec)))
     if not ok:
@@ -2872,9 +2875,12 @@ def part_softkeys(jvm, g, args):
     table = jvm.get(SK_TABLE, depth=1)
     n = bad = 0
     jvm.request("softlabels")
+    tail = int(args.n * 0.85)
     for i in range(args.n):
-        if i % 2 == 0:                                     # -- the request alone --
+        if i % 2 == 0 or i >= tail:                        # -- the request alone --
             mode = g.choice((0x20000, 0x20000, 0x20000, 0x20101, 0x20102, 0x20100, 0x20000))
+            if i >= tail:                                  # (other mode families leave other screens' labels
+                mode = g.choice((0x30000, 0x60000, 0x10000, 0x40000, mode))   # asked for: the run's end only)
             o = g.choice((3, 3, 3, 2))
             u = g.choice((0, 1, 1, 3))
             pend = [g.choice((-1, 0, 4, 9)), g.choice((-1, 0, 1, 4))]
