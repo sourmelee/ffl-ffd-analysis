@@ -4,6 +4,13 @@ Audit snapshot: **2026-11-05**. Follow-up to [cross-map reconstruction](seam_rec
 **HIGH** labels denote implemented/tested behavior or native byte/pixel checks;
 **MEDIUM** denotes a visual or identity interpretation. No global repair is installed.
 
+**2026-11-06 follow-up.** The MC17 stair assembly now has a three-cell review
+candidate with separate shadow fades and a two-piece cap. It clears the four
+previously flagged cases and introduces zero boundary flags across 681 checked
+composite boundaries at the existing threshold. The standalone ICP candidate
+matches the retail header and round-trips its visible pixels and alpha.
+[Assembly evidence and candidate](../../../reports/mc17_assembly_2026-11-06/README.md)
+
 ## The broader check changed the conclusion
 
 The MC17 draft's earlier result remains valid for its matched-map sample:
@@ -87,10 +94,15 @@ byte-equivalent rendered boundary graphics, includes clear neighbors and reports
 adjacent Android art still missing from the port. It does not invent a Mobile
 counterpart. Current artifacts are in workspace `reports/method_review_2026-11-05/`.
 
-The unchanged MC17 draft was also round-tripped through the actual ICP encoder
-and decoder using the retail metadata: filter byte 1, logical/canvas size 512×512.
-Visible RGBA pixels and alpha are preserved exactly. This excludes an encoding
-loss for this draft; it does not validate engine filtering or live animation.
+The later three-cell MC17 assembly passed the ICP round trip with the retail
+metadata. The original ARM64 loader's captured upload also reproduced its
+visible RGBA pixels and alpha. The original draw routine matched the reference
+model in 93 draws across five representative maps. In the sampled views, the
+retail filter flag gave linear filtering in 2D and nearest filtering in 3D.
+Software sampling of the emitted 2D geometry found zero new flags across 681
+boundaries per trial at four zoom and camera offset combinations. The assembly
+and loader reports are under workspace `reports/mc17_assembly_2026-11-06/` and
+`reports/mc17_runtime_2026-11-06/`. GPU and live game checks remain open.
 
 ## What should improve next
 
@@ -115,11 +127,10 @@ loss for this draft; it does not validate engine filtering or live animation.
    full rendering oracle. Check layered composites, animation phases, palette
    transitions, export round trips and original-game filtering/in-game appearance.
 
-The best next asset step is a source-supported MC17 assembly proposal, with the
-four new contexts included as validation cases, rather than globally installing
-the existing two-copy draft. Native source uncertainty and authored adaptations
-must remain explicit. Existing MC13 forced-Android edits and all saved sidecars
-are preserved.
+The isolated MC17 assembly now includes the four regression records in its
+validation cases. The next MC17 check is a play test of the stairs on an Android
+target, including camera movement and nearby layers. Keep the authored assembly
+distinct from historically confirmed Mobile artwork when reviewing the result.
 
 ## Artifacts and maintenance
 
