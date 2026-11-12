@@ -38,6 +38,19 @@ commit as the changelog entry.
 - Independent event review of Chapter 5 map 2000, with a combined map-2000/2001 manifest for genealogy assessment. Retains the conditional exit, limited plane alignment and analyst authorship; existing tile confidence, manual answers and reconstruction provenance are unchanged (`docs/development/tileset_genealogy_map2000_review.md`).
 - `tools/tileset_map_identity.py`: independent event/entrance dossiers for genealogy map review, using the existing native readers and variable models. Retains exact source/packet spans, competing map patterns and scoped connections; generated drafts remain unconfirmed. Includes a written Chapter 5 / map 2001 event review and an optional original-JVM destination check (`docs/development/tileset_genealogy_event_identity.md`). Parser contracts, mapping files and reconstruction grades are unchanged.
 
+## [0.38.1] - 2026-11-09
+
+### Added
+- FFSeraph native saves (`*.ffsave`, format 1): independent reader / writer
+  `ffd/formats/ffseraph_save.py` (lossless round trip, unknown optional chunks
+  kept, damaged / future / out-of-range files refused), the CLI
+  `tools/ffsave_edit.py` (info, dump, json, apply, set; non-destructive writes)
+  and the Workbench Save Editor opening either the original `save.bin` or an
+  `.ffsave`. Edits are validated against the source file: gil, quantities of
+  held items, current HP / MP, member names, party groups, flags / variables,
+  map and position; engine-derived values stay read-only. `dump_lines` matches
+  FFSeraph `tools/ffsave_dump` line for line (`tests/test_ffseraph_save.py`).
+
 ## [0.38.0] - 2026-11-09
 
 **The field HUD decoded and verified: Android's touch input for the widgets (`MenuWidget::Update`

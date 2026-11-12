@@ -186,6 +186,29 @@ The table's flag for words and longs is 0 everywhere, meaning "restore". Known w
 
 All 50 words of the 200-byte chara are saved, most as a single byte, so larger values are truncated. Positions survive as whole tiles only. Of each command int only the low byte survives.
 
+## FFSeraph native save (`*.ffsave`, `FFSV` format 1) — HIGH (engine-defined)
+
+FFSeraph 0.1.205 writes its own saves alongside the replay checkpoints (`*.ffs`). The
+format, its state-ownership inventory and the load path (the original init_load, ModeInit
+0x10001) are specified in FFSeraph `docs/NATIVE_SAVES.md`. It is **not** a `save.bin`
+record and never claims to be one: it keeps what the retail record loses (every member's
+own permanent bonuses, the whole status word, all 32 bits of flag bank 5, the event page,
+the RNG state).
+
+Reader / writer: `ffd/formats/ffseraph_save.py` (`decode`, `encode(d, base)`,
+`NativeSaveFile` for the Workbench, `dump_lines`, `persistent_fingerprint`). CLI:
+`tools/ffsave_edit.py`. Checks: `tests/test_ffseraph_save.py` (synthetic files; with
+`FFSERAPH_SAVE_DIR` it also round-trips engine-written files and compares `dump_lines`
+with FFSeraph `tools/ffsave_dump` output — 6 files, 0 differences on 2026-11-09).
+
+**Editing rules.** `encode(d, base)` compares every change with the file it came from.
+Allowed: gil wallets; the quantity (1..99) of an item already held; a member's current HP
+/ MP (0..its max) and name (image and name table together); party groups (ids −1..23, no
+repeats); flag and variable words; map and position (the engine re-checks the map against
+the data on load). Refused: level / EXP / job / equipment / abilities and every other
+image byte (the engine derives stats from them), the RNG, behaviour profiles, Config,
+learned tables, bag order, fingerprints, timestamps and play time.
+
 ## FFSmith `save.dat` (`FSAV`) — HIGH (engine-defined, fully specified)
 
 Writer/reader: `Engine/src/main.cpp` (writeSave/readSave). Little-endian.
