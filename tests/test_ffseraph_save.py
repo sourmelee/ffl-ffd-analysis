@@ -11,6 +11,9 @@ import struct
 import unittest
 
 from ffd.formats import ffseraph_save as F
+from ffd.saves_view.catalog import MapRecord
+from ffd.saves_view.model import edit_native, story_entries
+from ffd.services.tables import Row
 
 
 def synthetic() -> bytes:
@@ -50,6 +53,17 @@ def rehash(raw: bytes) -> bytes:
     b = bytearray(raw)
     b[24:32] = struct.pack('<Q', F.fnv64(bytes(b[:24]), bytes(b[32:])))
     return bytes(b)
+
+
+def recovery():
+    data = F.decode(synthetic())
+    data['meta']['map_name_id'] = 167
+    data['map_entry'] = {
+        'request': [1005, -1, 0, 0, 1, 0], 'generation': 3, 'flags0': [1, 2, 3, 4],
+        'vars0': [-7] + [0] * 127, 'appearance_observers': 17, 'battle_result_flags': 0x600,
+        'music_bank': 1, 'music_id': 21, 'music_started': 5000, 'has_music_stop': 0, 'music_stop_frame': 3,
+    }
+    return data
 
 
 class TestFormat(unittest.TestCase):
@@ -95,6 +109,29 @@ class TestFormat(unittest.TestCase):
             with self.assertRaises((F.FFSeraphSaveError, ValueError)):
                 F.encode(d)
 
+    def test_current_field_recovery_round_trip(self):
+        data = recovery()
+        raw = F.encode(data)
+        decoded = F.decode(raw)
+        self.assertEqual(decoded['map_entry'], data['map_entry'])
+        self.assertEqual(decoded['meta']['map_name_id'], 167)
+        self.assertEqual(decoded['extensions'], [])
+        self.assertEqual(F.encode(decoded, raw), raw)
+        data['map_entry']['generation'] = data['meta']['frames'] + 2
+        with self.assertRaisesRegex(F.FFSeraphSaveError, 'Recovery map entry'):
+            F.encode(data)
+
+    def test_optional_map_name_and_reserved_bytes_round_trip(self):
+        data = F.decode(self.raw)
+        data['meta'].update(map_name_id=167, _reserved=[4, 90])
+        data['_order'].insert(0, 'MPNM')
+        data['_reserved'] = 42
+        data['_chunk_flags'] = {'MPNM': 2}
+        raw = F.encode(data)
+        decoded = F.decode(raw)
+        self.assertEqual(decoded, data)
+        self.assertEqual(F.encode(decoded, raw), raw)
+
 
 class TestEditing(unittest.TestCase):
     def setUp(self):
@@ -131,6 +168,62 @@ class TestEditing(unittest.TestCase):
             with self.assertRaises(F.FFSeraphSaveError):
                 self.file.encode(0, d)
         self.assertEqual(self.file.data, before)
+
+    def test_named_edits_keep_related_fields_in_sync(self):
+        edit_native(self.file, 'party', 0, 0, 1)
+        edit_native(self.file, 'character', 1, 'name', 'Gamma')
+        edit_native(self.file, 'character', 1, 'hp', 0)
+        data = self.file.decode(0)
+        self.assertEqual(data['party']['groups'][0][:2], [1, 0])
+        self.assertEqual(data['meta']['leader'], 'Gamma')
+        self.assertEqual(data['members'][1]['fields']['status'], 0x80)
+        edit_native(self.file, 'character', 1, 'hp', 80)
+        self.assertEqual(self.file.decode(0)['members'][1]['fields']['status'], 0)
+        edit_native(self.file, 'story', 'flags', 4, 3, 9, 1)
+        edit_native(self.file, 'story', 'vars', 1, 5, 79, -21)
+        bank = self.file.decode(0)['bank']
+        self.assertEqual(bank['flags4'], [0, 0, 0, 512, 0, 0])
+        self.assertEqual(story_entries(bank, 'flags', 4, 3)[9], 1)
+        self.assertEqual(bank['vars1'][5][79], -21)
+
+    def test_inventory_and_map_change(self):
+        class Catalog:
+            def records(self, kind):
+                return {2: Row(2, 'Dagger', fields={'item_type': 1}), 3: Row(3, 'Key', fields={'item_type': 25})}
+
+            def map_record(self, mid):
+                return MapRecord(mid, 167, 13, 19, 4, (0, 6, 15, 0), True)
+
+        catalog = Catalog()
+        edit_native(self.file, 'item', 0, 2, 5, catalog)
+        data = self.file.decode(0)
+        self.assertEqual(data['bags']['slots'][0][:2], [2, 1])
+        self.assertEqual(data['bags']['counts'][0][2], 5)
+        edit_native(self.file, 'item', 0, 2, 0, catalog)
+        self.assertEqual(self.file.decode(0)['bags']['slots'][0][:2], [0, 1])
+        edit_native(self.file, 'position', (1005, 0, 6, 15, 5), catalog)
+        meta = self.file.decode(0)['meta']
+        self.assertEqual((meta['map'], meta['map_name_id'], meta['direction'], meta['facing']), (1005, 167, 5, 1))
+        before = self.file.data
+        with self.assertRaises(F.SaveEditError):
+            edit_native(self.file, 'item', 0, 3, 1, catalog)
+        with self.assertRaises(F.SaveEditError):
+            edit_native(self.file, 'position', (1005, 0, 13, 1, 0), catalog)
+        self.assertEqual(before, self.file.data)
+
+    def test_recovery_keeps_transition_and_story_state(self):
+        base = recovery()
+        save = F.NativeSaveFile(F.encode(base))
+        edit_native(save, 'gil', 0, 123)
+        self.assertEqual(save.decode(0)['map_entry'], base['map_entry'])
+        with self.assertRaisesRegex(F.SaveEditError, 'original story state'):
+            edit_native(save, 'story', 'flags', 1, 0, 5, 1)
+        data = save.decode(0)
+        data['meta']['x'] = 17
+        before = save.data
+        with self.assertRaisesRegex(F.SaveEditError, 'pending transition'):
+            save.encode(0, data)
+        self.assertEqual(before, save.data)
 
 
 @unittest.skipUnless(os.environ.get('FFSERAPH_SAVE_DIR'), 'set FFSERAPH_SAVE_DIR to FFSeraph-written saves')

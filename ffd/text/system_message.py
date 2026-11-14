@@ -43,6 +43,7 @@ Android boot_data namedesc tables and chara_set.dat:
     sec 8   Jobs              33 recs × 12 slots
     sec 9   Magic            512 recs × 12 slots
     sec 10  Passive abilities 113 recs × 12 slots
+    sec 11  Map names                       6 slots
     sec 13  Monsters         645 recs ×  6 slots  (name only)
 
 Other sections are scenario / UI text (handled by the generic msd
@@ -66,6 +67,7 @@ SYSTEM_MESSAGE_SECTIONS = {
     8:  ("Job",               12, True),
     9:  ("Magic",             12, True),
     10: ("PassiveAbility",    12, True),
+    11: ("MapName",             6, False),
     13: ("Monster",            6, False),
 }
 

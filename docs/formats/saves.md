@@ -112,7 +112,7 @@ Before the banks, `LoadData` handles the story bank. If FC+0xe464 (just loaded f
 - `clear-slot --slot N` sets the version byte to 0.
 - Output goes to `-o`. `--in-place` keeps a `.bak` first.
 
-The Workbench tab (`ffd/saves_view/tab.py`, sidebar group Project) shows the slot list and a lazy field tree with double-click editing, validated on each change. It also has a JSON view, import / export, copy / mark empty and Save as / Save (with `.bak`). Fields the game loads unexpectedly carry a note. For example, members 1..23's permanent bonuses are ignored on load.
+In **Project → Save Editor**, the **Save details** tab shows named sections with a search field and selectors for party, character and bag. Double-click rows marked **Editable** to open the relevant control. The adjacent **Fields** and **JSON** tabs offer advanced editing and import/export. Android saves also support copying or emptying slots. **Save as** makes a new file. **Save** creates a `.bak` of the original first.
 
 ### Slot summaries (the load / save menu): HIGH (ARM, 2026-09-30)
 
@@ -200,6 +200,18 @@ Reader / writer: `ffd/formats/ffseraph_save.py` (`decode`, `encode(d, base)`,
 `tools/ffsave_edit.py`. Checks: `tests/test_ffseraph_save.py` (synthetic files; with
 `FFSERAPH_SAVE_DIR` it also round-trips engine-written files and compares `dump_lines`
 with FFSeraph `tools/ffsave_dump` output — 6 files, 0 differences on 2026-11-09).
+
+The reader recognizes the optional display map-name ID (`MPNM`) and current field
+recovery transition (`MOVE`). A recovery save carries a source position and a pending
+map entry. **Map position** shows both. **Story progression** and the position fields are
+locked for recovery saves because that transition depends on its original context.
+
+**Save details** uses names from the Android game data for jobs, abilities, spells,
+items, equipment and maps. It offers edits for party formation, character names and
+vitals, battle row, job unlocks and JP, items and gil, saved map position, indexed
+event flags and variables, reward rates and game settings. Equipped items, selected
+job, assigned abilities and spell knowledge are displayed for inspection. Those
+changes require the engine's character recalculation.
 
 **Editing rules.** `encode(d, base)` compares every change with the file it came from.
 Allowed: gil wallets; the quantity (1..99) of an item already held; a member's current HP

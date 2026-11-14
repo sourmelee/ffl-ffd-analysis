@@ -1,7 +1,7 @@
 """FFSeraph native saves (``*.ffsave``), format 1: independent reader and writer.
 
-Specification: FFSeraph ``docs/NATIVE_SAVES.md`` (engine 0.1.205,
-``src/native_save.cpp``). This is a separate save type from the original
+Specification: FFSeraph ``docs/NATIVE_SAVES.md`` and ``src/native_save.cpp``.
+This is a separate save type from the original
 Android ``save.bin`` (``android_save.py`` / ``save_edit.py``); neither claims
 to be the other.
 
@@ -21,7 +21,10 @@ to be the other.
 from __future__ import annotations
 
 import copy
+import os
 import struct
+import tempfile
+from pathlib import Path
 
 from .save_edit import SaveEditError
 
@@ -32,6 +35,8 @@ MAX_FILE = 4 * 1024 * 1024
 MEMBER_SIZE = 0x4c4
 REQUIRED = 1
 CHUNKS = ('META', 'BANK', 'BAGS', 'GILS', 'PRTY', 'MEMB', 'NAME', 'PERS', 'WRLD', 'RAND', 'PROF')
+ADDITIONAL_CHUNKS = {'MPNM': 0, 'MOVE': REQUIRED}
+POSITION_FIELDS = ('map', 'layer', 'x', 'y', 'direction', 'facing')
 CONFIG_NAMES = ('active', 'battle_speed', 'message_speed', 'command_memory', 'bgm_volume', 'se_volume',
                 'movement', 'cursor', 'fixed_screen', 'soundtrack')
 NAME_MAX = 47
@@ -117,11 +122,13 @@ def _fixed_hex(h, n):
 def _dec_chunk(cid, data, d):
     i = _In(data)
     if cid == 'META':
-        kind = i.u8(); i.u8(); i.u16()
+        kind, reserved8, reserved16 = i.u8(), i.u8(), i.u16()
         _req(kind <= 1, 'Save type is unknown')
         m = {'kind': ('normal', 'quick')[kind], 'engine': i.text(64), 'game_data': i.u64(), 'artwork': i.u64(),
              'saved_at': i.u64(), 'frames': i.u32()}
-        for k in ('map', 'layer', 'x', 'y', 'direction', 'facing'):
+        if reserved8 or reserved16:
+            m['_reserved'] = [reserved8, reserved16]
+        for k in POSITION_FIELDS:
             m[k] = i.i32()
         m['debug_profile'] = i.u32()
         m['leader'] = i.text(NAME_MAX)
@@ -165,6 +172,17 @@ def _dec_chunk(cid, data, d):
         d['world'] = {'dungeon': dg if has else None, 'dungeon_raw': dg, 'mini_map': i.words(3, True)}
     elif cid == 'RAND':
         d['random'] = {'index': i.u32(), 'state': i.take(624 * 4).hex(), 'draws': i.u32(), 'battle_draws': i.u64()}
+    elif cid == 'MPNM':
+        d['meta']['map_name_id'] = i.i32()
+    elif cid == 'MOVE':
+        _req(len(data) != 577, 'This recovery save uses an older FFSeraph development format')
+        d['map_entry'] = {
+            'request': i.words(6, True), 'generation': i.u32(),
+            'flags0': i.words(4), 'vars0': i.words(128, True),
+            'appearance_observers': i.u32(), 'battle_result_flags': i.u32(),
+            'music_bank': i.i32(), 'music_id': i.i32(), 'music_started': i.u32(),
+            'has_music_stop': i.u8(), 'music_stop_frame': i.u32(),
+        }
     elif cid == 'PROF':
         a, b, c, z = i.u8(), i.u8(), i.u8(), i.u8()
         _req(max(a, b, c) <= 1, 'Save profile is invalid')
@@ -176,9 +194,10 @@ def _enc_chunk(cid, d):
     o = _Out()
     if cid == 'META':
         m = d['meta']
-        o.u8(('normal', 'quick').index(m['kind'])); o.u8(0); o.u16(0)
+        reserved8, reserved16 = m.get('_reserved', (0, 0))
+        o.u8(('normal', 'quick').index(m['kind'])); o.u8(reserved8); o.u16(reserved16)
         o.text(m['engine'], 0xffff); o.u64(m['game_data']); o.u64(m['artwork']); o.u64(m['saved_at']); o.u32(m['frames'])
-        for k in ('map', 'layer', 'x', 'y', 'direction', 'facing'):
+        for k in POSITION_FIELDS:
             o.i32(m[k])
         o.u32(m['debug_profile']); o.text(m['leader'], NAME_MAX)
     elif cid == 'BANK':
@@ -225,6 +244,15 @@ def _enc_chunk(cid, d):
     elif cid == 'RAND':
         r = d['random']
         o.u32(r['index']); o.b += _fixed_hex(r['state'], 624 * 4); o.u32(r['draws']); o.u64(r['battle_draws'])
+    elif cid == 'MPNM':
+        o.i32(d['meta']['map_name_id'])
+    elif cid == 'MOVE':
+        e = d['map_entry']
+        o.words(e['request'], True); o.u32(e['generation'])
+        o.words(e['flags0']); o.words(e['vars0'], True)
+        o.u32(e['appearance_observers']); o.u32(e['battle_result_flags'])
+        o.i32(e['music_bank']); o.i32(e['music_id']); o.u32(e['music_started'])
+        o.u8(e['has_music_stop']); o.u32(e['music_stop_frame'])
     elif cid == 'PROF':
         p = d['profiles']
         o.u8(p['legacy_frequency_waits']); o.u8(p['legacy_relative_waits']); o.u8(p['legacy_teleport'])
@@ -240,6 +268,18 @@ def _validate(d):
     _req(0 <= m['layer'] < 16 and 0 <= m['x'] < 1024 and 0 <= m['y'] < 1024 and 0 <= m['direction'] < 8
          and 0 <= m['facing'] < 8, 'Save position is invalid')
     _req(m['debug_profile'] <= 16, 'Save debug profile is invalid')
+    _req(-32768 <= m.get('map_name_id', 0) <= 32767, 'Save map name id is invalid')
+    if 'map_entry' in d:
+        e = d['map_entry']
+        _req(len(e['request']) == 6 and len(e['flags0']) == 4 and len(e['vars0']) == 128,
+             'Recovery map entry has the wrong shape')
+        mid, layer, x, y, direction, mode = e['request']
+        _req(0 <= mid <= 9999 and -1 <= layer < 16 and 0 <= x < 1024 and 0 <= y < 1024
+             and 0 <= direction < 8 and mode == 0 and 0 < e['generation'] <= m['frames'] + 1,
+             'Recovery map entry is invalid')
+        _req(not e['battle_result_flags'] & ~0x600 and e['has_music_stop'] in (0, 1)
+             and 0 <= e['music_bank'] <= 1 and 0 <= e['music_id'] <= 32767
+             and 0 <= e['music_started'] <= m['frames'], 'Recovery music clock is invalid')
     b = d['bank']
     _req(0 <= b['base_page'] < 6 and 0 <= b['page'] < 6, 'Save event page is invalid')
     _req(0 <= b['story'] < 64 and 0 <= b['language'] < 16 and 0 <= b['message_bank'] < 64,
@@ -274,17 +314,23 @@ def _validate(d):
 
 
 def member_fields(m) -> dict:
-    """Named view of a member image. Only hp, mp and name are editable."""
+    """Named view of a member image. The raw editor allows HP, MP and name."""
     img = bytes.fromhex(m['image'])
     f = {k: struct.unpack_from(fmt, img, off)[0] for k, (off, fmt) in MEMBER_FIELDS.items()}
     f['name'] = img[:0x30].split(b'\0', 1)[0].decode('utf-8', 'replace')
     f['equipment'] = list(struct.unpack_from('<5H', img, 0x4e))
-    f['job_levels'] = list(img[0xc4:0xd8])
-    f['job_caps'] = list(img[0xd8:0xec])
+    f['job_levels'] = list(struct.unpack_from('<20b', img, 0xc4))
+    f['job_caps'] = list(struct.unpack_from('<20b', img, 0xd8))
     f['ap'] = list(struct.unpack_from('<20H', img, 0xec))
     f['magic_learned'] = img[0x5c:0x7c].hex()
     f['ability_learned'] = img[0x9c:0xac].hex()
     f['ability_slots'] = list(struct.unpack_from('<6h', img, 0x304))
+    f['job_system'] = bool(img[0xbc] & 1)
+    f['level'] = struct.unpack_from('<b', img, 0x114)[0] + 1
+    f['row'] = img[0x134] & 1
+    f['innate_abilities'] = list(struct.unpack_from('<6h', img, 0x2f6))[:max(0, struct.unpack_from('<h', img, 0x2f4)[0])]
+    f['castable_magic'] = img[0x2b4:0x2f4].hex()
+    f['stats'] = list(struct.unpack_from('<5i', img, 0x1f8))
     return f
 
 
@@ -293,7 +339,7 @@ def decode(raw: bytes) -> dict:
     raw = bytes(raw)
     _req(HEADER <= len(raw) <= MAX_FILE, 'Save file has an invalid size')
     _req(raw[:4] == MAGIC, 'This is not an FFSeraph save')
-    version, size, _res, count, length, checksum = struct.unpack_from('<HHIIQQ', raw, 4)
+    version, size, reserved, count, length, checksum = struct.unpack_from('<HHIIQQ', raw, 4)
     _req(size == HEADER, 'Save header is unsupported')
     _req(version >= 1, 'Save format is invalid')
     _req(version <= FORMAT, 'This save needs a newer reader')
@@ -301,7 +347,10 @@ def decode(raw: bytes) -> dict:
     _req(fnv64(raw[:24], raw[HEADER:]) == checksum, 'Save file is damaged (checksum)')
     _req(1 <= count <= 64, 'Save chunk count is invalid')
     d = {'format': version, 'extensions': [], '_order': []}
+    if reserved:
+        d['_reserved'] = reserved
     at, seen = HEADER, set()
+    map_name = None
     for _ in range(count):
         _req(at + 12 <= len(raw), 'Save chunk is truncated')
         cid = raw[at:at + 4].decode('latin-1')
@@ -313,13 +362,20 @@ def decode(raw: bytes) -> dict:
         data = raw[at:at + n]
         at += n
         d['_order'].append(cid)
-        if cid in CHUNKS:
-            _dec_chunk(cid, data, d)
+        if cid in CHUNKS or cid in ADDITIONAL_CHUNKS:
+            if flags != ADDITIONAL_CHUNKS.get(cid, REQUIRED):
+                d.setdefault('_chunk_flags', {})[cid] = flags
+            if cid == 'MPNM':
+                map_name = data
+            else:
+                _dec_chunk(cid, data, d)
         else:
             _req(not flags & REQUIRED, 'This save needs a newer reader (unknown required data)')
             d['extensions'].append({'id': cid, 'flags': flags, 'hex': data.hex()})
     _req(at == len(raw), 'Save has unexpected data')
     _req(all(c in seen for c in CHUNKS), 'Save is missing required data')
+    if map_name is not None:
+        _dec_chunk('MPNM', map_name, d)
     _validate(d)
     return d
 
@@ -327,8 +383,13 @@ def decode(raw: bytes) -> dict:
 def _check_edits(d, base):
     """Refuse changes to values that are engine-owned or engine-derived."""
     old = decode(base)
-    for k in ('kind', 'engine', 'game_data', 'artwork', 'frames', 'debug_profile'):
-        _req(d['meta'][k] == old['meta'][k], f'meta.{k} is read-only')
+    for k in ('format', '_reserved', '_order', '_chunk_flags', 'extensions', 'map_entry'):
+        _req(d.get(k) == old.get(k), f'{k} is read-only')
+    for k in ('kind', 'engine', 'game_data', 'artwork', 'frames', 'debug_profile', '_reserved', 'map_name_id'):
+        _req(d['meta'].get(k) == old['meta'].get(k), f'meta.{k} is read-only')
+    if 'map_entry' in old:
+        _req(all(d['meta'][k] == old['meta'][k] for k in POSITION_FIELDS)
+             and d['bank'] == old['bank'], 'Recovery saves preserve the pending transition and story state')
     for k in ('base_page', 'story', 'language', 'message_bank'):
         _req(d['bank'][k] == old['bank'][k], f'bank.{k} is read-only')
     for k, why in (('random', 'engine RNG state'), ('profiles', 'engine behaviour profiles'),
@@ -385,18 +446,26 @@ def encode(d: dict, base: bytes | None = None) -> bytes:
     for m in d['members']:
         m.pop('fields', None)
     _validate(d)
-    order = d.get('_order') or list(CHUNKS) + [e['id'] for e in d['extensions']]
+    additions = []
+    if 'map_name_id' in d['meta']:
+        additions.append('MPNM')
+    if 'map_entry' in d:
+        additions.append('MOVE')
     ext = {e['id']: e for e in d['extensions']}
+    _req(not (ext.keys() & (set(CHUNKS) | ADDITIONAL_CHUNKS.keys())), 'Extensions cannot replace known chunks')
+    order = list(d.get('_order') or (*CHUNKS, *additions, *ext))
+    order.extend(cid for cid in additions if cid not in order)
     body = bytearray()
     for cid in order:
-        if cid in CHUNKS:
-            data, flags = _enc_chunk(cid, d), REQUIRED
+        if cid in CHUNKS or cid in ADDITIONAL_CHUNKS:
+            data = _enc_chunk(cid, d)
+            flags = d.get('_chunk_flags', {}).get(cid, ADDITIONAL_CHUNKS.get(cid, REQUIRED))
         else:
             e = ext[cid]
             _req(not e['flags'] & REQUIRED, 'Unknown required chunks cannot be written')
             data, flags = bytes.fromhex(e['hex']), e['flags']
         body += cid.encode('latin-1') + struct.pack('<II', flags, len(data)) + data
-    head = MAGIC + struct.pack('<HHIIQ', FORMAT, HEADER, 0, len(order), len(body))
+    head = MAGIC + struct.pack('<HHIIQ', FORMAT, HEADER, d.get('_reserved', 0), len(order), len(body))
     out = head + struct.pack('<Q', fnv64(head, body)) + bytes(body)
     decode(out)
     return out
@@ -414,7 +483,8 @@ def persistent_fingerprint(d: dict) -> int:
 
 def summary(d: dict) -> str:
     m = d['meta']
-    return (f"FFSeraph {m['kind']} save  /  {m['leader'] or 'Party'}  /  Map {m['map']} ({m['x']},{m['y']})  /  "
+    kind = 'recovery' if 'map_entry' in d else m['kind']
+    return (f"FFSeraph {kind} save  /  {m['leader'] or 'Party'}  /  Map {m['map']} ({m['x']},{m['y']})  /  "
             f"{m['frames'] // 30 // 60} min  /  gil {d['gil']['wallets'][d['gil']['side']]}  /  engine {m['engine']}")
 
 
@@ -467,16 +537,24 @@ class NativeSaveFile:
             return cls(fh.read())
 
     def save(self, path):
-        with open(path, 'wb') as fh:
-            fh.write(self.data)
+        temp = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=Path(path).parent, delete=False) as fh:
+                temp = Path(fh.name)
+                fh.write(self.data)
+            os.replace(temp, path)
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
 
     def header(self) -> dict:
         return {'magic': 'FFSV', 'last_slot': 0, 'engine': decode(self.data)['meta']['engine']}
 
     def state(self, slot) -> str:
-        return 'ok'
+        return 'ok' if slot == 0 else 'empty'
 
     def decode(self, slot) -> dict:
+        _req(slot == 0, 'FFSeraph saves have one slot')
         d = decode(self.data)
         d.pop('_order', None)
         for m in d['members']:
@@ -484,9 +562,23 @@ class NativeSaveFile:
         return d
 
     def encode(self, slot, d: dict) -> None:
-        d = copy.deepcopy(d)
-        d['_order'] = decode(self.data)['_order']
-        self.data = encode(d, self.data)
+        _req(slot == 0, 'FFSeraph saves have one slot')
+        try:
+            d = copy.deepcopy(d)
+            old = decode(self.data)
+            d['_order'] = old['_order']
+            # Map names were exported as opaque chunks by older FFOracle builds.
+            if 'map_name_id' in old['meta'] and 'map_name_id' not in d['meta']:
+                for extension in d['extensions'][:]:
+                    if extension['id'] == 'MPNM' and bytes.fromhex(extension['hex']) == _enc_chunk('MPNM', old):
+                        d['meta']['map_name_id'] = old['meta']['map_name_id']
+                        d['extensions'].remove(extension)
+            self.data = encode(d, self.data)
+        except FFSeraphSaveError:
+            raise
+        except (KeyError, TypeError, ValueError, struct.error, IndexError, OverflowError) as exc:
+            raise FFSeraphSaveError(f'Invalid save fields ({exc})') from exc
 
     def summary(self, slot) -> str:
+        _req(slot == 0, 'FFSeraph saves have one slot')
         return summary(decode(self.data))
