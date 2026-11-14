@@ -639,6 +639,13 @@ class MapView(TabBase):
                         f" | NO MOBILE CPK FOR: "
                         + " ".join(f"mc{t}_{v}" for t, v in sorted(missing))
                         if missing else "")
+                    provider = self._collect_android_with_mobile_tilesets()
+                    held = set(slots) & getattr(provider, "pending_review", set())
+                    unavailable = set(slots) & getattr(provider, "approved_unavailable", {}).keys()
+                    if held:
+                        miss_str += " | Android pending review: " + " ".join("mc%d_%d" % key for key in sorted(held))
+                    if unavailable:
+                        miss_str += " | Approved sources unavailable: " + " ".join("mc%d_%d" % key for key in sorted(unavailable))
                 else:
                     miss_str = (
                         " | MISSING: "
@@ -743,7 +750,7 @@ class MapView(TabBase):
         if hasattr(self, "coordinator"):
             return self.coordinator.mobile_tile_provider()
         from ..tilesets.substitution import mobile_tileset_provider
-        return mobile_tileset_provider(self.data, with_provenance=True)
+        return mobile_tileset_provider(self.data, with_provenance=True, use_bundled=False, use_approved=True)
 
     def _render_mobile(self, parsed, slot_label=None):
         # delegate to ExtractTab.render with our cached tilesets
@@ -1456,7 +1463,8 @@ class MapTab(TabBase):
     def mobile_tile_provider(self):
         if self._tile_provider is None:
             from ..tilesets.substitution import mobile_tileset_provider
-            self._tile_provider = mobile_tileset_provider(self.data, with_provenance=True)
+            self._tile_provider = mobile_tileset_provider(self.data, with_provenance=True,
+                                                          use_bundled=False, use_approved=True)
         return self._tile_provider
 
     def link_pair(self, source_key, target_key, remember=False):

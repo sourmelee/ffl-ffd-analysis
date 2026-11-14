@@ -1,0 +1,44 @@
+{
+  "name": "fldchr159_0 aligned field poses",
+  "mobile_source": {
+    "chpk_entry": 159,
+    "palette": 0,
+    "cell_w": 1,
+    "cell_h": 1,
+    "cols": 24,
+    "rows": 24
+  },
+  "android_target": {
+    "fldchr_id": 159,
+    "field_anm_entry": 31,
+    "mode": "field",
+    "output_size": [
+      64,
+      64
+    ],
+    "scale": 2,
+    "h_align": "left",
+    "v_align": "top"
+  },
+  "frame_map": {},
+  "extra_frames": [
+    {
+      "android_rect": [
+        0,
+        0,
+        40,
+        48
+      ],
+      "mobile_col": 0,
+      "mobile_row": 0,
+      "mobile_rect": [
+        0,
+        0,
+        20,
+        24
+      ],
+      "x_offset": 0,
+      "y_offset": 0
+    }
+  ]
+}

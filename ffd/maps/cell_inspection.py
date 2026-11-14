@@ -6,6 +6,7 @@ from ..mobile.maps import parse_map
 
 
 MATCH_REASONS = {
+    "approved_conversion": "Approved Mobile-to-Android conversion",
     "override_palette": "Manual palette-specific match",
     "override_chapter": "Manual tileset match",
     "palette": "Stored statistical palette match (not confirmed identity)",
@@ -83,7 +84,14 @@ def android_cell(record, context, col, row, layer, provider, obb):
             result["lines"].append(f"Statistical relation borrowed from {binding.evidence_chapter}.")
     result["lines"].append("Rendered action: " + details["action"])
     context_info = details["context"]
-    if context_info.get("build_chapter"):
+    if context_info.get("binding_method") == "pending_review":
+        result["lines"].append("This older conversion is pending review. The view uses Android artwork.")
+    elif context_info.get("binding_method") == "approved_unavailable":
+        reason = provider.approved_unavailable.get(target, "")
+        result["lines"].append(f"The approved conversion is unavailable. The view uses Android artwork. {reason}")
+    elif context_info.get("binding_method") == "approved_conversion" and context_info.get("build_note"):
+        result["lines"].append(context_info["build_note"])
+    elif context_info.get("build_chapter"):
         result["lines"].append(f"Saved recipe: {context_info['build_chapter']} · {context_info.get('build_note') or 'unnamed build'}")
         sharing = context_info.get("build_sharing") or {"mode": "legacy"}
         result["lines"].append("Recipe sharing: " + sharing.get("mode", "legacy") +
@@ -97,7 +105,7 @@ def android_cell(record, context, col, row, layer, provider, obb):
     if not result["sources"]:
         result["lines"].append("No visible Mobile pixels contribute to this replacement cell.")
     elif len(result["sources"]) > 1:
-        result["lines"].append("Multiple Mobile cells contribute because the remap uses an alpha mask.")
+        result["lines"].append("Multiple Mobile cells contribute to this tile.")
     result["lines"].append("Operation history (earlier steps may be superseded):")
     for step in details["history"]:
         source = step["source"]

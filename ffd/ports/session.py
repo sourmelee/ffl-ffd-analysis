@@ -18,6 +18,10 @@ def slot_label(stem: str) -> str:
     from ..constants import SP_SLOTS
     if stem in SP_SLOTS:
         return stem
+    if stem == "ChapterOnline":
+        return "Prologue"
+    if stem == "ChapterGladiatorHall":
+        return "Postgame"
     m = re.match(r"^Chapter\s*(\d+)$", stem)
     if m and f"Chapter {m.group(1)}" in SP_SLOTS:
         return f"Chapter {m.group(1)}"
@@ -32,6 +36,47 @@ def default_proper_dir() -> Optional[str]:
     return cand if os.path.isdir(cand) else None
 
 
+def available_scratchpads(data, extra_paths, requested=()):
+    """Resolve loaded and local scratchpads without changing the project slots."""
+    from ..containers import parse_sp
+    from ..tilesets.matching import chapter_key
+
+    slots = {k: v for k, v in (getattr(data, "sp_slots", {}) or {}).items() if v}
+    paths = dict(getattr(data, "sp_paths", {}) or {})
+    loaded = {os.path.normcase(os.path.abspath(str(p))): slots[label]
+              for label, p in paths.items() if p and label in slots}
+    for label, p in extra_paths.items():
+        if not p or label in slots:
+            continue
+        identity = os.path.normcase(os.path.abspath(p))
+        files = loaded.get(identity)
+        if files is None:
+            try:
+                files = parse_sp(p)
+            except Exception:
+                continue
+        if files:
+            loaded[identity] = slots[label] = files
+            paths[label] = p
+    for label, files in list(slots.items()):
+        p = paths.get(label)
+        aliases = (chapter_key(label), os.path.splitext(os.path.basename(p))[0] if p else label)
+        for alias in aliases:
+            if alias in requested and alias not in slots:
+                slots[alias] = files
+                if p:
+                    paths[alias] = p
+    return slots, paths
+
+
+def local_scratchpad_paths():
+    from ..services.mobile import scratchpads
+    try:
+        return {slot_label(os.path.splitext(os.path.basename(p))[0]): p for p in scratchpads()}
+    except OSError:
+        return {}
+
+
 class PortSession:
     def __init__(self, data):
         self.data = data
@@ -44,6 +89,7 @@ class PortSession:
         self._base = None
         self._base_key = None
         self._sources = None
+        self._resolved_sp_paths = {}
         self._listeners: List[Callable[[], None]] = []
         if data is not None and hasattr(data, "add_listener"):
             data.add_listener(self._data_changed)
@@ -68,10 +114,12 @@ class PortSession:
     # ---- port set -----------------------------------------------------------------------
     def new(self):
         self.portset, self.path, self.dirty = PortSet(), None, False
+        self._sources = None
         self.changed(False)
 
     def open(self, path: str):
         self.portset, self.path, self.dirty = load_portset(path), path, False
+        self._sources = None
         self.changed(False)
 
     def save(self, path: Optional[str] = None):
@@ -88,30 +136,22 @@ class PortSession:
 
     # ---- data ---------------------------------------------------------------------------
     def _sp_path(self, label: str) -> Optional[str]:
+        if label in self._resolved_sp_paths:
+            return self._resolved_sp_paths[label]
         paths = getattr(self.data, "sp_paths", {}) or {}
         if paths.get(label):
             return str(paths[label])
         return self._sp_dir_paths().get(label)
 
     def _sp_dir_paths(self) -> dict:
-        try:
-            from ..services.mobile import scratchpads
-            return {slot_label(os.path.splitext(os.path.basename(p))[0]): p for p in scratchpads()}
-        except Exception:
-            return {}
+        return local_scratchpad_paths()
 
     def sources(self) -> MobileSources:
         if self._sources is None:
-            from ..containers import parse_sp
-            slots = {k: v for k, v in (getattr(self.data, "sp_slots", {}) or {}).items() if v}
-            loaded = {os.path.normcase(os.path.abspath(str(p)))
-                      for p in (getattr(self.data, "sp_paths", {}) or {}).values() if p}
-            for label, p in self._sp_dir_paths().items():
-                if label not in slots and os.path.normcase(os.path.abspath(p)) not in loaded:
-                    try:
-                        slots[label] = parse_sp(p)
-                    except Exception:
-                        pass
+            requested = {item.source.get("slot") for item in self.portset.items} | self.portset.sources.keys()
+            slots, paths = available_scratchpads(self.data, {**self._sp_dir_paths(), **self.portset.sources},
+                                                 requested)
+            self._resolved_sp_paths = paths
             base = self.base()
             from .sources import jar_files
             jar = jar_files(getattr(self.data, "jar_path", None), getattr(self.data, "jar_files", None))
@@ -145,12 +185,12 @@ class PortSession:
         return f"Android base: {raw}; extracted: {prop}"
 
     def ctx(self) -> dict:
+        self.sources()
         try:
-            return {"tileset_builds": self.data.custom_palettes(),
-                    "sp_paths": {**self._sp_dir_paths(),
-                                 **(getattr(self.data, "sp_paths", {}) or {})}}
+            palettes = self.data.custom_palettes()
         except Exception:
-            return {}
+            palettes = {}
+        return {"tileset_builds": palettes, "sp_paths": dict(self._resolved_sp_paths)}
 
 
 def get_session(data) -> PortSession:

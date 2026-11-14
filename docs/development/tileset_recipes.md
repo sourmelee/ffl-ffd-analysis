@@ -6,21 +6,19 @@ port set. Recipe presets leave Android backfill off so missing artwork
 remains visible in gap review. Port Output writes the selected recipe
 using the normal Android texture encoder.
 
-**Add approved conversions** adds every approved registry entry whose sources
-validate against the loaded files. It includes future entries as they are
-approved. Base recipes are applied in order as part of their final recipe.
-Map-scoped approvals enter the port set disabled because a texture export
-affects every map that uses that texture. Existing enabled targets take
-priority and their new alternatives enter disabled too.
+**Add all approved conversions** reads the shared `data/approved_ports.json`
+catalog. Each item specifies the exact Android target and Mobile source
+palette or approved recolor. Existing enabled targets retain priority. The
+new alternatives enter disabled, and a second click adds no duplicates.
 
-Recipes approved for automatic selection also apply in **Maps → Android with Mobile tilesets**,
-map extraction and **Android Export → Mass tileset convert**. Maps can
-inspect the Mobile tile sources of the rebuilt cells. Saved project
-builds take priority during automatic selection. Selecting a recipe
-by name in Port Builder uses that recipe for the item. For a regular
-tileset item, **use saved build / palette** also enables automatic recipes.
+**Maps → Android with Mobile tilesets** uses the catalog's tileset entries
+for both Android map slots. The tile inspector identifies the approved
+conversion and its source cells. Older bundled recipes and saved builds
+awaiting review use the Android sheet in this view. The recipes below
+remain selectable by name in Port Builder. Map extraction and **Android
+Export → Mass tileset convert** retain their existing conversion settings.
 
-| Status | Destination | Conversion |
+| Earlier review status | Destination | Conversion |
 | --- | --- | --- |
 | Approved | `mc17_0` | CPK17 stair shadows and joined stair cap |
 | Approved | `mc27_0` | CPK25 shoreline, grass from CPK24 and fitted animated shadows, including the join from cycle 48 to 121 |

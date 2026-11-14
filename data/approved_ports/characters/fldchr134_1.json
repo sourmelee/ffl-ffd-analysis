@@ -1,0 +1,44 @@
+{
+  "name": "fldchr134_1 from Mobile field records",
+  "mobile_source": {
+    "chpk_entry": 134,
+    "palette": 1,
+    "cell_w": 1,
+    "cell_h": 1,
+    "cols": 16,
+    "rows": 32
+  },
+  "android_target": {
+    "fldchr_id": 134,
+    "mode": "field",
+    "field_anm_entry": 20,
+    "output_size": [
+      32,
+      64
+    ],
+    "scale": 2,
+    "h_align": "left",
+    "v_align": "top"
+  },
+  "frame_map": {},
+  "extra_frames": [
+    {
+      "android_rect": [
+        0,
+        0,
+        32,
+        64
+      ],
+      "mobile_col": 0,
+      "mobile_row": 0,
+      "mobile_rect": [
+        0,
+        0,
+        16,
+        32
+      ],
+      "x_offset": 0,
+      "y_offset": 0
+    }
+  ]
+}

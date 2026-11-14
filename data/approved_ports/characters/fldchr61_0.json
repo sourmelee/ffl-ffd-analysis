@@ -1,0 +1,189 @@
+{
+  "name": "Dragon poses from Mobile record 12",
+  "mobile_source": {
+    "chpk_entry": 61,
+    "cell_w": 8,
+    "cell_h": 8,
+    "cols": 18,
+    "rows": 14
+  },
+  "android_target": {
+    "fldchr_id": 61,
+    "mode": "field",
+    "field_anm_entry": 12,
+    "output_size": [
+      512,
+      256
+    ],
+    "scale": 2,
+    "h_align": "left",
+    "v_align": "top"
+  },
+  "frame_map": {},
+  "extra_frames": [
+    {
+      "android_rect": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "mobile_col": 0,
+      "mobile_row": 0,
+      "mobile_rect": [
+        0,
+        1,
+        32,
+        32
+      ],
+      "x_offset": 0,
+      "y_offset": 0
+    },
+    {
+      "android_rect": [
+        64,
+        0,
+        64,
+        64
+      ],
+      "mobile_col": 4,
+      "mobile_row": 0,
+      "mobile_rect": [
+        32,
+        1,
+        32,
+        32
+      ],
+      "x_offset": 0,
+      "y_offset": 0
+    },
+    {
+      "android_rect": [
+        192,
+        0,
+        64,
+        64
+      ],
+      "mobile_col": 8,
+      "mobile_row": 0,
+      "mobile_rect": [
+        64,
+        1,
+        32,
+        32
+      ],
+      "x_offset": 0,
+      "y_offset": 0
+    },
+    {
+      "android_rect": [
+        256,
+        0,
+        96,
+        64
+      ],
+      "mobile_col": 12,
+      "mobile_row": 0,
+      "mobile_rect": [
+        96,
+        0,
+        48,
+        33
+      ],
+      "x_offset": 0,
+      "y_offset": -2,
+      "comment": "The 33 px Mobile source becomes 66 px at 2x. Its animation anchor crops the top 2 px in the 64 px Android slot."
+    },
+    {
+      "android_rect": [
+        0,
+        65,
+        160,
+        80
+      ],
+      "mobile_col": 0,
+      "mobile_row": 4,
+      "mobile_rect": [
+        0,
+        33,
+        64,
+        40
+      ],
+      "x_offset": 16,
+      "y_offset": 0
+    },
+    {
+      "android_rect": [
+        160,
+        65,
+        160,
+        80
+      ],
+      "mobile_col": 8,
+      "mobile_row": 4,
+      "mobile_rect": [
+        64,
+        34,
+        64,
+        39
+      ],
+      "x_offset": 16,
+      "y_offset": 2
+    },
+    {
+      "android_rect": [
+        0,
+        145,
+        160,
+        80
+      ],
+      "mobile_col": 0,
+      "mobile_row": 9,
+      "mobile_rect": [
+        0,
+        73,
+        58,
+        39
+      ],
+      "x_offset": 22,
+      "y_offset": 0
+    },
+    {
+      "android_rect": [
+        160,
+        145,
+        160,
+        80
+      ],
+      "mobile_col": 7,
+      "mobile_row": 9,
+      "mobile_rect": [
+        58,
+        74,
+        60,
+        38
+      ],
+      "x_offset": 20,
+      "y_offset": 0
+    },
+    {
+      "android_rect": [
+        128,
+        0,
+        64,
+        64
+      ],
+      "mobile_col": 8,
+      "mobile_row": 0,
+      "mobile_rect": [
+        64,
+        1,
+        32,
+        32
+      ],
+      "x_offset": 0,
+      "y_offset": 0,
+      "comment": "Android-only animation 7: duplicate the third Mobile top-row pose."
+    }
+  ]
+}

@@ -10,6 +10,8 @@ import struct
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = os.path.dirname(HERE)
@@ -287,6 +289,28 @@ def boot_with_monsters(models):
     boot = bytearray(start)
     struct.pack_into("<II", boot, 0x24, start, start + len(sec))
     return bytes(boot + sec)
+
+
+class TestPortSession(unittest.TestCase):
+    def test_open_resolves_saved_source_alias_without_reparsing(self):
+        from ffd.ports.session import PortSession
+
+        path = os.path.join(SP_DIR, "Chapter3.sp")
+        files = {"cpk.dat": b"source"}
+        data = SimpleNamespace(sp_slots={"Chapter 3": files}, sp_paths={"Chapter 3": path})
+        session = PortSession(data)
+        saved = PortSet(sources={"Chapter3": path})
+        with tempfile.TemporaryDirectory() as folder:
+            filename = os.path.join(folder, "set.json")
+            save_portset(saved, filename)
+            with patch.object(session, "_sp_dir_paths", return_value={}), \
+                 patch.object(session, "base", return_value=AN.AndroidBase(None, None)), \
+                 patch("ffd.containers.parse_sp") as parse_sp:
+                self.assertNotIn("Chapter3", session.sources().labels())
+                session.open(filename)
+                self.assertIs(session.sources().files("Chapter3"), files)
+                self.assertEqual(session.ctx()["sp_paths"]["Chapter3"], path)
+                parse_sp.assert_not_called()
 
 
 class TestMonsterRecords(unittest.TestCase):

@@ -1,0 +1,98 @@
+{
+  "name": "mc54_0 targeted tile corrections",
+  "android_sha256": "044d8982bb69288732b9361700b80c695cec7847ec91b417cdca20cad059f03c",
+  "cells": {
+    "246": [
+      "recipe",
+      211
+    ],
+    "226": [
+      "fittings",
+      18
+    ],
+    "227": [
+      "fittings",
+      19
+    ],
+    "242": [
+      "fittings",
+      20
+    ],
+    "224": [
+      "pipe",
+      78
+    ],
+    "240": [
+      "pipe",
+      94
+    ],
+    "40": [
+      "ship_hardware",
+      40
+    ],
+    "44": [
+      "ship_hardware",
+      44
+    ],
+    "252": [
+      "ship_hardware",
+      68
+    ],
+    "247": [
+      "recipe",
+      211
+    ],
+    "189": [
+      "damaged_deck",
+      205
+    ],
+    "205": [
+      "damaged_deck",
+      221
+    ],
+    "236": [
+      "damaged_deck",
+      189
+    ]
+  },
+  "sources": {
+    "fittings": {
+      "slot": "Chapter1",
+      "entry": 21,
+      "palette": 0,
+      "sha256": "d4f2da50740eabe7684d42c19d4257abd7a859bff265397c06868acfa1c7df94"
+    },
+    "pipe": {
+      "slot": "Chapter1",
+      "entry": 10,
+      "palette": 0,
+      "sha256": "1da7e668af32755d07581a233232dcb834024837ce612b2a486c07615b8278dd"
+    },
+    "ship_hardware": {
+      "slot": "Chapter1",
+      "entry": 10,
+      "palette": 0,
+      "sha256": "1da7e668af32755d07581a233232dcb834024837ce612b2a486c07615b8278dd"
+    },
+    "damaged_deck": {
+      "slot": "Chapter3",
+      "entry": 48,
+      "palette": 0,
+      "sha256": "14d5cb10f3017b70316a1dedf7ccdcbbcad2b175b4d038311170947f6c95d4c2",
+      "palette_map": {
+        "#292121": "#2e2019",
+        "#393129": "#38291f",
+        "#423931": "#433126",
+        "#4a3931": "#4d3a2c",
+        "#524a42": "#574333",
+        "#5a4a42": "#624c39",
+        "#63524a": "#6c5440",
+        "#6b6352": "#775d46",
+        "#6b635a": "#81664d",
+        "#737363": "#8b6f53",
+        "#7b736b": "#96775a",
+        "#948c7b": "#a08060"
+      }
+    }
+  }
+}

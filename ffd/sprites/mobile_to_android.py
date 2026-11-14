@@ -56,6 +56,8 @@ from typing import Optional
 
 from PIL import Image, ImageDraw
 
+from ..images.palette import replace_rgb
+
 
 # ---------------------------------------------------------------------------
 # Constants -- the canonical party-member layout on both platforms.
@@ -244,11 +246,13 @@ def _place_in_destination(cell: Image.Image, dst_w: int, dst_h: int,
                           scale: int, h_align: str, v_align: str,
                           flip_h: bool,
                           x_offset: int = 0,
-                          y_offset: int = 0) -> Image.Image:
+                          y_offset: int = 0,
+                          *, fit_to_rect: bool = False) -> Image.Image:
     """Scale a Mobile cell and place it inside the Android destination rect.
 
-    Integer nearest-neighbor scaling only -- never resample pixel art at
-    non-integer ratios. ``x_offset`` and ``y_offset`` are pixel nudges
+    Ordinary poses use integer nearest-neighbor scaling. An explicit
+    ``fit_to_rect`` fits a prop to the destination size with nearest-neighbor
+    sampling. ``x_offset`` and ``y_offset`` are pixel nudges
     applied on top of the h_align/v_align base position. Negative offsets
     are valid; PIL clips paste overflow against the destination bounds,
     which is what we want for wide Mobile sprites (32x24 -> 64x48 at 2x)
@@ -258,7 +262,8 @@ def _place_in_destination(cell: Image.Image, dst_w: int, dst_h: int,
     if flip_h:
         src = src.transpose(Image.FLIP_LEFT_RIGHT)
     sw, sh = src.size
-    scaled = src.resize((sw * scale, sh * scale), Image.NEAREST)
+    size = (dst_w, dst_h) if fit_to_rect else (sw * scale, sh * scale)
+    scaled = src.resize(size, Image.Resampling.NEAREST)
     dw, dh = scaled.size
     if h_align == "center":
         ox = (dst_w - dw) // 2
@@ -305,7 +310,10 @@ def convert_mobile_sheet_to_android(
     Iterates the field_anm sub[1] frames AND any spec-defined
     ``extra_frames`` (engine-only positions outside the standard
     25-frame template). Each entry may use a multi-cell Mobile source
-    via ``mobile_cells_w/h``.
+    via ``mobile_cells_w/h``. A ``mobile_source.palette_map`` may
+    replace individual RGB colors while preserving the source alpha.
+    ``mobile_source.palette_keep`` lists source rectangles exempt from that map.
+    A frame may opt into ``fit_to_rect`` for props that must meet fixed edges.
     """
     # Read Mobile cell dimensions from the spec (default to legacy
     # 16x24/5x6 if missing -- preserves back-compat with old specs).
@@ -317,6 +325,7 @@ def convert_mobile_sheet_to_android(
     mobile_native = _normalize_mobile_sheet(mobile_img,
                                             cell_w=m_cell_w, cell_h=m_cell_h,
                                             cols=m_cols, rows=m_rows)
+    mobile_native = replace_rgb(mobile_native, ms.get("palette_map"), ms.get("palette_keep", ()))
     target = mapping_spec.get("android_target", {})
     ow, oh = target.get("output_size", [ANDROID_SHEET_W, ANDROID_SHEET_H])
     scale = target.get("scale", DEFAULT_SCALE)
@@ -362,9 +371,11 @@ def convert_mobile_sheet_to_android(
         if entry.get("transform"):
             from ..mobile.anim import transform as _transform
             cell = _transform(cell, int(entry["transform"]))
+        cell = replace_rgb(cell, entry.get("palette_map"))
         placed = _place_in_destination(cell, aw, ah, e_scale,
                                        e_halign, e_valign, flip_h,
-                                       x_offset=x_off, y_offset=y_off)
+                                       x_offset=x_off, y_offset=y_off,
+                                       fit_to_rect=bool(entry.get("fit_to_rect")))
         out.paste(placed, (ax, ay), placed)
 
     # field_anm-driven frames (indexed by frame_map "0".."N")

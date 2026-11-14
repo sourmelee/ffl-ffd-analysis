@@ -85,7 +85,7 @@ DEFAULTS: Dict[str, dict] = {
                "monster": None},
     # swings: also convert every Android effect with a weapon layer (else only the pictures and
     # the swing animations change, and the Android swing effects show the Mobile art)
-    "weapons": {"swings": True},
+    "weapons": {"animations": True, "swings": True},
     # groups: numbers (damage / heal digits), cursors (hand, act cursor), status (status
     # icons and overlays), windows (window frame, gauge frame)
     "battle_ui": {"groups": ["numbers", "cursors", "status", "windows"]},

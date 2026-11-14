@@ -315,14 +315,20 @@ def swing_targets(efc_raw: bytes) -> List[Tuple[int, int]]:
 
 
 def port_weapons(porter: "PE.EffectPorter", files, android_stems, android_boot: Optional[bytes] = None,
-                 android_image=None) -> WeaponPortResult:
+                 android_image=None, *, animations=True) -> WeaponPortResult:
     """Replace the swing animations and weapon textures in ``porter`` (records first, so the
     effects converted afterwards can use :attr:`EffectPorter.weapons`)."""
     notes: List[str] = []
     btlanm = files.get("btlanm.dat")
     bip = files.get("bip.dat")
-    if not btlanm or not bip:
-        raise LookupError("the weapon port needs btlanm.dat and bip.dat in the Mobile source")
+    if not bip:
+        raise LookupError("The Mobile source lacks bip.dat for weapon pictures.")
+    tex = weapon_textures(bip, android_stems, files.get("boot_data.dat"), android_boot, android_image, notes)
+    porter.weapon_textures = {st: t.image for st, t in tex.items()}
+    if not animations:
+        return WeaponPortResult({}, tex, [], notes)
+    if not btlanm:
+        raise LookupError("The Mobile source lacks btlanm.dat for weapon animations.")
     layouts: Dict[int, WeaponLayout] = {}
     n_and = porter.anm.entry_count(WEAPON_BANK) if porter.anm.bank_count() > WEAPON_BANK else 0
     b = ME._u32(btlanm, WEAPON_BANK << 2)
@@ -342,9 +348,7 @@ def port_weapons(porter: "PE.EffectPorter", files, android_stems, android_boot: 
         layouts[e] = lay
     if n_and > n_mob:
         notes.append(f"btlanm_sp bank 2 entries {n_mob}..{n_and - 1} have no Mobile counterpart; left as they are")
-    tex = weapon_textures(bip, android_stems, files.get("boot_data.dat"), android_boot, android_image, notes)
     porter.weapons = layouts
-    porter.weapon_textures = {st: t.image for st, t in tex.items()}
     return WeaponPortResult(layouts, tex, [], notes)
 
 

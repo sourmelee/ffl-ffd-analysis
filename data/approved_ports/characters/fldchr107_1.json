@@ -1,0 +1,96 @@
+{
+  "name": "fldchr107_1 aligned field poses",
+  "mobile_source": {
+    "chpk_entry": 107,
+    "palette": 0,
+    "cell_w": 1,
+    "cell_h": 1,
+    "cols": 240,
+    "rows": 64,
+    "palette_map": {
+      "#293139": "#563832",
+      "#4a8cf7": "#86568e",
+      "#526373": "#794f51",
+      "#5a636b": "#86568e",
+      "#84adff": "#cc94b1",
+      "#8c6b39": "#6d5026",
+      "#8c9494": "#c0748e",
+      "#8c9cce": "#d49c95",
+      "#bdc6c6": "#ebb3ac",
+      "#c69c42": "#c69c42",
+      "#d6dee7": "#ffd4ca",
+      "#e7efff": "#ffd4ca",
+      "#f7d65a": "#f6d55a",
+      "#fff7ef": "#fef6ef"
+    }
+  },
+  "android_target": {
+    "fldchr_id": 107,
+    "field_anm_entry": 19,
+    "mode": "field",
+    "output_size": [
+      512,
+      128
+    ],
+    "scale": 2,
+    "h_align": "left",
+    "v_align": "top"
+  },
+  "frame_map": {},
+  "extra_frames": [
+    {
+      "android_rect": [
+        0,
+        0,
+        160,
+        128
+      ],
+      "mobile_col": 12,
+      "mobile_row": 8,
+      "mobile_rect": [
+        12,
+        8,
+        56,
+        54
+      ],
+      "x_offset": 24,
+      "y_offset": 14
+    },
+    {
+      "android_rect": [
+        160,
+        0,
+        160,
+        128
+      ],
+      "mobile_col": 94,
+      "mobile_row": 9,
+      "mobile_rect": [
+        94,
+        9,
+        51,
+        50
+      ],
+      "x_offset": 30,
+      "y_offset": 16
+    },
+    {
+      "android_rect": [
+        320,
+        0,
+        160,
+        128
+      ],
+      "mobile_col": 175,
+      "mobile_row": 9,
+      "mobile_rect": [
+        175,
+        9,
+        50,
+        50
+      ],
+      "x_offset": 30,
+      "y_offset": 17
+    }
+  ]
+}

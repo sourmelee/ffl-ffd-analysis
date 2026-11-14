@@ -1,0 +1,110 @@
+{
+  "name": "fldchr59_7 Mobile recolor matched to Android",
+  "mobile_source": {
+    "chpk_entry": 59,
+    "palette": 0,
+    "cell_w": 16,
+    "cell_h": 24,
+    "cols": 5,
+    "rows": 6,
+    "palette_map": {
+      "#101010": "#101010",
+      "#4b1330": "#303030",
+      "#712438": "#4b4b4b",
+      "#88263e": "#626262",
+      "#a42e3c": "#707070",
+      "#c83f41": "#9d9d9d",
+      "#e25150": "#a5a5a5",
+      "#a57ba5": "#acacaa",
+      "#ccbbdc": "#e2e2e2"
+    }
+  },
+  "android_target": {
+    "fldchr_id": 59,
+    "field_anm_entry": 1,
+    "output_size": [
+      256,
+      512
+    ],
+    "scale": 2,
+    "h_align": "center",
+    "v_align": "bottom"
+  },
+  "frame_map": {
+    "0": {
+      "mobile_col": 0,
+      "mobile_row": 0,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "south idle",
+      "x_offset": 0,
+      "y_offset": 0
+    },
+    "1": {
+      "mobile_col": 0,
+      "mobile_row": 1,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "north idle"
+    },
+    "2": {
+      "mobile_col": 0,
+      "mobile_row": 2,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "west idle"
+    },
+    "3": {
+      "mobile_col": 1,
+      "mobile_row": 0,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "south walk A"
+    },
+    "4": {
+      "mobile_col": 1,
+      "mobile_row": 1,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "north walk A"
+    },
+    "5": {
+      "mobile_col": 1,
+      "mobile_row": 2,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "west walk A"
+    },
+    "6": {
+      "mobile_col": 2,
+      "mobile_row": 0,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "south walk B"
+    },
+    "7": {
+      "mobile_col": 2,
+      "mobile_row": 1,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "north walk b"
+    },
+    "8": {
+      "mobile_col": 2,
+      "mobile_row": 2,
+      "mobile_cells_w": 1,
+      "mobile_cells_h": 1,
+      "flip_h": false,
+      "comment": "west walk B"
+    }
+  },
+  "extra_frames": []
+}

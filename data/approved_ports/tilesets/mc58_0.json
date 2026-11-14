@@ -1,0 +1,19 @@
+{
+  "name": "mc58_0 Android-aligned Mobile reconstruction",
+  "android_sha256": "d451b25ed4c676ebd6136ce6a581c1fd7953f431ceeeaaae180861cdb009f83d",
+  "cells": {
+    "66": [
+      "recipe",
+      53
+    ],
+    "69": [
+      null,
+      null
+    ],
+    "83": [
+      "recipe",
+      54
+    ]
+  },
+  "sources": {}
+}

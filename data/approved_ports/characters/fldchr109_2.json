@@ -1,0 +1,90 @@
+{
+  "name": "fldchr109_2 Mobile prop fitted to the Android opening",
+  "mobile_source": {
+    "chpk_entry": 109,
+    "palette": 0,
+    "cell_w": 1,
+    "cell_h": 1,
+    "cols": 96,
+    "rows": 48,
+    "palette_map": {
+      "#181818": "#302120",
+      "#212121": "#4a2524",
+      "#293131": "#5c5a43",
+      "#312121": "#592322",
+      "#393939": "#5c5a43",
+      "#5a2929": "#7e2e2e",
+      "#5a5a42": "#7a7241",
+      "#8c3131": "#8a302f",
+      "#948c5a": "#978f5c",
+      "#c6bd7b": "#c6bd7b",
+      "#f7e7a5": "#c6bd7b"
+    }
+  },
+  "android_target": {
+    "fldchr_id": 109,
+    "field_anm_entry": 9,
+    "mode": "field",
+    "output_size": [
+      192,
+      96
+    ],
+    "scale": 2,
+    "h_align": "left",
+    "v_align": "top"
+  },
+  "frame_map": {},
+  "extra_frames": [
+    {
+      "android_rect": [
+        0,
+        14,
+        96,
+        81
+      ],
+      "mobile_col": 8,
+      "mobile_row": 7,
+      "mobile_rect": [
+        8,
+        7,
+        32,
+        33
+      ],
+      "fit_to_rect": true
+    },
+    {
+      "android_rect": [
+        96,
+        2,
+        18,
+        93
+      ],
+      "mobile_col": 56,
+      "mobile_row": 7,
+      "mobile_rect": [
+        56,
+        7,
+        8,
+        33
+      ],
+      "fit_to_rect": true
+    },
+    {
+      "android_rect": [
+        174,
+        2,
+        18,
+        93
+      ],
+      "mobile_col": 80,
+      "mobile_row": 7,
+      "mobile_rect": [
+        80,
+        7,
+        8,
+        33
+      ],
+      "fit_to_rect": true
+    }
+  ]
+}

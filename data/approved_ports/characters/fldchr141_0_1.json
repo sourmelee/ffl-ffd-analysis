@@ -1,0 +1,38 @@
+{
+  "name": "Wolf menu standing pose",
+  "mobile_source": {
+    "chpk_entry": 141,
+    "cell_w": 24,
+    "cell_h": 24,
+    "cols": 3,
+    "rows": 3
+  },
+  "android_target": {
+    "fldchr_id": 141,
+    "mode": "battle",
+    "output_size": [
+      256,
+      64
+    ],
+    "scale": 2,
+    "h_align": "left",
+    "v_align": "top",
+    "btl_entry": 0,
+    "btl_sub": 9
+  },
+  "frame_map": {
+    "15": {
+      "mobile_col": 0,
+      "mobile_row": 0,
+      "mobile_rect": [
+        0,
+        0,
+        24,
+        24
+      ],
+      "x_offset": 0,
+      "y_offset": 0
+    }
+  },
+  "extra_frames": []
+}

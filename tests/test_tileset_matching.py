@@ -1,6 +1,7 @@
 """Palette routing, manual scope and preview/export agreement (no retail files)."""
 from copy import deepcopy
 import io
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -10,6 +11,7 @@ from unittest.mock import patch
 from PIL import Image
 
 from ffd.tilesets.matching import effective_bindings, resolve_forward, reverse_candidates
+from ffd.tilesets.reconstruction import fingerprint, render_layout
 from ffd.tilesets.substitution import mobile_tileset_provider, export_targets
 from ffd.sprites.mobile_tile_to_android import (
     lookup_mc_for_cpk, lookup_cpk_for_mc, produce_build_tile, render_tileset_variant,
@@ -57,6 +59,121 @@ class Resolver:
 
 
 class MatchingTests(unittest.TestCase):
+    def test_explicit_layout_moves_art_out_of_an_android_blank_cell(self):
+        android = Image.new("RGBA", (512, 512))
+        android.paste((90, 40, 10, 255), (32, 0, 96, 32))
+        seed = Image.new("RGBA", android.size)
+        seed.paste((30, 120, 50, 255), (0, 0, 32, 32))
+        seed.paste((30, 70, 20, 255), (32, 0, 64, 32))
+        spec = {"name": "Grass layout", "android_sha256": fingerprint(android), "cells": {"1": ["recipe", 0]}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "layout.json"
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            result, notes, _ = render_layout(path, None, android, seed=seed)
+        self.assertIsNone(result.crop((0, 0, 32, 32)).getbbox())
+        self.assertEqual(result.crop((32, 0, 64, 32)).tobytes(), seed.crop((0, 0, 32, 32)).tobytes())
+        self.assertEqual(result.crop((64, 0, 96, 32)).tobytes(), android.crop((64, 0, 96, 32)).tobytes())
+        self.assertIn("1 Mobile cells, 1 Android fallback cells", notes)
+
+    def test_roof_rows_use_mobile_colors_and_android_outline(self):
+        android = Image.new("RGBA", (512, 512))
+        android.paste((1, 2, 3, 255), (45, 30, 51, 31))
+        android.paste((1, 2, 3, 255), (40, 31, 56, 32))
+        seed = Image.new("RGBA", android.size)
+        seed.paste((121, 61, 20, 255), (11, 30, 21, 31))
+        seed.paste((160, 80, 30, 255), (5, 31, 27, 32))
+        spec = {"name": "Roof tip", "android_sha256": fingerprint(android),
+                "cells": {"1": ["recipe", 0]}, "fit_outline": [1]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "layout.json"
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            result, _, _ = render_layout(path, None, android, seed=seed)
+        self.assertEqual(result.getchannel("A").tobytes(), android.getchannel("A").tobytes())
+        self.assertEqual(result.getpixel((45, 30)), (121, 61, 20, 255))
+        self.assertEqual(result.getpixel((55, 31)), (160, 80, 30, 255))
+
+    def test_layout_reuses_unfilled_mobile_art_from_a_bundled_recipe(self):
+        android = Image.new("RGBA", (512, 512))
+        android.paste((90, 40, 10, 255), (32, 0, 96, 32))
+        donor = Image.new("RGBA", android.size)
+        donor.paste((30, 120, 50, 255), (0, 0, 32, 32))
+        spec = {
+            "name": "Cross-atlas layout", "android_sha256": fingerprint(android),
+            "sources": {"forest": {"tileset_recipe": "sunset", "sha256": fingerprint(donor),
+                                   "palette_map": {"#1e7832": "#628129"}}},
+            "cells": {"1": ["forest", 0], "2": ["forest", 1]},
+        }
+        provider = unittest.mock.Mock(return_value=donor)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "layout.json"
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            result, _, _ = render_layout(path, None, android, fill=False, recipe_provider=provider)
+        provider.assert_called_once_with("sunset")
+        self.assertEqual(result.getbbox(), (32, 0, 64, 32))
+        self.assertEqual(result.getpixel((32, 0)), (98, 129, 41, 255))
+
+    def test_layout_resolves_relative_donor_paths(self):
+        android = Image.new("RGBA", (512, 512))
+        android.paste((90, 40, 10, 255), (32, 0, 64, 32))
+        donor = Image.new("RGBA", android.size)
+        donor.paste((30, 120, 50, 255), (64, 0, 96, 32))
+        spec = {
+            "name": "Shoreline reuse", "android_sha256": fingerprint(android),
+            "sources": {"shore": {"tileset_layout": "mc12_2.json", "target": "mc12_2",
+                                    "sha256": fingerprint(donor)}},
+            "cells": {"1": ["shore", 2]},
+        }
+        provider = unittest.mock.Mock(return_value=donor)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mc14_2.json"
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            result, _, _ = render_layout(path, None, android, fill=False, layout_provider=provider)
+            provider.assert_called_once_with(path.with_name("mc12_2.json"), "mc12_2")
+        self.assertEqual(result.getbbox(), (32, 0, 64, 32))
+        self.assertEqual(result.getpixel((32, 0)), (30, 120, 50, 255))
+
+    def test_tile_overlay_keeps_object_and_replaces_selected_ground(self):
+        android = Image.new("RGBA", (512, 512))
+        android.paste((100, 50, 20, 255), (32, 0, 64, 32))
+        seed = Image.new("RGBA", android.size)
+        seed.paste((50, 100, 20, 255), (0, 0, 32, 32))
+        seed.paste((120, 90, 60, 255), (32, 0, 64, 32))
+        spec = {
+            "name": "Stump ground", "android_sha256": fingerprint(android), "cells": {},
+            "overlays": {"1": {"source": ["recipe", 0], "mask": ["8001"] + ["0000"] * 15}},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "layout.json"
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            result, _, _ = render_layout(path, None, android, seed=seed)
+        self.assertEqual(result.getbbox(), (32, 0, 64, 32))
+        self.assertEqual(result.getpixel((32, 1)), (50, 100, 20, 255))
+        self.assertEqual(result.getpixel((63, 1)), (50, 100, 20, 255))
+        self.assertEqual(result.getpixel((34, 1)), (120, 90, 60, 255))
+        self.assertEqual(result.getpixel((32, 2)), (120, 90, 60, 255))
+
+    def test_tile_overlays_apply_grass_then_water_without_replacing_the_bank(self):
+        android = Image.new("RGBA", (512, 512))
+        android.paste((100, 50, 20, 255), (0, 0, 32, 32))
+        seed = android.copy()
+        seed.paste((50, 100, 20, 255), (32, 0, 64, 32))
+        seed.paste((20, 80, 120, 255), (64, 0, 96, 32))
+        spec = {
+            "name": "Lake bank", "android_sha256": fingerprint(android), "cells": {},
+            "overlays": {"0": [
+                {"source": ["recipe", 1], "mask": ["8000"] * 16},
+                {"source": ["recipe", 2], "mask": ["0001"] * 16},
+            ]},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "layout.json"
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            result, _, _ = render_layout(path, None, android, seed=seed)
+        self.assertEqual(result.getbbox(), (0, 0, 32, 32))
+        self.assertEqual(result.getpixel((1, 1)), (50, 100, 20, 255))
+        self.assertEqual(result.getpixel((16, 16)), (100, 50, 20, 255))
+        self.assertEqual(result.getpixel((30, 30)), (20, 80, 120, 255))
+
     def setUp(self):
         self.table = {"Chapter1": {"1": {**record(), "by_palette": {
             "0": record(), "1": record(5, 2, 2)}}}}
@@ -197,6 +314,13 @@ class RenderingTests(unittest.TestCase):
 
 class ConsumerTests(unittest.TestCase):
     def setUp(self):
+        from ffd.ports.model import PortSet
+        catalog = patch("ffd.ports.approved.approved_catalog", return_value=PortSet())
+        older = patch("ffd.ports.approved.OLDER_TILESETS", set())
+        catalog.start()
+        older.start()
+        self.addCleanup(catalog.stop)
+        self.addCleanup(older.stop)
         self.table = {"Actual": {"1": {**record(), "by_palette": {
             "0": record(), "1": record(5, 2, 2)}}}}
         self.override, self.builds = {}, {}
@@ -345,31 +469,53 @@ class ConsumerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "cycle in its base recipes"):
                 render_recipe("approved", *providers)
 
-    def test_bulk_approved_action_picks_up_future_approvals(self):
-        def recipe(target, **flags):
-            return {"label": str(target), "sources": [["Actual", 1, 0]], "target": [target, 0],
-                    "approved": False, **flags}
+    def test_bulk_approved_action_uses_catalog_and_preserves_existing_choices(self):
+        from ffd.ports.model import PortSet, target_stem
 
-        registry = {"palette": recipe(6, approved=True, automatic=False),
-                    "scoped": recipe(7, reviewed=True), "future": recipe(8)}
-        items = [PortItem("tileset", {"slot": "Prologue", "entry": 2}, {"id": 6})]
-        session = SimpleNamespace(sources=lambda: None, base=lambda: None, ctx=lambda: {},
+        tileset = PortItem("tileset", {"slot": "Actual", "entry": 1, "palette": 2},
+                           {"id": 6, "variant": 1}, {"tileset_layout": "approved.json"})
+        monster = PortItem("monster", {"slot": "Actual", "entry": 2, "palette": 3},
+                           {"id": 2, "variant": 3})
+        catalog = PortSet(items=[tileset, monster])
+        items = [PortItem("tileset", {"slot": "Prologue", "entry": 2}, {"id": 6, "variant": 1})]
+        sources = SimpleNamespace(slots={"Prologue": {"cpk.dat": b"fixture"}})
+        base = SimpleNamespace(stems=lambda: {"mc6_1", "mon2_3"})
+        session = SimpleNamespace(sources=lambda: sources, base=lambda: base,
+                                  ctx=lambda: {"sp_paths": {"Prologue": "Actual.sp"}},
                                   portset=SimpleNamespace(items=items))
-        tab = SimpleNamespace(sess=session, _recipe_slots=lambda *_: {"Actual": "Prologue"},
+        tab = SimpleNamespace(sess=session,
                               cget=lambda _: "", configure=lambda **_: None, update_idletasks=lambda: None,
                               _append_batch=items.extend)
-        with patch("ffd.tilesets.recipes.recipes", return_value=registry), \
-                patch("ffd.ports.convert.convert_item") as convert, patch("ffd.ports.tab.messagebox.showinfo"):
+        with patch("ffd.ports.approved.approved_catalog", return_value=catalog), \
+                patch("ffd.ports.convert.convert_item", return_value=SimpleNamespace(extra=[])), \
+                patch("ffd.ports.tab.messagebox.showinfo"):
             PortBuilderTab._add_approved_conversions(tab)
-            self.assertEqual([item.options["tileset_recipe"] for item in items[1:]], ["palette", "scoped"])
-            self.assertEqual([item.enabled for item in items], [True, False, False])
-            self.assertTrue(all(item.options["fill_from_android"] is False for item in items[1:]))
-            registry["future"]["approved"] = True
+            self.assertEqual([target_stem(item) for item in items[1:]], ["mc6_1", "mon2_3"])
+            self.assertEqual([item.enabled for item in items], [True, False, True])
+            self.assertEqual(items[2].source["palette"], 3)
             PortBuilderTab._add_approved_conversions(tab)
-            self.assertEqual(len(items), 4)
-            self.assertEqual(items[-1].options["tileset_recipe"], "future")
-            self.assertTrue(items[-1].enabled)
-            self.assertEqual(convert.call_count, 3)
+            self.assertEqual(len(items), 3)
+
+    def test_mixed_maps_use_exact_approved_palette_and_hold_old_recipes(self):
+        from ffd.ports.model import PortSet
+        from ffd.ports.sources import MobileSources
+
+        item = PortItem("tileset", {"slot": "Actual", "entry": 1, "palette": 2},
+                        {"id": 5, "variant": 2}, {"tileset_layout": "approved.json"})
+        self.data.sp_paths = {"Prologue": "Actual.sp"}
+        replacement = Image.new("RGBA", (512, 512), (23, 42, 11, 255))
+        with patch("ffd.ports.approved.approved_catalog", return_value=PortSet(items=[item])), \
+             patch("ffd.ports.session.local_scratchpad_paths", return_value={}), \
+             patch("ffd.ports.approved.OLDER_TILESETS", {(5, 0)}), \
+             patch("ffd.ports.convert.convert_item", return_value=SimpleNamespace(image=replacement)) as convert:
+            provider = mobile_tileset_provider(self.data, use_bundled=False, use_approved=True)
+            self.assertIs(provider(5, 2), replacement)
+            self.assertEqual(provider.resolutions[(5, 2)].method, "approved_conversion")
+            self.assertIsInstance(convert.call_args.args[1], MobileSources)
+            self.assertEqual(convert.call_args.args[0].source["palette"], 2)
+            self.assertIn((5, 0), provider.pending_review)
+            self.assertEqual(provider(5, 0).getpixel((0, 0)), self.original.getpixel((0, 0)))
+            convert.assert_called_once()
 
     def test_explicit_port_and_map_match_when_fill_policy_matches(self):
         sources = SimpleNamespace(slots=self.data.sp_slots,

@@ -184,14 +184,16 @@ def _plan_effects(p: Plan, items, sources, base: AndroidBase, log, strict: bool,
     taken = {int(m.group(1)) for m in map(pat.match, base.stems()) if m}
     porter = EffectPorter(efc, anm, taken_textures=taken)
     wres = None
+    weapon_options = effective_options(weapons_item) if weapons_item is not None else {}
     if weapons_item is not None:
         from .weapons import port_weapons
         it = weapons_item
         try:
             files = sources.files(it.source["slot"])
-            wres = port_weapons(porter, files, base.stems(), base.file("boot_data.dat"), base.original_image)
+            wres = port_weapons(porter, files, base.stems(), base.file("boot_data.dat"), base.original_image,
+                                animations=weapon_options["animations"])
             p.weapons = (it.id, wres)
-            p.stems[it.id] = "efcimg0_* + btlanm_sp 2:*"
+            p.stems[it.id] = "efcimg0_*" + (" + btlanm_sp 2:*" if wres.layouts else "")
             log(f"{it.id}: weapons -> {len(wres.textures)} pictures, swing animations {sorted(wres.layouts)}")
         except Exception as e:
             msg = f"{it.id} ({it.label()}): {e}"
@@ -224,7 +226,7 @@ def _plan_effects(p: Plan, items, sources, base: AndroidBase, log, strict: bool,
         done.add(tuple(r.target))
         p.stems[it.id] = f"btlefc_sp {r.target[0]}:{r.target[1]}"
         log(f"{it.id}: effect {s['bank']}:{s['entry']} -> btlefc_sp {r.target[0]}:{r.target[1]}")
-    if weapons_item is not None and effective_options(weapons_item).get("swings", True):
+    if weapons_item is not None and weapon_options["animations"] and weapon_options["swings"]:
         from .weapons import port_swings
         it = weapons_item
         wres.swings = port_swings(porter, sources.files(it.source["slot"]), it.source["slot"],
@@ -235,6 +237,8 @@ def _plan_effects(p: Plan, items, sources, base: AndroidBase, log, strict: bool,
         return
     for name, v in porter.files().items():
         if isinstance(v, (bytes, bytearray)):
+            if weapons_item is not None and not weapon_options["animations"] and not p.effects:
+                continue
             p.raw[name] = bytes(v)
             p.proper[name] = bytes(v)
         else:

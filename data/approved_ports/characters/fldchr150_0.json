@@ -1,0 +1,80 @@
+{
+  "name": "fldchr150_0 aligned field poses",
+  "mobile_source": {
+    "chpk_entry": 150,
+    "palette": 0,
+    "cell_w": 1,
+    "cell_h": 1,
+    "cols": 48,
+    "rows": 32
+  },
+  "android_target": {
+    "fldchr_id": 150,
+    "field_anm_entry": 27,
+    "mode": "field",
+    "output_size": [
+      128,
+      64
+    ],
+    "scale": 2,
+    "h_align": "left",
+    "v_align": "top"
+  },
+  "frame_map": {},
+  "extra_frames": [
+    {
+      "android_rect": [
+        1,
+        0,
+        31,
+        64
+      ],
+      "mobile_col": 0,
+      "mobile_row": 1,
+      "mobile_rect": [
+        0,
+        1,
+        16,
+        31
+      ],
+      "x_offset": 0,
+      "y_offset": 1
+    },
+    {
+      "android_rect": [
+        33,
+        0,
+        31,
+        64
+      ],
+      "mobile_col": 16,
+      "mobile_row": 1,
+      "mobile_rect": [
+        16,
+        1,
+        16,
+        31
+      ],
+      "x_offset": 0,
+      "y_offset": 1
+    },
+    {
+      "android_rect": [
+        65,
+        0,
+        31,
+        64
+      ],
+      "mobile_col": 32,
+      "mobile_row": 1,
+      "mobile_rect": [
+        32,
+        1,
+        16,
+        31
+      ],
+      "x_offset": 0,
+      "y_offset": 1
+    }
+  ]
+}

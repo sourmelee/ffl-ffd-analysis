@@ -1,0 +1,77 @@
+{
+  "name": "fldchr109_0 Mobile prop fitted to the Android opening",
+  "mobile_source": {
+    "chpk_entry": 109,
+    "palette": 0,
+    "cell_w": 1,
+    "cell_h": 1,
+    "cols": 96,
+    "rows": 48
+  },
+  "android_target": {
+    "fldchr_id": 109,
+    "field_anm_entry": 9,
+    "mode": "field",
+    "output_size": [
+      192,
+      96
+    ],
+    "scale": 2,
+    "h_align": "left",
+    "v_align": "top"
+  },
+  "frame_map": {},
+  "extra_frames": [
+    {
+      "android_rect": [
+        0,
+        13,
+        96,
+        82
+      ],
+      "mobile_col": 8,
+      "mobile_row": 7,
+      "mobile_rect": [
+        8,
+        7,
+        32,
+        33
+      ],
+      "fit_to_rect": true
+    },
+    {
+      "android_rect": [
+        96,
+        13,
+        18,
+        82
+      ],
+      "mobile_col": 56,
+      "mobile_row": 7,
+      "mobile_rect": [
+        56,
+        7,
+        8,
+        33
+      ],
+      "fit_to_rect": true
+    },
+    {
+      "android_rect": [
+        174,
+        13,
+        18,
+        82
+      ],
+      "mobile_col": 80,
+      "mobile_row": 7,
+      "mobile_rect": [
+        80,
+        7,
+        8,
+        33
+      ],
+      "fit_to_rect": true
+    }
+  ]
+}

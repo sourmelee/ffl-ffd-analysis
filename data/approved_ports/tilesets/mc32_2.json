@@ -1,0 +1,91 @@
+{
+  "name": "mc32_2 Mobile graphics review follow-up",
+  "android_sha256": "f4710096e3a18ef2be01f225eaf4cd551828f73054fb319c6d4980465fa3a276",
+  "cells": {
+    "74": [
+      "recipe",
+      163
+    ],
+    "80": [
+      "recipe",
+      62
+    ],
+    "130": [
+      "recipe",
+      1
+    ],
+    "146": [
+      "recipe",
+      1
+    ],
+    "147": [
+      "recipe",
+      163
+    ],
+    "148": [
+      "recipe",
+      1
+    ],
+    "156": [
+      "recipe",
+      17
+    ],
+    "153": [
+      "recipe",
+      52
+    ],
+    "154": [
+      "recipe",
+      53
+    ],
+    "155": [
+      "recipe",
+      54
+    ],
+    "157": [
+      "recipe",
+      18
+    ],
+    "158": [
+      "recipe",
+      19
+    ],
+    "170": [
+      "recipe",
+      81
+    ],
+    "171": [
+      "recipe",
+      83
+    ],
+    "172": [
+      "recipe",
+      84
+    ],
+    "173": [
+      "recipe",
+      82
+    ],
+    "174": [
+      "recipe",
+      86
+    ],
+    "176": [
+      "recipe",
+      18
+    ],
+    "192": [
+      "recipe",
+      34
+    ],
+    "208": [
+      "recipe",
+      50
+    ],
+    "224": [
+      "recipe",
+      66
+    ]
+  },
+  "sources": {}
+}

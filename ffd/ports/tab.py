@@ -20,7 +20,7 @@ import traceback
 from ..gui_stub import tk, ttk, filedialog, messagebox
 from ..gui_core.base import TabBase
 from ..gui_core.image_panel import ImagePanel
-from .model import PortItem, KINDS, DEFAULTS, target_stem
+from .model import PortItem, KINDS, DEFAULTS, effective_options, target_stem
 from .sources import PICTURE_PACKS
 from .session import get_session
 
@@ -103,7 +103,7 @@ class PortBuilderTab(TabBase):
                     label = prefix + recipe["label"]
                     recipe_menu.add_command(label=label, command=lambda name=key: self._load_recipe(name))
         recipe_button.pack(side="left", padx=3)
-        ttk.Button(top, text="Add approved conversions", command=self._add_approved_conversions).pack(side="left", padx=1)
+        ttk.Button(top, text="Add all approved conversions", command=self._add_approved_conversions).pack(side="left", padx=1)
         self.dirty_lbl = ttk.Label(top, text="", foreground="#a60")
         self.dirty_lbl.pack(side="left", padx=6)
         ttk.Button(top, text="Raw folder…", command=self._choose_raw).pack(side="right", padx=1)
@@ -472,7 +472,7 @@ class PortBuilderTab(TabBase):
         if kind in ("monster", "battle_bg", "picture"):
             shown |= set(PLACEMENT_KEYS) - ({"frame"} if kind != "battle_bg" else set())
         if kind == "character":
-            shown |= {"spec", "menu_sheet"}
+            shown |= {"spec", "menu_sheet", "stem"}
         if kind == "tileset":
             shown |= {"use_build", "fill_from_android"}
         shown |= {"container", "filter", "logical", "logical_size"}
@@ -504,6 +504,8 @@ class PortBuilderTab(TabBase):
         else:
             idv = self.v["id"].get().strip()
             t["id"] = None if idv in ("", "*") else int(idv)
+            if kind == "character" and (stem := self.v["stem"].get().strip()):
+                t["stem"] = stem
         if kind == "monster" and self.v["rewire"].get().strip():
             t["rewire"] = [int(x) for x in self.v["rewire"].get().replace(" ", "").split(",") if x]
         it.target = t
@@ -532,6 +534,8 @@ class PortBuilderTab(TabBase):
             o["fill_from_android"] = bool(self.v["fill_from_android"].get())
             if it.options.get("tileset_recipe"):
                 o["tileset_recipe"] = it.options["tileset_recipe"]
+            if it.options.get("tileset_layout"):
+                o["tileset_layout"] = it.options["tileset_layout"]
         o["container"] = self.v["container"].get()
         f = self.v["filter"].get()
         o["filter"] = "auto" if f == "auto" else int(f.split()[0])
@@ -645,69 +649,40 @@ class PortBuilderTab(TabBase):
         self._load_item(item)
 
     def _add_approved_conversions(self):
-        from ..tilesets.recipes import recipes
-        from .convert import convert_item
+        from collections import Counter
+        from .approved import import_approved
 
         title = "Approved conversions"
-        try:
-            sources, base, context = self.sess.sources(), self.sess.base(), self.sess.ctx()
-        except Exception as exc:
-            messagebox.showerror(title, str(exc), parent=self)
-            return
-        slots = self._recipe_slots(sources, context)
-        items = self.sess.portset.items
-        active = {target_stem(item) for item in items if item.enabled}
-        added, unavailable = [], []
-        duplicates = scoped = conflicts = 0
         old_cursor = self.cget("cursor")
         self.configure(cursor="watch")
         self.update_idletasks()
         try:
-            for key, recipe in recipes().items():
-                if not (recipe["approved"] or recipe.get("reviewed")):
-                    continue
-                item = _recipe_item(key, recipe, slots)
-                if item is None:
-                    chapter = recipe["sources"][0][0]
-                    unavailable.append(f"{recipe['label']}: load the {chapter} Mobile scratchpad.")
-                    continue
-                stem = target_stem(item)
-                if any(old.kind == item.kind and old.source == item.source and target_stem(old) == stem
-                       and old.target.get("mode", "replace") == "replace"
-                       and old.options.get("tileset_recipe") == key
-                       and old.options.get("fill_from_android") is False for old in items):
-                    duplicates += 1
-                    continue
-                try:
-                    convert_item(item, sources, base, context, encode_files=False)
-                except Exception as exc:
-                    unavailable.append(f"{stem}: {exc}")
-                    continue
-                if not recipe["approved"] or recipe.get("parameters", {}).get("map_scope"):
-                    item.enabled = False
-                    item.note += " · map-scoped"
-                    scoped += 1
-                elif stem in active:
-                    item.enabled = False
-                    conflicts += 1
-                else:
-                    active.add(stem)
-                added.append(item)
+            result = import_approved(self.sess.portset.items, self.sess.sources(),
+                                     self.sess.base(), self.sess.ctx())
+        except Exception as exc:
+            messagebox.showerror(title, str(exc), parent=self)
+            return
         finally:
             self.configure(cursor=old_cursor)
-        self._append_batch(added)
-        summary = [f"Added {len(added)} approved conversions."]
-        if duplicates:
-            summary.append(f"{duplicates} already in the set.")
-        if scoped:
-            summary.append(f"{scoped} added disabled for their reviewed map scopes.")
-        if conflicts:
-            summary.append(f"{conflicts} added disabled because their targets already have an enabled item.")
-        if unavailable:
-            summary.append(f"{len(unavailable)} unavailable with the current files.")
-            summary.extend(unavailable[:6])
-            if len(unavailable) > 6:
-                summary.append(f"… and {len(unavailable) - 6} more.")
+        for item in result.enabled:
+            item.enabled = True
+        self._append_batch(result.added)
+        if result.enabled and not result.added:
+            self.sess.changed()
+        labels = dict(KIND_LABELS, weapons="Weapon preset", battle_ui="Battle UI preset")
+        counts = Counter(labels[item.kind] for item in result.added)
+        summary = [f"Added {len(result.added)} approved conversions."]
+        if counts:
+            summary.extend(f"{label}  {count}" for label, count in sorted(counts.items()))
+        if result.present:
+            summary.append(f"{result.present} already enabled.")
+        if result.enabled:
+            summary.append(f"{len(result.enabled)} existing approved items enabled.")
+        if result.conflicts:
+            summary.append(f"{len(result.conflicts)} kept disabled because their targets already have an enabled item.")
+        if result.unavailable:
+            summary.append(f"{len(result.unavailable)} unavailable with the current files.")
+            summary.extend(f"{stem} — {reason}" for stem, reason in list(result.unavailable.items())[:6])
         messagebox.showinfo(title, "\n".join(summary), parent=self)
 
     def _add(self):
@@ -805,8 +780,12 @@ class PortBuilderTab(TabBase):
                 src_txt = f"Mobile jar + {s.get('slot')} · icon_all / btl_system + btlanm bank 6"
                 tgt_txt = "sysimg0_0 + sysimg1_0 + sysanm.dat"
             elif it.kind == "weapons":
-                src_txt = f"{s.get('slot')} · bip.dat#0 + btlanm bank 2"
-                tgt_txt = "efcimg0_* + btlanm_sp 2:*" + (" + swings" if (it.options or {}).get("swings", True) else "")
+                options = effective_options(it)
+                src_txt = f"{s.get('slot')} · bip.dat#0"
+                tgt_txt = "efcimg0_*"
+                if options["animations"]:
+                    src_txt += " + btlanm bank 2"
+                    tgt_txt += " + btlanm_sp 2:*" + (" + swings" if options["swings"] else "")
             else:
                 src_txt = f"{s.get('slot')} · {s.get('pack')} #{s.get('entry')} p{s.get('palette', 0)}"
                 tgt_txt = target_stem(it) or f"{KINDS[it.kind][0]}(new)_{it.target.get('variant', 0)}"

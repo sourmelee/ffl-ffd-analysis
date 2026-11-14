@@ -178,6 +178,24 @@ class TestDerive(unittest.TestCase):
         self.assertTrue(np.array_equal(np.asarray(placed), np.asarray(ref)))
 
 
+class TestPropFit(unittest.TestCase):
+    def test_prop_frame_fits_fixed_edges(self):
+        from ffd.sprites.mobile_to_android import convert_mobile_sheet_to_android
+
+        mobile = Image.new("RGBA", (4, 3), (20, 40, 60, 255))
+        mobile.paste((60, 40, 20, 255), (2, 0, 4, 3))
+        spec = {
+            "mobile_source": {"cell_w": 4, "cell_h": 3, "cols": 1, "rows": 1},
+            "android_target": {"output_size": [16, 12], "scale": 2},
+            "extra_frames": [{"android_rect": [2, 3, 12, 7], "mobile_col": 0,
+                              "mobile_row": 0, "fit_to_rect": True}],
+        }
+        result = convert_mobile_sheet_to_android(mobile, {"frames": []}, spec)
+        self.assertEqual(result.getbbox(), (2, 3, 14, 10))
+        self.assertEqual(result.getpixel((2, 9)), (20, 40, 60, 255))
+        self.assertEqual(result.getpixel((13, 9)), (60, 40, 20, 255))
+
+
 class TestParseBtlAnm(unittest.TestCase):
     def test_frames_in_engine_order(self):
         from ffd.animation.parser import parse_btl_anm

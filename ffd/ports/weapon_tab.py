@@ -19,7 +19,7 @@ import traceback
 
 from ..gui_stub import tk, ttk
 from ..gui_core.base import TabBase
-from .model import PortItem
+from .model import PortItem, effective_options
 from .session import get_session
 
 
@@ -55,11 +55,15 @@ class WeaponPortTab(TabBase):
         self.slot_cb.grid(row=r, column=0, sticky="ew"); r += 1
         ttk.Label(left, text="Gladiator Hall's item table is the one the Android items follow.",
                   wraplength=260, foreground="#555").grid(row=r, column=0, sticky="w"); r += 1
+        self.animations_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(left, text="convert the weapon animations", variable=self.animations_var,
+                        command=self._update_swing_control).grid(row=r, column=0, sticky="w", pady=(6, 0))
+        r += 1
         self.swings_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(left, text="also convert the swing effects", variable=self.swings_var).grid(
-            row=r, column=0, sticky="w", pady=(6, 0)); r += 1
-        ttk.Label(left, text="Off: only the pictures and the swing animations change; the Android "
-                             "swing effects then show the Mobile pictures in Android poses.",
+        self.swings_cb = ttk.Checkbutton(left, text="also convert the swing effects", variable=self.swings_var)
+        self.swings_cb.grid(row=r, column=0, sticky="w")
+        r += 1
+        ttk.Label(left, text="Turn both off to port the weapon pictures with the original Android animations.",
                   wraplength=260, foreground="#555").grid(row=r, column=0, sticky="w"); r += 1
         bar = ttk.Frame(left)
         bar.grid(row=r, column=0, sticky="ew", pady=6); r += 1
@@ -184,11 +188,17 @@ class WeaponPortTab(TabBase):
         else:
             self.item_lbl.configure(text=("" if it.enabled else "(off) ") + it.label())
             self.add_btn.configure(text="Update item")
-            self.swings_var.set(bool((it.options or {}).get("swings", True)))
+            options = effective_options(it)
+            self.animations_var.set(options["animations"])
+            self.swings_var.set(options["swings"])
+        self._update_swing_control()
+
+    def _update_swing_control(self):
+        self.swings_cb.configure(state="normal" if self.animations_var.get() else "disabled")
 
     def _collect(self) -> PortItem:
         return PortItem("weapons", {"slot": self.slot_var.get()}, {"mode": "replace"},
-                        {"swings": bool(self.swings_var.get())})
+                        {"animations": self.animations_var.get(), "swings": self.swings_var.get()})
 
     def _add(self):
         if not self.slot_var.get():
@@ -287,7 +297,7 @@ class WeaponPortTab(TabBase):
             self._show()
             self.nb.select(1)
 
-    def _porter(self, slot: str):
+    def _porter(self, slot: str, *, animations=True):
         """(base, Mobile files, porter with the weapons ported, WeaponPortResult); runs in the
         worker thread, so the slot is read on the main thread and passed in."""
         from . import effects as PE, weapons as PW
@@ -297,7 +307,8 @@ class WeaponPortTab(TabBase):
             raise LookupError("the Android base has no btlefc_sp.dat / btlanm_sp.dat")
         files = src.files(slot)
         porter = PE.EffectPorter(efc, anm)
-        res = PW.port_weapons(porter, files, base.stems(), base.file("boot_data.dat"), base.original_image)
+        res = PW.port_weapons(porter, files, base.stems(), base.file("boot_data.dat"), base.original_image,
+                              animations=animations)
         return base, files, porter, res
 
     def _render_sheet(self):
@@ -307,7 +318,7 @@ class WeaponPortTab(TabBase):
 
         def fn():
             from . import weapons as PW
-            base, _files, _porter, res = self._porter(slot)
+            base, _files, _porter, res = self._porter(slot, animations=False)
             return PW.texture_sheet(res, base.original_image), [
                 f"{len(res.textures)} pictures, swing animations {sorted(res.layouts)}"] + res.notes
         self._start("sheet", fn)

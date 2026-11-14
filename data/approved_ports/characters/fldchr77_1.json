@@ -1,0 +1,134 @@
+{
+  "name": "fldchr77_1 aligned field poses",
+  "mobile_source": {
+    "chpk_entry": 77,
+    "palette": 1,
+    "cell_w": 1,
+    "cell_h": 1,
+    "cols": 112,
+    "rows": 80
+  },
+  "android_target": {
+    "fldchr_id": 77,
+    "field_anm_entry": 11,
+    "mode": "field",
+    "output_size": [
+      256,
+      256
+    ],
+    "scale": 2,
+    "h_align": "left",
+    "v_align": "top"
+  },
+  "frame_map": {},
+  "extra_frames": [
+    {
+      "android_rect": [
+        0,
+        0,
+        64,
+        80
+      ],
+      "mobile_col": 5,
+      "mobile_row": 5,
+      "mobile_rect": [
+        5,
+        5,
+        21,
+        35
+      ],
+      "x_offset": 10,
+      "y_offset": 3
+    },
+    {
+      "android_rect": [
+        0,
+        80,
+        64,
+        80
+      ],
+      "mobile_col": 5,
+      "mobile_row": 47,
+      "mobile_rect": [
+        5,
+        47,
+        21,
+        33
+      ],
+      "x_offset": 10,
+      "y_offset": 7
+    },
+    {
+      "android_rect": [
+        64,
+        0,
+        96,
+        80
+      ],
+      "mobile_col": 37,
+      "mobile_row": 12,
+      "mobile_rect": [
+        37,
+        12,
+        38,
+        24
+      ],
+      "x_offset": 10,
+      "y_offset": 16
+    },
+    {
+      "android_rect": [
+        64,
+        80,
+        96,
+        80
+      ],
+      "mobile_col": 37,
+      "mobile_row": 50,
+      "mobile_rect": [
+        37,
+        50,
+        39,
+        26
+      ],
+      "x_offset": 9,
+      "y_offset": 12
+    },
+    {
+      "android_rect": [
+        160,
+        0,
+        64,
+        80
+      ],
+      "mobile_col": 85,
+      "mobile_row": 4,
+      "mobile_rect": [
+        85,
+        4,
+        21,
+        36
+      ],
+      "x_offset": 10,
+      "y_offset": 3
+    },
+    {
+      "android_rect": [
+        160,
+        80,
+        64,
+        80
+      ],
+      "mobile_col": 85,
+      "mobile_row": 46,
+      "mobile_rect": [
+        85,
+        46,
+        21,
+        34
+      ],
+      "x_offset": 10,
+      "y_offset": 7
+    }
+  ]
+}

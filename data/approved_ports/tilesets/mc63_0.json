@@ -1,0 +1,667 @@
+{
+  "android_sha256": "714e17393e44085327a277fa4be717095531bc74a9c7d1e333d220639e9b4ae9",
+  "sources": {
+    "companion": {
+      "slot": "ChapterGladiatorHall",
+      "entry": 63,
+      "palette": 0,
+      "sha256": "4455f1d794b6b15b0fdefccfb0dc9b2355d96e002824bd556a4c08a22bd2ab2c",
+      "palette_map": {
+        "#187b00": "#3e6a0c",
+        "#298c00": "#467210",
+        "#319400": "#4e7a14",
+        "#429c08": "#568119",
+        "#52a510": "#5e891d",
+        "#5aad10": "#669121",
+        "#6bb518": "#6d9925",
+        "#73bd21": "#75a129",
+        "#7bc629": "#7da82e",
+        "#84ce31": "#85b032",
+        "#94de39": "#8db836"
+      }
+    }
+  },
+  "cells": {
+    "1": [
+      "companion",
+      1
+    ],
+    "2": [
+      "companion",
+      2
+    ],
+    "3": [
+      "companion",
+      3
+    ],
+    "4": [
+      "companion",
+      4
+    ],
+    "5": [
+      "companion",
+      5
+    ],
+    "6": [
+      "companion",
+      6
+    ],
+    "7": [
+      "companion",
+      7
+    ],
+    "8": [
+      "companion",
+      8
+    ],
+    "9": [
+      "companion",
+      9
+    ],
+    "10": [
+      "companion",
+      10
+    ],
+    "12": [
+      "companion",
+      12
+    ],
+    "13": [
+      "companion",
+      13
+    ],
+    "14": [
+      "companion",
+      14
+    ],
+    "15": [
+      "companion",
+      15
+    ],
+    "17": [
+      "companion",
+      17
+    ],
+    "18": [
+      "companion",
+      18
+    ],
+    "19": [
+      "companion",
+      19
+    ],
+    "20": [
+      "companion",
+      20
+    ],
+    "22": [
+      "companion",
+      22
+    ],
+    "23": [
+      "companion",
+      23
+    ],
+    "24": [
+      "companion",
+      24
+    ],
+    "25": [
+      "companion",
+      25
+    ],
+    "26": [
+      "companion",
+      26
+    ],
+    "27": [
+      "companion",
+      27
+    ],
+    "28": [
+      "companion",
+      28
+    ],
+    "29": [
+      "companion",
+      29
+    ],
+    "30": [
+      "companion",
+      30
+    ],
+    "31": [
+      "companion",
+      31
+    ],
+    "32": [
+      "companion",
+      32
+    ],
+    "33": [
+      "companion",
+      33
+    ],
+    "34": [
+      "companion",
+      34
+    ],
+    "35": [
+      "companion",
+      35
+    ],
+    "36": [
+      "companion",
+      36
+    ],
+    "37": [
+      "companion",
+      37
+    ],
+    "38": [
+      "companion",
+      38
+    ],
+    "39": [
+      "companion",
+      39
+    ],
+    "41": [
+      "companion",
+      41
+    ],
+    "42": [
+      "companion",
+      42
+    ],
+    "43": [
+      "companion",
+      43
+    ],
+    "44": [
+      "companion",
+      44
+    ],
+    "45": [
+      "companion",
+      45
+    ],
+    "46": [
+      "companion",
+      46
+    ],
+    "47": [
+      "companion",
+      47
+    ],
+    "49": [
+      "companion",
+      49
+    ],
+    "50": [
+      "companion",
+      50
+    ],
+    "51": [
+      "companion",
+      51
+    ],
+    "52": [
+      "companion",
+      52
+    ],
+    "54": [
+      "companion",
+      54
+    ],
+    "55": [
+      "companion",
+      55
+    ],
+    "57": [
+      "companion",
+      57
+    ],
+    "58": [
+      "companion",
+      58
+    ],
+    "59": [
+      "companion",
+      59
+    ],
+    "60": [
+      "companion",
+      60
+    ],
+    "61": [
+      "companion",
+      61
+    ],
+    "62": [
+      "companion",
+      62
+    ],
+    "63": [
+      "companion",
+      63
+    ],
+    "69": [
+      "companion",
+      69
+    ],
+    "70": [
+      "companion",
+      70
+    ],
+    "71": [
+      "companion",
+      71
+    ],
+    "72": [
+      "companion",
+      72
+    ],
+    "73": [
+      "companion",
+      73
+    ],
+    "74": [
+      "companion",
+      74
+    ],
+    "75": [
+      "companion",
+      75
+    ],
+    "76": [
+      "companion",
+      76
+    ],
+    "77": [
+      "companion",
+      77
+    ],
+    "78": [
+      "companion",
+      78
+    ],
+    "79": [
+      "companion",
+      79
+    ],
+    "81": [
+      "companion",
+      81
+    ],
+    "82": [
+      "companion",
+      82
+    ],
+    "83": [
+      "companion",
+      83
+    ],
+    "84": [
+      "companion",
+      84
+    ],
+    "85": [
+      "companion",
+      85
+    ],
+    "86": [
+      "companion",
+      86
+    ],
+    "87": [
+      "companion",
+      87
+    ],
+    "88": [
+      "companion",
+      88
+    ],
+    "89": [
+      "companion",
+      89
+    ],
+    "90": [
+      "companion",
+      90
+    ],
+    "91": [
+      "companion",
+      91
+    ],
+    "92": [
+      "companion",
+      92
+    ],
+    "93": [
+      "companion",
+      93
+    ],
+    "94": [
+      "companion",
+      94
+    ],
+    "95": [
+      "companion",
+      95
+    ],
+    "97": [
+      "companion",
+      97
+    ],
+    "98": [
+      "companion",
+      98
+    ],
+    "99": [
+      "companion",
+      99
+    ],
+    "100": [
+      "companion",
+      100
+    ],
+    "102": [
+      "companion",
+      102
+    ],
+    "103": [
+      "companion",
+      103
+    ],
+    "104": [
+      "companion",
+      104
+    ],
+    "105": [
+      "companion",
+      105
+    ],
+    "106": [
+      "companion",
+      106
+    ],
+    "107": [
+      "companion",
+      107
+    ],
+    "108": [
+      "companion",
+      108
+    ],
+    "109": [
+      "companion",
+      109
+    ],
+    "110": [
+      "companion",
+      110
+    ],
+    "111": [
+      "companion",
+      111
+    ],
+    "112": [
+      "companion",
+      112
+    ],
+    "113": [
+      "companion",
+      113
+    ],
+    "114": [
+      "companion",
+      114
+    ],
+    "115": [
+      "companion",
+      115
+    ],
+    "116": [
+      "companion",
+      116
+    ],
+    "117": [
+      "companion",
+      117
+    ],
+    "118": [
+      "companion",
+      118
+    ],
+    "119": [
+      "companion",
+      119
+    ],
+    "120": [
+      "companion",
+      120
+    ],
+    "121": [
+      "companion",
+      121
+    ],
+    "122": [
+      "companion",
+      122
+    ],
+    "123": [
+      "companion",
+      123
+    ],
+    "124": [
+      "companion",
+      124
+    ],
+    "125": [
+      "companion",
+      125
+    ],
+    "126": [
+      "companion",
+      126
+    ],
+    "127": [
+      "companion",
+      127
+    ],
+    "129": [
+      "companion",
+      129
+    ],
+    "130": [
+      "companion",
+      130
+    ],
+    "131": [
+      "companion",
+      131
+    ],
+    "132": [
+      "companion",
+      132
+    ],
+    "134": [
+      "companion",
+      134
+    ],
+    "135": [
+      "companion",
+      135
+    ],
+    "136": [
+      "companion",
+      136
+    ],
+    "139": [
+      "companion",
+      139
+    ],
+    "140": [
+      "companion",
+      140
+    ],
+    "141": [
+      "companion",
+      141
+    ],
+    "142": [
+      "companion",
+      142
+    ],
+    "144": [
+      "companion",
+      144
+    ],
+    "145": [
+      "companion",
+      145
+    ],
+    "146": [
+      "companion",
+      146
+    ],
+    "147": [
+      "companion",
+      147
+    ],
+    "148": [
+      "companion",
+      148
+    ],
+    "149": [
+      "companion",
+      149
+    ],
+    "150": [
+      "companion",
+      150
+    ],
+    "151": [
+      "companion",
+      151
+    ],
+    "152": [
+      "companion",
+      152
+    ],
+    "153": [
+      "companion",
+      153
+    ],
+    "154": [
+      "companion",
+      154
+    ],
+    "158": [
+      "companion",
+      158
+    ],
+    "160": [
+      "companion",
+      160
+    ],
+    "161": [
+      "companion",
+      161
+    ],
+    "162": [
+      "companion",
+      162
+    ],
+    "163": [
+      "companion",
+      163
+    ],
+    "164": [
+      "companion",
+      164
+    ],
+    "165": [
+      "companion",
+      165
+    ],
+    "166": [
+      "companion",
+      166
+    ],
+    "167": [
+      "companion",
+      167
+    ],
+    "168": [
+      "companion",
+      168
+    ],
+    "169": [
+      "companion",
+      169
+    ],
+    "170": [
+      "companion",
+      170
+    ],
+    "174": [
+      "companion",
+      174
+    ],
+    "175": [
+      "companion",
+      175
+    ],
+    "176": [
+      "companion",
+      176
+    ],
+    "177": [
+      "companion",
+      177
+    ],
+    "178": [
+      "companion",
+      178
+    ],
+    "179": [
+      "companion",
+      179
+    ],
+    "180": [
+      "companion",
+      180
+    ],
+    "181": [
+      "companion",
+      181
+    ],
+    "182": [
+      "companion",
+      182
+    ],
+    "183": [
+      "companion",
+      183
+    ],
+    "184": [
+      "companion",
+      184
+    ],
+    "185": [
+      "companion",
+      185
+    ],
+    "190": [
+      "companion",
+      190
+    ],
+    "191": [
+      "companion",
+      191
+    ]
+  },
+  "name": "mc63_0 Mobile atlas refinement"
+}
