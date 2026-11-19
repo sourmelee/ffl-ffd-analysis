@@ -7,6 +7,14 @@ by `tools/effect_oracle.py` and reproduced by the models `ffd/effects/lifecycle.
 are ELF + 0x100000). The compact implementation contract for FFSeraph is
 `docs/development/contract_opcode_0x25.md`.*
 
+**Update 2026-11-19 — object-pool teardown, MEDIUM (native decompile):**
+`BattleClass::ReleaseEffectWork` (c:63412) finalizes active `MtxObjCtrl` slots
+with `MtxObjCtrl::Finalize` (c:49721), which releases its owned `MtxAnmCtrl`
+at `+0x70` (c:36597), then reinitializes every slot and rebuilds the pool.
+`FieldClass::InitEffect` and `FieldClass::ReleaseEffect` call this reset
+(c:129367, c:129418). The existing effect oracle does not cover this manager-wide
+teardown path.
+
 The same effect engine (MtxEfcCtrl / MtxEfcData / MtxAnmCtrl / MtxObjCtrl, shared with battle
 presentation) draws field image effects started by event opcode **0x25**. This page covers what
 the field needs: §1 the data, §2 the lifecycle (ownership, clocks, triggers, the wait-15 contract),
@@ -132,7 +140,9 @@ are queued) and the record takes `s`. Finally `s == 3` → `RemoveEffect`.
 * **0x26 observe** (`GetEffectInfoOfObserveID`: first live record without auto-release whose
   observe id matches) → `RemoveEffect` immediately (no wait).
 * **`RemoveEffect`** (ELF 0x3c7d74): record state 0; for each actor: the object is freed unless a
-  layer of the controller is bound to it (then it leaks — nothing frees it later), `BTLACT::Init`
+  layer of the controller is bound to it (then its MtxObjCtrl pool slot remains allocated after
+  this per-effect cleanup; it is reclaimed by the later pool-wide `ReleaseEffectWork` reset in
+  paths that release effect work), `BTLACT::Init`
   (present 0, +0x648 NULL); the controller gets auto-release 1 and `elapsed = duration + 1` — the
   manager frees it on its next tick (for a 0x26 in `MoveEvent`, later in the same frame). Anim
   controllers and nested controllers go back to their pools in layer order (`MtxEfcCtrl::Finalize`).

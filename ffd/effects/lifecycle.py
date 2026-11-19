@@ -12,7 +12,7 @@ Frame order (``FieldClass::MoveMainProcess``): ``MoveEvent`` (scripts; wait 15 c
 advances every controller, ``MtxObjManager::Exec``, then the record scan that emits 0x10 and removes
 finished effects).  Use :meth:`FieldEffects.frame` for exactly that order.
 
-Quirks kept (all ARM-verified):
+Quirks kept (ARM-verified unless marked otherwise):
 
 * **wait 15 is released one frame after the effect starts, not when it ends.**  A record is
   created in state 1; the first scan after the controller has ticked once sees state 2
@@ -30,8 +30,9 @@ Quirks kept (all ARM-verified):
   (unknown bank / entry, empty controller pool) or whose objects could not be allocated crashes the
   original (``OriginalNullDeref``).
 * ``RemoveEffect`` does not free an actor's MtxObjCtrl when a layer of the effect is bound to it
-  (layer kind 2/3 with source 0 = base / 1 = target, first occurrence); nothing frees it later
-  either (the pool slot leaks: ``BTLACT::Init`` clears the actor's +0x648 pointer).
+  (layer kind 2/3 with source 0 = base / 1 = target, first occurrence). The object remains in its
+  pool slot after this per-effect cleanup; ``BattleClass::ReleaseEffectWork`` later finalizes and
+  resets the whole object pool (native decompile, MEDIUM; not modelled by this module).
 * Texture references taken by ``ReadPackBufferImage`` are **not** released by effect teardown
   (``MtxAnmCtrl`` +0x1b is 0 for effect animations).
 """
