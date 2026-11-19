@@ -305,6 +305,44 @@ class TestMagic(unittest.TestCase):
             a.set32(0x46c, 1)
             self.assertEqual(MG.is_magic_hit(bt, a, t), want)
 
+    def test_category_17_wrapper_silence_toad_gate(self):
+        from ffd.battle.action import magic_blocked
+
+        m = A.Magic()
+        m.category = 17
+        m.b[0x20] = 0x2a
+        a = party()
+
+        self.assertFalse(magic_blocked(a, m))
+        a.status |= 1 << 3
+        self.assertFalse(magic_blocked(a, m))
+        a.status = 1 << 5
+        self.assertTrue(magic_blocked(a, m))
+        m.b[0x20] |= 1 << 6
+        self.assertFalse(magic_blocked(a, m))
+        a.status |= 1 << 3
+        self.assertTrue(magic_blocked(a, m))
+        a.status = 1 << 3
+        m.category = 2
+        self.assertTrue(magic_blocked(a, m))
+
+    def test_attack_status_bit_zero_makes_spell_sure_hit_without_rng(self):
+        m = A.Magic()
+        m.target_flags = 0x2a
+        m.effect_kind = 0
+        m.status_mode = 1
+        m.status_mask = 4
+        bt = A.Battle(A.Rng(), magic={72: m})
+        a = party()
+        a.set32(0x46c, 72)
+        SA.bsc_set_attack_status(a, 1)
+
+        for t in (enemy(5), enemy(6)):
+            self.assertTrue(MG.is_magic_hit(bt, a, t))
+            MG.set_magic_damage(bt, a, t)
+        self.assertEqual(a.state & 0x2000, 0x2000)
+        self.assertEqual(bt.rng.used, [])
+
 
 class TestScriptAttack(unittest.TestCase):
     """BSC ATTACK (0x6E) — expected values worked by hand from battle_resolution.md §7.7."""

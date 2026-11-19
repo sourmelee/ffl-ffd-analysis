@@ -1,6 +1,6 @@
 # Behaviour: battle action resolution (hit, damage, status, death, counter)
 
-*Decoded 2026-09-21 (toolkit 0.9.4; §10 command menu / Memorandom / Recollect 2026-09-22, 0.9.5; §7.7 battle-script attacks 2026-09-22, 0.9.7; §8.5 status lifecycle and the scheduler 2026-09-22, 0.9.8; §8.6 KO / death scripts / revival / battle result, §8.7 Confuse / Berserk automatic actions and §8.8 the frame driver 2026-09-22, **0.10.0**). Executable model: `ffd/battle/` (`actor.py` structs + field catalog, `physical.py`, `magic.py`, `status.py`, `derive.py`, `commands.py`, `script_attack.py`, `scheduler.py`, `death.py`, `auto.py`). ARM oracle: `tools/battle_oracle.py` on the reusable `tools/arm_harness.py` (see `docs/development/arm_oracle.md`). Tests: `tests/test_battle.py` (+ `tests/fixtures/battle_oracle_vectors.json`: 794 routine vectors of 65 routine families, 24 SetMemberEquipStatus vectors and 18 loader vectors — synthetic inputs, outputs of the original ARM code, no game data).*
+*Decoded 2026-09-21; audit snapshot 2026-11-19 (ARM-verified magic-use gate, c:71385). Historical milestones: toolkit 0.9.4; §10 command menu / Memorandom / Recollect 2026-09-22, 0.9.5; §7.7 battle-script attacks 2026-09-22, 0.9.7; §8.5 status lifecycle and the scheduler 2026-09-22, 0.9.8; §8.6 KO / death scripts / revival / battle result, §8.7 Confuse / Berserk automatic actions and §8.8 the frame driver 2026-09-22, **0.10.0**. Executable model: `ffd/battle/` (`actor.py` structs + field catalog, `physical.py`, `magic.py`, `status.py`, `derive.py`, `commands.py`, `script_attack.py`, `scheduler.py`, `death.py`, `auto.py`). ARM oracle: `tools/battle_oracle.py` on the reusable `tools/arm_harness.py` (see `docs/development/arm_oracle.md`). Tests: `tests/test_battle.py` (+ `tests/fixtures/battle_oracle_vectors.json`: 794 routine vectors of 65 routine families, 24 SetMemberEquipStatus vectors and 18 loader vectors — synthetic inputs, outputs of the original ARM code, no game data).*
 
 This is the implementation spec for FFSmith / FFSeraph. It covers the chain
 
@@ -336,6 +336,8 @@ Quirk: `AddDamageMP` and the MP routines clamp the **HP** pending delta (+0xc8),
 ### 7.1 Dispatch
 
 `ChrActionMagic` (fx:88636): action type `+0x468` 2 = **item: magic id = item +0x1c (body[9..10])**, 3/4 = item +0x22/+0x24; `+0x13c ×= magic +0x1e / 100`; then `SetMagicHit` (IsMagicHit + reflect) and `SetTargetMagicDamage` → `SetMagicDamage` for every target with result bit0. Battle scripts reach the same routines through the `ATTACK` op instead — §7.7.
+
+**Magic-use gate (`IsMagicUse`, ARM; HIGH).** Category values above 16 (script-wrapper records such as retail magic 418, category 17) bypass Silence only when Toad is absent. With Toad active, normal target-flag checks apply: bit 6 is required, and Silence still blocks when target-flags bit 5 is set. Magic 418 has target flags `0x2a`, so it is admitted under Silence alone but blocked under Toad; with target flag bit 6 set it passes Toad alone, but not simultaneous Silence. Native source: `libjniproxy.so_new.c:71385`; model: `ffd/battle/action.py::magic_blocked`; regression: `TestMagic.test_category_17_wrapper_silence_toad_gate`.
 
 ### 7.2 Hit (`IsMagicHit`, **ARM**)
 

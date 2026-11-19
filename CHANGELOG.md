@@ -27,6 +27,7 @@ commit as the changelog entry.
 
 ### Added
 
+- Added reusable regressions for the ARM-derived category-17 magic-use gate and Spell 418's `ATTACK_MODS status=1` sure-hit path. The wrapper bypasses Silence only when Toad is absent; the sure-hit marker skips hit-roll RNG for the two-target status payload.
 - Palette-tolerant interior/alpha checks and independent event-pattern labels in seam reviews, plus combined event-support counts. Added a static all-context draft-audit API with clear-neighbor and adjacent-gap checks; broader MC17 validation retains the draft uninstalled after finding new contexts requiring assembly review (`docs/development/reconstruction_method.md`).
 - Cross-map reconstruction review in the seam checker: combine exported JSON/JSONL evidence, count distinct layouts rather than duplicate dumps, retain donor alternatives/conflicts and protect authored cell edits. Current map/graphic/port snapshots are validated on import/export. New seam reports distinguish Android-and-port transparency from lost coverage and normalize hidden RGB in crop fingerprints (`docs/development/seam_reconstruction.md`).
 - Maps seam checker with equal-dimension/full-map or layer-repetition candidates, explicit pair selection, native Mobile/Android/port edge comparisons, donor-origin and conflict tables, map occurrence navigation and read-only JSON reconstruction suggestions. Existing independent map confirmations, recipes and asset pixels remain unchanged (`docs/development/seam_checker.md`).
