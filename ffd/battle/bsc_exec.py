@@ -709,12 +709,13 @@ def battle_script_exec(bt: Battle) -> int:
                 a.set32(_STATUS[field], v)
         elif op == 0x38:                                        # PLAYER_MODEL
             nxt = pc + 5
-            if a is not None and a.i32(0x14) == 0 and a.member is not None:
+            if a is not None and a.i32(0x14) == 0:
+                member = deref(a.member, 'BSC PLAYER_MODEL: player without MEMBER_STATUS')
                 mdl = _w(code, pc + 1)
-                a.member.put(0xb2, mdl, 'i16')
-                a.member.b[0xb0] = int(mdl != 0)
-                a.member.b[0xb4] = code[pc + 3]
-                a.member.b[0xb5] = code[pc + 4]
+                member.put(0xb2, mdl, 'i16')
+                member.b[0xb0] = int(mdl != 0)
+                member.b[0xb4] = code[pc + 3]
+                member.b[0xb5] = code[pc + 4]
                 bt.hook('SetBtlPlayerModel')
                 bt.hook('SetChrWaitAnim')
         elif op == 0x3c:                                        # PLAY_ACTION_1D

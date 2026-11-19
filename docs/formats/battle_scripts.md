@@ -4,6 +4,15 @@
 reference VM), `tools/bsc_disasm.py` (CLI), `tools/bsc_oracle.py` (runs the
 original ARM64 routine under Unicorn), `tests/test_bsc.py`. Updated 2026-09-22 (0.10.0): death / confused hooks, END_ACTION, DAMAGE_PHASE / APPLY, target modes — the lifecycle itself is `battle_resolution.md` §8.6–§8.8.*
 
+**Update 2026-11-19 — PLAYER_MODEL (0x38), HIGH:** for a selected slot below 13
+whose BTLACT side (`+0x14`) is party, the opcode writes MEMBER_STATUS
+`+0xb2=model`, `+0xb0=(model != 0)`, `+0xb4=p3`, `+0xb5=p4`, then calls
+`SetBtlPlayerModel` followed by `SetChrWaitAnim`; enemy actors are ignored.
+The first write dereferences the member pointer, so a missing member is a native
+null-pointer fault, modelled as `OriginalNullDeref`. Evidence: native
+`BattleScriptExec` c:75067–75140; the ARM oracle matches model 17's byte writes
+and hook order, and its null guard records writes through address `0xb2`.
+
 **Citation key.** `c:N` = line in `Decomp/FFV_FFD_compare/libjniproxy.so_new.c`
 (the export the rest of `docs/formats/` cites); `fx:N` = line in
 `Decomp/Functions/libjniproxy_c.c` (the export FFSeraph's ledger cites; same
@@ -248,7 +257,7 @@ Semantics confidence in the last column.
 | 35 | ENEMY_MODEL | s16 model, u8 variant, u8 flag | enemy transform (`SetBtlEnemyModel` + action 0x15), yields when applied | HIGH |
 | 36 | BG_EFFECT | u8 mode, u8 slot, u8 kind, s16, u8 | mode 0: `SetBtlBgEffect(slot, kindtab[kind], s16, u8)`; else stop and recycle the `MtxEfcCtrl` at BC+0x28+8·slot (nothing when empty) | MEDIUM (ARM `ai` for mode 0 / empty slot) |
 | 37 | STATUS_BITS | u8 field, s32 mask, u8 mode | field `|= mask` (0) / `&= ~mask` (1) | HIGH |
-| 38 | PLAYER_MODEL | s16 model, u8, u8 | player model override | MEDIUM |
+| 38 | PLAYER_MODEL | s16 model, u8 p3, u8 p4 | for selected party actor: write MEMBER_STATUS `+0xb2=model`, `+0xb0=(model != 0)`, `+0xb4=p3`, `+0xb5=p4`; call `SetBtlPlayerModel`, then `SetChrWaitAnim`; missing member faults at first write | HIGH (ARM c:75067–75140) |
 | 3C | PLAY_ACTION_1D | — | `SetStartAction(0x1d)`, yield | MEDIUM |
 | 3D | JOIN_PARTY | u8 chara | mid-battle join into the first absent slot of the active party (none if that character is already present): `SetBtlPlayerParam` on the live actor, BC+0x7dfc += 1, placed and walked in (`battle_resolution.md` §8.11) | HIGH (ARM `ai`) |
 | 47 / 48 | TARGET_SAVE / LOAD | u8 slot | 9 saved lists: slot k = BC+0x89cc+0x34·k (slots as ints, −1 = NULL), count BC+0x8b6c+4·k; slot ≥ 9 ignored. LOAD stores the count and rewrites only that many resolved entries (**no clear** — older entries survive past the count). **Slot 8 aliases** `hooks_off`/`hook0_done` (its count word is BC+0x8b8c); retail uses slots 0–5 | HIGH (ARM `ai`) |

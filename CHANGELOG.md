@@ -20,6 +20,7 @@ commit as the changelog entry.
 
 ### Fixed
 
+- `PLAYER_MODEL` now reports the original null `MEMBER_STATUS` dereference for a selected party actor instead of silently skipping the model update; focused opcode regressions cover native field writes, hook order, model zero and enemy-side gating.
 - Nearest-color palette matching handles NumPy versions whose unique-color inverse indices retain an extra dimension.
 
 - Saved tileset builds now respect their Android destination and indexed-palette size. Fixes Prologue cpk9 → mc9 inheriting a Chapter 4 mc79 recipe and producing dark speckling. Existing editor-generated target notes are honored without rewriting sidecars; new saves include an explicit MC id, and loading a recipe restores its destination.

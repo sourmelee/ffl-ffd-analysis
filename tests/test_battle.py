@@ -1410,6 +1410,70 @@ class TestOriginalNullDeref(unittest.TestCase):
         self.assertIs(t.hit_by, a)
 
 
+class TestBSCPlayerModel(unittest.TestCase):
+    """PLAYER_MODEL (0x38), ARM BattleScriptExec c:75067–75140."""
+
+    def _execute(self, actor, selected, model, p3, p4):
+        from ffd.battle.bsc_exec import battle_script_exec
+
+        bt = A.Battle()
+        bt.actors[selected] = actor
+        bt.bsc_image = b'\x00' * 16 + bytes((0x38, model >> 8, model & 0xff, p3, p4, 0x02, 0x00))
+        bt.frames[0] = {'pc': 16, 'sel': selected}
+        bt.script_top = 0
+        bt.frame_seq[0] = bt.seq
+        return bt, battle_script_exec(bt)
+
+    def test_player_model_writes_member_and_runs_hooks_in_order(self):
+        actor = party(0)
+        bt, ret = self._execute(actor, 0, 17, 0x7a, 0xf4)
+
+        self.assertEqual(ret, 1)
+        self.assertEqual(bt.frames[0]['pc'], 23)
+        self.assertEqual((actor.member.b[0xb0], actor.member.get(0xb2, 'i16'),
+                          actor.member.b[0xb4], actor.member.b[0xb5]),
+                         (1, 17, 0x7a, 0xf4))
+        self.assertEqual(bt.hooks, [('SetBtlPlayerModel',), ('SetChrWaitAnim',)])
+
+    def test_zero_model_clears_override_and_still_reloads(self):
+        actor = party(0)
+        actor.member.b[0xb0] = 1
+        actor.member.put(0xb2, 17, 'i16')
+
+        bt, ret = self._execute(actor, 0, 0, 0x12, 0x34)
+
+        self.assertEqual(ret, 1)
+        self.assertEqual((actor.member.b[0xb0], actor.member.get(0xb2, 'i16'),
+                          actor.member.b[0xb4], actor.member.b[0xb5]),
+                         (0, 0, 0x12, 0x34))
+        self.assertEqual(bt.hooks, [('SetBtlPlayerModel',), ('SetChrWaitAnim',)])
+
+    def test_enemy_does_not_change_player_model(self):
+        actor = enemy(5)
+
+        bt, ret = self._execute(actor, 5, 17, 0x7a, 0xf4)
+
+        self.assertEqual(ret, 1)
+        self.assertEqual(bt.hooks, [])
+
+    def test_party_without_member_matches_native_null_dereference(self):
+        from ffd.battle.bsc_exec import battle_script_exec
+
+        actor = party(0)
+        actor.member = None
+        bt = A.Battle()
+        bt.actors[0] = actor
+        bt.bsc_image = b'\x00' * 16 + bytes((0x38, 0, 17, 0x7a, 0xf4, 0x02, 0x00))
+        bt.frames[0] = {'pc': 16, 'sel': 0}
+        bt.frame_seq[0] = bt.seq
+
+        with self.assertRaisesRegex(A.OriginalNullDeref, 'BSC PLAYER_MODEL'):
+            battle_script_exec(bt)
+
+        self.assertEqual(bt.frames[0]['pc'], 16)
+        self.assertEqual(bt.hooks, [])
+
+
 # ================================================================== retail ===
 
 @unittest.skipUnless(BOOT, 'retail boot_data.dat not found (set FFD_BOOT)')
