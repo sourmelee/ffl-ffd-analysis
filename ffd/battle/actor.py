@@ -564,17 +564,17 @@ TSAVE_COUNT = 104
 
 
 class OriginalNullDeref(RuntimeError):
-    """The original dereferences a NULL BTLACT pointer at this point — a SIGSEGV on a
+    """The original dereferences a NULL native pointer at this point — a SIGSEGV on a
     device.  Raised instead of guessing a result.  The ARM oracle cannot see such a
     crash by itself (the .so is mapped at address 0, so NULL + offset is readable and
     writable); ``tools/arm_harness.py`` ``null_guard`` detects it and the whole-action
     oracle requires the model to raise this exactly when the original went through NULL.
 
-    Known instance (``battle_resolution.md`` §8.9.6): a physical swing whose chosen
-    target still carries result bit2 (reflected) from an earlier spell, after
-    ``SetAtkTargetBuf`` cleared the alternates BC+0x7f80 — only reachable when the
-    apply step (``ReflectionDamage``, which clears bit2) was skipped because a battle
-    script holds the damage phase (BC+0x7db0 script hold) and never applied it."""
+    Known instances: a physical swing whose chosen target retains result bit2
+    (reflected) after ``SetAtkTargetBuf`` clears the alternates BC+0x7f80, reachable
+    when a script hold skips the apply step that normally clears it
+    (``battle_resolution.md`` §8.9.6); and BSC ``PLAYER_MODEL`` with a party actor
+    lacking ``MEMBER_STATUS`` (``battle_scripts.md``)."""
 
 
 def deref(x, where: str):

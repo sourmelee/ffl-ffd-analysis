@@ -18,6 +18,8 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.38.2] - 2026-11-19
+
 ### Fixed
 
 - Clarified that effect-bound `MtxObjCtrl` objects persist after per-effect removal but are reclaimed by later `ReleaseEffectWork` pool teardown.
