@@ -17,11 +17,15 @@ to be the other.
   HP/MP, job stats) or owns (RNG, profiles, fingerprints) are read-only.
 * ``dump_lines(d)`` prints the same canonical lines as FFSeraph
   ``tools/ffsave_dump.cpp`` for cross-checking the two readers.
+* Required ``SUSP`` data describes a bounded session continuation. Persistent
+  chunks are its anchor. Sessions are inspected/round-tripped read-only;
+  FFSeraph alone executes and verifies the runtime endpoint.
 """
 from __future__ import annotations
 
 import copy
 import os
+import re
 import struct
 import tempfile
 from pathlib import Path
@@ -35,7 +39,7 @@ MAX_FILE = 4 * 1024 * 1024
 MEMBER_SIZE = 0x4c4
 REQUIRED = 1
 CHUNKS = ('META', 'BANK', 'BAGS', 'GILS', 'PRTY', 'MEMB', 'NAME', 'PERS', 'WRLD', 'RAND', 'PROF')
-ADDITIONAL_CHUNKS = {'MPNM': 0, 'MOVE': REQUIRED}
+ADDITIONAL_CHUNKS = {'MPNM': 0, 'MOVE': REQUIRED, 'SUSP': REQUIRED}
 POSITION_FIELDS = ('map', 'layer', 'x', 'y', 'direction', 'facing')
 CONFIG_NAMES = ('active', 'battle_speed', 'message_speed', 'command_memory', 'bgm_volume', 'se_volume',
                 'movement', 'cursor', 'fixed_screen', 'soundtrack')
@@ -118,6 +122,85 @@ def _fixed_hex(h, n):
     return b
 
 
+def _session_words(payload: str) -> list:
+    """std::quoted uses double quotes; unquoted apostrophes/backslashes are literal."""
+    words, at = [], 0
+    while at < len(payload):
+        if payload[at] in ' \t\r\n\f\v':
+            at += 1
+            continue
+        if payload[at] != '"':
+            end = at
+            while end < len(payload) and payload[end] not in ' \t\r\n\f\v':
+                end += 1
+            words.append(payload[at:end]); at = end
+            continue
+        at += 1
+        value = []
+        while at < len(payload) and payload[at] != '"':
+            if payload[at] == '\\':
+                at += 1
+                _req(at < len(payload), 'Truncated session escape')
+            value.append(payload[at]); at += 1
+        _req(at < len(payload), 'Unclosed session quotation')
+        words.append(''.join(value)); at += 1
+    return words
+
+
+def decode_session(payload: str) -> dict:
+    """Inspect a bounded FFSeraph continuation; only its engine can verify the endpoint.
+
+    Persistent chunks describe the anchor. This is not a direct runtime snapshot.
+    Tokenization preserves std::quoted's printable ASCII names and escapes.
+    """
+    try:
+        _req(payload.isascii(), 'Session payload must be ASCII')
+        words = _session_words(payload)
+        _req(len(words) >= 10 and words[:2] == ['FFSERAPH_SESSION', '1'], 'Unsupported session continuation')
+        runtime = words[2]
+        _req(re.fullmatch(r'0\.1\.[1-9][0-9]{1,2}', runtime) is not None, 'Invalid session runtime')
+        layout, state, frame, mid, formation, background, count = map(int, words[3:10])
+        _req(0 <= layout < 2**64 and 0 <= state < 2**64 and 0 <= frame < 2**32, 'Invalid session endpoint')
+        _req(0 <= mid <= 9999 and -1 <= formation <= 32767 and 0 <= background <= 255, 'Invalid session location')
+        _req(0 <= count <= 12000 and len(words) == 10 + 6 * count, 'Session input count is invalid')
+        actions = ticks = 0
+        booleans = {12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 26}
+        empty = {2, 4, 5, 6, 7, 8, 9, 10, 11}
+        for at in range(10, len(words), 6):
+            kind, repeat, keys, confirm, amount = map(int, words[at:at + 5])
+            text = words[at + 5]
+            _req(0 <= kind <= 26 and 1 <= repeat <= 12000 - actions, 'Unknown or unbounded session input')
+            _req(0 <= keys < 2**32 and not keys & ~(0x7f0e80 | 0x01000000), 'Invalid session keys')
+            _req(confirm in (0, 1) and -2**31 <= amount < 2**31, 'Invalid session input value')
+            _req(len(text) <= 6 and all(33 <= ord(c) < 127 for c in text), 'Invalid session name')
+            if kind == 0:
+                _req(not text and amount == 0, 'Invalid session tick')
+                ticks += repeat
+            else:
+                _req(repeat == 1 and keys == 0 and confirm == 0, 'Invalid session edit')
+            if kind == 25:
+                _req(not text and 0 <= amount < 256, 'Invalid session script button')
+            elif kind == 24:
+                _req(not text and 0 <= amount and amount >> 16 <= 8 and (amount & 0xffff) >> 1 < 640, 'Invalid session pointer')
+            elif kind in booleans:
+                _req(not text and amount in (0, 1), 'Invalid session preference')
+            elif kind == 14:
+                _req(not text and amount in (1, 2), 'Invalid session acknowledgement')
+            elif kind == 3:
+                _req(not text and -10000 <= amount <= 10000, 'Invalid session scroll')
+            else:
+                _req(amount == 0, 'Invalid session amount')
+            if kind in empty:
+                _req(not text, 'Invalid session restore')
+            actions += repeat
+    except FFSeraphSaveError:
+        raise
+    except ValueError as exc:
+        raise FFSeraphSaveError('Malformed session continuation') from exc
+    return dict(payload=payload, runtime=runtime, layout=layout, state=state, frame=frame,
+                map=mid, formation=formation, background=background, inputs=count, actions=actions, ticks=ticks)
+
+
 # ------------------------------------------------------------------ chunks
 def _dec_chunk(cid, data, d):
     i = _In(data)
@@ -183,6 +266,8 @@ def _dec_chunk(cid, data, d):
             'music_bank': i.i32(), 'music_id': i.i32(), 'music_started': i.u32(),
             'has_music_stop': i.u8(), 'music_stop_frame': i.u32(),
         }
+    elif cid == 'SUSP':
+        d['session'] = decode_session(i.take(len(i.d)).decode('latin-1'))
     elif cid == 'PROF':
         a, b, c, z = i.u8(), i.u8(), i.u8(), i.u8()
         _req(max(a, b, c) <= 1, 'Save profile is invalid')
@@ -253,6 +338,8 @@ def _enc_chunk(cid, d):
         o.u32(e['appearance_observers']); o.u32(e['battle_result_flags'])
         o.i32(e['music_bank']); o.i32(e['music_id']); o.u32(e['music_started'])
         o.u8(e['has_music_stop']); o.u32(e['music_stop_frame'])
+    elif cid == 'SUSP':
+        o.b += d['session']['payload'].encode('ascii')
     elif cid == 'PROF':
         p = d['profiles']
         o.u8(p['legacy_frequency_waits']); o.u8(p['legacy_relative_waits']); o.u8(p['legacy_teleport'])
@@ -262,6 +349,8 @@ def _enc_chunk(cid, d):
 
 # --------------------------------------------------------------- semantics
 def _validate(d):
+    if 'session' in d:
+        _req(decode_session(d['session']['payload']) == d['session'], 'Session inspection fields are read-only')
     m = d['meta']
     _req(m['kind'] in ('normal', 'quick'), 'Save type is unknown')
     _req(0 <= m['map'] <= 9999, 'Save map id is invalid')
@@ -363,6 +452,8 @@ def decode(raw: bytes) -> dict:
         at += n
         d['_order'].append(cid)
         if cid in CHUNKS or cid in ADDITIONAL_CHUNKS:
+            if cid == 'SUSP':
+                _req(flags == REQUIRED, 'Session continuation must be required data')
             if flags != ADDITIONAL_CHUNKS.get(cid, REQUIRED):
                 d.setdefault('_chunk_flags', {})[cid] = flags
             if cid == 'MPNM':
@@ -383,7 +474,9 @@ def decode(raw: bytes) -> dict:
 def _check_edits(d, base):
     """Refuse changes to values that are engine-owned or engine-derived."""
     old = decode(base)
-    for k in ('format', '_reserved', '_order', '_chunk_flags', 'extensions', 'map_entry'):
+    if 'session' in old:
+        _req(d == old, 'Suspended sessions are read-only; changing the anchor invalidates their verified continuation')
+    for k in ('format', '_reserved', '_order', '_chunk_flags', 'extensions', 'map_entry', 'session'):
         _req(d.get(k) == old.get(k), f'{k} is read-only')
     for k in ('kind', 'engine', 'game_data', 'artwork', 'frames', 'debug_profile', '_reserved', 'map_name_id'):
         _req(d['meta'].get(k) == old['meta'].get(k), f'meta.{k} is read-only')
@@ -451,6 +544,8 @@ def encode(d: dict, base: bytes | None = None) -> bytes:
         additions.append('MPNM')
     if 'map_entry' in d:
         additions.append('MOVE')
+    if 'session' in d:
+        additions.append('SUSP')
     ext = {e['id']: e for e in d['extensions']}
     _req(not (ext.keys() & (set(CHUNKS) | ADDITIONAL_CHUNKS.keys())), 'Extensions cannot replace known chunks')
     order = list(d.get('_order') or (*CHUNKS, *additions, *ext))
@@ -483,6 +578,10 @@ def persistent_fingerprint(d: dict) -> int:
 
 def summary(d: dict) -> str:
     m = d['meta']
+    if 'session' in d:
+        s = d['session']
+        return (f"FFSeraph suspended session / Map {s['map']}, frame {s['frame']} / "
+                f"anchor Map {m['map']} / {s['actions']}/12000 inputs / read-only")
     kind = 'recovery' if 'map_entry' in d else m['kind']
     return (f"FFSeraph {kind} save  /  {m['leader'] or 'Party'}  /  Map {m['map']} ({m['x']},{m['y']})  /  "
             f"{m['frames'] // 30 // 60} min  /  gil {d['gil']['wallets'][d['gil']['side']]}  /  engine {m['engine']}")
@@ -519,6 +618,10 @@ def dump_lines(d: dict) -> list:
     out.append(f"world dungeon={'none' if w['dungeon'] is None else w['dungeon'][0]} profiles="
                f"{pr['legacy_frequency_waits']}{pr['legacy_relative_waits']}{pr['legacy_teleport']} "
                f"extensions={len(d['extensions'])}")
+    if 'session' in d:
+        s = d['session']
+        out.append(f"session runtime={s['runtime']} frame={s['frame']} map={s['map']} inputs={s['inputs']} "
+                   f"ticks={s['ticks']} endpoint={s['state']} layout={s['layout']}")
     out.append(f'persistent={persistent_fingerprint(d)}')
     return out
 

@@ -154,6 +154,8 @@ def story_edit(data, kind, bank, page, index, value):
 def edit_native(file, action, *args):
     """Apply one named command and publish only after format validation."""
     data = FS.decode(file.data)
+    if 'session' in data:
+        raise SaveEditError('Suspended sessions are read-only; changing the anchor invalidates their verified continuation')
     if action == 'party':
         group, index, selected = args
         if selected >= 0 and not any(m['id'] == selected for m in data['members']):

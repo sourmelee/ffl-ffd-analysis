@@ -18,6 +18,20 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-11-20
+
+### Added
+
+- Inspect and losslessly round-trip FFSeraph's required `SUSP` continuation
+  inside `.ffsave` files. Distinguish the persistent anchor from the bounded
+  session endpoint and validate version, input records, quoting and limits.
+- Keep suspended sessions read-only in the save editor: editing their anchor
+  would invalidate deterministic continuation. Ordinary save editing remains
+  supported. Original retail save behavior is unchanged.
+- Nineteen save/session tests pass, including canonical comparisons against
+  FFSeraph-written Save 1, Save 19 and a suspended battle. Runtime execution
+  and endpoint verification remain FFSeraph responsibilities.
+
 ## [0.38.2] - 2026-11-19
 
 ### Fixed
