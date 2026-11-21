@@ -18,6 +18,17 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.40.1] - 2026-11-21
+
+### Fixed
+
+- Correct reversed centre/rim labels for the coloured FillCircle call in
+  effects.md §3.4. The existing executable model already matches native GL:
+  first colour at vertex 0, second at the rim. Original retail controller-to-GL
+  checks cover 24 states / 32 fans in effects 6/51, 6/52 and 6/58.
+- Add an explicit native-derived vertex-colour regression. No model behavior
+  or historical conformance vector is changed.
+
 ## [0.40.0] - 2026-11-21
 
 ### Added

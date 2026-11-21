@@ -244,7 +244,13 @@ the data (+0x48) is set. Model: `keyframe.draw_ops(…, tag_layers=True)` (§3.2
 (`EfcRefObj` +0); kind 3 the layer's `MtxAnmCtrl` (+8) with time, position 0, animation, flip and
 colour written, then `MtxAnmCtrl::Draw`; kind 5 the colour register then `DrawRect` /
 `FillRect`; kind 7 the colour register then `DrawCircle(0, 0, r, n)`, or the coloured
-`FillCircle(0, 0, r, rim, centre, n)`. Evidence: `tools/fieldview_oracle.py` family `efcgl` —
+`FillCircle(0, 0, r, centre, rim, n)`. The first packed colour supplies vertex 0;
+the second supplies every rim vertex. The channel-0 content's alpha at +0x10
+is the centre alpha and +0x14 the rim alpha. The older labels here were reversed;
+the executable graphics model already used the native ordering. Rechecked
+2026-11-21 on retail 6/51, 6/52 and 6/58 through original controller initialization,
+SetViewParam and Draw down to GL (24 profiles, 32 fans). Evidence:
+`tools/fieldview_oracle.py` family `efcgl` —
 controllers built natively (`MtxEfcCtrl::Initialize` / `SetEffectData` on a synthetic record,
 `SetViewParam` at a frame) and drawn down to GL with real `MtxAnmCtrl` objects: 150 / 150, 0
 mismatches (2026-10-27); mutation of `graphics3d.apply_efc_ops` with the matrix routines the frame

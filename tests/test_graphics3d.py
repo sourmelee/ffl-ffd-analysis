@@ -147,6 +147,17 @@ class Images(unittest.TestCase):
 
 
 class Shapes(unittest.TestCase):
+    def test_native_fill_circle_colour_order(self):
+        # Original FillCircle GL arrays (2026-11-21); the former §3.4 labels
+        # contradicted both the ARM trace and this already-correct model.
+        g = G.Graphics3D(SineTable.approximate())
+        g.fill_circle_c(0, 0, 40.0, 0xff8040c0, 0xff804000, 16)
+        draw = next(x for x in g.gl if x[0] == 'glDrawArrays')
+        colours = struct.unpack('<72f', bytes.fromhex(draw[4]['c']))
+        self.assertEqual(draw[1:4], [6, 0, 18])
+        self.assertEqual(colours[:4], (1.0, 0.501960813999176, 0.250980406999588, 0.7529411911964417))
+        self.assertTrue(all(alpha == 0 for alpha in colours[7::4]))
+
     def test_rect_outline_is_inset(self):
         g = G.Graphics3D()
         g.draw_rect(0, 0, 10, 10)
