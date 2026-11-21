@@ -18,6 +18,23 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-11-21
+
+### Added
+
+- Executable `ffd.field.map_flags` camera/map-option projection, checked
+  against 256 frozen original ARM profiles in `field_map_camera_arm.txt`.
+  Coverage errors for other owners remain explicit, not RE blockers.
+
+### Fixed
+
+- Decode Android field opcode `0x64` SetMapFlags as two unsigned big-endian
+  words, not three bytes. Original MoveScript reads offsets 1 and 3. Correct
+  the stale Android-size note in the Mobile metadata too.
+- Document selector 5's distinct flag `0x100` and camera-clamp mirror at
+  `FieldClass+0xdc30`. Native integration checks cover 256 combinations of
+  camera and existing map owners without unrelated field writes or RNG.
+
 ## [0.39.0] - 2026-11-20
 
 ### Added

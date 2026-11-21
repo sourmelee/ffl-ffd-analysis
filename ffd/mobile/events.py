@@ -127,7 +127,7 @@ MOBILE_EVENT_OPCODES: Dict[int, tuple] = {
     0x5e: ("DungeonReset", "M(4,s16): a, b, c, d", 9, None, "j.method_865(a, c, d, b)"),
     0x61: ("SetConnect", "a u8, b u8", 2, 10, "method_434(b + 2, a); mode 0x50000 [network]"),
     0x64: ("SetMapFlags", "mask s16, values s16", 4, None,
-           "bits k of mask update map flag (4,16,64,32,2048,256,512,128,4096,8192)[k] from values.  Android table: 3 bytes"),
+           "bits k of mask update map flag (4,16,64,32,2048,256,512,128,4096,8192)[k] from values. Android also reads two words (ARM)."),
     0x66: ("CallEvent", "pad u8, M(2,s16): npc event id, entry", 6, None, "method_475(npc index, entry)"),
     0x67: ("WaitKey", "frames s32", 4, 2, ""),
     0x68: ("StartEntityAction", "npc u8, action u8, flags u8, n u8, n x u8", None, None,

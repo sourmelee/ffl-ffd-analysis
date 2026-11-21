@@ -99,7 +99,7 @@ EVENT_SCRIPT_OPCODES = {
     0x5a: {"name": "ChangeNPCSprite",     "fmt": "BBBBBBBB","desc": "Change NPC sprite (source_mode 0..3)"},
     0x5e: {"name": "DungeonReset",        "fmt": "Bwwww",  "desc": "GameClass::DegeonReset(a,b,c,d) from operands a,d,b,c (mask bits 0..3 → bank-2 var) → GameClass+0x25348..54, saved at record 0x3ad4 (ARM)"},
     0x61: {"name": "SetConnect",          "fmt": "BBB*",   "desc": "Set network connect state [Android]"},
-    0x64: {"name": "SetMapFlags",         "fmt": "BBB",    "desc": "Set/clear map environment flags"},
+    0x64: {"name": "SetMapFlags",         "fmt": "WW",     "desc": "u16 selector mask, u16 flag values (ARM). Selector 5 maps flag 0x100 to camera clamp FC+0xdc30; selector bits and value bits are different."},
     0x66: {"name": "CallEvent",           "fmt": "BBww",   "desc": "[_, mask, event s16, script s16] (mask bits 0/1 → bank-2 var): frame words 7..10 = (1, EventIDToIndex(event), script, 0). Common pool = map 10000: 0x101 battle launcher, 0x103 spawn, 0x104 warp (ARM)"},
     0x67: {"name": "WaitKey",             "fmt": "l",      "desc": "Wait (kind 2) for a key: value = bank<<24 | var<<8 | key mask; pressed & mask is stored in the variable, the wait ends when non-zero (ARM, scheduler)"},
     0x68: {"name": "StartEntityAction",   "fmt": "BBBB*",  "desc": "Start NPC action sequence"},

@@ -27,8 +27,20 @@ from ffd.field import vm_vars as VM  # noqa: E402
 from ffd.field import event_refs as ER  # noqa: E402
 from ffd.field import map_load as ML  # noqa: E402
 from ffd.field import scheduler_ops as SO  # noqa: E402
+from ffd.events.opcodes import _decode_event_operands, disassemble_script_block
 
 FIX = os.path.join(HERE, 'fixtures')
+
+
+class TestMapFlagOperands(unittest.TestCase):
+    def test_two_unsigned_words_and_selector_value_distinction(self):
+        for selectors, values in ((0x20, 0), (0x120, 0x100), (0x8020, 0xffff)):
+            packet = selectors.to_bytes(2, 'big') + values.to_bytes(2, 'big')
+            self.assertEqual(_decode_event_operands(0x64, packet),
+                             [f'W=0x{selectors:04x}', f'W=0x{values:04x}'])
+            text = disassemble_script_block(bytes([0x64]) + packet, 'android')
+            self.assertIn(f'W=0x{selectors:04x}', text)
+            self.assertIn(f'W=0x{values:04x}', text)
 
 
 def _load(name):

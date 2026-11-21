@@ -209,8 +209,31 @@ presentation).
 | class | ops (retail executions) | why |
 |---|---|---|
 | **delegated: ordinary actor / map implementation** (semantics recoverable from the source; Astra is porting them along the corridor) | 0x68 StartEntityAction (18 586), 0x69 WaitEntityAction (6 366, wait part verified), 0x21 SetNPCVisible (5 964), 0x7a SetCharaFlags (4 688), 0x20 TeleportNPC (4 457), 0x23 / 0x22 NPC offsets (2 467 / 1 800), 0x5a ChangeNPCSprite (2 333), 0x1f SetCharaSpeed (259), 0x24 SetNPCPassable (92), 0x79 SetNPCName (6), 0x2f FillMapRect (2 617), 0x64 SetMapFlags (552), 0x1b CameraFollow (420), 0x55 MovePlayer (11), 0x41 MapChange (15) | actor / collision / map state; FFOracle closes an op on request (a precise ambiguity report) |
+
 | **presentation-only** (their waits are verified in the scheduler) | 0x27 / 0x28 palette change (1 304 / 24), 0x43 oblique (288), 0x2e tile animation (165), 0x72 map zoom (20), 0x42 view mode (15), 0x96 SetScreenFilter (664; formerly mislabelled AnimConfig — `maps.md` "Over the screen") | drawing; gameplay sees only their end triggers |
 | **needs FFOracle** | none on the New Game → ending path | 0x61 SetConnect (7, the "connect" pause mode) is preservation-only |
+
+**SetMapFlags camera owner (2026-11-20, ARM).** The packet is opcode `0x64`,
+then **two big-endian u16 words** at offsets 1 and 3: selectors and values.
+Selector bit *i* chooses value bit
+`{4,0x10,0x40,0x20,0x800,0x100,0x200,0x80,0x1000,0x2000}[i]`.
+MoveScript sets/clears that bit of FC+0xdc28. In particular selector **5**
+(`selectors & 0x20`) selects flag **0x100**, then writes
+`IsMapFlags(0x100)` to byte **FC+0xdc30**, the map-edge camera-clamp owner
+read by GetScrollPosX/Y. Unselected mirrors remain unchanged even when their
+header values disagree with the raw flag word. Higher selector bits are ignored.
+The instruction does not itself move the camera or create a scheduler wait.
+
+FFSeraph's `tools/export_map_camera_arm.py` and
+`tests/fixtures/map_camera_arm_254.txt` contain 256 original MoveScript
+profiles for this owner combined with overhead/save/minimap/camera options.
+FFOracle owns the matching frozen `tests/fixtures/field_map_camera_arm.txt`
+and executable `ffd.field.map_flags.set_map_camera_flags` projection.
+They verify the field write footprint, with no intercepted callees or RNG.
+Binary SHA-256:
+`4c6dec4cec9cb58dddcb85a7dd70e289356d55564902949da2a21844b38ef93e`.
+This closes the camera-clamp integration contract; it does not claim that
+all remaining layer selectors or every presentation owner is integrated.
 
 ---
 
