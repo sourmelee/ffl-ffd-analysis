@@ -4,6 +4,12 @@
 
 ## Format assumptions
 
+**2026-11-21, heuristic — character palette roles:** equal palette indices on
+different Mobile sheets are a suggestion for donor transfer, not proof that the
+colors describe the same material. Android donor colors have no assumed Mobile
+index identity. Character Lab keeps mappings editable; stored native palettes
+remain distinct from inferred recolors (`../development/character_lab.md`).
+
 1. **Tile size from sheet width** (≥512 px ⇒ 32 else 16) — heuristic in renderer/compositor/baker. Holds on all observed sheets. Dependents: every map render, FFM tile math.
 2. **High byte of tile words is only 0/1** — observed-data claim, not engine-proved for all 1,679 maps. Dependent: slot dispatch.
 3. **`msg{N}` bank = map group `g{N}`** — convention extracted from engine reading; FFSmith hardcodes `bankOf()` accordingly; the `msgBank` script variable could override it (stored, ignored).

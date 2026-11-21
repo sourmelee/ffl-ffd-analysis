@@ -4,6 +4,10 @@
 
 Mobile is the authority for nothing here except Mobile itself (preservation). Where Android has a counterpart, the pairing is stated with its evidence.
 
+Audit update 2026-11-21: retained-asset counts, native cross-side job palettes and
+bounded reverse-upscale tests are recorded in
+[`../reverse_engineering/mobile_leftovers_2026-11-21.md`](../reverse_engineering/mobile_leftovers_2026-11-21.md).
+
 ## 1. Picture packs — HIGH (jar-exact)
 
 Every Mobile picture pack has the same shape: `chpk`, `ene`, `bg`, `feimg`, `img_etc`, the three groups of `bip`, and the `cpk` tilesets reached through boot_data.
@@ -109,7 +113,12 @@ part  = u8 flags; flags & 3 = kind
 
 ## 6. The Android OBB's Mobile leftovers — HIGH
 
-The Android OBB ships four Mobile-format packs that the Android game never reads: `bg.dat`, `bganm.dat`, `bip.dat` and `feimg.dat`. They are the final Mobile build's complete sets.
+The Android OBB retains four Mobile-format packs: `bg.dat`, `bganm.dat`, `bip.dat`
+and `feimg.dat`. The local corpus contains 509 picture/palette variants and 45
+assembled background variants. The old assertion that Android "never reads"
+these packs was too strong: its initialization registers `bganm.dat` through
+`BufferControl::Set` (native decompile line 149552). This does not prove every
+image is drawn or that all packs represent the final Mobile revision.
 
 - **All 20 battle backgrounds** are there, with every palette. Each dumped chapter carries only 7–11.
 - Ids 1, 17 and 19 exist nowhere else among the dumped scratchpads.

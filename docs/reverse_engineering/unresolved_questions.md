@@ -55,7 +55,11 @@ M11. (T) **Freelancer battle poses** — the members' own sheets play bank-0 rec
 
 ## Low / curiosity
 
-17. Why the Android OBB ships unused Mobile-format assets (`Mobile_Assets_In_Android_Version_unused`).
+17. Why the Android OBB retains Mobile-format assets, and which records remain
+    reachable at runtime. **Partial, HIGH (2026-11-21):** the local inventory
+    establishes 509 picture variants, 24 absent from the six SPs; native init
+    registers `bganm.dat`, so "never read" is unproven. See
+    `mobile_leftovers_2026-11-21.md`; no new missing-chapter character pack found.
 18. ~~`battle_bg_water` and the two unnamed map-header u8s' runtime use~~ **RESOLVED 2026-10-19** — common event 262 uses them: +0xae0 / +0xae4 is the water background and its variant under a 0x400 floor, and +0xadc is the map's background variant (`formats/maps.md` "Terrain battle backgrounds").
 19. Android `snd1_*` bank contents/role.
 20. Message control codes inventory (color/pause escapes).

@@ -529,6 +529,8 @@ class PortBuilderTab(TabBase):
         if kind == "character":
             o["spec"] = self.v["spec"].get() or "auto"
             o["menu_sheet"] = bool(self.v["menu_sheet"].get())
+            if "recolor" in it.options:
+                o["recolor"] = copy.deepcopy(it.options["recolor"])
         if kind == "tileset":
             o["use_build"] = bool(self.v["use_build"].get())
             o["fill_from_android"] = bool(self.v["fill_from_android"].get())

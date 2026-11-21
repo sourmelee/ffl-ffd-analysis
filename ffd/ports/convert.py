@@ -340,6 +340,9 @@ def _character(item, sources, base, opts, ctx, companions=None):
     mob = sources.image(s["slot"], "chpk.dat", int(s["entry"]), int(s.get("palette", 0)))
     if mob is None:
         raise LookupError(f"{s['slot']}: chpk entry {s['entry']} is empty")
+    if opts.get("recolor") is not None:
+        from .character_recolor import recolor_source
+        mob = recolor_source(sources, s, opts["recolor"])
     spec_name = opts.get("spec", "auto")
     here = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sprites", "mappings")
     if spec_name in (None, "auto"):
@@ -375,6 +378,8 @@ def _character(item, sources, base, opts, ctx, companions=None):
         raise LookupError(f"the Android base has no {mode} animation entry for spec {os.path.basename(path)}")
     out = convert_mobile_sheet_to_android(mob, anim, spec, fill_missing=False)
     notes = [f"spec {os.path.basename(path)} ({mode})"]
+    if opts.get("recolor") is not None:
+        notes.append("experimental custom palette; source geometry preserved")
     if companions is not None and opts.get("menu_sheet", True):
         for comp in spec.get("companions") or []:
             cpath = os.path.join(os.path.dirname(path), comp["spec"])

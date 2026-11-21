@@ -4,6 +4,7 @@
 
 | Area | Decode | FFOracle impl | Engine impl | Verified how |
 |---|---|---|---|---|
+| Mobile retained graphics / experimental character recolors (2026-11-21) | HIGH for 509 retained picture variants and native SP palette slots; inferred for new recolors | HIGH for indexed recoloring and main/menu exports | Existing FFSeraph formats; new combinations not run in game | Exact RGBA corpus audit; source-index/alpha preservation; independent ICP readback; see `mobile_leftovers_2026-11-21.md` |
 | .sp container | HIGH | HIGH | n/a | full directory extraction (GuyPerfect lineage) |
 | OBB container | HIGH | HIGH | n/a | **byte-identical repack** |
 | ICP / INP images and the engine's texture loading (header, channel marker, paletted upload, power-of-two INP, the draw-nearest flag, UVs) | HIGH (2026-10-19) | HIGH (`decode_icp` 2137/2137 pixel-perfect, symmetric encoder, engine model `ffd/images/texture.py`) | n/a | **ARM oracle** `tools/texture_oracle.py` (9 families, 540 vectors; the Java `BitmapFactory` decode is the seam); every retail ICP / INP through the model (1 796 ICPs pixel-identical to `decode_icp`, 2 magenta placeholders); byte-3 census (0 / 1 only) |

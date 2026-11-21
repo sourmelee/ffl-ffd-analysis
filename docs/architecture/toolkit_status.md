@@ -8,6 +8,15 @@
 
 ## Shape
 
+**Update 2026-11-21 — HIGH (implementation):** Ports → Character Lab
+(experimental) adds native field/battle palette selection, editable donor color
+transfer, source-bound recipes and main/menu asset export through existing port
+writers. See `../development/character_lab.md`. The reproducible OBB/SP audit
+(`tools/mobile_leftover_audit.py`) confirms 24 retained image variants absent
+from the six SPs and distinguishes stored cross-side palettes from inferred art
+(`../reverse_engineering/mobile_leftovers_2026-11-21.md`). Runtime validation of
+the new combinations is still pending; existing engine contracts are unchanged.
+
 A Tk GUI (**20 tabs** — note README says "18 tabs", stale) over a headless parser library. Every tab consumes the same parsers a script would; `gui_stub.py` lets `import ffd` work without Tk. Central `FFData` model holds raw bytes from `.sp`/`.obb`/`.apk`/`.jar`/`.jam` sources plus the sidecar JSON caches. CLI entry points: GUI (default), `--bake-ffsmith`, `--android-export`, `--android-encode`, `--compare`.
 
 ## Extraction coverage

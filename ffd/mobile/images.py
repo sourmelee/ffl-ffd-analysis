@@ -98,10 +98,7 @@ def entry_image(pack: bytes, entry: int, variant: int = 0, indexed: bool = False
         if pal_raw is not None:
             alt = _decode_palette_rgb(pal_raw, min(ic.nc, len(pal_raw) // 3))
             pal[:len(alt)] = alt
-        img = render_ic(ic, pal)
-        if indexed:
-            return _to_indexed(img, pal)
-        return img
+        return render_ic(ic, pal, indexed=indexed)
     if head == b"GIF" or head[:2] == b"BM":
         im = Image.open(io.BytesIO(blob[p0:subs[0][1]]))
         im.load()

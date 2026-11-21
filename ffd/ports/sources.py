@@ -1,9 +1,11 @@
 """Where Mobile assets come from: chapter scratchpads and the Android OBB's Mobile leftovers.
 
-The Android OBB still ships four Mobile-format packs it never reads — ``bg.dat``,
+The Android OBB still ships four retained Mobile-format packs — ``bg.dat``,
 ``bganm.dat``, ``bip.dat`` and ``feimg.dat`` (``Mobile_Assets_In_Android_Version_unused``).
-They are the final Mobile build's complete sets: all 20 battle backgrounds with every
-palette, while each dumped chapter only carries the 7–11 it uses.  They are offered as
+They include all 20 battle background records and 45 palette variants in the local
+retail corpus, while each dumped chapter only carries the 7–11 it uses. The Android
+decompile still calls BufferControl::Set for bganm.dat, so retention does not imply
+that the program never reads a file. They are offered as
 the source slot :data:`~ffd.ports.model.LEFTOVER_SLOT`.
 
 A *pack* name is a Mobile file name (``ene.dat``, ``chpk.dat``, ``img_etc.dat`` ...);

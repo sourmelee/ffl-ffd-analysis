@@ -29,6 +29,14 @@ The GUI opens to the **Files** view (sidebar: *Project*). Use the *File* menu (o
 
 Once anything is loaded, every other tab pulls from the central `FFData` store; selecting an entry renders it lazily.
 
+**Ports → Character Lab (experimental)** converts Mobile field and battle sheets,
+including battle menu companions. Choose a native source palette, optionally transfer
+colors from a Mobile or Android donor, and edit each source index's RGB assignment.
+Preview, save the recipe, export a replacement folder, or add it to Port Output for
+a new OBB / FFSeraph asset folder. New artwork files do not unlock jobs. See the
+[Character Lab guide](docs/development/character_lab.md) and the
+[Mobile leftover investigation](docs/reverse_engineering/mobile_leftovers_2026-11-21.md).
+
 **Analysis → Tileset Genealogy** runs the cross-chapter inventory, family/palette analysis,
 leave-one-chapter-out simulation, fuzzy tile review, map correspondence and independent
 map assessment. Use loaded project paths or choose source files, then browse the saved

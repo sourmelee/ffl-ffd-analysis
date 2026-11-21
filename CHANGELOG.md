@@ -18,6 +18,21 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+### Added
+
+- Experimental Ports → Character Lab: native field/battle palette selection,
+  editable Mobile/Android donor recolors, sheet previews, source-bound JSON
+  recipes, and deployable character/menu replacements through existing writers.
+- Reproducible OBB/SP Mobile graphic audit, exact comparison exports, seven
+  Android reverse-upscale probes, and native versus inferred character examples.
+
+### Fixed
+
+- Preserve original `ic` pixel indices when rendering indexed images, including
+  distinct palette slots with identical RGB. Character recipes survive editing
+  in Port Builder. Correct the unsupported claim that Android never reads its
+  retained Mobile-format background animation file.
+
 ## [0.40.1] - 2026-11-21
 
 ### Fixed

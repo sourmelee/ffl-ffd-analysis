@@ -1,5 +1,20 @@
 # Reverse-Engineering Discoveries Log
 
+Audit update 2026-11-21: Mobile leftover re-audit and character palette evidence below.
+
+| When | Discovery | Evidence | Lives in |
+|---|---|---|---|
+| 2026-11-21 | HIGH: 24/509 retained Mobile picture variants absent from all six SPs; 11 assembled background variants absent too | Exact decoded RGBA hashes in reproducible OBB/SP audit | `tools/mobile_leftover_audit.py`, `reverse_engineering/mobile_leftovers_2026-11-21.md` |
+| 2026-11-21 | HIGH: postgame chpk 43 and 46 retain palettes 0–7, including member slots 0 (Sol) and 4 (Nacht) | Native entry tables plus chara_set palette relationship | Same report; `development/character_lab.md` |
+
+**Negative results / corrected hypotheses (2026-11-21):** "Android never reads
+the retained Mobile files" was too strong: native initialization registers
+`bganm.dat` (decompile line 149552). A bounded scan finds no raw `ic` candidates
+outside the known three picture packs; no new character pack is established.
+Seven sampled Android character/job atlases are not exact nearest-neighbor 2x
+upscales at their animation-rectangle origins. Downsampling them is not proven
+historical recovery. See the source-bound report above for limits.
+
 *Audit snapshot 2026-11-19. Chronological register of the load-bearing discoveries, each with evidence and where it now lives. Detailed specs: `../formats/`. Predecessor doc: `../../../PROJECT_KNOWLEDGE_EXPORT.md` (2026-05-29 snapshot).*
 
 | When | Discovery | Evidence | Lives in |

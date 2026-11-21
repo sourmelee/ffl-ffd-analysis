@@ -51,6 +51,7 @@ from ..ports.effect_tab import EffectPortTab
 from ..ports.weapon_tab import WeaponPortTab
 from ..ports.ui_tab import BattleUIPortTab
 from ..ports.party_tab import PartyPortTab
+from ..ports.character_tab import CharacterRecolorTab
 from ..tools_view.tab import ToolRunnerTab
 from ..tools_view.pipeline_tabs import FFSmithBakeTab, ObbToolsTab
 from ..tools_view.analysis_tabs import BootDataTab, JobTablesTab, BscChecksTab, BattleCensusTab
@@ -63,7 +64,7 @@ class FFDApp(tk.Tk):
 
     NAV = [
         ("Project", [FilesTab, ExtractTab, SaveEditorTab]),
-        ("Ports", [PortBuilderTab, EffectPortTab, WeaponPortTab, BattleUIPortTab, PartyPortTab, PortOutputTab, SpriteConverterTab, AndroidExportTab]),
+        ("Ports", [PortBuilderTab, EffectPortTab, WeaponPortTab, BattleUIPortTab, PartyPortTab, CharacterRecolorTab, PortOutputTab, SpriteConverterTab, AndroidExportTab]),
         ("World", [MapTab, MapAnnotationTab, ScriptToolsTab, EventScriptTab, TilesetTab, BackgroundTab]),
         ("Graphics", [CharacterTab, AnimationTab, BattleEffectTab, EffectPlayerTab]),
         ("Game data", [DataBrowserTab, ItemTab, AbilityTab, JobTab, MonsterTab]),

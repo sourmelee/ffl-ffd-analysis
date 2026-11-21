@@ -153,7 +153,7 @@ def parse_ic(buf: bytes, off: int = 0) -> Optional[ICImage]:
     )
 
 
-def render_ic(ic: ICImage, palette=None) -> Image.Image:
+def render_ic(ic: ICImage, palette=None, *, indexed=False) -> Image.Image:
     """
     Render an ICImage to a Pillow RGBA image. Index 0 is transparent.
     Tiles are addressed directly into ic.source: each tile of ic.tile_bytes
@@ -219,6 +219,13 @@ def render_ic(ic: ICImage, palette=None) -> Image.Image:
                         dx = dxb + ((7 - px_i) if hflip else px_i)
                         if 0 <= dx < w:
                             pixels[dy * w + dx] = src[roff + px_i]
+
+    if indexed:
+        out = Image.frombytes("P", (w, h), bytes(pixels))
+        flat = [v for c in pal[:256] for v in c]
+        out.putpalette(flat + [0] * (768 - len(flat)))
+        out.info["transparency"] = 0
+        return out
 
     # Convert palette indices to RGBA via a 256-entry lookup table. Index 0
     # and any index >= len(pal) are fully transparent (matching the original
