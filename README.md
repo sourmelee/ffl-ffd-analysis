@@ -626,4 +626,4 @@ A 2026-06-10 repository audit produced an authoritative documentation tree under
 
 ### Acknowledgements
 
-The toolkit itself was developed by Jack (`sourmelee`) with Claude as a research collaborator. Engine references in docstrings cite the decompiled sources directly so future debuggers can chase any claim back to its primary source.
+The toolkit itself was developed largely through AI-assisted means. Claude, Codex, GitHub Copilot and Gemini were used at varying degrees throughout its development, coupled with manual work, cleanup, assessment, testing and research. Engine references in docstrings cite the decompiled sources directly so future debuggers can chase any claim back to its primary source.
