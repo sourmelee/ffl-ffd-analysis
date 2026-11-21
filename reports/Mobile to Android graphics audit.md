@@ -1,5 +1,7 @@
 # Mobile-to-Android graphics audit
 
+[Report index](README.md) · [Documentation home](../docs/README.md)
+
 Compared `Android/proper_obb_mobile` with `Android/proper_obb` on 2026-11-12. The audit compared decoded dimensions, alpha, and visible RGB. For textures that FFSeraph loads from `.dat` before `.png`, the active `.dat` was compared. The original Android raw texture resolved two comparisons with truncated loose PNGs.
 
 **838 shared graphics have different artwork. 1,299 retain the same artwork or placeholder.** All 2,137 Android graphics have a corresponding file in the Mobile-output folder. Three extra effect textures appear only in the Mobile-output folder.
@@ -23,7 +25,7 @@ Compared `Android/proper_obb_mobile` with `Android/proper_obb` on 2026-11-12. Th
 - **Battle effects.** `btlefc_sp.dat` and `btlanm_sp.dat` are byte-identical across the folders. Of 643 nonempty Android battle-effect records, 192 have a Mobile source linked by the spell tables. Another 236 share a record ID with an available Mobile record and need identity review. For example, Android effect `1:102` is linked by spell 124 to Mobile `1:17`, palette 2 in Chapter 3.
 - **Field textures and title.** All six `feimg3_0`–`3_2` and `feimg4_0`–`4_2` sky and cloud textures still use Android art. All six corresponding Mobile palettes exist in Chapter 3. Mobile sky is 240×160 versus Android 320×120, and Mobile clouds are 144×72 versus Android 142×96. `TitleLogo.png` also remains Android. Mobile `img_etc.dat` entry 1 contains the title artwork in separate pieces, so it needs the correct layout and animation binding. See [Mobile graphics formats](../docs/formats/mobile_graphics.md).
 - **Battle backgrounds.** `btlbg10_1` and `btlbg11_2` are the only two original backgrounds. The Mobile sources for models 10 and 11 have one and two palettes respectively. Comparing the corresponding Android images found a simple color mapping for most of `btlbg10_1`. `btlbg11_2` has more extensive color changes and needs a visual fit.
-- **Character sheets.** 208 match the Android artwork. The separate [53-sheet overlay](../baked/Character%20follow-up/Character%20fixes.json) addresses 53 of them, leaving 155 outside the overlay. 63 have a Mobile image at the same model and palette. 37 of those also match a Mobile map event by map ID, event ID, tile coordinates, model, and palette.
+- **Character sheets.** 208 match the Android artwork. The separate 53-sheet overlay (`Character fixes.json`, a generated artifact not distributed here) addresses 53 of them, leaving 155 outside the overlay. 63 have a Mobile image at the same model and palette. 37 of those also match a Mobile map event by map ID, event ID, tile coordinates, model, and palette.
 
 ## Graphics already present in the Mobile output
 

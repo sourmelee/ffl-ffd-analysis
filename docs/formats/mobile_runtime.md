@@ -1,5 +1,7 @@
 # FFL Mobile runtime — preservation spec and Android deltas
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Added 2026-10-05 (FFOracle 0.14.0). Code: `ffd/mobile/` (models), `tools/mobile_oracle.py` + `tools/jvm_oracle/` (verification), `ffd/services/mobile.py` (Workbench). How the oracle works: `../development/jvm_oracle.md`. Pictures, animations and battle backgrounds: `mobile_graphics.md`; porting Mobile assets: `../development/ports.md`.*
 
 **Authority.** The Android build stays the authority for FFSeraph and FFSmith. This document preserves how the original Mobile game (*Final Fantasy Legends: Warriors of Light and Darkness*, NTT DoCoMo i-appli, 2010–11) works and records where it differs from Android. Nothing here changes an Android contract. A Mobile ↔ Android difference is a **platform delta**, not a correction, unless it is labelled CONTRACT CORRECTION.

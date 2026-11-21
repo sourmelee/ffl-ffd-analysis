@@ -1,8 +1,10 @@
 # Ports — Mobile assets in the Android game, FFSeraph and FFSmith
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Added 2026-10-05 (FFOracle 0.14.0; battle effects 0.15.0, weapons 0.15.1, battle UI 0.15.2, party sprites 0.15.3). Code: `ffd/ports/`, CLI `tools/ports.py`, Workbench section **Ports** (Port Builder, Effect / Weapon / UI / Party Ports, Port Output). Formats of the Mobile side: `../formats/mobile_graphics.md`, `../formats/mobile_effects.md`.*
 
-## Design (decided with Jack, 2026-10-05)
+## Design (2026-10-05)
 
 - **One pipeline, three outputs.** Mobile assets are converted once into Android-format files: the raw container the OBB holds, plus the PNG an extracted folder holds. Then:
   - the **Android game** gets a repacked `main.obb`;
@@ -16,7 +18,7 @@
 
 ```json
 {"format": "fforacle-ports", "version": 1, "name": "Mobile monsters", "notes": "",
- "sources": {"Chapter 3": "D:/…/Mobile/Scratchpads/Chapter3.sp"},
+ "sources": {"Chapter 3": "/path/to/assets/Chapter3.sp"},
  "items": [
   {"id": "a1b2c3d4", "enabled": true, "kind": "monster",
    "source": {"slot": "Chapter 3", "pack": "ene.dat", "entry": 12, "palette": 0},
@@ -48,7 +50,7 @@
 
 ## Battle effects (kind `effect`, `ffd/ports/effects.py`)
 
-Decided with Jack (2026-10-05): the Mobile animations replace the Android *drawing*; Android keeps deciding when an effect plays, on whom, its sound and its damage timing.
+Design decision (2026-10-05): the Mobile animations replace the Android *drawing*; Android keeps deciding when an effect plays, on whom, its sound and its damage timing.
 
 ```json
 {"kind": "effect", "source": {"slot": "Chapter 3", "bank": 4, "entry": 18, "variant": -1},
@@ -113,7 +115,7 @@ Port Output writes effects with everything else: the two archives as whole files
 
 ## Weapon art (kind `weapons`, `ffd/ports/weapons.py`)
 
-Decided with Jack (2026-10-06): one global port replaces every weapon at once — the pictures, the swing animations and (option `swings`) the effects that swing them.
+Design decision (2026-10-06): one global port replaces every weapon at once — the pictures, the swing animations and (option `swings`) the effects that swing them.
 
 ```json
 {"kind": "weapons", "source": {"slot": "Gladiator Hall"}, "target": {"mode": "replace"}, "options": {"swings": true}}
@@ -143,7 +145,7 @@ With the weapon port in the set, effect items convert their Mobile weapon layers
 
 ## Battle UI (kind `battle_ui`, `ffd/ports/battle_ui.py`)
 
-Decided with Jack (2026-10-06): damage / heal numbers, cursors and the target hand, status icons, windows and gauges, as one item.
+Design decision (2026-10-06): damage / heal numbers, cursors and the target hand, status icons, windows and gauges, as one item.
 
 ```json
 {"kind": "battle_ui", "source": {"slot": "Gladiator Hall"}, "target": {"mode": "replace"},
@@ -172,7 +174,7 @@ Decided with Jack (2026-10-06): damage / heal numbers, cursors and the target ha
 
 ## Party battle sprites (kind `character`, `ffd/sprites/battle_spec.py`)
 
-Decided with Jack (2026-10-06): derive the battle spec from Mobile's own battle poses.
+Design decision (2026-10-06): derive the battle spec from Mobile's own battle poses.
 
 **What draws a party member in battle.** Both platforms play one record of animation bank 0 over the member's sheet (`../formats/animations.md`):
 
@@ -201,7 +203,7 @@ The character kind writes the companion `fldchr{job}_{p}_1` too when the spec na
 
 **Verification** (`tests/test_party_spec.py`): the coordinate maps agree with the Android renderer for all eight orientations; the committed specs are what `default_specs` derives; every Mobile job sheet of Gladiator Hall (31 sheets × 22 keys) converted and drawn by the Android record poses exactly like Mobile except 9.0 and, on 16 sheets, 13.0; all six dumped chapters give the same (110 sheets, 2 420 keys; 2026-10-06). In-game runs are pending (M10).
 
-**Not changed:** the Android records themselves, and the Freelancer sheets (the members' field sheets, `character_main.json`, records 0 and 2–6). `tools/ports.py party --freelancer` reports which keys those specs pose unlike Mobile, per record; they are Jack's annotations and stay as they are.
+**Not changed:** the Android records themselves, and the Freelancer sheets (the members' field sheets, `character_main.json`, records 0 and 2–6). `tools/ports.py party --freelancer` reports which keys those specs pose unlike Mobile, per record; they are reviewed manual annotations and stay as they are.
 
 ## Options ("how", `ffd/ports/convert.py`)
 
@@ -275,5 +277,5 @@ python tools/ports.py build    monsters.json --sp-dir … --obb ../Android/main.
 ## Not in this batch (roadmap)
 
 - **Rectangle-read sheets** (`feimg` 3–4, `sysimg`, `efcimg`): whole-image replacement only, except the battle-UI regions above and the weapon pictures. Menu icons and the other `sysimg` regions are not mapped yet.
-- **Freelancer battle poses:** the field sheets' battle cells follow `character_main.json` (Jack's annotations). `party --freelancer` lists where they pose unlike Mobile; deriving them per record is open (M11; the eight members all play record 0).
+- **Freelancer battle poses:** the field sheets' battle cells follow `character_main.json` (reviewed manual annotations). `party --freelancer` lists where they pose unlike Mobile; deriving them per record is open (M11; the eight members all play record 0).
 - **Maps + events, text + game data, MFi audio:** chosen as later batches.

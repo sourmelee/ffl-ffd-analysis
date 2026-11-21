@@ -1,5 +1,7 @@
 # Format: Jobs, Characters & Abilities
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10; job growth multipliers + magic body decoded 2026-06-13; **full job body, ability ("passive") and command bodies + the AP/job-level/ability chain decoded 2026-09-21 → `job_progression.md`**. Parsers: `ffd/jobs/parser.py`, `ffd/jobs/progression.py`, `ffd/characters/parser.py`, `ffd/abilities/parser.py`.*
 
 ## Jobs — HIGH (structure and every body field)

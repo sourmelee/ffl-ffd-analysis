@@ -318,7 +318,7 @@ class ExtractTab(TabBase):
                 # skip entries that don't match their layout, but those
                 # entries often contain ENGINE-WRAPPED ANIMATED GIFs (the
                 # engine prepends ~variable bytes of anchor/hitbox/frame
-                # metadata before the standard GIF89a stream). See Jack's
+                # metadata before the standard GIF89a stream). See the recorded
                 # 2026-05-13 hex analysis: this pattern appears across all
                 # sprite-container .dat archives, not just ene.dat.
                 gif_count = 0

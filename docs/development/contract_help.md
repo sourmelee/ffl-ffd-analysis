@@ -1,5 +1,7 @@
 # Contract: the Help screen (and the menu touch layer), for FFSeraph and FFSmith
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *FFOracle → engines hand-off, 2026-10-21 (FFOracle, Unreleased). Audience: FFSeraph (Astra —
 its live story route stops on event op 0x76 at Map 301, frame 7977) and FFSmith (its menus).
 Goal: the screen op 0x76, the title and the Config screen open — the column list, a column's

@@ -1,5 +1,7 @@
 # Format: Text & Messages
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10; §4 identified 2026-09-21. Parsers: `ffd/text/{parser,system_message}.py`; bake: `_read_msg_bank`/`_bake_messages` in `ffsmith_bake.py`.*
 
 ## `message.dat` (Mobile) — HIGH

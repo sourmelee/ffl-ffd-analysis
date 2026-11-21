@@ -1,5 +1,7 @@
 # Contract: the Ability, Job and Formation screens, for FFSmith and FFSeraph
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *FFOracle → engines hand-off, 2026-10-13 (FFOracle 0.21.0). Audience: FFSmith (implements it
 now) and FFSeraph (Astra; reference, nothing changes there). Goal: setting and removing
 abilities in the cells, changing job with the before / after preview, raising a job's level

@@ -1,5 +1,7 @@
 # Contract: using items and magic from the field menu, for FFSmith and FFSeraph
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *FFOracle → engines hand-off, 2026-10-13 (FFOracle 0.20.0). Audience: FFSmith (implements it now)
 and FFSeraph (Astra; reference, nothing changes there). Goal: the Item and Magic screens of the
 field menu — who may be targeted, HP / MP restore and revive, status cures, stat-up items, the

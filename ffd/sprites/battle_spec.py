@@ -46,7 +46,7 @@ MENU_SPEC = "character_battle_menu.json"
 SCALE = 2
 _W = 4096                         # coordinate-map stride (Mobile sheet x + y * _W)
 
-#: Jack's names for the 14 cells of a Mobile 112 x 48 job sheet (col, row), from his
+#: Reviewed names for the 14 cells of a Mobile 112 x 48 job sheet (col, row), from the
 #: annotations of ``character_battle.json`` (Warrior, chpk 30 vs fldchr30).
 JOB_POSES = {
     (0, 0): "battle idle", (1, 0): "battle ready", (2, 0): "battle attack A",

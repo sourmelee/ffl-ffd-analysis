@@ -1,5 +1,7 @@
 # Format: Saves
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10; member job fields 2026-09-21; original record fully decoded, ARM-verified 2026-09-30.*
 
 ## Original game save (`save.bin`): HIGH (ARM, 2026-09-30)

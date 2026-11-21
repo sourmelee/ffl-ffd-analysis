@@ -1,5 +1,7 @@
 # Cross-Chapter Tileset Family / Genealogy Analyzer
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Milestone 1, 2026-10-20. Implementation: `ffd/tileset_genealogy/`;
 entry point: `tools/tileset_genealogy.py`. This document describes an additive
 analysis layer, not a changed reverse-engineering contract.

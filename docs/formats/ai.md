@@ -1,5 +1,7 @@
 # Format: Enemy AI
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10; **rewritten 2026-09-21** — enemy AI is decoded. Full spec: `battle_scripts.md`.*
 
 ## Status: DECODED (HIGH) — enemy AI is `bsc.dat` bytecode, one script per monster

@@ -1,5 +1,7 @@
 # Implementation contract — event opcode 0x25 (field image effects)
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *2026-09-28, FFOracle (Opus 5.5) for FFSeraph (Astra). Answers the two questions in FFSeraph's
 HANDOFF ("effect 7/72 per-tick evaluation" and "lifetime / ownership / wait15 completion").
 Full spec with citations: `docs/formats/effects.md`. Executable reference:

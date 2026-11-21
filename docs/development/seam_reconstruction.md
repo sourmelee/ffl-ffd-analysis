@@ -1,5 +1,7 @@
 # Reconstruction evidence across matching maps
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit snapshot: **2026-11-05**. Follow-up to the [seam checker](seam_checker.md).
 Implementation: `ffd/maps/reconstruction_review.py`; crop metadata additions in
 `seam_analysis.py`. Native game formats, saved mappings and recipes are unchanged.

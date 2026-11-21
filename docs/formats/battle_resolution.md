@@ -1,5 +1,7 @@
 # Behaviour: battle action resolution (hit, damage, status, death, counter)
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Decoded 2026-09-21; audit snapshot 2026-11-19 (ARM-verified magic-use gate, c:71385). Historical milestones: toolkit 0.9.4; §10 command menu / Memorandom / Recollect 2026-09-22, 0.9.5; §7.7 battle-script attacks 2026-09-22, 0.9.7; §8.5 status lifecycle and the scheduler 2026-09-22, 0.9.8; §8.6 KO / death scripts / revival / battle result, §8.7 Confuse / Berserk automatic actions and §8.8 the frame driver 2026-09-22, **0.10.0**. Executable model: `ffd/battle/` (`actor.py` structs + field catalog, `physical.py`, `magic.py`, `status.py`, `derive.py`, `commands.py`, `script_attack.py`, `scheduler.py`, `death.py`, `auto.py`). ARM oracle: `tools/battle_oracle.py` on the reusable `tools/arm_harness.py` (see `docs/development/arm_oracle.md`). Tests: `tests/test_battle.py` (+ `tests/fixtures/battle_oracle_vectors.json`: 794 routine vectors of 65 routine families, 24 SetMemberEquipStatus vectors and 18 loader vectors — synthetic inputs, outputs of the original ARM code, no game data).*
 
 This is the implementation spec for FFSmith / FFSeraph. It covers the chain

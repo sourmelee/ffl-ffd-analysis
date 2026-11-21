@@ -1,5 +1,7 @@
 # Format: Menu text — tags, `layout.dat` and every menu screen
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *2026-11-02 (FFOracle 0.34.0). Models: Android `ffd/text/tokens.py` (the tag pipeline),
 `ffd/menus/mem.py` (the GameClass image), `ffd/menus/draw.py` (the `layout.dat` engine),
 `ffd/menus/screens.py` → `screens_items.py` → `screens_jobs.py` → `screens_misc.py` →

@@ -398,8 +398,8 @@ class SpriteConverterTab(TabBase):
             width=520, height=600)
         body.add(preview_frame, weight=1)
 
-        # Inspector sidebar -- also in the PanedWindow with weight=1 per
-        # Jack's preference (resizable along with the canvases).
+        # Inspector sidebar -- also in the PanedWindow with weight=1 so it is
+        # resizable along with the canvases.
         ins = ttk.LabelFrame(body, text="Inspector (selected mapping)")
         body.add(ins, weight=1)
         self._build_inspector(ins)
@@ -1725,8 +1725,7 @@ class SpriteConverterTab(TabBase):
         """Android->Mobile: pick the Mobile chpk option whose
         (chpk_entry, palette) best matches (fldchr_id, palette).
         Falls back to closest chpk_entry; among equally close
-        candidates the first occurrence in the combo wins (per Jack's
-        scoping choice -- no chapter preference)."""
+        candidates the first occurrence in the combo wins (no chapter preference)."""
         if self._source_type.get() == "Tilesets":
             return  # tileset flow uses _auto_match_mobile_tileset
         if fldchr_id is None:
@@ -1875,7 +1874,7 @@ class SpriteConverterTab(TabBase):
     #   for non-zero variants).
     #
     # The auto-match (Mobile <-> Android) uses cpk_to_mc.json with
-    # numeric fallback, per Jack's choice. Manual override is the GUI
+    # numeric fallback by design. Manual override is the GUI
     # combo selection itself.
     # ==================================================================
 

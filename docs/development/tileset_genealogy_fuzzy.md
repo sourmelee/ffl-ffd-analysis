@@ -1,5 +1,7 @@
 # Deterministic redraw candidates — milestone 5
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 2026-10-21. Implementation: `ffd/tileset_genealogy/fuzzy*.py`; headless command:
 `tools/tileset_genealogy.py fuzzy`. Schema version 5. Builds on
 [native genealogy](tileset_genealogy.md), [palette evidence](tileset_genealogy_palette.md),

@@ -1,5 +1,7 @@
 # Behaviour: equipment rules, the Equip screen and Optimal
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Decoded 2026-10-12 (FFOracle 0.19.0). Model: `ffd/menus/equip.py`. ARM oracle:
 `tools/menu_oracle.py` — 18 routine families byte-exact at 400 random states each (every
 GameClass byte, the return value and the call trace: sound effects, dialogs, debug prints, widget

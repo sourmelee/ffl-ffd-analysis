@@ -1,5 +1,7 @@
 # FFOracle Capability Report
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *(Filename kept as `toolkit_status.md` for link compatibility; the project was called the "Toolkit" until 2026-09-22 — historical version stamps below keep that name.)*
 
 *Audit snapshot 2026-06-10, toolkit **0.7.25** — **update 2026-09-21 (0.9.3):** `ffd/bsc` (battle-script VM) and `ffd/jobs/progression.py` (job/AP/ability chain) added, both verified against the original ARM64 code under Unicorn. **Update 2026-09-22 (0.9.4–0.9.8):** `ffd/battle` (battle action resolution, command menu, Memorandom, Recollect, the battle-script ATTACK op, the status lifecycle and the ATB scheduler) and `ffd/shops` (shops, money, bag), all ARM-verified; item / magic / monster bodies fully mapped. **Update 2026-09-22 (0.10.0):** `ffd/battle/death.py` (commit / apply / KO / death scripts / revival / battle result) and `ffd/battle/auto.py` (Confuse / Berserk automatic actions, SetCommand, every target mode) plus the frame driver in `scheduler.py` — the core battle lifecycle is specified end to end and ARM-verified (65 routine families); `tools/mutation_check.py`; `tests/` holds 167 unittest cases (tiers skip when local game files are absent). **Update 2026-09-28:** `ffd/battle/action.py` (the ChrAction / EneAction step machines, Counter / Cover / Reflect / Backup / Runic) and `ffd/battle/escape.py` (Escape / Run, the encounter-initiative roll, the frame gate) — verified by a new **whole-action oracle** (`tools/action_oracle.py`) that runs the original `BattleScadule` frame after frame; `tools/battle_census.py` (what the shipped game uses of those systems); vector schema ids on every fixture; 172 unittest cases. **Released as 0.11.0 (2026-09-28)** with the ARM-harness NULL-dereference guard (contradictions #50); 174 unittest cases. **Update 2026-09-28 (unreleased):** workbench overhaul phases 1–4 — grouped lazy sidebar, `ffd/services/`, the **Effect Player** (`ffd/effects/anime.py`, `render.py`, `tab.py`), the **Data Browser** (`ffd/browser/`, probed byte maps + engine structs + cross-refs) and **Script Tools** (`ffd/scripts_view/`: bsc stepper on the reference VM, event packets with links and a usage index) and the **Battle Sandbox** (`ffd/sandbox/`: every conformance vector stepped on the models with BTLACT diffs, trace, verdict and a damage probe); plan in `docs/development/gui_overhaul.md`. **Update 2026-09-29 (unreleased):** `ffd/battle/bsc_exec.py` — battle scripts with the whole op set (except `JOIN_PARTY`) inside the action layer, ARM-verified by `tools/action_oracle.py --kind ai` (90 vectors, `action_oracle_ai_vectors.json`); retail monster AI runs in the Battle Sandbox (all 1 887 formations; JOIN_PARTY included); **Fusion** decoded and ARM-verified (`ffd/battle/fusion.py`, kind `fusion`); **songs / dances** (`CalcBattleFieldParam`) ARM-verified; Auto-battle, chain explosion and the screen layers / shakes (`ffd/battle/screen.py`: ShakeExec consumes RNG) and the end phases (`ffd/battle/victory.py`: victory rewards, Game Over, script end, Teleport) ARM-verified; `AddExp` / `LevelUp` ARM-verified (`job_oracle`); the item window and `EndBattle` ARM-verified; the Battle Sandbox plays encounters to the return boundary (`ModeChange`); **the battle start** (`ffd/battle/start.py`: `InitBtl` as a whole, kind `initbtl`) and **the field side of the hand-over** (`ffd/field/handover.py` + `tools/handover_oracle.py`: op 0x50 / LoadFormation / GetReferenceBattle / ModeBattlePause) ARM-verified, and a retail census of every battle call (`ffd/field/census.py`); the field hazards (`ffd/field/hazards.py`) and the event VM's variables / flags / references / conditions (`ffd/field/vm_vars.py`) and its party / item / etc / map-position references (`ffd/field/references.py`) the party-state, party-table and side / bag event ops (`ffd/field/party_ops.py`) the VM data ops (`ffd/field/vm_ops.py`) the progression ops (`ffd/field/progression_ops.py`) and the flow / wait / audio ops (`ffd/field/flow_ops.py`) ARM-verified (`tools/field_oracle.py`); **the original `save.bin` record, suspend record and slot summaries** decoded and ARM-verified both ways, a retail file round-tripping byte-identically (`ffd/formats/android_save.py`, `tools/save_oracle.py`), with a **save editor** (`ffd/formats/save_edit.py`, `tools/save_edit.py`, the Workbench "Save Editor"); 319 unittest cases. **Released as 0.12.0 (2026-09-30).** **Update 2026-09-30 (unreleased):** the dialog / menu ops (`ffd/field/dialog_ops.py`) and the party-data ops (`ffd/field/party_data_ops.py`) ARM-verified; **the event scheduler** (`ffd/field/scheduler.py`), chara / event / map references (`ffd/field/event_refs.py`) and map load / reload (`ffd/field/map_load.py`), the map header (`ffd/field/map_header.py`) and event selection (`ffd/field/select.py`) ARM-verified by a whole-event oracle (`tools/event_oracle.py`, incl. retail whole-event runs); FFSeraph contracts `contract_ffseraph_event_vm.md` and `contract_ffseraph_saves.md`; the pause modes (`ffd/field/modes.py`), the engine-called commons and whole field frames (`ffd/field/frame.py`: `MoveMainProcess`, the suspend autosave) ARM-verified (families `scene`, `calls`, `frame`), the hit-trigger producers (`ffd/field/hits.py`, family `hits`) and fade / flash / shake timing, the oblique / zoom tweens and the message choice (`ffd/field/screen.py`, families `screen`, `producers`), the message box and the sentences (`ffd/field/message.py`, `ffd/field/sentence.py`, families `message`, `sentence`); 361 unittest cases. **Released as 0.13.0 (2026-10-01)** — the frozen field-runtime checkpoint for FFSeraph. **0.14.0 (2026-10-05):** the original Mobile game under a JVM oracle (`ffd/mobile/`, `tools/mobile_oracle.py`) — preservation models plus the Mobile ↔ Android delta report; Workbench platform switch. The Mobile picture packs and the `class_18` animation format, jar-exact (`formats/mobile_graphics.md`). **Ports** (`ffd/ports/`, `tools/ports.py`, Workbench section "Ports"): Mobile monsters, battle backgrounds, pictures, characters and tilesets into a repacked `main.obb`, an FFSeraph folder or an FFSmith bundle (`development/ports.md`). The ICP encoder now writes the retail channel-marker pixel. 412 unittest cases. **0.15.0–0.15.3 (2026-10-06), released as 0.16.0:** battle graphics ports — effects, weapon art, battle UI, party job sheets (below); 447 unittest cases.
@@ -7,6 +9,19 @@
 **Update 2026-09-28 (0.11.1):** `ffd/effects/` (field image-effect lifecycle for event 0x25 / wait 15 / 0x26, per-tick layer evaluation and draw) + `tools/effect_oracle.py`, two new vector files, `tests/test_effects.py` (192 unittest cases). (`ffd/__init__.py`), 65 commits, ~24K LOC in `ffd/` + `tools/`. Confidence labels: HIGH/MEDIUM/LOW; claim statuses per the audit method (Confirmed / Partial / Inferred / Unverified / Incorrect).*
 
 ## Shape
+
+This report combines dated capability checkpoints. Earlier test counts and gaps
+are historical; use the linked format specifications for the current interpretation.
+
+**Update 2026-11-21 — HIGH (implementation / local checks):** graphics gallery
+construction is metadata-first, thumbnails are paged, decoded-image caches are
+byte-bounded and optional content-keyed disk thumbnails/indexes are disposable.
+Managed hidden views defer/coalesce source refreshes and playback stops on hide.
+Known Mobile field/job animation ownership now uses existing native parsers;
+Monsters uses chapter-local canonical model/palette relationships and real decoded
+values. Source-specific rows are retained. See
+`../development/graphics_workbench_performance.md` for coverage, measured bounds,
+limitations and consolidation candidates. No engine/game-data format is changed.
 
 **Update 2026-11-21 — HIGH (implementation):** Ports → Character Lab
 (experimental) adds native field/battle palette selection, editable donor color
@@ -17,7 +32,7 @@ from the six SPs and distinguishes stored cross-side palettes from inferred art
 (`../reverse_engineering/mobile_leftovers_2026-11-21.md`). Runtime validation of
 the new combinations is still pending; existing engine contracts are unchanged.
 
-A Tk GUI (**20 tabs** — note README says "18 tabs", stale) over a headless parser library. Every tab consumes the same parsers a script would; `gui_stub.py` lets `import ffd` work without Tk. Central `FFData` model holds raw bytes from `.sp`/`.obb`/`.apk`/`.jar`/`.jam` sources plus the sidecar JSON caches. CLI entry points: GUI (default), `--bake-ffsmith`, `--android-export`, `--android-encode`, `--compare`.
+A Tk workbench with **40 registered views** (2026-11-21) over a headless parser library. Every tab consumes the same parsers a script would; `gui_stub.py` lets `import ffd` work without Tk. Central `FFData` model holds raw bytes from `.sp`/`.obb`/`.apk`/`.jar`/`.jam` sources plus the sidecar JSON caches. CLI entry points: GUI (default), `--bake-ffsmith`, `--android-export`, `--android-encode`, `--compare`.
 
 ## Extraction coverage
 
@@ -32,7 +47,7 @@ A Tk GUI (**20 tabs** — note README says "18 tabs", stale) over a headless par
 
 | Domain | Mobile | Android | Notes |
 |---|---|---|---|
-| Maps | ✅ HIGH | ✅ HIGH structure; **mc_id 73% strict** (MEDIUM) | `parse_android_map_engine` = LoadMapInfo port; remainder covered by mc_overrides annotations |
+| Maps | ✅ HIGH | ✅ HIGH — engine-derived two-sheet-slot decoding | `parse_android_map_engine` = LoadMapInfo port; reviewed annotations remain separate evidence (see maps spec) |
 | Tilesets | ✅ HIGH (cpk/mpk indexes, palettes) | ✅ HIGH (mc png + lookup table) | + cpk→mc SAD matcher, manual overrides, custom palettes, builds |
 | Collision/chip attrs | ◑ capk.dat decoded as the jar loads it (field meanings open) | ✅ HIGH (pass/anim/floor bits) | `maps/capk.py` |
 | Sprites/images | ✅ HIGH (ic, containers, GIFs with palettes — jar-exact `ffd/mobile/images.py`) | ✅ HIGH (fldchr PNG, ICP header pinned) | + Mobile→Android converters (chars + tilesets) + `ffd/ports` (monsters, battle backgrounds, pictures) |
@@ -42,9 +57,9 @@ A Tk GUI (**20 tabs** — note README says "18 tabs", stale) over a headless par
 | Items/Jobs/Monsters/Abilities/Characters | ✅ HIGH (BE §4/§5/§8, chara_set) | ✅ HIGH (LE §5/§6/§9, §2/§3/§4) | namedesc shared decoder; bodies partially field-mapped (see formats/) |
 | boot_data | ✅ HIGH TOC + labels (~21 sections) | ✅ HIGH all 16 sections enumerated; §1 scenario decoded 0.7.24 | |
 | Audio | ✅ HIGH (snd.dat MFi banks → .mld) | ✅ HIGH (OGG banks, bgm_loop, res.bin names) | MFi→MIDI deferred (trac stream undecoded) |
-| Formations | ✅ HIGH (form.bin) | — Android formation source unconfirmed | |
-| Saves | n/a | original `save.bin` **undecoded**; FFSmith FSAV is engine-side | |
-| Battle/AI logic | tables only — runtime logic lives in the engine RE effort | `bsc.dat` VM decoded (0.9.2) | |
+| Formations | ✅ HIGH (form.bin) | ✅ HIGH — `form.bin` parser and retail/oracle checks | |
+| Saves | n/a | original `save.bin` record is ARM-verified (`formats/saves.md`); FFSmith FSAV is a separate engine format | |
+| Battle/AI logic | preservation runtime models and JVM checks (`formats/mobile_runtime.md`) | `bsc.dat` VM decoded (0.9.2) | |
 | Job / AP / ability progression | layout shared (data cross-check) | ✅ HIGH — `jobs/progression.py`, ARM-verified (0.9.3) | spec: `formats/job_progression.md` |
 | Battle action resolution + command menu + script attacks + status lifecycle / ATB + KO / revival / battle result + automatic actions + frame driver + **action layer, reactions and Escape** | — | ✅ HIGH — `battle/`, ARM-verified (0.9.4/0.9.5/0.9.7/0.9.8/**0.10.0**/**2026-09-28**) | spec: `formats/battle_resolution.md` §8.9–§8.10 |
 | Shops / money / bag | — | ✅ HIGH — `shops/`, ARM-verified (0.9.6) | spec: `formats/shops.md` |
@@ -54,7 +69,7 @@ A Tk GUI (**20 tabs** — note README says "18 tabs", stale) over a headless par
 - `ffd/mobile/images.py` loads every Mobile picture pack as the jar does: `ic` / GIF / BMP / zip entries, palette variants including the GIFs', and the `bip` groups.
 - `ffd/mobile/anim.py` covers the `class_18` animation format: parse, clock, render, the eight transforms. `battle_background` composes `bganm` over `bg`.
 - JVM oracle families `images` (4 756 pictures) and `bganm` (83 backgrounds): pixel-exact.
-- `btlanm` parses; `btlefc` is not decoded.
+- At this 0.14.0 checkpoint, `btlanm` parsed and `btlefc` was not yet decoded; the next battle-graphics batch below supersedes that gap.
 - `ffd/ports/` is the port set (JSON) with five kinds (monster, battle_bg, picture, character, tileset). It has placement / encoding options, replace or add (monster add-mode rewires boot_data §9 records), and three writers:
   - the OBB repack, verified by read-back;
   - the FFSeraph folder (raw + PNG per image);
@@ -342,7 +357,7 @@ Bakes the complete engine bundle (FFM4 maps + FTEX sheets/sprites + 14 binary da
 
 ## Comparison framework
 
-`comparison/registry.py`: **4 wired** AssetKinds (Items, Character, Monster, Job — with cross-chapter ALL_SOURCES merge and 6-language name splice) + **5 stubs** (Magic, Sprite, Animation, Map, Text). HANDOFF_NEXT_CHAT.md's "8 unwired AssetKinds" is stale.
+`comparison/registry.py`: **4 wired** AssetKinds (Items, Character, Monster, Job — with cross-chapter ALL_SOURCES merge and 6-language name splice) + **5 stubs** (Magic, Sprite, Animation, Map, Text). An older local handoff's "8 unwired AssetKinds" count was superseded.
 
 ## Cross-reference accuracy
 

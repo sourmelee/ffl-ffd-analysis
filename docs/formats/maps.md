@@ -1,5 +1,7 @@
 # Format: Maps
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10; chips 2026-10-19; draw order 2026-10-20; the view, backdrop, screen effects and frame 2026-10-26. Parsers: `ffd/maps/mobile.py`, `ffd/maps/android.py`, `ffd/maps/capk.py`, `ffd/maps/mc_overrides.py`; engine-state models `ffd/field/map_header.py`, `ffd/field/chips.py`, `ffd/field/draw_order.py`, `ffd/field/field_view.py`, `ffd/field/backdrop.py`, `ffd/field/screen_draw.py`, `ffd/field/field_frame.py`. Baked form: FFM4 (see `../architecture/asset_pipeline.md`).*
 
 ## Mobile map chunk (BE) — HIGH

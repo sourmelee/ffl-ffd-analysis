@@ -1,5 +1,7 @@
 # Format: Audio
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10. Parsers: `ffd/music/parser.py`; bake: `_bake_audio` (0.7.23); engine: `Engine/src/audio/`.*
 
 ## Mobile + Android `snd.dat` (MFi container) — HIGH (fixed 0.4.0)

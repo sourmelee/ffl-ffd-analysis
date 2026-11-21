@@ -1,5 +1,7 @@
 # FFOracle Contradiction & Drift Report
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10. Problem → evidence → resolution. Engine-side report: `Engine/docs/development/contradiction_report.md`.*
 
 ## ~~1. `ffsmith_bake.py` module docstring documents FFM1; the code writes FFM4~~ RESOLVED 2026-07-11
@@ -14,7 +16,7 @@
 **Evidence:** README: "Mobile uses big-endian boot_data section 12 (with section 16 as fallback)". `monsters/parser.py` docstring: §8 is correct; §12 is the tileset preload table; the §12 claim is explicitly called out as the old error. The tab itself calls `parse_enemies_mobile`, which now wraps the corrected §8 parser — so only the README prose is wrong.
 **Resolution:** Fix the README sentence.
 
-## 4. HANDOFF_NEXT_CHAT.md stale counts
+## 4. Historical local handoff: stale counts
 **Evidence:** "8 unwired AssetKinds in the comparison framework" — registry has 4 wired + **5** stubs (Character/Monster/Job were wired after the note was drafted). Also lists "custom Mobile palettes" as open — shipped (custom_palettes.json, v4 of the converter, per memory + README).
 **Resolution:** Refresh HANDOFF when next edited; meanwhile `docs/architecture/toolkit_status.md` is the accurate count.
 
@@ -32,7 +34,7 @@
 
 ## 8. Workspace-root sidecar litter
 **Evidence:** `../mc_overrides.json` (+ `.bak`), `../cpk_to_mc.json`, `../cpk_to_mc - Copy.json`, `../cpk_to_mc_v2_backup.json` at the workspace root; the code reads only `Python/data/` (`FFData._data_dir`). Root copies differ in size from the live ones (e.g. root mc_overrides 399 KB vs data/ version).
-**Resolution:** Confirm the root copies are pre-migration artifacts, archive or delete. **Do this with Jack** — they may be intentional backups. Also `scratch_tileset_*` smoke dirs at root are session leftovers.
+**Resolution:** Confirm the root copies are pre-migration artifacts, archive or delete. **Review before archiving** — they may be intentional backups. Also `scratch_tileset_*` smoke dirs at root are session leftovers.
 
 ## 9. "Unit-tested headlessly" (0.7.22) vs no tests in repo
 **Evidence:** CHANGELOG claims sprite_grid helpers are unit-tested; no test files exist anywhere (`find -name 'test*'` empty). README's limitations section honestly says "No automated tests yet."

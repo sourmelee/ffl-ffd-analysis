@@ -192,6 +192,10 @@ class FFData:
     def add_listener(self, cb):
         self._listeners.append(cb)
 
+    def remove_listener(self, cb):
+        if cb in self._listeners:
+            self._listeners.remove(cb)
+
     def _notify(self):
         for cb in list(self._listeners):
             try:

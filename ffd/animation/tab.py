@@ -48,13 +48,11 @@ class AnimationTab(TabBase):
       - Defaults: first fldchr sheet, first non-empty animation.
 
     Mobile:
-      - chpk.dat is an ic-container of character sprite atlases.  The original
-        engine hardcodes the cell layout (typically 16x16 or 16x24, with rows
-        per facing direction × walk frames per row).  No standalone animation
-        metadata file exists.
-      - Tab lists every chpk entry from every loaded .sp slot, slices the
-        atlas into cells using the user-adjustable cell size, then plays the
-        chosen sequence (full sheet, single row, ping-pong, etc.).
+      - chpk.dat contains character sheets with native palette variants.
+      - Known member animations come from boot_data section 19; standard job
+        battle animations come from btlanm bank 0 record 1. Native records keep
+        their transforms, parts and durations. Exploratory cell slicing remains
+        available for sheets whose animation ownership has not been established.
     """
 
     LABEL = "Animation"
@@ -68,6 +66,8 @@ class AnimationTab(TabBase):
 
     def __init__(self, parent, data):
         super().__init__(parent, data)
+        from ..services.graphics import GraphicsCatalog
+        self._sheet_catalog = GraphicsCatalog(self.data)
         top = ttk.Frame(self); top.pack(fill="x", padx=6, pady=4)
         ttk.Label(top, text="Source:").pack(side="left")
         self.src_var = tk.StringVar(value="Android")
@@ -94,6 +94,17 @@ class AnimationTab(TabBase):
                               lambda e: self._show_entry())
         self.note = ttk.Label(top, text="", foreground="#a00")
         self.note.pack(side="right")
+
+        search_row = ttk.Frame(self)
+        search_row.pack(fill="x", padx=6)
+        ttk.Label(search_row, text="Find sheet (name / job / source / palette):").pack(side="left")
+        self.sheet_filter = tk.StringVar()
+        ttk.Entry(search_row, textvariable=self.sheet_filter).pack(side="left", fill="x", expand=True)
+        self.sheet_filter.trace_add("write", lambda *_: self._filter_sheets())
+        self.recorded_timing = tk.BooleanVar(value=True)
+        ttk.Checkbutton(search_row, text="Recorded key durations", variable=self.recorded_timing).pack(side="left")
+        ttk.Button(search_row, text="Frame PNG...", command=self._export_frame).pack(side="left", padx=3)
+        ttk.Button(search_row, text="Animation strip...", command=self._export_strip).pack(side="left")
 
         # Mobile-only cell sizing row (hidden when source=Android).
         self.cell_row = ttk.Frame(self)
@@ -123,7 +134,14 @@ class AnimationTab(TabBase):
             self, text="Sprite sheet (frame regions overlaid)")
         sheet_frame.pack(fill="both", expand=True, padx=6, pady=2)
         self.sheet_canvas = tk.Canvas(sheet_frame, background="#222")
-        self.sheet_canvas.pack(fill="both", expand=True)
+        self.sheet_canvas.grid(row=0,column=0,sticky="nsew")
+        sx = ttk.Scrollbar(sheet_frame,orient="horizontal",command=self.sheet_canvas.xview)
+        sy = ttk.Scrollbar(sheet_frame,orient="vertical",command=self.sheet_canvas.yview)
+        self.sheet_canvas.configure(xscrollcommand=sx.set,yscrollcommand=sy.set)
+        sx.grid(row=1,column=0,sticky="ew")
+        sy.grid(row=0,column=1,sticky="ns")
+        sheet_frame.columnconfigure(0,weight=1)
+        sheet_frame.rowconfigure(0,weight=1)
 
         ctrl = ttk.Frame(self); ctrl.pack(fill="x", padx=6, pady=2)
         play_frame = ttk.LabelFrame(ctrl, text="Playback")
@@ -244,6 +262,39 @@ class AnimationTab(TabBase):
         self._ovr_path = None          # resolved sprite_grid.json path
         self._ovr_photo = None         # keep a ref so the preview isn't GC'd
         self._ovr_loading = False      # guard trace storms while setting vars
+        self.request_refresh()
+
+    def on_hide(self):
+        if hasattr(self, "btn_play"):
+            self._stop()
+
+    def _filter_sheets(self):
+        terms = self.sheet_filter.get().lower().split()
+        labels = [label for _k,label,_im in self.sheets if all(t in label.lower() for t in terms)]
+        self.sheet_combo.configure(values=labels)
+        if labels and self.sheet_combo.get() not in labels:
+            self.sheet_combo.set(labels[0])
+            self._on_sheet_change()
+
+    def _export_frame(self):
+        if self.current_entry and self.current_sheet:
+            path = filedialog.asksaveasfilename(parent=self, defaultextension=".png", initialfile="animation_frame.png")
+            if path:
+                self._frame_image(self.current_entry, self.frame_idx).save(path)
+
+    def _export_strip(self):
+        if not self.current_entry or not self.current_sheet:
+            return
+        path = filedialog.asksaveasfilename(parent=self, defaultextension=".png", initialfile="animation_strip.png")
+        if not path:
+            return
+        frames = [self._frame_image(self.current_entry,i) for i in range(min(128,len(self.current_entry.get("frames",[]))))]
+        if frames:
+            w,h = max(im.width for im in frames),max(im.height for im in frames)
+            out = Image.new("RGBA",(w*min(8,len(frames)),h*((len(frames)+7)//8)))
+            for i,im in enumerate(frames):
+                out.alpha_composite(im,((i%8)*w,(i//8)*h))
+            out.save(path)
 
     # ---- public hook -------------------------------------------------------
     def on_data_change(self):
@@ -281,7 +332,12 @@ class AnimationTab(TabBase):
         sheet_labels = [lbl for (_k, lbl, _img) in self.sheets]
         self.sheet_combo["values"] = sheet_labels
         if sheet_labels:
-            self.sheet_combo.set(sheet_labels[0])
+            preferred = next((label for key,label,_im in self.sheets
+                              if self._sheet_catalog.assets[key].metadata.get("entry",
+                                 self._sheet_catalog.assets[key].metadata.get("model")) == 13),sheet_labels[0])
+            self.sheet_combo.set(preferred)
+            if src == "Mobile":
+                self._on_sheet_change()
 
         if src == "Android":
             # Populate field_anm entry picker
@@ -311,7 +367,7 @@ class AnimationTab(TabBase):
             # Android: default to first multi-frame cycle.
             if src == "Mobile":
                 default_lbl = next(
-                    (l for l in entry_labels if l.startswith("Row 0")),
+                    (l for l in entry_labels if l.startswith("Native")),
                     entry_labels[0])
                 self.entry_combo.set(default_lbl)
             else:
@@ -324,6 +380,7 @@ class AnimationTab(TabBase):
 
         if sheet_labels and entry_labels:
             self._show_entry()
+        self._filter_sheets()
 
     def _set_widget_visibility(self, android: bool):
         """Show/hide Android-only and Mobile-only widgets based on source."""
@@ -383,40 +440,9 @@ class AnimationTab(TabBase):
             self.note.config(text=f"field_anm.dat parse failed: {exc}")
             return
 
-        # Collect all fldchr*.png sheets, sorted by (char_id, palette).
-        png_names = self.data.list_obb_pngs("fldchr")
-
-        def _parse_name(name):
-            stem = Path(name).stem  # e.g. "fldchr12_3"
-            try:
-                trail = stem[len("fldchr"):]
-                cid_str, pal_str = trail.split("_", 1)
-                return int(cid_str), int(pal_str)
-            except Exception:
-                return (1 << 30, 0)
-
-        png_names = sorted(png_names, key=_parse_name)
-        for png_name in png_names:
-            blob = self.data.obb_files.get(png_name)
-            if blob is None:
-                continue
-            try:
-                img = Image.open(io.BytesIO(blob)).convert("RGBA")
-            except Exception:
-                continue
-            cid, pal = _parse_name(png_name)
-            # Look up a character name from CHARA_TABLE (chpk column happens
-            # to share the same id for the player party — best effort).
-            char_name = None
-            for (_ci, _jp, romaji, chpk, p) in CHARA_TABLE:
-                if chpk == cid and (p == pal or p is None):
-                    char_name = romaji; break
-                if chpk == cid and char_name is None:
-                    char_name = romaji
-            label = f"fldchr{cid}_{pal} ({img.size[0]}×{img.size[1]})"
-            if char_name:
-                label = f"{char_name} — " + label
-            self.sheets.append((png_name, label, img))
+        self._sheet_catalog.build("characters", "android")
+        for key, asset in self._sheet_catalog.assets.items():
+            self.sheets.append((key, asset.label.replace("\n", " · "), None))
 
         if not self.sheets:
             self.note.config(
@@ -494,62 +520,15 @@ class AnimationTab(TabBase):
 
     # ---- Mobile loader -----------------------------------------------------
     def _load_mobile(self):
-        # Pull chpk.dat from every loaded .sp slot, dedup by (entry, var, dims).
-        slots = list(self.data.find_in_sp_any_chapter("chpk.dat"))
-        if not slots:
-            self.note.config(
-                text="chpk.dat not found in any .sp slot.")
-            return
-
-        seen = set()
-        for slot, raw in slots:
-            try:
-                items = list(parse_sprite_container(raw))
-            except Exception as exc:
-                self.note.config(text=f"chpk.dat parse failed: {exc}")
-                return
-            for (e_idx, var, ic, _raw) in items:
-                try:
-                    # parse_sprite_container already bakes the chosen palette
-                    # variant into the ICImage — render_ic takes no var arg.
-                    img = render_ic(ic).convert("RGBA")
-                except Exception:
-                    continue
-                dedup = (e_idx, var, img.width, img.height)
-                if dedup in seen:
-                    continue
-                seen.add(dedup)
-                # Look up the character name if this is a known party-member
-                # chpk entry.
-                char_name = None
-                for (_ci, _jp, romaji, chpk, pal) in CHARA_TABLE:
-                    if chpk == e_idx and (pal == var or pal is None):
-                        char_name = romaji; break
-                key = f"{slot}|chpk[{e_idx}]_v{var}"
-                label = (f"chpk[{e_idx:2d}] v{var}  "
-                         f"({img.size[0]}×{img.size[1]}, {slot})")
-                if char_name:
-                    label = f"{char_name} — " + label
-                self.sheets.append((key, label, img))
+        self._sheet_catalog.build("characters", "mobile")
+        for key, asset in self._sheet_catalog.assets.items():
+            self.sheets.append((key, asset.label.replace("\n", " · "), None))
 
         if not self.sheets:
             self.note.config(text="chpk.dat had no parseable entries.")
             return
 
-        # Pre-seed cell size from the first sheet (content-based detection
-        # falls back to divisor-based guessing on plain atlases).
-        first_img = self.sheets[0][2]
-        cw, ch = self._guess_mobile_cell_size(first_img)
-        self.cw_var.set(cw)
-        self.ch_var.set(ch)
-
-        # The animation entries for Mobile are SLICES of the picked sheet.
-        # We populate the entries list after the sheet is chosen because
-        # frame count depends on (sheet_size, cell_size).
-        self._rebuild_mobile_entries()
-
-        self.note.config(
-            text=f"{len(self.sheets)} chpk sprites · cell {cw}×{ch}")
+        self.note.config(text=f"{len(self.sheets)} Mobile sheet/palette sources; native records where ownership is known")
 
     def _rebuild_mobile_entries(self):
         """Slice the current sheet into cells, producing N sequence entries:
@@ -561,7 +540,17 @@ class AnimationTab(TabBase):
         sel = self.sheet_combo.get()
         idx = next((i for i, (_k, lbl, _img) in enumerate(self.sheets)
                     if lbl == sel), 0)
-        _key, _lbl, img = self.sheets[idx]
+        _key, _lbl, _ = self.sheets[idx]
+        img = self._sheet_catalog.image(_key)
+        asset = self._sheet_catalog.assets[_key]
+        files = (getattr(self.data, "sp_slots", {}) or {}).get(asset.source) or {}
+        if files:
+            try:
+                from ..services.graphics import native_character_sequences
+                self.entries.extend(native_character_sequences(files,asset.metadata["entry"],
+                                    asset.metadata.get("palette",0),img.size))
+            except (ValueError, IndexError, KeyError) as exc:
+                self.note.configure(text=f"Native animation unavailable: {exc}; exploratory slices remain available")
         cw = max(1, int(self.cw_var.get()))
         ch = max(1, int(self.ch_var.get()))
         cols = max(1, img.width // cw)
@@ -576,7 +565,7 @@ class AnimationTab(TabBase):
         for r in range(rows):
             all_frames.extend(_row_frames(r))
         self.entries.append({
-            "label": f"All cells ({rows}×{cols})",
+            "label": f"Exploratory all cells ({rows}×{cols})",
             "frames": all_frames, "kind": "mobile",
         })
         # Per-row sequences
@@ -753,7 +742,8 @@ class AnimationTab(TabBase):
             sel = self.sheet_combo.get()
             idx = next((i for i, (_k, lbl, _img) in enumerate(self.sheets)
                         if lbl == sel), 0)
-            _k, _lbl, img = self.sheets[idx]
+            _k, _lbl, _ = self.sheets[idx]
+            img = self._sheet_catalog.image(_k)
             cw, ch = self._guess_mobile_cell_size(img)
             self.cw_var.set(cw); self.ch_var.set(ch)
             self._rebuild_mobile_entries()
@@ -763,7 +753,7 @@ class AnimationTab(TabBase):
                 # Default to Row 0 rather than "all cells" so the user
                 # immediately sees a walk cycle instead of the whole sheet.
                 default_lbl = next(
-                    (l for l in labels if l.startswith("Row 0")),
+                    (l for l in labels if l.startswith("Native")),
                     labels[0])
                 self.entry_combo.set(default_lbl)
         self._show_entry()
@@ -792,9 +782,9 @@ class AnimationTab(TabBase):
         sel = self.sheet_combo.get()
         for (_k, lbl, img) in self.sheets:
             if lbl == sel:
-                return img
+                return self._sheet_catalog.image(_k)
         if self.sheets:
-            return self.sheets[0][2]
+            return self._sheet_catalog.image(self.sheets[0][0])
         return None
 
     def _show_entry(self):
@@ -822,17 +812,17 @@ class AnimationTab(TabBase):
             return
         max_w = max(4, self.sheet_canvas.winfo_width() or 600)
         max_h = max(4, self.sheet_canvas.winfo_height() or 400)
-        scale = min(max_w / sheet.width, max_h / sheet.height, 3.0)
-        scale = max(scale, 0.5)
+        scale = max(1,min(max_w//sheet.width,max_h//sheet.height,3))
         disp = sheet.resize(
             (max(1, int(sheet.width * scale)),
              max(1, int(sheet.height * scale))),
             resample=Image.NEAREST)
         from PIL import ImageTk as _ITk
-        self._sheet_photo = _ITk.PhotoImage(disp)
+        self._sheet_photo = _ITk.PhotoImage(disp, master=self)
+        self.sheet_canvas.configure(scrollregion=(0,0,disp.width,disp.height))
         self.sheet_canvas.create_image(0, 0, anchor="nw",
                                        image=self._sheet_photo)
-        for i, f in enumerate(ent.get("frames", [])):
+        for i, f in enumerate(ent.get("atlas_frames", ent.get("frames", []))):
             x0 = int(f.get("x", 0) * scale); y0 = int(f.get("y", 0) * scale)
             x1 = int((f.get("x", 0) + f.get("w", 0)) * scale)
             y1 = int((f.get("y", 0) + f.get("h", 0)) * scale)
@@ -845,30 +835,27 @@ class AnimationTab(TabBase):
         if sheet is None:
             return
         zoom = max(1, int(self.zoom_var.get()))
-        for f in ent.get("frames", []):
+        for i in range(len(ent.get("frames", []))):
             try:
-                x = f.get("x", 0); y = f.get("y", 0)
-                w = max(1, f.get("w", 16)); h = max(1, f.get("h", 16))
-                # Clamp to sheet bounds — Android field_anm rects sometimes
-                # spill past the sheet edge for unused frames.
-                x = max(0, min(x, max(0, sheet.width - 1)))
-                y = max(0, min(y, max(0, sheet.height - 1)))
-                w = min(w, sheet.width - x)
-                h = min(h, sheet.height - y)
-                if w <= 0 or h <= 0:
-                    self.current_frames.append(None)
-                    continue
-                crop = sheet.crop((x, y, x + w, y + h))
-                if f.get("flip_h"):
-                    crop = crop.transpose(Image.FLIP_LEFT_RIGHT)
-                disp = crop.resize(
-                    (max(1, crop.width * zoom),
-                     max(1, crop.height * zoom)),
-                    resample=Image.NEAREST)
-                from PIL import ImageTk as _ITk2
-                self.current_frames.append(_ITk2.PhotoImage(disp))
+                crop = self._frame_image(ent, i)
+                disp = crop.resize((crop.width*zoom,crop.height*zoom), Image.Resampling.NEAREST)
+                from PIL import ImageTk
+                self.current_frames.append(ImageTk.PhotoImage(disp, master=self))
             except Exception:
                 self.current_frames.append(None)
+
+    def _frame_image(self, ent, index):
+        sheet = self.current_sheet
+        if ent.get("kind") == "mobile_native":
+            from ..services.graphics import native_character_frame
+            return native_character_frame(ent,sheet,index)
+        f = ent["frames"][index]
+        x = max(0,min(f.get("x",0),sheet.width-1))
+        y = max(0,min(f.get("y",0),sheet.height-1))
+        w = min(max(1,f.get("w",16)),sheet.width-x)
+        h = min(max(1,f.get("h",16)),sheet.height-y)
+        crop = sheet.crop((x,y,x+w,y+h))
+        return crop.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if f.get("flip_h") else crop
 
     def _show_frame(self, idx=None):
         ent = self.current_entry
@@ -903,8 +890,13 @@ class AnimationTab(TabBase):
         self.frame_lbl.config(text=f"Frame: {self.frame_idx + 1} / {n}")
         info_bits = [
             f"src=({f.get('x', 0)},{f.get('y', 0)})",
-            f"size={f.get('w', 0)}\xd7{f.get('h', 0)}",
+            f"size={f.get('w', 0)}x{f.get('h', 0)}",
         ]
+        if "duration" in f:
+            info_bits.append(f"duration={f['duration']} ticks")
+        if ent.get("kind") == "mobile_native":
+            info_bits = [ent["label"], f"duration={f.get('duration')} ticks", f"parts={f.get('parts')}",
+                         f"loop={ent.get('loop_from')}..{ent.get('loop_to')}"]
         if "tex_id" in f:
             info_bits.insert(0, f"tex={f['tex_id']}")
         self.frame_info_lbl.config(text="  " + "   ".join(info_bits))
@@ -914,8 +906,11 @@ class AnimationTab(TabBase):
         else: self._start()
 
     def _start(self):
-        if not self.current_entry or not self.current_frames: return
-        self.playing = True; self.btn_play.config(text="■ Stop"); self._tick()
+        if not self.current_entry or not self.current_frames:
+            return
+        self.playing = True
+        self.btn_play.config(text="Stop")
+        self._schedule_tick()
 
     def _stop(self):
         self.playing = False; self.btn_play.config(text="▶ Play")
@@ -924,14 +919,34 @@ class AnimationTab(TabBase):
             except Exception: pass
             self._after_id = None
 
+    def _schedule_tick(self):
+        try:
+            fps = max(1,self.fps_var.get())
+        except (ValueError,tk.TclError):
+            fps = 8
+        f = self.current_entry["frames"][self.frame_idx]
+        duration = max(1,int(f.get("duration",1))) if self.recorded_timing.get() else 1
+        self._after_id = self.after(max(1,int(1000*duration/fps)),self._tick)
+
     def _tick(self):
-        if not self.playing: return
-        frames_data = self.current_entry.get("frames", []) if self.current_entry else []
-        if not frames_data: return
-        self.frame_idx = (self.frame_idx + 1) % len(frames_data)
+        self._after_id = None
+        if not self.playing or not self.current_entry:
+            return
+        frames = self.current_entry.get("frames",[])
+        if not frames:
+            self._stop()
+            return
+        if self.current_entry.get("kind") == "mobile_native":
+            from ..services.graphics import next_native_character_key
+            nxt = next_native_character_key(self.current_entry,self.frame_idx)
+            if nxt is None:
+                self._stop()
+                return
+            self.frame_idx = nxt
+        else:
+            self.frame_idx = (self.frame_idx+1)%len(frames)
         self._show_frame()
-        fps = max(1, self.fps_var.get())
-        self._after_id = self.after(int(1000 / fps), self._tick)
+        self._schedule_tick()
 
     def _step_prev(self):
         self._stop()

@@ -1,5 +1,7 @@
 # Format & behaviour: Mobile battle effects (`btlefc.dat`) and their Android counterparts
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Added 2026-10-06 (FFOracle 0.15.0; weapon swings §6 0.15.1). Code: `ffd/mobile/effects.py` (the Mobile engine), `ffd/effects/archive.py` (Android archives), `ffd/ports/effects.py` (conversion). Verified with the JVM oracle (`../development/jvm_oracle.md`, family `effects`). Porting: `../development/ports.md` §"Battle effects". Android side: `effects.md`.*
 
 Mobile is the authority for nothing here except Mobile itself. The Android pairing is stated with its evidence.

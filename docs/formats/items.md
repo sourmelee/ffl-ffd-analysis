@@ -1,5 +1,7 @@
 # Format: Items
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10; body fields re-verified 2026-06-13 from `LoadItemData`; use-effect link added 2026-09-21; **full body map and use-effect magnitudes HIGH 2026-09-21**; use flags / field event / Memory items 2026-09-22 — canonical table: `battle_resolution.md` §3.1, §7.6. Parser: `ffd/items/parser.py`. (Not in the original requested doc list — added because items are their own decoded table.)*
 
 ## Records — HIGH

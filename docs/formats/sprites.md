@@ -1,5 +1,7 @@
 # Format: Sprites & Images
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10, revised 2026-10-05; ICP / INP loading ARM-verified 2026-10-19. Parsers: `ffd/images/ic.py`, `ffd/sprites/container.py`, `ffd/containers/obb.py` (ICP/INP), `ffd/android_export/icp.py` (encoder), `ffd/images/texture.py` (the engine's loaders), converters in `ffd/sprites/`.*
 
 ## `ic` image (Mobile; also embedded in Android leftovers) — HIGH
@@ -58,7 +60,7 @@ The 12-byte header is `"ICP" + flag u8 + logical w s16 + logical h s16 + physica
 
 Since 0.15.3 a frame entry may also carry `mobile_rect` `[x, y, w, h]` (a pixel region instead of the cell grid) and `transform` (a Mobile part attribute 0–7 applied before scaling). Battle specs key `frame_map` by the sprite index of `btlanm_sp` bank `btl_entry` record `btl_sub`, in engine coordinates.
 
-**Derived battle specs** (`ffd/sprites/battle_spec.py`): `character_battle.json` (job sheets, record 1) and `character_battle_menu.json` (their `_1` menu sheets, record 9) are generated from the two platforms' party animations, not drawn by hand. Each entry's comment names the pose (Jack's names for the Mobile cells) and the animations it serves; `alternatives` lists the Mobile poses other animations would need where Android changed one; `companions` makes the character port write the menu sheet too. Regenerate with `tools/ports.py party --write-specs` or the Party Ports view (`../development/ports.md`).
+**Derived battle specs** (`ffd/sprites/battle_spec.py`): `character_battle.json` (job sheets, record 1) and `character_battle_menu.json` (their `_1` menu sheets, record 9) are generated from the two platforms' party animations, not drawn by hand. Each entry's comment names the pose (reviewed names for the Mobile cells) and the animations it serves; `alternatives` lists the Mobile poses other animations would need where Android changed one; `companions` makes the character port write the menu sheet too. Regenerate with `tools/ports.py party --write-specs` or the Party Ports view (`../development/ports.md`).
 
 ## Unknowns
 

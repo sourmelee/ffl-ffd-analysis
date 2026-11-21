@@ -1,5 +1,7 @@
 # Contract: the field ↔ battle hand-over, for FFSeraph
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *FFOracle → FFSeraph hand-off, 2026-09-29. Audience: Astra (FFSeraph field corridor). Companion
 to `contract_ffseraph_battle_core.md` (the battle itself). Goal: take the field into a battle and
 back **without reopening the Android binary**.*

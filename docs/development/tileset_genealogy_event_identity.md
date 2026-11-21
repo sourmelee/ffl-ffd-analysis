@@ -1,5 +1,7 @@
 # Independent event / entrance review
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit snapshot: 2026-10-21. Implementation: `ffd/tileset_genealogy/event_identity.py`;
 CLI: `tools/tileset_map_identity.py`. This supplements the existing
 [independent map assessment](tileset_genealogy_context_assessment.md).

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import io
 import os
+from .cache import ByteLRU
 from typing import Optional
 
 
 class AssetSource:
     def __init__(self, data=None, raw_dir: Optional[str] = None):
         self.data, self.raw_dir = data, raw_dir
-        self._img_cache = {}
+        self._img_cache = ByteLRU(64*1024*1024, 128)
 
     def get(self, name: str) -> Optional[bytes]:
         if self.data is not None:
@@ -61,7 +62,7 @@ def decode_image_bytes(b: bytes):
             b = decode_icp(b)
             if b is None:
                 return None
-        elif b[:4] == b'INP\x00':
+        elif b[:3] == b'INP':
             b = b[4:]
         return Image.open(io.BytesIO(b)).convert('RGBA')
     except Exception:

@@ -1,5 +1,7 @@
 # Confidence Matrix
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10; battle-script, job-progression and battle-resolution rows 2026-09-21; command-menu / Memorandom / Recollect and shops rows 2026-09-22; KO lifecycle / automatic actions / frame driver rows 2026-09-22 (0.10.0); action layer / reactions / escape rows 2026-09-28; equipment / layout / field-use rows 2026-10-13; map-chip and texture rows 2026-10-19; Help screen / touch layer row 2026-10-21; animation playback, draw-order, OpenGL-stream, map-layer and chara drawing rows 2026-10-20; stale rows (boot conditions, encounter roll, NPC wander, save.bin, end phases, ClearCommand) refreshed 2026-10-20. One row per format/subsystem. Confidence: HIGH (engine-cited and/or byte-verified), MEDIUM (works, partially verified or approximated), LOW (guess/placeholder), — (not attempted). "Verified how" is the strongest single piece of evidence.*
 
 | Area | Decode | FFOracle impl | Engine impl | Verified how |

@@ -1,5 +1,7 @@
 # Map 200: CPK9 cliff-cell gap review
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit snapshot: **2026-11-05**. Scope: `android/mpkh/0/pack/0/map/200`,
 `mc9_0` tiles 17 and 33. This is a read-only assessment and an isolated draft,
 not an installed repair or a genealogy confirmation.

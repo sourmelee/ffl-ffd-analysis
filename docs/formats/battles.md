@@ -1,5 +1,7 @@
 # Format: Battle Data
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10; battle scripts added 2026-09-21; **battle resolution 2026-09-21**; results / Game Over / rewards gating / boss class 2026-09-22 (0.10.0). Parsers: `ffd/monsters/parser.py`, `ffd/formats/form_bin.py`, boot §8 growth (baked via `ffsmith_bake._bake_menu_data`). **Canonical BTLACT map and the whole hit/damage/status pipeline: `battle_resolution.md`** (ARM-verified; `Engine/docs/BTLACT_MAP.md` now points there).*
 
 ## Monster records — HIGH

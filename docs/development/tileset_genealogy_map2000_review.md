@@ -1,5 +1,7 @@
 # Chapter 5 map 2000 independent event review
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit snapshot: 2026-10-21. This follows the
 [map 2001 review](tileset_genealogy_event_identity.md) using the existing
 `tools/tileset_map_identity.py` auditor and native readers. No matching algorithm,

@@ -1,5 +1,7 @@
 # Repository Relationships — FFOracle, FFSmith, FFSeraph
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Rewritten 2026-09-22 when the project formerly called the "FFL / FFD Toolkit" took the name **FFOracle** (after release 0.10.0). Engine-side counterparts: `Engine/docs/architecture/repository_relationships.md` (FFSmith) and `FFSeraph/docs/PROJECT_RELATIONSHIPS.md`. If you are an agent entering any of the three repositories, this page tells you which one is authoritative for which kind of question.*
 
 ## The three projects
@@ -7,7 +9,7 @@
 | | **FFOracle** (`Python/`) | **FFSmith** (`Engine/`) | **FFSeraph** (`FFSeraph/`) |
 |---|---|---|---|
 | Role | **Source of truth for recovered behaviour**: reverse engineering, executable specification, ARM-oracle validation, conversion, future modding backend | **Experimental / reference runtime** and broad gameplay prototype | **Intended final production engine** |
-| Git | own repo (github `sourmelee/ffl-ffd-analysis`, repo root = `Python/`) | own repo | own repo |
+| Git | own repository (the directory containing `ffd_toolkit.py`) | own repo | own repo |
 | Language | Python 3 (Unicorn for the ARM oracle) | C++ | C++17 |
 | Reads original data | yes, every raw format | no — only FFOracle's baked bundles | yes, directly (by design) |
 | Status (2026-09-22) | formats decoded; the battle system specified and ARM-verified routine by routine (`docs/formats/battle_resolution.md`) | 0.3.0: plays a story vertical slice (field, events, cutscenes, menus, ATB battles, audio, saves) with a documented approximation tail | 0.1.x: native research harness, original-format readers, battle-script subset |
@@ -88,6 +90,11 @@ The rename is a product / project rename; a technical namespace migration may fo
 
 ## Inputs (unversioned, machine-local)
 
+The following paths describe the original optional research layout. They are not
+required installation locations. Use [resource configuration](../user_guide/resources_and_paths.md)
+to point FFOracle at files elsewhere. Decompiled source references identify
+evidence files that are not distributed with this repository.
+
 - `../Android/proper_obb/` — Colmines92-tool extraction of `main.obb`; the preferred bake/parse source. `../Android/main.obb` — decodable directly (`ffd/containers/obb.py`).
 - `../Android/FF DIMENSIONS/lib/arm64-v8a/libjniproxy.so` — the binary the ARM oracle executes (the user's own copy; never committed).
 - `../Mobile/Scratchpads/*.sp` — 6 dumped chapters (Chapter1/3/4/5, GladiatorHall, Online); 8 more are lost media.
@@ -113,8 +120,15 @@ Never commit APK / OBB files, Mobile scratchpads, extracted commercial graphics,
 
 ## Documentation map
 
-- This `docs/` tree — FFOracle status, format specs, RE knowledge (the source of truth since the 2026-06-10 audit).
-- `README.md` / `CHANGELOG.md` — user-facing; maintenance rules in `../CLAUDE.md` (changelog entry per `Python/` change; PATCH bumps free, ask before a MINOR bump).
-- `../PROJECT_KNOWLEDGE_EXPORT.md` (2026-05-29) — the previous knowledge snapshot; partially superseded by this tree.
-- `../HANDOFF_NEXT_CHAT.md` — session-handoff brief (some counts stale; see contradictions).
-- Claude memory `ffd_*.md` notes — institutional knowledge index mirrored into these docs.
+- [Documentation home](../README.md): user guides, formats, evidence and reports.
+- [Toolkit README](../../README.md) and [changelog](../../CHANGELOG.md): setup,
+  capabilities and release history.
+- [Format specifications](../formats/README.md): current recovered structures and behavior.
+- [Research evidence](../reverse_engineering/README.md): findings, assumptions,
+  confidence and unresolved questions, including dated audit history.
+- [Development and engine contracts](../development/README.md): reproducible
+  oracles, conformance vectors, conversion tools and implementation handoffs.
+
+Older workspace handoffs and local notes are historical working material, not
+required reading or distributed setup dependencies. Relevant findings belong in
+this documentation tree with source citations and confidence labels.

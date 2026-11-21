@@ -1,5 +1,7 @@
 # FFOracle Roadmap (post-audit, 2026-06-10; updated 2026-10-21 for the Help screen)
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 ## Phase change (2026-10-01, 0.13.0): frozen upstream authority
 
 The field runtime is handed off and frozen at **0.13.0** (`contract_ffseraph_event_vm.md`,
@@ -63,7 +65,7 @@ Report class `NEW VECTOR COVERAGE` / `PRESERVATION`. Taken one area at a time, e
 3. **Wrap flags** — ~~locate in the map header~~ LOCATED 2026-07-11 (per-LAYER bytes +3/+4 of the 0x28-byte records @FieldClass+0xdc40, modulo-w/h in CheckMovePass c:114790); remaining: find them in the map-chunk layer records toolkit-side and bake into FFM (engine N6 prerequisite).
 4. **Encounter tables** + floor-attr values 1/8/12/15 (engine N3).
 
-## Workbench overhaul (2026-09-28, Jack: restructure, keep Tk)
+## Workbench overhaul (2026-09-28: restructure, keep Tk)
 
 Phases 1–4 (shell, Effect Player, Data Browser, Script Tools, Battle Sandbox incl. retail
 encounters) done; ~~BSC ops in the whole-action executor~~ **done 2026-09-29** (`ffd/battle/bsc_exec.py`,
@@ -180,5 +182,5 @@ New Game → ending run.
 
 ## Hygiene
 
-12. Move `ffd_toolkit_BACKUP.py` to `attic/`; clean root-level sidecar litter with Jack (contradictions #8, #11).
-13. ~~Promote `[Unreleased]` CHANGELOG entries with the next release~~ done with 0.11.0 (2026-09-28); keep doing it per the maintenance rules in `../CLAUDE.md`.
+12. Move `ffd_toolkit_BACKUP.py` to `attic/`; review root-level sidecar copies before archiving them (contradictions #8, #11).
+13. ~~Promote `[Unreleased]` CHANGELOG entries with the next release~~ done with 0.11.0 (2026-09-28); keep doing it with matching changelog and documentation updates.

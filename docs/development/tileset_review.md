@@ -1,5 +1,7 @@
 # Tileset coverage review, sharing and palette adaptation
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit snapshot: **2026-11-05**. Implementation claims below are **HIGH**, covered by
 `tests/test_tileset_review.py`; suspected missing artwork remains **MEDIUM** review
 evidence rather than a confirmed historical correspondence.

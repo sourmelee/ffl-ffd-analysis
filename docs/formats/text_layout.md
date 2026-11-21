@@ -1,5 +1,7 @@
 # Format: Text layout — the font, the string routines and the field's text
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *2026-10-27 (FFOracle 0.33.0); the sentence / text-box setup 2026-11-03 (0.37.0). Models:
 Android `ffd/text/font.py` (`MtxFont`), `ffd/text/layout.py` (`MtxGraphics3D` / `GameClass`
 string routines), `ffd/text/field_text.py` (`FieldClass` text pieces), `ffd/field/sentence.py`

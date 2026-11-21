@@ -1,0 +1,98 @@
+{
+  "method": "withdrawn Tk; loaded six SPs and proper_obb; construction plus idle callbacks",
+  "tabs": [
+    {
+      "tab": "Characters",
+      "construct_ms": 4307.29,
+      "widgets": 1697,
+      "switch_android_ms": 14169.15,
+      "callback_errors": []
+    },
+    {
+      "tab": "Animation",
+      "construct_ms": 49.38,
+      "widgets": 70,
+      "switch_Mobile_ms": 1979.35,
+      "callback_errors": []
+    },
+    {
+      "tab": "Battle Effects",
+      "construct_ms": 3004.18,
+      "widgets": 1390,
+      "switch_android_ms": 7828.02,
+      "callback_errors": []
+    },
+    {
+      "tab": "Effect Player",
+      "construct_ms": 200.85,
+      "widgets": 47,
+      "callback_errors": []
+    },
+    {
+      "tab": "Backgrounds",
+      "construct_ms": 324.62,
+      "widgets": 121,
+      "switch_android_ms": 1436.34,
+      "callback_errors": []
+    },
+    {
+      "tab": "Tilesets",
+      "construct_ms": 14018.01,
+      "widgets": 3023,
+      "switch_android_ms": 4128.88,
+      "callback_errors": []
+    },
+    {
+      "tab": "Monsters",
+      "construct_ms": 2110.37,
+      "widgets": 1209,
+      "switch_android_ms": 7892.3,
+      "callback_errors": []
+    },
+    {
+      "tab": "Items",
+      "construct_ms": 14.67,
+      "widgets": 13,
+      "switch_Mobile_ms": 12.81,
+      "callback_errors": []
+    },
+    {
+      "tab": "Abilities",
+      "construct_ms": 16.23,
+      "widgets": 14,
+      "switch_Mobile_ms": 4.67,
+      "callback_errors": []
+    },
+    {
+      "tab": "Jobs",
+      "construct_ms": 19.49,
+      "widgets": 15,
+      "switch_Mobile_ms": 0.69,
+      "callback_errors": []
+    },
+    {
+      "tab": "Text",
+      "construct_ms": 181.52,
+      "widgets": 16,
+      "callback_errors": []
+    },
+    {
+      "tab": "Cross Reference",
+      "construct_ms": 19.89,
+      "widgets": 24,
+      "callback_errors": []
+    },
+    {
+      "tab": "Data Browser",
+      "construct_ms": 62.64,
+      "widgets": 42,
+      "callback_errors": []
+    },
+    {
+      "tab": "Script Tools",
+      "construct_ms": 172.62,
+      "widgets": 60,
+      "callback_errors": []
+    }
+  ]
+}

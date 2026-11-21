@@ -1,5 +1,7 @@
 # Migration notes — what to port, keep, reimplement or discard
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Added 2026-09-28 (FFOracle). Input for the coming migration audit (FFSmith → FFSeraph), written
 from FFOracle's side only: what the original does, which existing implementation matches it, and
 which existing behaviour is now **known** to be an approximation. It classifies; it does not

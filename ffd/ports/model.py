@@ -3,7 +3,7 @@
 ::
 
     {"format": "fforacle-ports", "version": 1, "name": "...", "notes": "...",
-     "sources": {"Chapter 3": "D:/.../Chapter3.sp"},      # optional path hints per slot
+     "sources": {"Chapter 3": "/path/to/assets/Chapter3.sp"},      # optional path hints per slot
      "items": [
         {"id": "m1", "enabled": true, "kind": "monster",
          "source": {"slot": "Chapter 3", "pack": "ene.dat", "entry": 12, "palette": 0},

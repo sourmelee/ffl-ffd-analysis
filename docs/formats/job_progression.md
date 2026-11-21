@@ -1,5 +1,7 @@
 # Format & behaviour: Job / AP / ability progression
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Decoded 2026-09-21 (toolkit 0.9.3). Executable model: `ffd/jobs/progression.py`. ARM oracle: `tools/job_oracle.py`. Data CLI: `tools/job_progression.py`. Tests: `tests/test_job_progression.py` (+ `tests/fixtures/job_oracle_vectors.json`, 480 ARM-derived cases on synthetic tables — no game data).*
 
 This is the implementation spec for FFSmith / FFSeraph. It covers the whole chain

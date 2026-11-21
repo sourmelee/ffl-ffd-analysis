@@ -1,5 +1,7 @@
 # FFOracle Mobile graphics coverage
 
+[Report index](README.md) · [Documentation home](../docs/README.md)
+
 The catalog combines the recent visual approvals with older character, background, weapon-picture, and battle UI conversions that reproduce the existing Mobile output. The comparison uses visible pixels and image dimensions from `Android/proper_obb` and `Android/proper_obb_mobile`. It counts catalog entries separately from the Android files they write.
 
 | Family | In the catalog | Android output |
@@ -16,7 +18,7 @@ The bulk import uses each entry’s recorded Mobile palette or reviewed Android-
 
 ## Tilesets to review
 
-[Older tileset comparisons](../baked/Older%20tileset%20review/Review%20comparisons.html) shows 61 comparisons for 27 Android targets, including map examples. Many of these conversions have alternatives. `mc17_0` has the widest reach with 250 map records. The two cliff fills on `mc9_0` were reviewed only for map `0:0:200`. That sheet appears in 63 map records, so a shared export needs broader review. The [optional review set](../baked/Older%20tileset%20review/Older%20tilesets%20for%20review.json) starts disabled and leaves the map-scoped `mc9_0` recipe in the gallery.
+The generated `Review comparisons.html` (not distributed) shows 61 comparisons for 27 Android targets, including map examples. Many of these conversions have alternatives. `mc17_0` has the widest reach with 250 map records. The two cliff fills on `mc9_0` were reviewed only for map `0:0:200`. That sheet appears in 63 map records, so a shared export needs broader review. The optional generated `Older tilesets for review.json` set (not distributed) starts disabled and leaves the map-scoped `mc9_0` recipe in the gallery.
 
 Outside the catalog, 92 tilesheets still show Android artwork in the saved Mobile output. Seventy have placed references in the map records checked. Another 51 already differ from Android and have no current catalog entry. Prioritize the following candidates by map use, donor confidence, and the visible gaps in the automatic preview.
 

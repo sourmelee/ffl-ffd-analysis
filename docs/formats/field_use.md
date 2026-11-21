@@ -1,5 +1,7 @@
 # Behaviour: using items and magic from the field menu
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Decoded 2026-10-13 (FFOracle 0.20.0). Model: `ffd/menus/use.py`. ARM oracle:
 `tools/use_oracle.py` — 17 routine families byte-exact at 300 random states each (every GameClass
 byte, the return value, the call trace — sound effects, dialogs, item events, job-status and

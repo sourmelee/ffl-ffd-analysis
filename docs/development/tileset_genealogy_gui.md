@@ -1,5 +1,7 @@
 # Tileset Genealogy in the workbench
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit snapshot: 2026-10-21. **HIGH**: the GUI invokes the existing analysis CLI;
 the analyzer's evidence rules and limitations remain authoritative. Sources:
 `ffd/tileset_genealogy/tab.py`, `gui_model.py`, `tools/tileset_genealogy.py`.

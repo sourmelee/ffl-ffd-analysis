@@ -1,5 +1,7 @@
 # Map-context tileset correspondence — milestone 4
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 2026-10-21. Additive analysis in `ffd/tileset_genealogy/map_context*.py`;
 CLI command: `tools/tileset_genealogy.py map-context`. Builds on
 [exact genealogy](tileset_genealogy.md), [palette evidence](tileset_genealogy_palette.md)

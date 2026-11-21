@@ -34,14 +34,37 @@ ffd_toolkit_BACKUP.py
 # Written by ffd.project.serialize; not meant to be shared.
 .ffd_toolkit_config.json
 
-# Local scratch / experiments (uncomment if you start using these)
-# scratch/
-# *.local.py
+# Private machine notes and local research output (never required for setup).
+/local/
+/HANDOFF.local.md
+/exports/
+
+# Projects retain source paths; bundles can embed original game files.
+*.ffdproj
+*.ffsave
+
+# Original game archives are supplied separately, not repository content.
+*.apk
+*.obb
+*.sp
+*.jar
+*.jam
+
+# Legacy single-asset scratch exports.
 char13_0.json
 fldchr13_0.png
 
 #Baked for FFSmith
 baked/
 /manual
-data/cpk_to_mc_overrides.json.corrupt
+# Rotating sidecar safety copies are local; reviewed canonical JSONs stay tracked.
+/data/*.json.bak
+/data/*.json.bak-*
+/data/*.json.bak.*
+/data/*.json.corrupt
+/data/*.json.corrupt.*
+/data/*.json.tmp
+
 /reports/mobile_leftovers_2026-11-21
+/reports/gui_performance.json
+/data/cache/

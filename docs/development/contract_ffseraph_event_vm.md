@@ -1,5 +1,7 @@
 # Contract: the FFD event VM and field runtime, for FFSeraph
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *FFOracle → FFSeraph implementation hand-off, 2026-09-30; **frozen checkpoint FFOracle 0.13.0
 (2026-10-01)**. Audience: Astra (FFSeraph native
 field engine). Goal: implement event scheduling, waits, triggers, references and map load /

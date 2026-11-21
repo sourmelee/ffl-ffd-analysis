@@ -87,7 +87,7 @@ from PIL import Image
 
 
 # ---------------------------------------------------------------------------
-# Constants -- universal Mobile/Android cell sizes (confirmed by Jack).
+# Constants -- reviewed Mobile/Android cell sizes.
 # ---------------------------------------------------------------------------
 
 MOBILE_TILE_CELL = 16    # Mobile cpk tiles are 16x16 pixels each.
@@ -97,7 +97,7 @@ DEFAULT_SCALE = 2        # Integer NN upscale Mobile -> Android pixel size.
 # Most Android mc PNGs are 512x512 (16x16 grid of 32x32). A few sheets
 # (mc34_0, mc60_0) are RGBA at 512x512. The converter defers to the
 # ORIGINAL Android sheet's dimensions when ``android_orig_img`` is
-# supplied (per Jack: "match original Android mc dims").
+# supplied (matching the original Android mc dimensions).
 DEFAULT_OUTPUT_SIZE = (512, 512)
 
 

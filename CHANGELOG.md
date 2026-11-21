@@ -20,6 +20,23 @@ commit as the changelog entry.
 
 ### Added
 
+- Portable handoff/update rules covering end-user navigation, evidence, validation
+  scope and what to include or omit. Add a Git hygiene assessment distinguishing
+  authored research from private state, original archives and generated output.
+- Research-oriented documentation hub and task-based README, with setup, graphics,
+  evidence workflows and portable-project guides; grouped format/development/report
+  indexes and return navigation throughout the specifications. The detailed module
+  reference and research credits remain available as separate reference pages.
+- `tools/docs_audit.py`: local Markdown link/heading checks and workstation-path
+  scanning across versioned and non-ignored text files; no game inputs required.
+
+- Searchable, source-filtered graphics galleries with lazy paged thumbnails,
+  bounded memory/disk caches, pixel/RGBA inspection, pinned comparisons, CSV
+  catalogs and page contact sheets. Mobile retained OBB art is browsable too.
+- Native Mobile field-member and standard job battle sequences in Animation,
+  with recorded key durations/loops, sheet search, frame PNG and strip exports.
+  Unknown animation ownership remains explicitly exploratory.
+
 - Experimental Ports → Character Lab: native field/battle palette selection,
   editable Mobile/Android donor recolors, sheet previews, source-bound JSON
   recipes, and deployable character/menu replacements through existing writers.
@@ -27,6 +44,27 @@ commit as the changelog entry.
   Android reverse-upscale probes, and native versus inferred character examples.
 
 ### Fixed
+
+- Ignore local projects/saves, original archives, private notes, exports, derived
+  caches, routine timing output and sidecar safety copies. Stop tracking two
+  generated backups and one corrupt snapshot while retaining local files/history
+  and all canonical annotation data.
+- Removed personal workstation references and owner-specific instructions from
+  public documentation and source comments. Boot Data analysis accepts explicit
+  paths or environment/repository discovery instead of a fixed drive path.
+- Corrected obsolete setup/testing/capability claims and marked historical evidence
+  and unavailable generated review artifacts explicitly. Documented absolute paths
+  and embedded source content retained by saved project files.
+
+- Avoid eager full-gallery decodes, thousands of thumbnail widgets, global
+  mouse-wheel capture and full-image high-zoom Tk allocations. Coalesce data
+  refreshes and defer hidden views; stop hidden playback and cancel pre-render
+  work. Effect frame/texture caches now have byte limits and inspectors update
+  only the visible page without rebuilding layer rows every frame.
+- Preserve chapter-specific artwork instead of deduplicating by IDs/dimensions.
+  Monster viewers use canonical chapter-local model/palette references and
+  decoded stats rather than legacy placeholder aliases. Decode INP nearest
+  flags in the shared image service and populate Animation on initial opening.
 
 - Preserve original `ic` pixel indices when rendering indexed images, including
   distinct palette slots with identical RGB. Character recipes survive editing
@@ -1009,7 +1047,7 @@ oracle and fixture (MINOR); the version bump waits for confirmation.*
 
 **Release: Mobile battle graphics in the Android game, FFSeraph and FFSmith.**
 
-The battle batch Jack chose on 2026-10-05, released as one milestone. Every piece carries the Mobile look and keeps Android's timing, layout and code (`docs/development/ports.md`):
+The battle-graphics batch selected on 2026-10-05, released as one milestone. Every piece carries the Mobile look and keeps Android's timing, layout and code (`docs/development/ports.md`):
 
 - **0.15.0** — the Mobile battle-effect engine, jar-exact (6 176 runs, 128 488 frames); Android effect archives read and written byte for byte; Effect Ports (1 501 / 1 531 effects match Mobile through FFOracle's Android effect model).
 - **0.15.1** — weapon art as one port: every weapon picture, the nine swing animations, the swing effects (54 swing / item runs, 0 differing pixels).
@@ -1050,7 +1088,7 @@ The job-sheet battle spec is now derived from the two platforms' party animation
 
 ### Changed
 
-- **`character_battle.json` regenerated** from Mobile record 1 → Android record 1 (`btl_sub` 1, 7 × 2 Mobile cells). The old file mapped the job sheets against record 0 and left 14 frames TODO; Jack's pose names are kept in the comments.
+- **`character_battle.json` regenerated** from Mobile record 1 → Android record 1 (`btl_sub` 1, 7 × 2 Mobile cells). The old file mapped the job sheets against record 0 and left 14 frames TODO; The reviewed pose names are kept in the comments.
 - Ports: a character item can write companion files (`Converted.extra`); `family_of` / `raw_name` understand three-number stems (`fldchr30_0_1`).
 
 ### Fixed

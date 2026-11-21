@@ -1,5 +1,7 @@
 # Linked map tile inspector
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit snapshot: 2026-11-05. Implementation: `ffd/maps/tile_inspector.py`,
 `maps/cell_inspection.py`, `tilesets/provenance.py`, plus optional hooks in the
 existing renderer. This describes conversion material and display policy,

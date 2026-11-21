@@ -1,5 +1,7 @@
 # Working Assumptions
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10. Things the codebase treats as true without proof, or chooses deliberately. If one of these breaks, the listed dependents break with it.*
 
 ## Format assumptions

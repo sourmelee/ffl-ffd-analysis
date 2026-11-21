@@ -174,20 +174,26 @@ def analyze(path: Path, endian: str = "le", verbose: bool = True):
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("paths", nargs="*", help="boot_data.dat files to analyze")
+    ap = argparse.ArgumentParser(description="Inspect boot_data.dat section offsets and previews.")
+    ap.add_argument("paths", nargs="*", help="boot_data.dat files; defaults to FFD_BOOT, FFD_PROPER_OBB, or the optional sibling Android folder")
     ap.add_argument("--endian", default="auto", choices=["auto", "le", "be"])
     args = ap.parse_args()
 
-    defaults = [
-        Path("D:/FFD/cowork/Java Analysis Final Fantasy Legemensions/Android/proper_obb/boot_data.dat"),
-    ]
-    paths = [Path(p) for p in args.paths] if args.paths else defaults
+    if args.paths:
+        paths = [Path(p).expanduser() for p in args.paths]
+    elif os.environ.get("FFD_BOOT"):
+        paths = [Path(os.environ["FFD_BOOT"]).expanduser()]
+    elif os.environ.get("FFD_PROPER_OBB"):
+        paths = [Path(os.environ["FFD_PROPER_OBB"]).expanduser() / "boot_data.dat"]
+    else:
+        paths = [Path(__file__).resolve().parents[2] / "Android" / "proper_obb" / "boot_data.dat"]
+
+    missing = [p for p in paths if not p.is_file()]
+    if missing:
+        ap.error("Input not found: " + ", ".join(map(str, missing)) +
+                 ". Pass a boot_data.dat path, set FFD_BOOT, or set FFD_PROPER_OBB.")
 
     for p in paths:
-        if not p.exists():
-            print(f"missing: {p}")
-            continue
         endian = args.endian
         if endian == "auto":
             # Probe: first u32 LE should be < file size; if both are < size, prefer LE (Android)

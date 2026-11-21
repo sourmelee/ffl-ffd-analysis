@@ -1,5 +1,7 @@
 # Map seam checker and tile correspondences
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit snapshot: **2026-11-05**. Implementation: `ffd/maps/seam_analysis.py`,
 `ffd/maps/seam_checker.py`, and Maps toolbar/overlay hooks in `maps/tab.py`.
 This is a read-only reconstruction aid, not a new engine-format discovery.

@@ -1,5 +1,7 @@
 # Bundled tileset recipes
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Open **Port Builder → Tileset recipes**, choose a recipe, compare the
 three previews, and use **Add to set**. The selection persists in the
 port set. Recipe presets leave Android backfill off so missing artwork

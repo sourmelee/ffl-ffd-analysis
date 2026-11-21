@@ -1,5 +1,7 @@
 # Behaviour: battle presentation — poses, moves and effect-driven actors
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Written 2026-10-12 (FFOracle 0.17.0). What the original Android battle shows for each actor, frame by frame:
 which animation an actor plays, where its object stands, which way it faces, and who decides.
 Everything marked **ARM** was executed natively under Unicorn by `tools/presentation_oracle.py`

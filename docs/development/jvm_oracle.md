@@ -1,5 +1,7 @@
 # The JVM oracle — running the original FFL Mobile jar
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Added 2026-10-05 (FFOracle 0.14.0); display lists 2026-10-26. Java side: `tools/jvm_oracle/src/` (built into `tools/jvm_oracle/build/`, git-ignored). Python client: `ffd/mobile/jvm.py`. Families: `tools/mobile_oracle.py`, `tools/mobile_screen_oracle.py`. Findings: `../formats/mobile_runtime.md`, `../formats/mobile_graphics.md`.*
 
 This is the Mobile twin of the ARM oracle (`arm_oracle.md`). It executes the user's own `Final_Fantasy_Legends.jar` (DoCoMo i-appli, class-file version 46) in a desktop JVM. The DoJa runtime is replaced by small stub classes. The game's code runs unmodified, apart from the clock and the RNG, and the Python models are compared with it routine by routine.

@@ -1,5 +1,7 @@
 # Contract: the equipment rules, for FFSmith and FFSeraph
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *FFOracle → engines hand-off, 2026-10-12 (FFOracle 0.19.0). Audience: FFSmith (implements it now)
 and FFSeraph (Astra; reference, nothing changes there). Goal: equip, unequip, *Remove all*,
 *Optimal*, the equipment list and the Equip screen exactly as the original — **without reopening

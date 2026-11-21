@@ -1,5 +1,7 @@
 # The Help screen and the menu touch layer (Android FFD; Mobile FFL notes)
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *2026-10-21, FFOracle (Unreleased). Executable model `ffd/menus/help.py`; ARM oracle
 `tools/help_oracle.py` (9 routine families byte-exact against the user's `libjniproxy.so`, SHA-256
 `4c6dec4c…93e`: 300 random cases a family and 269 forced corner cases, 0 differences); vectors

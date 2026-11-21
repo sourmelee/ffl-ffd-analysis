@@ -1,5 +1,7 @@
 # Character Lab (experimental)
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit snapshot: 2026-11-21. Implementation confidence: HIGH (automated palette and
 container checks); visual suitability of automatic recolors: heuristic, user-reviewed.
 

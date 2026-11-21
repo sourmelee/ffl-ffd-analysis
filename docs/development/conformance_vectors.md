@@ -1,5 +1,7 @@
 # Conformance vectors — the cross-engine contract
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Added 2026-09-28 (FFOracle). Scope: `Python/tests/fixtures/*.json`. Producers: `tools/*_oracle.py`;
 readable reference consumer: `ffd.battle.vectors` / `ffd.shops.vectors` / `ffd.bsc` replay functions.*
 

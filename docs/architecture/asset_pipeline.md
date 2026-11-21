@@ -1,5 +1,7 @@
 # Asset Pipeline — Authoritative Baked-Bundle Specification
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.21.0: FABJ; rev. 2026-10-21, FFOracle 0.31.0: map format **FFM7**, `data/capk.bin`, every battle background). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
 
 All baked integers are **little-endian** unless noted. `pstr16` = u16 length + bytes (UTF-8).

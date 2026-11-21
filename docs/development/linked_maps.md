@@ -1,5 +1,7 @@
 # Linked Maps views
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit snapshot: 2026-11-05. Implements the requested three Maps presentations.
 No native map format, oracle vectors, asset blobs or tileset mapping files change.
 

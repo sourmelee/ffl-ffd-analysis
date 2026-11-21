@@ -45,7 +45,7 @@ _EXPLICIT_GRID = {
 
 # Sheets that genuinely loop in the field (ambient effects: fire / flames).
 # Everything else shows frame 0 by default -- doors/chests/props are STATE sheets,
-# not animations, and must not auto-cycle (Jack's manual-annotation rule).
+# not animations, and must not auto-cycle (the manual-annotation policy).
 # Extend this set to opt a sheet into continuous animation.
 _ANIM_IDS = {85, 92, 93, 94, 206}  # in-sheet grid effects only (fire/flames)
 

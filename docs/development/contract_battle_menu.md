@@ -1,5 +1,7 @@
 # Contract: the battle command menu and target selection, for FFSmith and FFSeraph
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *FFOracle → engines hand-off, 2026-10-19 (FFOracle 0.22.0). Audience: FFSmith and FFSeraph
 (Astra) — for later: FFOracle's current focus is decoding, so nothing in either engine changes
 now. Goal: the battle menu between "a member's ATB is full" and `SetCommand` — the command list,

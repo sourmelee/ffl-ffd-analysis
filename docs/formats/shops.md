@@ -1,5 +1,7 @@
 # Behaviour: shops, money and the bag
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Decoded 2026-09-22 (toolkit 0.9.6). Models: `ffd/shops/model.py` (money, bag, buy and sell screens), `ffd/shops/parser.py` (op 0x4f blocks + census). ARM oracle: `tools/shop_oracle.py` — 12 routine families byte-exact at 1 500 random states each (money, bag counts and slots, shared magic bits, shop definition, sell list, every MenuClass byte, return value, and the UI trace: sound effects, dialogs, widget resets), mutation-tested, model coverage 99 %. Vectors: `tests/fixtures/shop_oracle_vectors.json` (120, synthetic). Tests: `tests/test_shops.py`.*
 
 **Not to be confused with `PurchaseScene` / `MtxPurchaseManager`** — those are the real-money in-app store (bundle ids, mascot), not the in-game shops (negative result, 2026-09-22).

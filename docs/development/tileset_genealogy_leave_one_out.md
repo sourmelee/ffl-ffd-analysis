@@ -1,5 +1,7 @@
 # Leave-one-chapter-out tileset coverage — milestone 3
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 2026-10-20. Implementation: `ffd/tileset_genealogy/leave_one_out.py` and
 `leave_one_out_reporting.py`; command: `tools/tileset_genealogy.py leave-one-out`.
 This builds on [exact genealogy](tileset_genealogy.md) and

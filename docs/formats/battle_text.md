@@ -1,5 +1,7 @@
 # Format: Battle text — messages, windows, the damage digits
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *2026-11-02 (FFOracle 0.35.0). Models: Android `ffd/battle/text.py` (`BattleText`, on the
 `ffd.menus` GameClass image plus a `BattleClass` image), replay `ffd/battle/text_vectors.py`,
 oracle `tools/btltext_oracle.py` (ARM, families `bmsg`, `bparam`, `bmenu`, `bwin`, `bdamage`);

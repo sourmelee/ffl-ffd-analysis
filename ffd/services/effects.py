@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import struct
-from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -14,6 +13,7 @@ from ffd.effects import keyframe as K
 from ffd.effects.anime import AnimeData
 from ffd.effects.render import Canvas, render_ops
 from ffd.services.assets import AssetSource
+from ffd.services.cache import ByteLRU
 
 KIND_NAMES = {0: 'none', 1: 'image', 2: 'weapon/obj', 3: 'animation', 4: 'nested', 5: 'rect', 7: 'circle'}
 SOURCE_NAMES = {0: 'base obj', 1: 'target obj', 2: 'weapon', 5: 'monster/char'}
@@ -122,8 +122,8 @@ class EffectSession:
         # draw btlanm_sp bank 2 over efcimg0_{image}_{palette} (BattleClass::ReadWeaponImage);
         # None leaves them out, as the battle does without a weapon
         self.weapon = None
-        self._tex = {}
-        self._cache = OrderedDict()          # rendered frames (LRU), keyed by frame + settings
+        self._tex = ByteLRU(64*1024*1024, 128)
+        self._cache = ByteLRU(64*1024*1024, 160)
         self.cache_limit = 160
         self.bank = self.entry = None
 
@@ -197,6 +197,8 @@ class EffectSession:
             K.set_view_param(self.data, self._kps, self._frame, v)
             if self._frame % 16 == 0:
                 self._snap[self._frame] = [bytes(k.b) for k in self._kps]
+                if len(self._snap) > 256:
+                    del self._snap[min(self._snap)]
 
     def texture(self, group: int, entry: int, variant: int = 0):
         key = (group, entry, variant)

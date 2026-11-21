@@ -1,5 +1,7 @@
 # Contract: the original save format, for FFSeraph
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *FFOracle → FFSeraph hand-off note, 2026-09-30. Canonical spec: `formats/saves.md`; models
 `ffd/formats/android_save.py` (record, suspend, slot summaries) and `ffd/formats/save_edit.py`
 (structured view); vectors `save_record_vectors.json` / `save_suspend_vectors.json` /

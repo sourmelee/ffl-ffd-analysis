@@ -1,5 +1,7 @@
 # Palette-independent genealogy — milestone 2
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 2026-10-20. This extends the [exact genealogy checkpoint](tileset_genealogy.md)
 only inside the genealogy package, CLI, its tests and its focused documentation.
 Existing parsers, converter priority, oracle expectations, manual overrides and

@@ -1,5 +1,7 @@
 # Format: Tilesets
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-11-05; runtime loading 2026-10-19. Parsers: `ffd/tilesets/parser.py`, `ffd/maps/mc_overrides.py`, `ffd/sprites/mobile_tile_to_android.py`; tools `regenerate_cpk_to_mc.py`.*
 
 ## Mobile (cpk/mpk) — HIGH

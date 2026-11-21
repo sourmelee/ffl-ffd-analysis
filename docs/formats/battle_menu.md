@@ -1,5 +1,7 @@
 # The battle command menu and target selection (Android FFD; Mobile FFL differences)
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *2026-10-19, FFOracle 0.22.0. Executable model `ffd/battle/menu.py`; ARM oracle
 `tools/btlmenu_oracle.py` (32 routine families byte-exact against the user's `libjniproxy.so`:
 300 random cases a family, plus 48 forced corner scenarios); vectors

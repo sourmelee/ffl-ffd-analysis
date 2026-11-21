@@ -1,5 +1,7 @@
 # Format: Animations
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10; party records 2026-10-06; playback and the party-model choice ARM-verified 2026-10-20. Parsers: `ffd/animation/parser.py` (`parse_field_anm`, `parse_btl_anm`, `field_walk_entries`), `ffd/animation/sprite_grid.py`; playback model `ffd/effects/anime.py`; party-model choice `ffd/battle/player_model.py`.*
 
 ## `field_anm.dat` (Android field animations) — HIGH
@@ -8,7 +10,7 @@ Verified against `MtxAnmCtrl::SetAnimeData` + `MtxAnmData::Draw`. Layout: LE u32
 
 **Key fact:** every frame stores `tex_id = 0` because the engine binds whichever `fldchr` sheet the active character needs at runtime and plays the *universal* animation against it. Hence the Animation tab's two pickers (sheet, then animation).
 
-Character walk template (entry fldchr1, Jack-confirmed): 48×48 cells, origin (1,1), pitch 50; **rows = facing** (Down y1, Up y51, Left y101, Right = Left flipped); **cols = frame** (idle x1, walkA x51, walkB x101).
+Character walk template (entry fldchr1, manually confirmed): 48×48 cells, origin (1,1), pitch 50; **rows = facing** (Down y1, Up y51, Left y101, Right = Left flipped); **cols = frame** (idle x1, walkA x51, walkB x101).
 
 ## Object geometry & overrides — HIGH (annotation system)
 

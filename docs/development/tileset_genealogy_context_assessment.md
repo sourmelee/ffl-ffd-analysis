@@ -1,5 +1,7 @@
 # Independent map-context assessment — milestone 6
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 2026-10-21. Implementation: `ffd/tileset_genealogy/context_*.py`; command:
 `tools/tileset_genealogy.py assess-context`. Schema version 6. Builds on
 [map-context proposals](tileset_genealogy_map_context.md) and

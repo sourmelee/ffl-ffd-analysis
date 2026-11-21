@@ -1,5 +1,7 @@
 # Notes for FFSeraph and FFSmith from the battle-graphics batch (FFOracle 0.15.0–0.16.0)
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *FFOracle → engines, 2026-10-06. Audience: Astra (FFSeraph) and FFSmith. What the Mobile battle-graphics work (effects, weapon art, battle UI, party sprites) found about the **Android** game that an engine needs. Labels as FFOracle results are labelled. Confidence: **DATA** = retail census, **DEC** = decompile read (`Decomp/Functions/libjniproxy_c.c`, line numbers `c:`), **ARM** = run under the ARM oracle. Nothing below is ARM-verified or covered by vectors yet; the contracts stay authoritative where they speak.*
 
 ---

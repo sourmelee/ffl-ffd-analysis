@@ -1,117 +1,148 @@
-"""Auto-extracted from the legacy ``ffd_toolkit.py`` mega-module.
-
-Imports below cover the full set of names the original file made
-available at module scope. Unused imports are kept rather than pruned
-so the relocated class body remains byte-for-byte identical to the
-original code; we apply only light tidy (a module docstring and
-consolidated import block).
-"""
-
-from __future__ import annotations
-
-from typing import Optional
-
+"""Searchable, paged thumbnail list. Only one page owns Tk images/widgets."""
 from PIL import Image
+from ..gui_stub import tk, ttk, ImageTk
+from ..services.cache import ByteLRU
 
-from ..gui_stub import (
-    tk, ttk, ImageTk,
-)
-
-
-
-# ============================================================================
-# REUSABLE: thumbnail-grid sidebar with scrollable list
-# ============================================================================
 
 class ThumbList(ttk.Frame):
-    """Scrollable list of (label, thumbnail) pairs; click selects."""
+    PAGE_SIZE = 40
 
     def __init__(self, parent, on_select, thumb_size=64):
         super().__init__(parent)
-        self.on_select = on_select
-        self.thumb_size = thumb_size
-
-        self._canvas = tk.Canvas(self, width=240, bg="#222",
-                                 highlightthickness=0)
-        self._sb = ttk.Scrollbar(self, orient="vertical",
-                                 command=self._canvas.yview)
-        self._canvas.configure(yscrollcommand=self._sb.set)
-        self._canvas.pack(side="left", fill="both", expand=True)
-        self._sb.pack(side="left", fill="y")
-
-        self._inner = ttk.Frame(self._canvas)
-        self._inner_id = self._canvas.create_window(
-            (0, 0), window=self._inner, anchor="nw")
-        self._inner.bind(
-            "<Configure>",
-            lambda e: self._canvas.configure(
-                scrollregion=self._canvas.bbox("all")))
-        self._canvas.bind_all("<MouseWheel>", self._on_wheel)
-        self._canvas.bind_all("<Button-4>", lambda e:
-                              self._canvas.yview_scroll(-1, "units"))
-        self._canvas.bind_all("<Button-5>", lambda e:
-                              self._canvas.yview_scroll(1, "units"))
-
-        self._photos = []
-        self._items = []     # list of (frame, key, label_text)
+        self.on_select, self.thumb_size = on_select, thumb_size
+        self._items, self._filtered, self._photos = [], [], []
+        self._by_key = {}
         self._selected = None
+        self._page, self._job, self._generation = 0, None, 0
+        self._thumb_cache = ByteLRU(8*1024*1024, 160)
+        self.search = tk.StringVar()
+        bar = ttk.Frame(self)
+        bar.pack(fill="x")
+        ttk.Entry(bar, textvariable=self.search).pack(side="left", fill="x", expand=True)
+        ttk.Button(bar, text="Clear", command=lambda: self.search.set("")).pack(side="left")
+        self.search.trace_add("write", lambda *_: self._filter())
+        style = f"Thumb{thumb_size}.Treeview"
+        ttk.Style(self).configure(style, rowheight=thumb_size+10)
+        body = ttk.Frame(self)
+        body.pack(fill="both", expand=True)
+        self.tree = ttk.Treeview(body, columns=("label",), show="tree", selectmode="browse", style=style)
+        self.tree.column("#0", width=thumb_size+16, minwidth=thumb_size+16, stretch=False)
+        self.tree.column("label", width=260, minwidth=100)
+        sb = ttk.Scrollbar(body, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.tree.bind("<<TreeviewSelect>>", self._select)
+        self.tree.bind("<Control-Next>", lambda _e: self._turn(1))
+        self.tree.bind("<Control-Prior>", lambda _e: self._turn(-1))
+        foot = ttk.Frame(self)
+        foot.pack(fill="x")
+        self.prev = ttk.Button(foot, text="Previous", command=lambda: self._turn(-1))
+        self.prev.pack(side="left")
+        self.next = ttk.Button(foot, text="Next", command=lambda: self._turn(1))
+        self.next.pack(side="right")
+        self.count = ttk.Label(foot)
+        self.count.pack(side="left", padx=4)
+        self.bind("<Destroy>", self._destroyed, add="+")
 
-    def _on_wheel(self, event):
-        try:
-            self._canvas.yview_scroll(int(-event.delta/120), "units")
-        except Exception:
-            pass
+    def _destroyed(self, event):
+        if event.widget is self:
+            self._cancel()
+
+    def _cancel(self):
+        self._generation += 1
+        if self._job:
+            self.after_cancel(self._job)
+            self._job = None
 
     def clear(self):
-        for it in self._items:
-            it[0].destroy()
-        self._items = []
-        self._photos = []
+        self._cancel()
+        self._items, self._filtered, self._photos = [], [], []
+        self._by_key.clear()
+        self._thumb_cache.clear()
         self._selected = None
+        self._page = 0
+        self.tree.delete(*self.tree.get_children())
+        self.count.configure(text="0 assets")
 
-    def add(self, key, image: Optional[Image.Image], label: str):
-        row = ttk.Frame(self._inner, padding=2, relief="flat")
-        row.grid(sticky="ew", padx=2, pady=1)
-        row.bind("<Button-1>", lambda e, k=key: self._click(k))
+    def set_items(self, items):
+        self.clear()
+        self._items = list(items)
+        self._by_key = {k: (image, label) for k, image, label in self._items}
+        self._filter()
 
-        if image is not None and image.width > 0 and image.height > 0:
-            thumb = image.copy()
-            thumb.thumbnail((self.thumb_size, self.thumb_size), Image.NEAREST)
-            # Pillow's thumbnail can produce a 1×N or N×1 image for very
-            # extreme aspect ratios. Guard against that — guarantee at
-            # least 8 px in either dimension by upscaling.
-            if thumb.width < 8 or thumb.height < 8:
-                scale = max(8.0 / max(thumb.width, 1),
-                            8.0 / max(thumb.height, 1))
-                new_w = max(8, int(thumb.width * scale))
-                new_h = max(8, int(thumb.height * scale))
-                thumb = thumb.resize((new_w, new_h), Image.NEAREST)
-            ph = ImageTk.PhotoImage(thumb)
-            self._photos.append(ph)
-            lbl = ttk.Label(row, image=ph)
-            lbl.pack(side="left", padx=2)
-            lbl.bind("<Button-1>", lambda e, k=key: self._click(k))
-        else:
-            ttk.Label(row, text="—", width=4).pack(side="left", padx=2)
+    def add(self, key, image, label):
+        """Compatibility with old tabs; image may now be a zero-argument loader."""
+        self._items.append((key, image, label))
+        self._by_key[key] = image, label
+        if self._job:
+            self.after_cancel(self._job)
+        self._job = self.after_idle(self._filter)
 
-        text_lbl = ttk.Label(row, text=label, anchor="w", justify="left",
-                             wraplength=160)
-        text_lbl.pack(side="left", fill="x", expand=True)
-        text_lbl.bind("<Button-1>", lambda e, k=key: self._click(k))
+    def _filter(self):
+        self._cancel()
+        terms = self.search.get().lower().split()
+        self._filtered = [row for row in self._items if all(t in row[2].lower() for t in terms)]
+        self._page = 0
+        self._render_page()
 
-        self._items.append((row, key, label))
+    def _turn(self, delta):
+        pages = max(1, (len(self._filtered)+self.PAGE_SIZE-1)//self.PAGE_SIZE)
+        self._page = max(0, min(pages-1, self._page+delta))
+        self._render_page()
+        return "break"
+
+    def _render_page(self):
+        self._cancel()
+        self.tree.delete(*self.tree.get_children())
+        self._photos = []
+        start = self._page*self.PAGE_SIZE
+        page = self._filtered[start:start+self.PAGE_SIZE]
+        for key, _image, label in page:
+            self.tree.insert("", "end", iid=key, values=(label,))
+        self.count.configure(text=f"{start+1 if page else 0}–{start+len(page)} / {len(self._filtered)}")
+        self.prev.configure(state="normal" if start else "disabled")
+        self.next.configure(state="normal" if start+len(page) < len(self._filtered) else "disabled")
+        if self._selected and self.tree.exists(self._selected):
+            self.tree.selection_set(self._selected)
+        generation = self._generation
+        self._job = self.after(1, lambda: self._load_page(page, 0, generation))
+
+    def _load_page(self, page, offset, generation):
+        self._job = None
+        if generation != self._generation or offset >= len(page):
+            return
+        key, image, label = page[offset]
+        try:
+            thumb = self._thumb_cache.get(key)
+            if thumb is None:
+                if callable(image):
+                    image = image()
+                if image is not None:
+                    thumb = image.copy()
+                    thumb.thumbnail((self.thumb_size, self.thumb_size), Image.Resampling.NEAREST)
+                    self._thumb_cache[key] = thumb
+            if thumb is not None:
+                ph = ImageTk.PhotoImage(thumb, master=self)
+                self._photos.append(ph)
+                self.tree.item(key, image=ph)
+        except Exception as exc:
+            self.tree.item(key, values=(f"{label}\nPreview error: {type(exc).__name__}",))
+        self._job = self.after(1, lambda: self._load_page(page, offset+1, generation))
+
+    def _select(self, _event=None):
+        selected = self.tree.selection()
+        if selected and selected[0] != self._selected:
+            self._selected = selected[0]
+            self.on_select(self._selected)
 
     def _click(self, key):
-        for fr, k, _ in self._items:
-            fr.configure(relief="flat")
-        for fr, k, _ in self._items:
-            if k == key:
-                fr.configure(relief="solid")
-                break
+        keys = [row[0] for row in self._filtered]
+        if key in keys and not self.tree.exists(key):
+            self._page = keys.index(key)//self.PAGE_SIZE
+            self._render_page()
+        if self.tree.exists(key):
+            self.tree.selection_set(key)
+            self.tree.see(key)
         self._selected = key
         self.on_select(key)
-
-
-# ============================================================================
-# TAB — TILESETS (mobile cpk*.dat + Android mc*.png)
-# ============================================================================

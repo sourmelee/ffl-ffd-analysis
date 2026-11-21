@@ -1,6 +1,8 @@
 # FFOracle workbench overhaul (2026-09-28)
 
-**Decision (Jack, 2026-09-28):** restructure, keep Tk. Stay on Tkinter + Pillow (plus NumPy for
+[Documentation home](../README.md) · [Section index](README.md)
+
+**Design decision (2026-09-28):** restructure, keep Tk. Stay on Tkinter + Pillow (plus NumPy for
 the new renderers), no new GUI framework. Audience: the RE workbench user — dense views,
 inspectors, raw offsets welcome. Priorities, all four: **Effect player, Battle sandbox, Script
 tools, Data browsers**.

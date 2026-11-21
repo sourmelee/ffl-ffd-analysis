@@ -1,5 +1,7 @@
 # The Ability, Job and Formation screens (Android FFD; Mobile FFL differences)
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *2026-10-13, FFOracle 0.21.0. Executable model `ffd/menus/ability.py`; ARM oracle
 `tools/ability_oracle.py` (23 families byte-exact against the user's `libjniproxy.so`, 300 random
 cases a family plus 28 forced corner scenarios); vectors `tests/fixtures/menu_ability_vectors.json`

@@ -29,6 +29,8 @@ class EffectPlayerTab(TabBase):
         self.playing = False
         self._after = None
         self._photo = None
+        self._pre_job = None
+        self._pre_generation = 0
         self.hidden = set()
         self._build()
         self.on_data_change()
@@ -125,7 +127,8 @@ class EffectPlayerTab(TabBase):
         body.add(mid, weight=3)
 
         # right: inspector
-        right = ttk.Notebook(body)
+        right = self.inspector = ttk.Notebook(body)
+        right.bind('<<NotebookTabChanged>>', lambda _e: self._refresh_inspector())
         lf = ttk.Frame(right)
         cols = ('kind', 'src', 'vis', 'blend', 'pos', 'rot', 'scale', 'rgba')
         self.lay = ttk.Treeview(lf, columns=cols, show='tree headings', selectmode='browse')
@@ -161,6 +164,13 @@ class EffectPlayerTab(TabBase):
 
     # --------------------------------------------------------------- data
     def on_data_change(self):
+        self.on_hide()
+        self._last = None
+        self._photo = None
+        self.canvas.delete('all')
+        self.lay.delete(*self.lay.get_children())
+        for text in (self.kfp,self.ops,self.anm):
+            text.delete('1.0','end')
         src = AssetSource(self.data, self.raw_dir)
         try:
             self.sess = S.EffectSession(src)
@@ -217,6 +227,7 @@ class EffectPlayerTab(TabBase):
         if not sel or '/' not in sel[0]:
             return
         b, e = map(int, sel[0].split('/'))
+        self.on_hide()
         self.sess.load(b, e)
         self.hidden = set()
         self.slider.configure(to=max(1, self.sess.duration))
@@ -247,6 +258,8 @@ class EffectPlayerTab(TabBase):
         if self.sess is None or self.sess.bank is None:
             return
         n = max(0, min(n, max(0, self.sess.duration - 1)))
+        if from_slider and n == self.frame:
+            return
         self.frame = n
         if not from_slider:
             self.slider.set(n)
@@ -290,10 +303,20 @@ class EffectPlayerTab(TabBase):
         miss = f", missing textures {r.stats['missing']}" if r.stats.get('missing') else ''
         self.stat_lbl.config(text=f"effect {s.bank}/{s.entry}: {r.stats['quads']} quads, "
                                   f"{r.stats['pixels']} px{miss}" + ('  |  ' + '; '.join(r.notes) if r.notes else ''))
-        self._fill_layers(r)
-        self._fill_detail()
-        self.ops.delete('1.0', 'end')
-        self.ops.insert('end', '\n'.join(_fmt_op(o) for o in s.annotate(r.ops)))
+        self._refresh_inspector()
+
+    def _refresh_inspector(self):
+        r = getattr(self, '_last', None)
+        if r is None or self.sess is None:
+            return
+        page = self.inspector.index('current')
+        if page == 0:
+            self._fill_layers(r)
+        elif page == 2:
+            self.ops.delete('1.0','end')
+            self.ops.insert('end','\n'.join(_fmt_op(o) for o in self.sess.annotate(r.ops)))
+        else:
+            self._fill_detail()
 
     def _sel_layer(self):
         sel = self.lay.selection()
@@ -301,7 +324,10 @@ class EffectPlayerTab(TabBase):
 
     def _fill_layers(self, r):
         keep = self._sel_layer()
-        self.lay.delete(*self.lay.get_children())
+        valid = {str(L.index) for L in self.sess.layers}
+        for old in self.lay.get_children():
+            if old not in valid:
+                self.lay.delete(old)
         for L in self.sess.layers:
             kb = r.kps[L.index]
             vis = struct.unpack_from('<i', kb, 0)[0]
@@ -314,9 +340,12 @@ class EffectPlayerTab(TabBase):
                         '%.1f,%.1f' % f(0xa4, 2), '%.1f' % f(0x5c, 1), '%.2f,%.2f' % f(0x60, 2),
                         ','.join('%.2f' % v for v in f(0x6c, 4)))
             tag = ('hidden',) if L.index in self.hidden else ()
-            self.lay.insert('', 'end', iid=str(L.index), text=str(L.index), values=vals, tags=tag)
+            if self.lay.exists(str(L.index)):
+                self.lay.item(str(L.index), values=vals, tags=tag)
+            else:
+                self.lay.insert('', 'end', iid=str(L.index), text=str(L.index), values=vals, tags=tag)
         self.lay.tag_configure('hidden', foreground='#999')
-        if keep is not None and self.lay.exists(str(keep)):
+        if keep is not None and self.lay.exists(str(keep)) and self._sel_layer() != keep:
             self.lay.selection_set(str(keep))
 
     def _fill_detail(self):
@@ -359,23 +388,41 @@ class EffectPlayerTab(TabBase):
         self.hidden ^= {li}
         self._redraw()
 
-    def _prerender(self, start=0):
-        """Render every frame into the session cache in small chunks (keeps the UI alive) so
-        playback runs at the chosen fps afterwards."""
+    def _cancel_prerender(self):
+        self._pre_generation += 1
+        if self._pre_job:
+            self.after_cancel(self._pre_job)
+            self._pre_job = None
+
+    def on_hide(self):
+        self.playing = False
+        if self._after:
+            self.after_cancel(self._after)
+            self._after = None
+        self._cancel_prerender()
+
+    def _prerender(self, start=0, token=None):
         s = self.sess
         if s is None or s.bank is None:
             return
-        s.cache_limit = max(s.cache_limit, s.duration + 8)
-        z = max(1, self.zoom.get())
+        if token is None:
+            self._cancel_prerender()
+            token = self._pre_generation
+        self._pre_job = None
+        if token != self._pre_generation:
+            return
+        z = max(1,self.zoom.get())
+        capacity = min(s.cache_limit,s._cache.max_bytes // (s.w*s.h*z*z*4+4096))
+        limit = min(s.duration,max(1,capacity))
         solo = self._sel_layer() if self.solo.get() else None
-        end = min(s.duration, start + 4)
-        for f in range(start, end):
-            s.render(f, zoom=z, hide=self.hidden, solo=solo)
-        self.stat_lbl.config(text=f'pre-rendering {end} / {s.duration}…')
-        if end < s.duration:
-            self.after(1, lambda: self._prerender(end))
+        end = min(limit,start+1)
+        for f in range(start,end):
+            s.render(f,zoom=z,hide=self.hidden,solo=solo)
+        self.stat_lbl.config(text=f'pre-rendering {end}/{limit}; bounded 64 MiB frame cache')
+        if end < limit:
+            self._pre_job = self.after(1,lambda: self._prerender(end,token))
         else:
-            self.stat_lbl.config(text=f'{s.duration} frames cached')
+            self.stat_lbl.config(text=f'Buffered {limit}/{s.duration} frames; {s._cache.bytes/1048576:.1f} MiB. Remaining frames render on demand.')
 
     # ------------------------------------------------------------- export
     def _export_png(self):
@@ -396,7 +443,8 @@ class EffectPlayerTab(TabBase):
         from PIL import Image
         step = max(1, s.duration // 12)
         frames = list(range(0, max(1, s.duration), step))[:12]
-        ims = [s.render(f, hide=self.hidden).image for f in frames]
+        solo = self._sel_layer() if self.solo.get() else None
+        ims = [s.render(f, hide=self.hidden, solo=solo).image for f in frames]
         cols = 4
         sheet = Image.new('RGB', (s.w * cols, s.h * ((len(ims) + cols - 1) // cols)))
         for i, im in enumerate(ims):

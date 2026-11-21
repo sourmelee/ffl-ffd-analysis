@@ -1,5 +1,7 @@
 # Unresolved Questions
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Audit 2026-06-10; updated 2026-09-21 (battle scripts; job/AP/ability progression; battle resolution); 2026-09-22 (Memorandom / Recollect; shops; KO lifecycle / automatic actions / frame driver — 0.10.0); 2026-09-28 (action layer / reactions / Escape — 0.11.0; opcode 0x25 effect lifecycle added as the next engine blocker); 2026-10-19 (map chips; texture loading). The honest list. Grouped by blast radius. (E) = blocks engine milestones, (T) = toolkit/format completeness, (M) = modding.*
 
 ## High value
@@ -51,7 +53,7 @@ M7. ~~(T) **`btlefc.dat` record types**~~ — **resolved 2026-10-06**: effect re
 M8. (T) **How the Android engine places the 650 × 398 `btlbg` and draws monster textures** — which part of the background is on screen, and whether the ICP / INP filter bit applies to these textures (known for map chips). Ports' placement and filter defaults are eyeball choices until then (`development/ports.md`).
 M9. (T) **Rectangle maps for redrawn sheets** — Mobile `feimg` 3–4, `img_etc` and `bip` against the Android `feimg` / `sysimg` / `efcimg` sheets that `feanm` / `layout` / `btlefc_sp` read by rectangle. Only whole-image replacement is supported now.
 M10. (T) **Converted battle effects in the running Android game** — the records `ffd.ports.effects` writes are verified through FFOracle's Android effect model (MEDIUM, decompile). Not yet checked in the game: the battle's event controller with the new layers, the bound-object updates, texture-pool limits with many new textures, draw order against actors (`development/ports.md` "Battle effects"); for the weapon port, the swing animations with 9–35 animations each and the Mobile pictures in `ReadWeaponImage` ("Weapon art"); for the battle UI, the 32 × 32 hand, the moved window-edge sprites and the INP / ICP sheets ("Battle UI"); for the job sheets, the converted `fldchr30`–`49` files and their `_1` menu sheets ("Party battle sprites").
-M11. (T) **Freelancer battle poses** — the members' own sheets play bank-0 records 0, 2–6; the record per member is now known (`MEMBER_STATUS` +0xba = chara_set byte 189: record 0 for the eight members and every guest but Edward's model-2 entry, record 4 — 0.16.1). Their battle cells follow `character_main.json` (Jack's annotations), which pose unlike Mobile in a few animations (`tools/ports.py party --freelancer`); a derived spec for record 0 must leave the field frames alone. Still open.
+M11. (T) **Freelancer battle poses** — the members' own sheets play bank-0 records 0, 2–6; the record per member is now known (`MEMBER_STATUS` +0xba = chara_set byte 189: record 0 for the eight members and every guest but Edward's model-2 entry, record 4 — 0.16.1). Their battle cells follow `character_main.json` (reviewed manual annotations), which pose unlike Mobile in a few animations (`tools/ports.py party --freelancer`); a derived spec for record 0 must leave the field frames alone. Still open.
 
 ## Low / curiosity
 

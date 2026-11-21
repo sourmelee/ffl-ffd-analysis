@@ -1,5 +1,7 @@
 # Mobile graphics retained in Android: investigation
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit snapshot: 2026-11-21. FFOracle base `a8b7fe7`; FFSeraph inspected at
 `465589f`. Input: local `Android/main.obb` and all six `.sp` files in
 `Mobile/Scratchpads`. `main_mobile.obb` is not treated as independent retail

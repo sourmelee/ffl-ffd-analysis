@@ -1,5 +1,7 @@
 # Format & behaviour: image effects (MtxEfcCtrl) — archive, field lifecycle, per-tick evaluation
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Rewritten 2026-09-28 (FFOracle 0.11.x; §4 rendering added the same day); audit snapshot 2026-11-19. Replaces the 2026-06-10 "viewer-only, largely undecoded"
 page. Everything below is **HIGH, ARM** unless labelled otherwise: executed natively under Unicorn
 by `tools/effect_oracle.py` and reproduced by the models `ffd/effects/lifecycle.py` and

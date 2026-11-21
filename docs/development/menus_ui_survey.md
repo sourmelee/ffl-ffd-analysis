@@ -1,5 +1,7 @@
 # Menus and UI: what is decoded, what is not (survey 2026-10-12, rev. 2026-10-21)
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 What remains undecoded in the menus and the user interface of Android FFD, ranked by what the
 engines need, with the Mobile (FFL) counterparts to preserve. Method: every `MenuClass`,
 `JobsMenu*`, UI-side `GameClass` / `BattleClass` / `FieldClass` routine in

@@ -6,8 +6,8 @@ seeds every field sprite's geometry from the per-sheet classification table
 (``sheet_anim.json``), then merges ``sprite_grid.json`` over that seed.  FFSmith
 only consults the baked geometry when ``isObject`` is set; otherwise it draws the
 sprite on the hardcoded 48x48 character grid.  Marking a sprite as an object is
-therefore a deliberate, manual act (Jack's "manual annotation > heuristics"
-rule) — this module is the authoring side of that override file.
+therefore a deliberate, manual act (the manual-annotation-over-heuristics
+policy) — this module is the authoring side of that override file.
 
 Kept entirely free of tkinter so the seed math, the FFSmith placement math, and
 the JSON round-trip can be unit-tested headlessly; the Animation tab supplies

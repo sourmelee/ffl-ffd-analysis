@@ -1,5 +1,7 @@
 # Format: Mobile pictures, animations and battle backgrounds
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Added 2026-10-05 (FFOracle 0.14.0); §9 the field screen 2026-10-26. Code: `ffd/mobile/images.py`, `ffd/mobile/anim.py`, `ffd/mobile/field_chara.py` (§8), `ffd/mobile/draw_queue.py`, `field_screen.py`, `display.py`, `field_layers.py`, `field_charas.py`, `world_map.py`, `palette_fx.py`, `field_frame.py` (§9). Verified with the JVM oracle (`../development/jvm_oracle.md`, families `images`, `bganm` and `fieldchr`; `tools/mobile_screen_oracle.py` for §9). Porting these assets to Android: `../development/ports.md`.*
 
 Mobile is the authority for nothing here except Mobile itself (preservation). Where Android has a counterpart, the pairing is stated with its evidence.

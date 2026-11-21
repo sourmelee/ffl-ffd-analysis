@@ -1,5 +1,7 @@
 # Strengthening Mobile-to-Android reconstruction
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit snapshot: **2026-11-05**. Follow-up to [cross-map reconstruction](seam_reconstruction.md).
 **HIGH** labels denote implemented/tested behavior or native byte/pixel checks;
 **MEDIUM** denotes a visual or identity interpretation. No global repair is installed.

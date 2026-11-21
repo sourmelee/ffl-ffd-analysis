@@ -1,5 +1,7 @@
 # Reverse-Engineering Discoveries Log
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit update 2026-11-21: Mobile leftover re-audit and character palette evidence below.
 
 | When | Discovery | Evidence | Lives in |

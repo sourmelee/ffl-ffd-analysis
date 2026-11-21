@@ -1,5 +1,7 @@
 # Intake brief: the battle menu and target selection, for FFSeraph (Astra)
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *FFOracle → FFSeraph, 2026-10-19 (written in 0.22.2 against evidence commit 0.22.1). **Status:
 ready, not requested.** FFSeraph's gameplay stays pinned to FFOracle 0.13.0 / `35d1207…` and its
 presentation to 0.19.0 / `c0cc668…` until the user scopes this intake, as they did for 0.1.83.

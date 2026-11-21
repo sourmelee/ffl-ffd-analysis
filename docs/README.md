@@ -1,12 +1,56 @@
-# FFOracle docs index
+# FFOracle documentation
 
-*Living documentation from the 2026-06-10 repository audit. Engine counterpart: `../../Engine/docs/`.*
+[Toolkit README](../README.md) · [Getting started](user_guide/getting_started.md) · [Research workflows](user_guide/research_workflows.md) · [Changelog](../CHANGELOG.md)
 
-- **Start here:** `architecture/repository_relationships.md` — what FFOracle, FFSmith and FFSeraph are each authoritative for; then `architecture/toolkit_status.md` (filename kept for link compatibility) — FFOracle capability report (extraction/parsing coverage, confidence).
-- `architecture/asset_pipeline.md` — **authoritative baked-bundle format spec** (FFM4, FTEX, all data/*.bin, FSAV/SST).
-- `architecture/repository_relationships.md` — the three projects, authority rules, information flow, inputs, sidecars, outputs, doc map.
-- `formats/` — per-format specs with confidence ratings: **battle_text** (the battle messages, windows, menus, status counters and damage digits on both platforms, 0.35.0), **menu_text** (the tag pipeline, `layout.dat` and every menu screen on both platforms, 0.34.0), **text_layout** (the font, the string routines and the field's text on both platforms, 0.33.0; the sentence / text-box setup, 0.37.0), **maps** (incl. the map chips: the two sheet slots, the `capk.dat` chip record, cell flags, chip animation, the minimap (the mini-map drawn on both platforms, 0.36.0; the field HUD — touch pad, buttons, script buttons and their keys — 0.38.0), terrain battle backgrounds, the field draw order, how a layer and a chara are drawn down to OpenGL ES, the field view and fog, the far backdrop and BG layer animation, fades / wipes / the screen filter / the flash, the encounter transition and the whole field frame; ARM-verified; the Mobile field screen), tilesets, **sprites** (incl. how the engine loads ICP / INP textures; ARM-verified), **animations** (incl. the party's battle records on both platforms), events, text, audio, **saves** (the original `save.bin` record, ARM-verified), battles, **battle_scripts** (`bsc.dat` VM), ai, jobs, **job_progression** (AP → job level → abilities → slots → commands; implementation spec), **battle_resolution** (targeting, hit, damage, status, apply, the scheduler, KO / result, **the action layer with Counter / Cover / Reflect**, **Escape**, command menu / Memorandom / Recollect; implementation spec), items, **shops** (op 0x4f shops, buy/sell rules, money, bag; implementation spec), **equipment** (what may be equipped where, equipping through the bag, Remove all, Optimal, the equipment list's sort orders, the stat preview, the Equip screen, the battle Equip list; ARM-verified; implementation spec), **effects** (incl. what `MtxGraphics3D` hands to OpenGL ES, and effect controllers and objects drawn down to it; ARM-verified), **ability_job** (the ability cells, the job change and its preview, the cap raise, the formation; ARM-verified), **battle_menu** (the battle command menu, the spell / item lists, the target cursor, member switching, the cursor memory, the keypad cursor nothing calls; ARM-verified), **help** (the Help screen op 0x76 opens — the help table from `system_message.msd`, the column list, a column's text, the privacy column, leaving — and the menu touch layer `MoveWidget`; ARM-verified), **battle_presentation** (what each battle actor shows frame by frame: resting poses, moves, effect-driven poses, which effects each action plays, the retail timelines; ARM-verified), **field_constant** (`field_constant.dat`: the engine's common-event IDs, reserved flag / variable numbers and field constants), **mobile_runtime** (the original Mobile game under the JVM oracle — battle, field VM, maps, event / battle-script tables, progression, shops, text — and every Mobile ↔ Android delta; preservation, Android stays the authority), **mobile_graphics** (Mobile picture packs, the animation format, battle backgrounds, monster models, the OBB's Mobile leftovers, the battle UI bitmaps vs Android's UI sheets, the field charas' animation records and motion sets, the field screen — draw queue, far backdrop, tile layers, charas, the 3D world map, screen and palette effects, the encounter and mode transitions; jar-exact), **mobile_effects** (Mobile battle effects: the engine, `btlefc.dat`, the jar's quirks, the Android pairing, weapon swings on both platforms; jar-exact).
-- `reverse_engineering/` — discoveries log (incl. negative results), unresolved_questions, assumptions, confidence_matrix, contradictions.
-- `development/` — roadmap (incl. the current gap analysis), technical_debt, refactoring_candidates, testing_strategy, **arm_oracle** (how to run original routines under Unicorn, level 1 and level 2), **jvm_oracle** (the same for the Mobile jar: stub DoJa runtime, families, recipe), **ports** (Mobile assets into the Android OBB, FFSeraph and FFSmith: the port set, conversion options, battle effects, weapon art, battle UI, party job sheets, outputs, the Workbench Ports section), **engine_notes_0_16** (what the battle-graphics batch found for FFSeraph and FFSmith: the effect variant records, effect image ownership, party battle models, battle UI, port-output compatibility), **conformance_vectors** (the cross-engine acceptance contract and its schemas), **migration_notes** (PORT / KEEP / REIMPLEMENT / DISCARD classifications for the engines), **gui_overhaul** (the workbench restructure plan and its phases, incl. the Tools group: every CLI tool run from the window), **contract_ffseraph_battle_core** (the FFSeraph battle-core implementation hand-off: lifecycle order, source-of-truth map, classification, implementation order, conformance map, gap analysis), **contract_battle_handover** (the field side around a battle: op 0x50, LoadFormation, ModeBattlePause, GetReferenceBattle), **contract_equipment** (the equipment rules and the Equip screen for FFSmith and FFSeraph), **contract_field_use** (the field Item and Magic screens for FFSmith and FFSeraph), **contract_ability_job** (the Ability, Job and Formation screens for FFSmith and FFSeraph), **contract_battle_menu** (the battle menu and target cursor for FFSmith and FFSeraph), **contract_help** (the Help screen and the menu touch layer for FFSeraph and FFSmith), **intake_ffseraph_battle_menu** (the ready-to-freeze intake brief for FFSeraph: pinned commit and hashes, replay classes, the address map, the answer to its Memorandom question), **menus_ui_survey** (what is decoded and what is not in the menus and UI, ranked; the `layout.dat` format), **contract_opcode_0x25**.
+Use this archive to inspect assets, understand file formats, trace recovered
+engine behavior and reproduce findings. Original game files are supplied
+separately; reading the archive does not require a local game installation.
 
-Maintenance: keep these in sync with code changes (same spirit as the CHANGELOG rules in `../../CLAUDE.md`); every claim should carry a confidence label and, where possible, a source citation (file/function/decompilation line).
+## Start with your question
+
+| Goal | Entry point |
+| --- | --- |
+| Install FFOracle and load assets | [Getting started](user_guide/getting_started.md) |
+| Find files, configure tools or share a project | [Resources, paths and sharing](user_guide/resources_and_paths.md) |
+| Browse, compare and export graphics | [Graphics guide](user_guide/graphics.md) |
+| Recolor or convert character sheets | [Character Lab](development/character_lab.md) |
+| Trace a map, script, record or engine rule | [Research workflows](user_guide/research_workflows.md) |
+| Look up a format or behavior | [Formats and behavior index](formats/README.md) |
+| Assess evidence or find unanswered questions | [Research evidence index](reverse_engineering/README.md) |
+| Run native oracles or implement engine behavior | [Development and contracts index](development/README.md) |
+| Find a specific tool, tab or Python module | [Toolkit reference](reference/toolkit_reference.md) |
+| Continue development or update the handoff | [Handoff and update rules](development/handoff.md) |
+
+## Browse by collection
+
+- **[User guides](user_guide/README.md)** explain practical workbench tasks.
+- **[Formats and behavior](formats/README.md)** group specifications by graphics,
+  world/field, battle/progression, menus, saves, text and audio.
+- **[Research evidence](reverse_engineering/README.md)** links discoveries,
+  assumptions, open questions, confidence ratings and investigations.
+- **[Development](development/README.md)** groups conversion studies, map and
+  tileset tools, native oracles, conformance contracts and maintenance notes.
+- **[Architecture](architecture/README.md)** explains project roles and bundle
+  specifications, with a dated capability history.
+- **[Reports](../reports/README.md)** collects dated audits and measurements;
+  some referenced generated artifacts are not distributed with the repository.
+- **[Credits](reference/credits.md)** records the research foundations and tools.
+
+## Read current specifications alongside dated evidence
+
+Format documents and executable models describe the current interpretation;
+dated investigations and release notes describe their recorded corpus and point
+in time. Historical counts are not a promise about a newer release or a missing
+chapter. Confidence labels describe the evidence's scope, and implementation or
+successful decoding alone does not establish full game compatibility.
+
+Follow native-function citations, source hashes, test fixtures and reproducible
+commands. Start with [how to follow evidence](user_guide/research_workflows.md#following-evidence)
+and the [testing guide](development/testing_strategy.md). A later confirmed
+correction should update the relevant specification while retaining the original
+audit's date and context.
+
+All command examples run from the repository root containing `ffd_toolkit.py`.
+Older references to `Python/` name that directory, rather than a required checkout
+name. Optional sibling `Android/`, `Mobile/` and engine folders are research-layout
+conventions; configure your own files using the [path guide](user_guide/resources_and_paths.md).

@@ -1,5 +1,7 @@
 # Tileset matching and palette rendering
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 Audit snapshot: 2026-11-05. Implements item 1 of the transplantation assessment:
 shared matching/palette resolution. No mapping-file schema or native parser
 changes. This is converter policy, not a recovered Mobile/Android conversion table.

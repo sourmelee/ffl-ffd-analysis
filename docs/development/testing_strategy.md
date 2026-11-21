@@ -1,38 +1,96 @@
-# FFOracle Testing Strategy
+# Testing and reproducing results
 
-*Audit 2026-06-10; updated 2026-09-21, 2026-09-22 (`test_commands.py`: command menu / Memorandom / Recollect, vectors `tests/fixtures/command_oracle_vectors.json`; `test_shops.py`: money / bag / shops, vectors `tests/fixtures/shop_oracle_vectors.json`, retail census tier needs `FFD_OBB`). Automated tests now exist for the decoded battle/progression systems (`python -m unittest discover -s tests` from Python/: `test_bsc.py`, `test_job_progression.py`, `test_battle.py`, `test_commands.py`, `test_shops.py`), each with synthetic / vector / retail / oracle tiers. The **ARM oracle** (`tools/arm_harness.py`, `docs/development/arm_oracle.md`) is the standard verification step for any isolatable FFD routine. Everything else is still eyeball-verified. 0.10.0 adds `tests/test_battle.py` `TestDeathLifecycle` / `TestAutoActions` (hand-worked) and `tools/mutation_check.py` (mutants of a model module replayed against an ARM-generated corpus; survivors are either proven equivalent or drive new boundary-value generators). 2026-09-28 adds the **whole-action tier**: `tests/fixtures/action_oracle_vectors.json` (synthetic battles run frame by frame through the original `BattleScadule` / `CheckEscape`), replayed by `TestActionVectors`, plus a live differential across all 11 scenario kinds in `TestArmOracle`; `tools/mutation_check.py corpus --action-kinds …` builds corpora from those runs. **0.11.0:** the whole-action oracle runs with the harness **null guard** (a NULL dereference in the original no longer passes silently) and `TestOriginalNullDeref` covers the model side; 174 tests. The device-side runner kills a shell after ~3 minutes, so on a slow machine run the suite per test id (every test finishes well inside that; the slowest, `TestArmOracle.test_differential_all_routines`, takes 20–40 s). **2026-09-28 (effects):** `tests/test_effects.py` — synthetic, vector (`effect_lifecycle_vectors.json`, `effect_keyframe_vectors.json`), live-oracle and retail tiers (the opening's 6-frame trace).*
+[Documentation home](../README.md) · [Development index](README.md) · [Resources and paths](../user_guide/resources_and_paths.md)
 
-## The testing pyramid
+Updated 2026-11-21. The original June audit's lack of automated tests is historical.
+The repository now contains synthetic tests, recorded-vector replay, retail-data
+checks, live native-oracle comparisons and display-dependent GUI checks. Their
+requirements differ; report which tiers actually ran.
 
+## Run checks
+
+From the repository root containing `ffd_toolkit.py`:
+
+```sh
+python tools/docs_audit.py
+python -m unittest discover -s tests
 ```
-original ARM routine  (libjniproxy.so, the user's own copy)
-        ↓  tools/*_oracle.py  — level 1: one routine        level 2: whole actions / frames
-Python executable specification  (ffd/battle/*.py, ffd/bsc/*, ffd/jobs/*)
-        ↓  export-vectors (fixed seed, .so hash, schema id)
-portable synthetic vectors  (tests/fixtures/*.json — the cross-engine contract,
-        ↓                     docs/development/conformance_vectors.md)
-FFSmith / FFSeraph native implementation
-        ↓
-retail-data corpora + story regression  (corpus-attack, corpus-status, battle_census)
+
+For a focused change, select an appropriate file with discovery:
+
+```sh
+python -m unittest discover -s tests -p test_graphics_workbench.py
+python -m unittest discover -s tests -p test_effect_player.py
+python -m unittest discover -s tests -p test_character_recolor.py
 ```
 
-Each level is allowed to depend only on the level above it: a model change that the vectors do not notice is a hole in a *generator*, which mutation testing is there to find.
+NumPy/Pillow and a working Tk installation are required for the full workbench
+checks. Headless environments can run many parser/model tests, while tests that
+construct windows require a usable display. Some older test modules also have
+direct import dependencies: inspect their imports if discovery fails before a
+skip can be reported.
 
-## What implicitly tests FFOracle today
+## Understand the tiers
 
-- FFSmith's byte-identical render gate (any compositor/parser drift breaks the engine diff).
-- `dict_to_obb` byte-identical repack (a standing self-check for the OBB decoder).
-- ComparisonTab cross-platform record diffs (catches parser regressions when a human looks).
-- `seed_mc_overrides_from_engine.py` dry-run mode (engine-parser sanity over 1,679 maps).
+| Tier | Inputs | What it establishes |
+| --- | --- | --- |
+| Synthetic unit tests | Generated small records and controlled states | Structural invariants and selected rule boundaries |
+| Recorded-vector replay | Committed `tests/fixtures/*_vectors.json` | Agreement with the recorded expectations for those cases |
+| Retail corpus | Separately supplied game files | Invariants and relationships in that specific corpus |
+| Live ARM oracle | `unicorn`, `pyelftools`, compatible ARM64 `libjniproxy.so` and family-specific inputs | Differential agreement with original Android routines for generated cases |
+| Live JVM oracle | JDK 11+, Mobile JAR and family-specific scratchpads/resources | Agreement with original Mobile methods for selected cases |
+| GUI smoke and interaction | Tk, display, dependencies and sometimes retail inputs | View construction and selected control/lifecycle behavior |
+| Runtime validation | Android or an engine build with the relevant assets | Behavior and visual suitability beyond decoder/model checks |
 
-## Recommended build-out (ordered)
+Retail checks commonly use `FFD_BOOT`, `FFD_BSC`, `FFD_FORM`, `FFD_LIBJNIPROXY`,
+`FFD_OBB` or optional sibling resource folders. Mobile tests can use `FFL_MOBILE_SP`;
+live JVM tests use `FFL_JVM_TESTS=1`. Consult the individual test and the
+[ARM](arm_oracle.md) / [JVM](jvm_oracle.md) guides for exact inputs and opt-ins.
+Do not assume one environment variable is supported by every test.
 
-1. **Parser fixtures** (README's own suggestion): commit a handful of *small, non-copyrighted* known chunks — synthetic or truncated-with-permission samples are the clean-room-safe route; where that's impossible, fixture = (hash of input slice taken from the user's local OBB path, expected parsed dict). A `pytest` run that skips cleanly when local game files are absent and verifies fully when present matches the project's no-assets rule.
-2. **Bake round-trip** (after refactoring candidate #1): bake a 2-map bundle from local data → re-parse with the Python readers → assert tables/records/pixel hashes. This single test guards the entire engine contract.
-3. **Endian/TOC invariants**: boot_data TOC walk, namedesc record-count assertions per section (counts are stable facts: 640 items, 33 jobs, 645 monsters, 512 magic, 113 passive, 50 command, 21 chars).
-4. **Sidecar JSON schema checks**: load each data/*.json, validate shape, ensure no `user_confirmed` entry would be overwritten by the seeders' dry-run.
-5. **GUI smoke**: headless `import ffd` + construct each parser on empty bytes (must not raise unhandled); full Tk smoke stays manual (Jack/Windows — tkinter can't run in the sandbox).
+## Follow a native result into an engine
 
-## Environment notes (from hard experience — see memory `feedback_file_tool_quirks`)
+Original native routine → oracle run → Python reference model → recorded synthetic
+vectors → FFSmith/FFSeraph replay. The
+[conformance guide](conformance_vectors.md) defines schemas, pinned identities and
+the expected downstream checks. Keep source-library hashes, seeds and generator
+options with results. Frozen fixtures should not be edited casually: changing
+their bytes changes their pinned identity even when the parsed meaning appears
+unchanged.
 
-Shell-side file reads can be stale after editor writes (verify with `wc -l`/import); clear `__pycache__` and `touch` sources before re-importing; run long bakes in bounded chunks (`--limit`, `--only-chapters`, `--resume` already exist for this reason).
+Mutation testing helps identify cases missing from a generator: a surviving
+behavior-changing mutation is a reason to expand evidence, rather than adjust the
+model simply to fit a fixture. See `tools/mutation_check.py --help`.
+
+## Recent graphics validation
+
+The 2026-11-21 workbench change profiled 14 views and ran a smoke check constructing
+all 40 registered views. Targeted graphics/effects/recolor/data-browser/Mobile
+field suites recorded 55 passes and one unavailable live-JVM skip. These are the
+results of that bounded validation batch, **not a fresh complete-suite run**.
+The [audit](graphics_workbench_performance.md) and
+[validation record](../../reports/gui_performance_validation_2026-11-21.json)
+identify its scope and limitations.
+
+To reproduce local graphics measurements:
+
+```sh
+python tools/gui_performance_audit.py --out reports/gui_performance.json
+python tools/gui_performance_audit.py --preview
+```
+
+This profiling helper currently discovers assets using the optional sibling
+research layout. It is a development harness, not the general GUI loader; ordinary
+workbench users can load sources from any location. Measurements depend on source
+corpus, cache state and machine load.
+
+## Report evidence precisely
+
+Record the interpreter/dependencies, command, platform, source identities,
+pass/fail/skip totals and reason for any skipped tier. A GUI smoke pass does not
+exercise every command. Exact image comparison does not prove a palette's semantic
+role or every pose. Campaign completion requires its own runtime evidence.
+
+Keep additional checks proportional to the change. For documentation, the link
+and path audit is the primary check; for a parser/model change, use relevant
+synthetic/vector tests and the native/retail tier when available.

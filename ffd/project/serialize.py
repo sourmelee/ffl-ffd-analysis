@@ -32,7 +32,7 @@ File-format outline (JSON)::
       "sp_slots": {
         "Chapter 1": {
           "path_rel": "../Mobile/Scratchpads/Chapter1.sp",
-          "path_abs": "D:/.../Chapter1.sp",
+          "path_abs": "/path/to/assets/Chapter1.sp",
           "source_kind": "file",     // or "dir" for folder-loaded
           "content_b64": null        // only set when bundle == true
         },

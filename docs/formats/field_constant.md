@@ -1,5 +1,7 @@
 # `field_constant.dat` — the field engine's constant table
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *Created 2026-09-29. Android build; 306 bytes; identical in `proper_obb`, `proper_obb_new` and
 `raw_obb`. Consumers from the decompile (`Decomp/Functions/libjniproxy_c.c`); byte map produced by
 scanning every read of the table (script in §4).*

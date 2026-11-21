@@ -1,0 +1,135 @@
+# FFOracle handoff and update rules
+
+[Documentation home](../README.md) · [Development index](README.md) · [Research workflows](../user_guide/research_workflows.md)
+
+Snapshot: **2026-11-21**. This is the portable continuation entry point for
+FFOracle, both a research toolkit and an end-user documentation archive. Update
+this file's snapshot and current-state sections as work changes. The rules below
+apply to every handoff update; they are not an invitation to repeat old session
+transcripts or to copy machine configuration into public documentation.
+
+## Read first
+
+1. [Toolkit README](../../README.md) and [documentation home](../README.md).
+2. The specification relevant to the task in the [format index](../formats/README.md).
+3. [Project roles](../architecture/repository_relationships.md): FFOracle supplies
+   recovered behavior and validation; FFSeraph is the production engine and
+   FFSmith the reference/prototype engine. Do not infer either engine's current
+   campaign progress from FFOracle's tests.
+4. [Testing guide](testing_strategy.md), [conformance vectors](conformance_vectors.md)
+   and the current [research evidence](../reverse_engineering/README.md).
+5. Inspect `git status` and recent history before editing. A handoff snapshot is
+   context, not a substitute for checking the current working tree.
+
+## Include in every update
+
+| Include | Required detail |
+| --- | --- |
+| Snapshot and scope | Absolute date, affected project, current objective and what was actually inspected. Clearly separate completed, in-progress, blocked and proposed work. |
+| Accepted decisions | Preserve decisions already made; record newly resolved choices and still-open questions. Do not ask again for unchanged preferences. |
+| Implementation summary | Concrete behavior changes, relevant repository-relative files and links to current guides/specifications. Distinguish a new capability from a refactor. |
+| Evidence and confidence | Platform, source/chapter/record/palette identities, source hashes where relevant, native-function or vector citations, corpus limits and confidence. |
+| Validation | Exact useful commands, pass/fail/skip totals, missing inputs and runtime/visual coverage. Separate construction smoke checks from functional and full-campaign validation. |
+| End-user documentation | Update setup, dependencies, input/configuration instructions, feature controls and troubleshooting when affected. Maintain the README, topic indexes and return navigation. |
+| Research archive | Link the current specification and dated evidence; preserve meaningful negative results, limitations and third-party attribution. Keep detailed internals in the reference pages. |
+| Performance and QoL | Record measured conditions, cache bounds, cancellation behavior and remaining slow paths. Retain source provenance; image similarity or equal IDs do not prove identity. |
+| Outputs and Git hygiene | Distinguish authored recipes/annotations, synthetic fixtures and reviewed reports from caches, game assets, local projects and safety copies. Check staged content and ignore rules. |
+| Continuation | A short prioritized next step with required inputs and a completion criterion. Name genuine blockers without inventing environment or approval restrictions. |
+| Repository/release state | Observed branch/base or committed checkpoint when useful; unresolved changes and applicable release rules. Do not guess a future commit hash or claim a push occurred without checking. |
+
+## Omit from every public update
+
+- Personal names/usernames used as instructions, profile details, private
+  conversation history, home directories, drive-specific workspace paths,
+  interpreter paths and other machine-specific defaults. Use relative paths,
+  environment variables and clearly marked placeholders. Keep necessary machine
+  notes in ignored `local/` or `HANDOFF.local.md` instead.
+- Original APK/OBB/SP/JAR files, extracted commercial assets, original saves,
+  bundled projects, full decompilation dumps, raw source-embedding logs and
+  generated deployment folders. Keep only evidence appropriate for the repository.
+- Caches, routine timing reruns, build products, rotating `.bak` / `.corrupt`
+  copies, temporary files and unreviewed reports. Reviewed dated measurement
+  summaries may be committed after checking their contents.
+- Duplicated specifications, obsolete task prompts and historical numbers
+  presented as current capabilities. Link dated evidence rather than silently
+  overwriting its original corpus or carrying resolved gaps forward.
+- Claims of complete test, animation, reconstruction or campaign coverage based
+  on a narrower check. A decoder round-trip does not establish runtime readiness;
+  skipped tests and unavailable chapters remain explicit limitations.
+- Repeated confirmation requests for accepted routine choices, or new approval
+  rules inferred from an old session's restrictions. Follow the current user
+  instruction and applicable repository rules.
+
+Do **not** remove legitimate research/tool credits or alter pinned conformance
+fixtures to satisfy a text cleanup. Personal configuration and third-party
+attribution are different kinds of information.
+
+## Current scope and accepted decisions
+
+- Keep the existing tabs. Propose any mergers separately, with capability parity
+  and discoverability assessed before removal.
+- Balance source information, names/IDs/palettes, animation detail, inspection,
+  editing, comparison, search and exports.
+- Use bounded memory and disk caches; provide user controls to clear derived
+  data without touching sources or reviewed sidecars.
+- Keep the README and documentation approachable for an end user researching
+  the games. Technical depth remains accessible through linked references.
+- Keep public handoffs portable. Machine-specific notes remain private/local.
+- Group the current performance, documentation and handoff/ignore cleanup into
+  one combined commit. Future commits should follow the scope then requested.
+- Stop tracking the three generated safety copies listed in the
+  [Git hygiene assessment](git_hygiene.md), while preserving them locally and in
+  existing Git history. Canonical annotation JSONs remain tracked.
+
+## Implementation and evidence snapshot
+
+The earlier character/palette work was committed at `238575e`; the subsequent
+acknowledgement edit at `9caf262` is preserved in the
+[credits](../reference/credits.md). The present batch adds:
+
+- Shared metadata-first graphics galleries, paged thumbnails, bounded decoded
+  image/frame/disk caches, pixel inspection, pinned comparisons and exports.
+- Deferred/coalesced hidden-view refreshes and stopped hidden playback;
+  native known Mobile field/job animation sequences and bounded strip exports.
+- Chapter-local monster model/palette provenance and decoded fields; retained
+  Mobile-format OBB sources remain distinct from scratchpad sources.
+- Task-based documentation, grouped indexes, setup/path/sharing guides,
+  personal-reference cleanup and portable boot-data analysis inputs.
+- This handoff policy, a reviewed ignore assessment and local-output exclusions.
+
+See the [graphics audit](graphics_workbench_performance.md) for timings, controls,
+cache limits and consolidation proposals. See [Character Lab](character_lab.md)
+for recolor/conversion behavior, and the
+[Mobile leftover investigation](../reverse_engineering/mobile_leftovers_2026-11-21.md)
+for retained-art versus reconstruction evidence. No new engine/game-data schema
+or release-version bump is part of this batch.
+
+## Validation snapshot and remaining limits
+
+- Graphics validation: 14 views profiled, all 40 registered views constructed;
+  five targeted suites recorded **55 passes and one live-JVM skip**. This is the
+  recorded batch, not a fresh claim that the entire repository suite passed.
+- Documentation/tool integration: **22 Tool Runner tests passed**; local links,
+  heading targets and workstation paths were audited with `tools/docs_audit.py`.
+  The final audit output is the source for its document/file count.
+- Focused checks exercised the documentation auditor's positive/negative cases
+  and boot-data input/default precedence, plus compile and whitespace checks.
+- Runtime recolor suitability, special NPC animation ownership, exhaustive UI
+  interaction and sustained expensive-effect rendering remain limited or manual.
+  Six surviving Mobile scratchpads do not establish recovery of missing chapters.
+- Frozen research fixtures are unchanged. Detailed evidence and test commands
+  remain in the linked audit/testing documents.
+
+## Before completing a handoff update
+
+1. Inspect changes and refresh current guides/specifications; add a changelog
+   entry for logical code changes. A release-version change requires matching
+   changelog and README versions; follow applicable version-approval rules.
+2. Run the checks appropriate to the change. For documentation:
+   `python tools/docs_audit.py`; for whitespace: `git diff --check`.
+3. Review `git status`, `git diff` and staged content. Confirm private/generated
+   output is ignored while authored research remains visible. Ignore rules do
+   not untrack an existing file by themselves.
+4. Record genuine failures/skips and the next useful step. Commit only within
+   the current authorization; record a push separately if one was requested and
+   completed.

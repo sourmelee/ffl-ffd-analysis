@@ -1,5 +1,7 @@
 # Contract: the FFD battle core, for FFSeraph
 
+[Documentation home](../README.md) · [Section index](README.md)
+
 *FFOracle → FFSeraph implementation hand-off, 2026-09-29. Audience: Astra (FFSeraph native
 engine). Goal: implement the known battle core **without reopening the Android binary**.*
 
@@ -275,5 +277,4 @@ only, and it sits on Astra's corridor code.
   `aux.win`) — an importer must ignore keys it does not know (CV).
 * ~~The battle ↔ field hand-over and `InitBtl`~~ — done 2026-09-29: §8.19 / §8.20 and the
   hand-over contract **HO** = `docs/development/contract_battle_handover.md` (the field-side
-  steps FFSeraph needs around a battle, for Astra's corridor). Next frontier: to be chosen with
-  Jack (roadmap).
+  steps FFSeraph needs around a battle, for Astra's corridor). Next frontier: to be selected in the roadmap.

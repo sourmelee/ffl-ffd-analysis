@@ -229,9 +229,18 @@ class FFDApp(tk.Tk):
             self._views[cls] = frame
             self.status_var.set("%s built in %.0f ms" % (self._label(cls), (time.perf_counter() - t0) * 1000))
         if self._current is not None and self._current is not frame:
+            for old_cls, old_frame in self._views.items():
+                if old_frame is self._current:
+                    old_tab = self._view_obj.get(old_cls)
+                    if old_tab is not None and hasattr(old_tab, "set_visible"):
+                        old_tab.set_visible(False)
+                    break
             self._current.pack_forget()
         frame.pack(fill="both", expand=True)
         self._current = frame
+        tab = self._view_obj.get(cls)
+        if tab is not None and hasattr(tab, "set_visible"):
+            tab.set_visible(True)
 
     def _build_status(self):
         bar = ttk.Frame(self, relief="sunken")
@@ -301,7 +310,7 @@ class FFDApp(tk.Tk):
                     pass
             self._on_data_change()
             for t in getattr(self, "tabs", []):
-                fn = getattr(t, "on_data_change", None)
+                fn = getattr(t, "request_refresh", None) or getattr(t, "on_data_change", None)
                 if callable(fn):
                     try:
                         fn()
@@ -385,7 +394,7 @@ class FFDApp(tk.Tk):
         # render their content (the FFData listener notification fires
         # per set_archive call, but some tabs only rebuild lazily).
         for t in getattr(self, "tabs", []):
-            fn = getattr(t, "on_data_change", None)
+            fn = getattr(t, "request_refresh", None) or getattr(t, "on_data_change", None)
             if callable(fn):
                 try:
                     fn()
@@ -467,7 +476,7 @@ class FFDApp(tk.Tk):
         # Track the bundle temp dir (if any) so _on_close can wipe it.
         self._bundle_temp_dir = result.temp_dir
         for t in getattr(self, "tabs", []):
-            fn = getattr(t, "on_data_change", None)
+            fn = getattr(t, "request_refresh", None) or getattr(t, "on_data_change", None)
             if callable(fn):
                 try:
                     fn()
