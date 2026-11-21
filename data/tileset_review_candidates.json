@@ -1522,6 +1522,397 @@
         "fill_from_android": false
       },
       "note": "Partial same-position layout with matched outlines and fitted variant palette. 182/216 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc25_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "entry": 25,
+        "palette": 2,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 25,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc25_2.json",
+        "fill_from_android": false
+      },
+      "note": "Native Chapter 5 palette 2 for the night shoreline. Some darker banks and wave cells remain open."
+    },
+    {
+      "id": "mc39_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "entry": 14,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 39,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc39_0.json",
+        "fill_from_android": false
+      },
+      "note": "Partial lower riverbank strip. The upper desert and unrelated terrain remain open."
+    },
+    {
+      "id": "mc39_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "entry": 14,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 39,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc39_1.json",
+        "fill_from_android": false
+      },
+      "note": "Partial lower riverbank strip. The upper desert and unrelated terrain remain open."
+    },
+    {
+      "id": "mc39_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "entry": 14,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 39,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc39_2.json",
+        "fill_from_android": false
+      },
+      "note": "Partial lower riverbank strip. The upper desert and unrelated terrain remain open."
+    },
+    {
+      "id": "mc50_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "entry": 14,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 50,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc50_0.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias of mc39_0. Shares its Mobile material and leaves gaps visible."
+    },
+    {
+      "id": "mc50_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "entry": 14,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 50,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc50_1.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias of mc39_1. Shares its Mobile material and leaves gaps visible."
+    },
+    {
+      "id": "mc50_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "entry": 14,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 50,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc50_2.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias of mc39_2. Shares its Mobile material and leaves gaps visible."
+    },
+    {
+      "id": "mc61_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "entry": 9,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 61,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc61_0.json",
+        "fill_from_android": false
+      },
+      "note": "Partial CPK9 cave and sky candidate. Verify stone colors, sky edges and missing placements."
+    },
+    {
+      "id": "mc61_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "entry": 9,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 61,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc61_1.json",
+        "fill_from_android": false
+      },
+      "note": "Partial CPK9 cave and sky candidate. Verify stone colors, sky edges and missing placements."
+    },
+    {
+      "id": "mc61_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "entry": 9,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 61,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc61_2.json",
+        "fill_from_android": false
+      },
+      "note": "Partial CPK9 cave and sky candidate. Verify stone colors, sky edges and missing placements."
+    },
+    {
+      "id": "mc61_3",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "entry": 9,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 61,
+        "variant": 3,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc61_3.json",
+        "fill_from_android": false
+      },
+      "note": "Partial CPK9 cave and sky candidate. Verify stone colors, sky edges and missing placements."
+    },
+    {
+      "id": "mc72_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "entry": 14,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 72,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc72_0.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias of mc39_2. Shares its Mobile material and leaves gaps visible."
+    },
+    {
+      "id": "mc76_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "entry": 0,
+        "palette": 1,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 76,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc76_0.json",
+        "fill_from_android": false
+      },
+      "note": "Partial CPK0 world atlas in the stone palette. Distinct settlements and uncertain wave runs remain open."
+    },
+    {
+      "id": "mc77_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "entry": 9,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 77,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc77_0.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias of mc61_0. Shares its Mobile material and leaves gaps visible."
+    },
+    {
+      "id": "mc77_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "entry": 9,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 77,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc77_1.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias of mc61_1. Shares its Mobile material and leaves gaps visible."
+    },
+    {
+      "id": "mc77_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "entry": 9,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 77,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc77_2.json",
+        "fill_from_android": false
+      },
+      "note": "Partial CPK9 cave and sky candidate. Verify stone colors, sky edges and missing placements."
+    },
+    {
+      "id": "mc77_3",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "entry": 9,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 77,
+        "variant": 3,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc77_3.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias of mc61_3. Shares its Mobile material and leaves gaps visible."
     }
   ]
 }

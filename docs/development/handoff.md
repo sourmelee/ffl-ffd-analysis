@@ -2,7 +2,7 @@
 
 [Documentation home](../README.md) · [Development index](README.md) · [Research workflows](../user_guide/research_workflows.md)
 
-Snapshot: **2026-11-21**. This is the portable continuation entry point for
+Snapshot: **2026-11-22**. This is the portable continuation entry point for
 FFOracle, both a research toolkit and an end-user documentation archive. Update
 this file's snapshot and current-state sections as work changes. The rules below
 apply to every handoff update; they are not an invitation to repeat old session
@@ -127,7 +127,7 @@ or release-version bump is part of this batch.
 ## Current continuation: Mobile tilesets
 
 The unified-review pass covered 171 Android targets. The approved catalog now
-has 84 recipes, with 66 additional disabled candidates. Preserve native palettes
+has 84 recipes, with 83 additional disabled candidates. Preserve native palettes
 where present, fit explicit target variants where needed and keep missing Mobile
 art visible. Use the shared tall-grass rule for declared compatible layouts.
 Preserve zero-alpha destination cells from the exact Android variant. In
@@ -141,12 +141,13 @@ and 1021 and resolve the divergent placements of cell 119 before adopting
 that draft.
 [Conversion audit and source evidence](tileset_conversion_audit.md)
 
-The strict all-Mobile selection now has 57 sheets. All 84 approved recipes
-passed texture round-trips and all 66 disabled drafts replayed. The indexed
-map census covered 1,679 Android records. None of the 113 unfilled cells in
-approved recipes is reached by those maps or geometric frame runs. The
-next priority is to review referenced gaps and seams in the disabled
-candidates. Live Android and FFSeraph gameplay checks remain open.
+The strict all-Mobile selection has 57 sheets. All 84 approved recipes passed
+texture round-trips. The indexed map census covered 1,679 Android records.
+None of the 113 unfilled cells in approved recipes is reached by those maps
+or geometric frame runs. The November 22 batch adds 17 partial drafts across
+shoreline, world, cave, and riverbank atlas families. Seven reuse exact Android
+aliases. Use the new review gallery to confirm regions and palettes before
+promoting layouts. Live Android and FFSeraph gameplay checks remain open.
 
 ## Before completing a handoff update
 

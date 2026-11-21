@@ -1,0 +1,17 @@
+{
+  "name": "MC50_2 exact Android alias of mc39_2",
+  "target": [
+    50,
+    2
+  ],
+  "android_sha256": "1574d7bbe9ae02b128c1ddfc8781681ed99f3622d3550bc1df89e06191f41f96",
+  "sources": {
+    "shared": {
+      "target": "mc39_2",
+      "tileset_layout": "mc39_2.json",
+      "sha256": "03256106da96e68d9acb6fabac003073a85e6bbe2322d9af75d98ca04ba8ee74"
+    }
+  },
+  "cells": {},
+  "identity_source": "shared"
+}

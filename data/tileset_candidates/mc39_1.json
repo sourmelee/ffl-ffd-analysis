@@ -1,0 +1,206 @@
+{
+  "name": "MC39_1 relocated Mobile riverbank draft",
+  "target": [
+    39,
+    1
+  ],
+  "android_sha256": "43668cc5c46e2e8ce130f93f3932aa5d3704f704b2aafe9021890d65340dec12",
+  "sources": {
+    "riverbank": {
+      "slot": "Chapter5",
+      "entry": 14,
+      "palette": 0,
+      "sha256": "0dea8c82fa6a8a3d250a32a5f8da1603582aed71cd90acaa6a9a9fbe2d2cd365",
+      "palette_map": {
+        "#429c08": "#47684b",
+        "#4a3129": "#445136",
+        "#4abde7": "#4890a5",
+        "#52a510": "#45674b",
+        "#5aad10": "#47684c",
+        "#634221": "#444225",
+        "#634229": "#3f543a",
+        "#63d6f7": "#539db1",
+        "#6bb518": "#47684c",
+        "#73bd21": "#496a4d",
+        "#7b5231": "#31361c",
+        "#7bc629": "#45674a",
+        "#84ce31": "#496a4e",
+        "#8c6b52": "#485138",
+        "#94de39": "#48694c",
+        "#94f7e7": "#589eb2",
+        "#b59c8c": "#6b6046",
+        "#c6ffe7": "#5c6c5c"
+      }
+    }
+  },
+  "cells": {
+    "163": [
+      "riverbank",
+      3
+    ],
+    "164": [
+      "riverbank",
+      4
+    ],
+    "165": [
+      "riverbank",
+      5
+    ],
+    "166": [
+      "riverbank",
+      6
+    ],
+    "167": [
+      "riverbank",
+      7
+    ],
+    "168": [
+      "riverbank",
+      8
+    ],
+    "169": [
+      "riverbank",
+      9
+    ],
+    "170": [
+      "riverbank",
+      10
+    ],
+    "171": [
+      "riverbank",
+      11
+    ],
+    "172": [
+      "riverbank",
+      12
+    ],
+    "173": [
+      "riverbank",
+      13
+    ],
+    "174": [
+      "riverbank",
+      14
+    ],
+    "182": [
+      "riverbank",
+      22
+    ],
+    "183": [
+      "riverbank",
+      23
+    ],
+    "184": [
+      "riverbank",
+      24
+    ],
+    "185": [
+      "riverbank",
+      25
+    ],
+    "186": [
+      "riverbank",
+      26
+    ],
+    "187": [
+      "riverbank",
+      27
+    ],
+    "192": [
+      "riverbank",
+      32
+    ],
+    "193": [
+      "riverbank",
+      33
+    ],
+    "194": [
+      "riverbank",
+      34
+    ],
+    "195": [
+      "riverbank",
+      35
+    ],
+    "196": [
+      "riverbank",
+      36
+    ],
+    "197": [
+      "riverbank",
+      37
+    ],
+    "201": [
+      "riverbank",
+      41
+    ],
+    "202": [
+      "riverbank",
+      42
+    ],
+    "203": [
+      "riverbank",
+      43
+    ],
+    "204": [
+      "riverbank",
+      44
+    ],
+    "205": [
+      "riverbank",
+      45
+    ],
+    "206": [
+      "riverbank",
+      46
+    ],
+    "208": [
+      "riverbank",
+      48
+    ],
+    "209": [
+      "riverbank",
+      49
+    ],
+    "210": [
+      "riverbank",
+      50
+    ],
+    "211": [
+      "riverbank",
+      51
+    ],
+    "212": [
+      "riverbank",
+      52
+    ],
+    "213": [
+      "riverbank",
+      53
+    ],
+    "214": [
+      "riverbank",
+      54
+    ],
+    "215": [
+      "riverbank",
+      55
+    ],
+    "216": [
+      "riverbank",
+      56
+    ],
+    "217": [
+      "riverbank",
+      57
+    ],
+    "218": [
+      "riverbank",
+      58
+    ],
+    "219": [
+      "riverbank",
+      59
+    ]
+  }
+}

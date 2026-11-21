@@ -33,6 +33,9 @@ commit as the changelog entry.
   Android settlement cells in the CPK1 world-map layouts. Recover eleven
   same-palette terrain cells in the `mc1_1` draft. The strict tileset export
   now includes 57 complete Mobile sheets.
+- Add 17 disabled partial tileset candidates for four terrain families, including
+  seven exact Android atlas aliases. Keep unsupported animation runs open and
+  document what to review in each palette.
 
 - Portable handoff/update rules covering end-user navigation, evidence, validation
   scope and what to include or omit. Add a Git hygiene assessment distinguishing

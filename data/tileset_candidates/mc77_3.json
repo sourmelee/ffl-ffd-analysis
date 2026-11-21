@@ -1,0 +1,17 @@
+{
+  "name": "MC77_3 exact Android alias of mc61_3",
+  "target": [
+    77,
+    3
+  ],
+  "android_sha256": "cb576a53898af6414ec9f33372e29232fdfeae9021256a7bdf5058c2c403e960",
+  "sources": {
+    "shared": {
+      "target": "mc61_3",
+      "tileset_layout": "mc61_3.json",
+      "sha256": "90ec5dfde94e9db4e0f163200a5ecd80bb5950966574d8341ae98d4a8731d81e"
+    }
+  },
+  "cells": {},
+  "identity_source": "shared"
+}

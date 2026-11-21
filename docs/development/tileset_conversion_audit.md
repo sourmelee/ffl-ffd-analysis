@@ -134,6 +134,35 @@ sheets retain two Android cells each. The strict all-Mobile export now contains
 All 57 replacements matched between the rebuilt Android OBB and FFSeraph
 overlay. The other 2,476 OBB entries matched the original bytes.
 
+## November 22 candidate review
+
+The remaining 21 targets included several Android atlas families with
+identical decoded RGBA. Ten source-bound layouts and seven exact atlas
+aliases now have disabled drafts for tile or palette confirmation.
+The preview exposes gaps, and the map excerpts use original Android art in
+unresolved cells to show the candidate material in context.
+
+| Draft targets | Mobile source and review focus | Mobile cells per atlas |
+| --- | --- | ---: |
+| `mc25_2` | Chapter 5 CPK25 palette 2. Check the native night shoreline and leave unsupported banks and water frames open. | 74/123 |
+| `mc76_0` | Chapter 3 CPK0 palette 1 with fitted stone and water colors. Check the relocated terrain runs and lighting. Settlements and less certain runs remain open. | 90/231 |
+| `mc61_0` through `mc61_3`, `mc77_0` through `mc77_3` | Chapter 3 CPK9 cave and sky blocks, with Chapter 1 CPK9 palette 1 for the warm sky and forest in `mc61_0` and its alias. Check stone colors and the relocated sky. `mc77_2` has a separate skyless layout. | 89–117/182–230 |
+| `mc39_0` through `mc39_2`, `mc50_0` through `mc50_2`, `mc72_0` | Chapter 5 CPK14 palette 0. Android positions in the lower riverbank strip use Mobile positions ten rows earlier. Review the transferred strip and its day, night and sunset colors. The upper desert remains open. | 42/240 |
+
+Exact aliases are `mc39_0`/`mc50_0`, `mc39_1`/`mc50_1`,
+`mc39_2`/`mc50_2`/`mc72_0`, `mc61_0`/`mc77_0`,
+`mc61_1`/`mc77_1`, and `mc61_3`/`mc77_3`. Shared layouts verify both the
+Android reference and the rendered Mobile donor. A run with a missing or
+inconsistent frame correspondence stays open as a group. The review covers
+atlas geometry and static map placement. Live animation timing and seams
+still need review.
+
+The 17 drafts passed texture round-trips and the empty-cell check. The draft
+catalog now has **83 disabled entries**. The 84 approved recipes and the
+57-sheet strict export remain at their prior counts. Four targets still have
+no draft: the transparent atlases `mc34_0` and `mc60_0`, the railcar art
+`mc53_0`, and the illustrated map `mc62_0`.
+
 ## Preview and build
 
 Use **Ports → Port Builder → Add all approved conversions** for the shared

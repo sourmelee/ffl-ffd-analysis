@@ -1,0 +1,314 @@
+{
+  "name": "MC25_2 native night shoreline draft",
+  "target": [
+    25,
+    2
+  ],
+  "android_sha256": "c550235069eac9a7b077870c38501eb3f05f48f4abd9691bf381511cd0eae902",
+  "sources": {
+    "night_shore": {
+      "slot": "Chapter5",
+      "entry": 25,
+      "palette": 2,
+      "sha256": "c1e5eb7f293593c0daca21683d2ad6a004593480d69403c7f6470b01be258cca"
+    }
+  },
+  "cells": {
+    "3": [
+      "night_shore",
+      3
+    ],
+    "4": [
+      "night_shore",
+      4
+    ],
+    "5": [
+      "night_shore",
+      5
+    ],
+    "6": [
+      "night_shore",
+      6
+    ],
+    "7": [
+      "night_shore",
+      7
+    ],
+    "8": [
+      "night_shore",
+      8
+    ],
+    "9": [
+      "night_shore",
+      9
+    ],
+    "10": [
+      "night_shore",
+      10
+    ],
+    "11": [
+      "night_shore",
+      11
+    ],
+    "12": [
+      "night_shore",
+      12
+    ],
+    "13": [
+      "night_shore",
+      13
+    ],
+    "14": [
+      "night_shore",
+      14
+    ],
+    "19": [
+      "night_shore",
+      19
+    ],
+    "20": [
+      "night_shore",
+      20
+    ],
+    "21": [
+      "night_shore",
+      21
+    ],
+    "22": [
+      "night_shore",
+      22
+    ],
+    "23": [
+      "night_shore",
+      23
+    ],
+    "24": [
+      "night_shore",
+      24
+    ],
+    "25": [
+      "night_shore",
+      25
+    ],
+    "26": [
+      "night_shore",
+      26
+    ],
+    "27": [
+      "night_shore",
+      27
+    ],
+    "28": [
+      "night_shore",
+      28
+    ],
+    "29": [
+      "night_shore",
+      29
+    ],
+    "30": [
+      "night_shore",
+      30
+    ],
+    "31": [
+      "night_shore",
+      31
+    ],
+    "44": [
+      "night_shore",
+      44
+    ],
+    "45": [
+      "night_shore",
+      45
+    ],
+    "46": [
+      "night_shore",
+      46
+    ],
+    "47": [
+      "night_shore",
+      47
+    ],
+    "51": [
+      "night_shore",
+      51
+    ],
+    "52": [
+      "night_shore",
+      52
+    ],
+    "53": [
+      "night_shore",
+      53
+    ],
+    "54": [
+      "night_shore",
+      54
+    ],
+    "55": [
+      "night_shore",
+      55
+    ],
+    "56": [
+      "night_shore",
+      56
+    ],
+    "57": [
+      "night_shore",
+      57
+    ],
+    "58": [
+      "night_shore",
+      58
+    ],
+    "59": [
+      "night_shore",
+      59
+    ],
+    "60": [
+      "night_shore",
+      60
+    ],
+    "61": [
+      "night_shore",
+      61
+    ],
+    "62": [
+      "night_shore",
+      62
+    ],
+    "67": [
+      "night_shore",
+      67
+    ],
+    "68": [
+      "night_shore",
+      68
+    ],
+    "69": [
+      "night_shore",
+      69
+    ],
+    "73": [
+      "night_shore",
+      73
+    ],
+    "74": [
+      "night_shore",
+      74
+    ],
+    "75": [
+      "night_shore",
+      75
+    ],
+    "80": [
+      "night_shore",
+      80
+    ],
+    "81": [
+      "night_shore",
+      81
+    ],
+    "82": [
+      "night_shore",
+      82
+    ],
+    "83": [
+      "night_shore",
+      83
+    ],
+    "84": [
+      "night_shore",
+      84
+    ],
+    "85": [
+      "night_shore",
+      85
+    ],
+    "86": [
+      "night_shore",
+      86
+    ],
+    "87": [
+      "night_shore",
+      87
+    ],
+    "88": [
+      "night_shore",
+      88
+    ],
+    "96": [
+      "night_shore",
+      96
+    ],
+    "97": [
+      "night_shore",
+      97
+    ],
+    "98": [
+      "night_shore",
+      98
+    ],
+    "99": [
+      "night_shore",
+      99
+    ],
+    "100": [
+      "night_shore",
+      100
+    ],
+    "101": [
+      "night_shore",
+      101
+    ],
+    "102": [
+      "night_shore",
+      102
+    ],
+    "103": [
+      "night_shore",
+      103
+    ],
+    "112": [
+      "night_shore",
+      112
+    ],
+    "113": [
+      "night_shore",
+      113
+    ],
+    "115": [
+      "night_shore",
+      115
+    ],
+    "116": [
+      "night_shore",
+      116
+    ],
+    "128": [
+      "night_shore",
+      128
+    ],
+    "129": [
+      "night_shore",
+      129
+    ],
+    "131": [
+      "night_shore",
+      131
+    ],
+    "132": [
+      "night_shore",
+      132
+    ],
+    "144": [
+      "night_shore",
+      144
+    ],
+    "145": [
+      "night_shore",
+      145
+    ]
+  }
+}
