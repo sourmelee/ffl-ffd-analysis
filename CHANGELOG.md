@@ -29,6 +29,10 @@ commit as the changelog entry.
   exports. Align the relocated world-map settlements across four Mobile
   palettes and the exact `mc76_1` alias. Add a map-stack audit and a disabled
   ice-castle draft for reviewing discrepancies on the rendered map.
+- Restore the upper stair landing from Mobile in `mc19_0` and retain the two
+  Android settlement cells in the CPK1 world-map layouts. Recover eleven
+  same-palette terrain cells in the `mc1_1` draft. The strict tileset export
+  now includes 57 complete Mobile sheets.
 
 - Portable handoff/update rules covering end-user navigation, evidence, validation
   scope and what to include or omit. Add a Git hygiene assessment distinguishing

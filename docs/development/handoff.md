@@ -132,19 +132,21 @@ where present, fit explicit target variants where needed and keep missing Mobile
 art visible. Use the shared tall-grass rule for declared compatible layouts.
 Preserve zero-alpha destination cells from the exact Android variant. In
 `mc0_0` through `mc0_3` and `mc76_1`, copy Mobile 59 and 60 to 220 and 221
-and retain the two distinct Android settlements. The current audit found
-three referenced missing cells across `mc1_2` and `mc19_0`. The `mc6_0`
-layered draft leaves Android 59 empty and composites 60+59 and 62+63 in
-their occupied destinations. Check the alternate ground at maps 1015 and
-1021 before adopting the draft.
+and retain the two distinct Android settlements. Preserve the Android
+settlement at 28 and 29 for `mc1_2` and the three other CPK1 drafts. For
+`mc19_0`, three paired maps confirm Mobile CPK19 cell 32 at Android cell 142.
+The `mc6_0` layered draft leaves Android 59 empty and composites 60+59 and
+62+63 in their occupied destinations. Check the alternate ground at maps 1015
+and 1021 and resolve the divergent placements of cell 119 before adopting
+that draft.
 [Conversion audit and source evidence](tileset_conversion_audit.md)
 
-The complete 56-sheet selection built successfully through the Android OBB
-and FFSeraph overlay writers in the expansion pass. All 84 current approved
-recipes passed texture round-trips. The indexed map census covered 1,679
-Android records. The remaining work is to review the disabled candidates and
-their animation seams, prioritizing the referenced world-map and interior
-gaps. Live Android and FFSeraph gameplay checks remain open.
+The strict all-Mobile selection now has 57 sheets. All 84 approved recipes
+passed texture round-trips and all 66 disabled drafts replayed. The indexed
+map census covered 1,679 Android records. None of the 113 unfilled cells in
+approved recipes is reached by those maps or geometric frame runs. The
+next priority is to review referenced gaps and seams in the disabled
+candidates. Live Android and FFSeraph gameplay checks remain open.
 
 ## Before completing a handoff update
 

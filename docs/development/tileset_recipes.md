@@ -11,7 +11,7 @@ using the normal Android texture encoder.
 The November tileset pass expanded the shared catalog to 84 reviewed sheets
 and added a disabled draft set. It also applied a shared tall-grass placement
 rule to compatible forest variants and exposed cells with missing Mobile
-artwork. The strict export selects 56 fully covered sheets. Android fallback
+artwork. The strict export selects 57 fully covered sheets. Android fallback
 is available through a separate hybrid port set. See the
 [conversion audit and build commands](tileset_conversion_audit.md).
 

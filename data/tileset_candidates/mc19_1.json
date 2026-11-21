@@ -14,5 +14,8 @@
     }
   },
   "cells": {},
-  "identity_source": "native"
+  "identity_source": "native",
+  "geometry_rules": [
+    {"rule": "interior-cpk19-upper-stair-v1", "source": "native"}
+  ]
 }

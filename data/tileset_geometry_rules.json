@@ -23,6 +23,21 @@
       "evidence": "Reviewed native CPK0 palettes 0–3 against Android mc0_0 through mc0_3. Android mc76_1 is an exact alias of mc0_2.",
       "confidence": "Reviewed snowy-settlement correspondence. The other settlements retain Android art until a Mobile donor is verified."
     },
+    "world-map-cpk1-retained-settlement-v1": {
+      "description": "Preserve both halves of the Android settlement at 28 and 29 using each destination's palette.",
+      "target_mc_ids": [1],
+      "cells": {},
+      "retain_android_cells": [28, 29],
+      "evidence": "Reviewed mc1_0 through mc1_3. Android maps place this pair and the checked Mobile CPK1 layouts have no art in either slot. The surviving Mobile world maps differ in extent and no matching donor was verified.",
+      "confidence": "High for retaining the Android pair. Mobile correspondence unresolved."
+    },
+    "interior-cpk19-upper-stair-v1": {
+      "description": "Use the Mobile dark landing at 32 in the Android upper stair position 142.",
+      "target_mc_ids": [19],
+      "cells": {"142": 32},
+      "evidence": "Android group 3, pack 3, maps 801, 803 and 806 resolve to Mobile Chapter 3 CPK19 tile 32 at the same positions. The companion palette uses the same landing geometry.",
+      "confidence": "High for mc19_0. Keep mc19_1 in draft pending a placement witness."
+    },
     "field-tall-grass-v1": {
       "description": "Use the reviewed native tall-grass joins at Android cells 66 and 83, retaining the selected donor's palette.",
       "target_mc_ids": [13, 24, 26, 28, 37, 58, 70, 74, 75],

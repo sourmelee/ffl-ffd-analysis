@@ -1,5 +1,6 @@
 {
   "name": "mc19_0 Android-aligned Mobile reconstruction",
+  "target": [19, 0],
   "android_sha256": "6e0f8f80c840c956f3e0115cdc8360525ce307be77289bf65378cb954da30498",
   "cells": {
     "124": [
@@ -7,5 +8,8 @@
       119
     ]
   },
-  "sources": {}
+  "sources": {},
+  "geometry_rules": [
+    {"rule": "interior-cpk19-upper-stair-v1", "source": "recipe"}
+  ]
 }

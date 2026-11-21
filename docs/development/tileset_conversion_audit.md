@@ -64,8 +64,8 @@ explicit hybrid export option.
 | --- | --- |
 | `mc13_3` cell 69 | The old layout cleared the cell. Four indexed Android map records reach it. Removed the clear so the verified Mobile recipe supplies the solid backing cell, as in the companion sunset layout. |
 | `mc58_0` cell 69 | The native CPK24 cell is transparent. The paired forest layouts use a solid Mobile backing from Chapter 4 CPK13. Reused that donor. Cell 6 remains open. |
-| `mc0_2` cell 220 and `mc1_2` cells 28-29 | These are used by Android record `11:1:1`. The follow-up found a Mobile donor for `mc0_2` cell 220. The two `mc1_2` cells remain open. |
-| `mc19_0` cell 142 | Records `3:3:801`, `3:3:803` and `3:3:806` reach it. Aligned Mobile maps suggest cell 32, which is a flat dark cell. The Android cell includes a ledge ramp. The role difference remains visible for review. |
+| `mc0_2` cell 220 and `mc1_2` cells 28-29 | Android record `11:1:1` uses all three cells. See the world-map mapping and settlement decisions below. |
+| `mc19_0` cell 142 | Android adds a stair cap where the corresponding Mobile maps show a dark landing. See the placement checks below. |
 | `mc49_2` lava cycles | Map correspondences at 208, 211, 214 and 217 point to the Mobile donors already used by the recipe. Its seven remaining gaps were outside the observed map and frame references. |
 | `mc32_1` cell 70 | Map alignment points to Mobile cell 35. The approved art at 70 has the same visible pixels as that donor. |
 | `mc12_1`, `mc12_2`, `mc25_1`, `mc59_0` | The local audit identifies the remaining uncovered ledges, shore and ship cells. No inspected map or geometric chip frame reached those cells. |
@@ -107,13 +107,32 @@ can point to an empty cell. Flatten source layers only where the Android
 layout needs the result in one cell. Record base differences by placement
 before making a sheet-wide rule.
 
-The follow-up replayed **84 approved recipes** with zero extra visible cells
-and zero encoding failures. There are **116 unfilled cells in 23 sheets**, of
-which three are reached by maps or chip frames. The five world-map sheets have
+The initial follow-up replayed **84 approved recipes** with zero extra visible
+cells and zero encoding failures. It left **116 unfilled cells in 23 sheets**,
+of which three were reached by maps or chip frames. The five CPK0 sheets have
 two retained Android cells each and are excluded from the 56-sheet strict
 export. The hybrid build can include all five. There are **66 disabled
 candidates**, including the ice-castle draft. The five world-map outputs
 matched exactly after decoding the rebuilt OBB and FFSeraph overlay.
+
+## Reviewed placements and remaining donors
+
+| Target | Evidence and decision |
+| --- | --- |
+| `mc19_0` cell 142 | At (12, 0), (7, 0) and (4, 0) in Android records `3:3:801`, `3:3:803` and `3:3:806`, the paired Chapter 3 Mobile maps all use CPK19 cell 32. The upper cell is transparent in both versions. Static comparisons show the same landing in the surrounding Mobile art when 32 is placed at Android 142. The approved recipe now uses the opaque dark landing. |
+| `mc1_2` cells 28 and 29 | Android record `11:1:1` places both halves of the settlement at (121, 158) and (122, 158). The Android map is 255×250. The available Mobile map 1 records have different extents. Checks across the seven distinct native CPK1 sheets and a visual candidate search across 319 native variants produced no verified Mobile counterpart. The approved recipe keeps the exact Android pair. |
+| `mc1_0`, `mc1_1` and `mc1_3` | The disabled drafts retain both halves of the settlement from their own Android palettes. In `mc1_1`, Chapter 3 CPK1 palette 1 preserves all 223 occupied cells of the Chapter 1 source exactly and adds the eleven missing terrain cells at 204–206 and 240–247. |
+| `mc19_1` cell 142 | The draft uses the same dark CPK19 landing. Its nine indexed Android records provide no placement of 142 to verify the correspondence in this palette. |
+| `mc6_0` cell 119 | Corresponding Mobile candidates for the thirty indexed placements include both empty stacks and an occupied base/overlay pair. Keep this cell open pending a verified donor that fits the Android placements. |
+
+The current audit found **zero uncovered cells reached by indexed maps or
+geometric chip frames** across the 84 approved recipes, with zero extra visible
+cells and zero encoding failures. The **113 remaining unfilled cells** in 21
+approved sheets fall outside those indexed references. Six approved world-map
+sheets retain two Android cells each. The strict all-Mobile export now contains
+**57 complete sheets**, including `mc19_0`. All 66 disabled drafts replayed.
+All 57 replacements matched between the rebuilt Android OBB and FFSeraph
+overlay. The other 2,476 OBB entries matched the original bytes.
 
 ## Preview and build
 
@@ -129,7 +148,7 @@ detailed JSON, previews and generated port sets belong under the ignored
 review. This command audits the catalog at the checked-out revision.
 
 ```sh
-python tools/tileset_conversion_audit.py --sp path/to/Chapter1.sp path/to/Chapter3.sp path/to/Chapter4.sp path/to/Chapter5.sp path/to/ChapterGladiatorHall.sp path/to/ChapterOnline.sp --proper path/to/proper_obb --raw path/to/raw_obb --map-coverage --verify-encoding --compare-stacks mc6_0 59 60 62 63 --out local/tileset_audit.json --portset-out local/complete_tilesets.json
+python tools/tileset_conversion_audit.py --sp path/to/Chapter1.sp path/to/Chapter3.sp path/to/Chapter4.sp path/to/Chapter5.sp path/to/ChapterGladiatorHall.sp path/to/ChapterOnline.sp --proper path/to/proper_obb --raw path/to/raw_obb --map-coverage --verify-encoding --compare-stacks mc1_2 28 29 --compare-stacks mc19_0 142 --compare-stacks mc6_0 59 60 62 63 119 --out local/tileset_audit.json --portset-out local/complete_tilesets.json
 python tools/ports.py build local/complete_tilesets.json --obb path/to/main.obb --proper path/to/proper_obb --android exports/mobile_tilesets.obb --ffseraph exports/mobile_tileset_overlay
 ```
 

@@ -26,14 +26,14 @@
         "tileset_layout": "tileset_candidates/mc1_0.json",
         "fill_from_android": false
       },
-      "note": "Native layout candidate. 183/185 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+      "note": "Native Mobile layout candidate. 183/185 occupied cells have Mobile donors. Android settlement cells 28 and 29 are retained."
     },
     {
       "id": "mc1_1",
       "enabled": false,
       "kind": "tileset",
       "source": {
-        "slot": "Chapter1",
+        "slot": "Chapter3",
         "pack": "cpk",
         "entry": 1,
         "palette": 1
@@ -49,7 +49,7 @@
         "tileset_layout": "tileset_candidates/mc1_1.json",
         "fill_from_android": false
       },
-      "note": "Native Mobile palette with shared layout. 172/185 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+      "note": "Chapter 3 palette 1 preserves the Chapter 1 art and supplies its eleven missing terrain cells. Android settlement cells 28 and 29 are retained."
     },
     {
       "id": "mc1_3",
@@ -72,7 +72,7 @@
         "tileset_layout": "tileset_candidates/mc1_3.json",
         "fill_from_android": false
       },
-      "note": "Native Mobile palette with shared layout. 183/185 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+      "note": "Native Mobile palette with shared layout. 183/185 occupied cells have Mobile donors. Android settlement cells 28 and 29 are retained."
     },
     {
       "id": "mc2_0",
@@ -555,7 +555,7 @@
         "tileset_layout": "tileset_candidates/mc19_1.json",
         "fill_from_android": false
       },
-      "note": "Native palette identified in aligned Mobile map records. 218/219 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+      "note": "Native palette with the matching CPK19 landing at 142. The indexed Android maps do not place that cell in this variant, so this stays a draft."
     },
     {
       "id": "mc21_0",

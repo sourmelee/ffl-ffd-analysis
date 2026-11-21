@@ -7,12 +7,15 @@
   "android_sha256": "57b40e44f6f6468a0edccdc4ccf106a3acb6ea2d9dc151a515398b2fd7db49e1",
   "sources": {
     "native": {
-      "slot": "Chapter1",
+      "slot": "Chapter3",
       "entry": 1,
       "palette": 1,
-      "sha256": "7514a6cc18d3203253864430cdfbe225d7c7d136a24229f159587db778804c94"
+      "sha256": "6852fcae9f63d758e8bb6a8ccea6ecdff57a9933451f384d5c51266741f7ec94"
     }
   },
   "cells": {},
-  "identity_source": "native"
+  "identity_source": "native",
+  "geometry_rules": [
+    {"rule": "world-map-cpk1-retained-settlement-v1", "source": "native"}
+  ]
 }

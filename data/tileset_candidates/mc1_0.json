@@ -14,5 +14,8 @@
     }
   },
   "cells": {},
-  "identity_source": "native"
+  "identity_source": "native",
+  "geometry_rules": [
+    {"rule": "world-map-cpk1-retained-settlement-v1", "source": "native"}
+  ]
 }
