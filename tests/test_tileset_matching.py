@@ -23,6 +23,7 @@ from ffd.sprites.converter_tab import SpriteConverterTab
 from ffd.maps.tab import MapTab
 from ffd.files_io.extract_tab import ExtractTab
 from ffd.ports.convert import _tileset
+from ffd.ports.android import AndroidBase
 from ffd.ports.model import PortItem
 from ffd.ports.tab import PortBuilderTab
 
@@ -422,7 +423,6 @@ class ConsumerTests(unittest.TestCase):
             self.assertEqual(provider.provenance[(6, 0)].context["build_chapter"], "Actual")
 
     def test_named_review_recipe_requires_an_explicit_port_and_verified_source(self):
-        from ffd.ports.android import AndroidBase
         from ffd.tilesets.recipes import RecipeUnavailable
         source = self._recipe_fixture(approved=False)
         self.assertIsNone(mobile_tileset_provider(self.data)(6))
@@ -462,9 +462,11 @@ class ConsumerTests(unittest.TestCase):
         bundle = {"recipes": registry, "native_sources": {"Actual/1/0": crop_fingerprint(source)}}
         providers = (lambda *_: source, lambda *_: reference)
         with patch("ffd.tilesets.recipes._bundle", return_value=bundle):
+            donor = render_recipe("approved", *providers, as_donor=True)
+            self.assertEqual(donor.getpixel((32, 0)), color)
+            self.assertEqual(donor.getpixel((64, 0)), color)
             result = render_recipe("approved", *providers)
-            self.assertEqual(result.getpixel((32, 0)), color)
-            self.assertEqual(result.getpixel((64, 0)), color)
+            self.assertIsNone(result.getchannel("A").getbbox())
             registry["root"]["base_recipe"] = "approved"
             with self.assertRaisesRegex(ValueError, "cycle in its base recipes"):
                 render_recipe("approved", *providers)
@@ -521,7 +523,7 @@ class ConsumerTests(unittest.TestCase):
         sources = SimpleNamespace(slots=self.data.sp_slots,
             tile_resolver=lambda slot: Resolver(), tileset=lambda slot, entry, palette: Resolver().get(entry, palette))
         port = PortItem("tileset", {"slot": "Prologue", "entry": 1, "palette": 1}, {"id": 5, "variant": 2})
-        image, _notes, _src = _tileset(port, sources, SimpleNamespace(proper=self.obb),
+        image, _notes, _src = _tileset(port, sources, AndroidBase(proper=self.obb),
             {"fill_from_android": False}, {})
         self.assertEqual(image.tobytes(), mobile_tileset_provider(self.data)(5, 2).tobytes())
 
@@ -542,7 +544,7 @@ class ConsumerTests(unittest.TestCase):
         sources = SimpleNamespace(slots=self.data.sp_slots,
             tile_resolver=lambda slot: Resolver(), tileset=lambda slot, entry, palette: Resolver().get(entry, palette))
         port = PortItem("tileset", {"slot": "Prologue", "entry": 1, "palette": 1}, {"id": 5, "variant": 2})
-        image, notes, _src = _tileset(port, sources, SimpleNamespace(proper=self.obb),
+        image, notes, _src = _tileset(port, sources, AndroidBase(proper=self.obb),
             {"fill_from_android": False}, {"tileset_builds": self.builds})
         self.assertEqual(image.getpixel((0, 0)), (210, 120, 30, 255))
         self.assertFalse(any("saved tileset build" in note for note in notes))

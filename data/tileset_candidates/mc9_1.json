@@ -1,0 +1,67 @@
+{
+  "name": "MC9_1 native Mobile palette layout",
+  "target": [
+    9,
+    1
+  ],
+  "android_sha256": "c524c2200b52387c8954067a9e8e0079bb07eca9264231ba2d0ef15102485b7b",
+  "sources": {
+    "native": {
+      "slot": "Chapter3",
+      "entry": 9,
+      "palette": 1,
+      "sha256": "971a707b234464ec9423550c5eaffb0cca87304637d3d74f522a337d2e976b57"
+    }
+  },
+  "cells": {
+    "33": [
+      "native",
+      42
+    ],
+    "17": [
+      "native",
+      49
+    ],
+    "2": [
+      "native",
+      92
+    ],
+    "139": [
+      "native",
+      155
+    ],
+    "155": [
+      "native",
+      150
+    ],
+    "157": [
+      "native",
+      170
+    ],
+    "201": [
+      "native",
+      125
+    ],
+    "203": [
+      "native",
+      48
+    ],
+    "202": [
+      "native",
+      215
+    ],
+    "156": [
+      "native",
+      146
+    ],
+    "97": [
+      null,
+      null
+    ],
+    "131": [
+      null,
+      null
+    ]
+  },
+  "identity_source": "native"
+}

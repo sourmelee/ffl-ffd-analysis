@@ -1,0 +1,18 @@
+{
+  "name": "MC10 reviewed native Mobile layout",
+  "target": [
+    10,
+    0
+  ],
+  "android_sha256": "919c99262b9fab06346d6e2463371351e81faed72b43b932492cf948985ec91b",
+  "sources": {
+    "native": {
+      "slot": "Chapter1",
+      "entry": 10,
+      "palette": 0,
+      "sha256": "1da7e668af32755d07581a233232dcb834024837ce612b2a486c07615b8278dd"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

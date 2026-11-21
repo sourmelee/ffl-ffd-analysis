@@ -1,0 +1,18 @@
+{
+  "name": "MC4 reviewed native Mobile layout",
+  "target": [
+    4,
+    0
+  ],
+  "android_sha256": "48ac872b00818fe930a6ca6c71b4d305568d9f6dc1f1b274fabe15feb7eae168",
+  "sources": {
+    "native": {
+      "slot": "ChapterOnline",
+      "entry": 4,
+      "palette": 0,
+      "sha256": "33150f90091db95092945c9071c0d09f3ab53a9fe5178430b73b7d2150b95072"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

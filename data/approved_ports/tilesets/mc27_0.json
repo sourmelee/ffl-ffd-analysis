@@ -1,0 +1,16 @@
+{
+  "name": "MC27_0 reproduces bundled mc27-water",
+  "target": [
+    27,
+    0
+  ],
+  "android_sha256": "f9c66e88f5533e1fe7dd4fd673c69e9079199e039d8a3442f0e4af271aeb77d3",
+  "sources": {
+    "recipe": {
+      "tileset_recipe": "mc27-water",
+      "sha256": "edc199920e9b9cfc7acdfaebb9c374840d75bc94d4a5be5dc6ce94c55a3ff548"
+    }
+  },
+  "cells": {},
+  "identity_source": "recipe"
+}

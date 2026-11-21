@@ -277,10 +277,6 @@
       "sunset",
       65
     ],
-    "66": [
-      "sunset",
-      53
-    ],
     "68": [
       "sunset",
       68
@@ -332,10 +328,6 @@
     "82": [
       "roof",
       101
-    ],
-    "83": [
-      "sunset",
-      54
     ],
     "84": [
       "sunset",
@@ -938,5 +930,15 @@
     82,
     185
   ],
-  "name": "mc13_4 targeted tile corrections"
+  "name": "mc13_4 targeted tile corrections",
+  "target": [
+    13,
+    4
+  ],
+  "geometry_rules": [
+    {
+      "rule": "field-tall-grass-v1",
+      "source": "sunset"
+    }
+  ]
 }

@@ -18,6 +18,10 @@ of current engine completion.
 
 ## Maps, tilesets and reconstruction
 
+[Mobile tileset conversion audit](tileset_conversion_audit.md) covers the
+expanded catalog, shared geometry rules, remaining gaps and Android/FFSeraph
+export commands.
+
 | Task | Guide |
 | --- | --- |
 | Compare maps and inspect cells | [Linked Maps](linked_maps.md) · [Tile inspector](tile_inspector.md) |

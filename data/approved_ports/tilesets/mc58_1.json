@@ -2,17 +2,9 @@
   "name": "mc58_1 forest map corrections",
   "android_sha256": "fbe803f1d908f1a4ffde272ae5ecbcc2f2f3205b8f902f03031b8de4a899e04b",
   "cells": {
-    "66": [
-      "sunset",
-      53
-    ],
     "69": [
       "solid",
       69
-    ],
-    "83": [
-      "sunset",
-      54
     ],
     "1": [
       "grass",
@@ -2493,5 +2485,15 @@
         "ff00"
       ]
     }
-  }
+  },
+  "target": [
+    58,
+    1
+  ],
+  "geometry_rules": [
+    {
+      "rule": "field-tall-grass-v1",
+      "source": "sunset"
+    }
+  ]
 }

@@ -7,6 +7,7 @@ from pathlib import Path
 from PIL import Image
 
 from ..images.palette import replace_rgb
+from .geometry import RETAINED_ANDROID, shared_cells
 from .recipe_materials import cell
 
 
@@ -69,7 +70,10 @@ def render_layout(path, sources, android, *, seed=None, fill=True, recipe_provid
             identity = {"chapter": recipe, "palette_kind": "recipe"}
         elif "tileset_layout" in ref:
             label = ref["tileset_layout"]
-            sheet = layout_provider(path.parent / label, ref["target"]) if layout_provider else None
+            sheet = None
+            if layout_provider:
+                seed_options = {"seed_recipe": ref["seed_recipe"]} if ref.get("seed_recipe") else {}
+                sheet = layout_provider(path.parent / label, ref["target"], **seed_options)
             size = (512, 512)
             identity = {"chapter": ref["target"], "palette_kind": "recipe"}
         else:
@@ -89,9 +93,15 @@ def render_layout(path, sources, android, *, seed=None, fill=True, recipe_provid
             identities[key] = identity
 
     out = Image.new("RGBA", (512, 512))
+    cells, shared_actions = shared_cells(spec, donors)
+    identity_source = spec.get("identity_source", "recipe" if seed is not None else None)
+    if identity_source is not None and identity_source not in donors:
+        raise ValueError(f"{spec['name']} requires its identity-layout donor")
     fit_outline = set(spec.get("fit_outline", ()))
     overlays = spec.get("overlays", {})
-    copied = backfilled = 0
+    copied = 0
+    retained = []
+    gaps = []
     if trace is not None:
         trace.context["build_note"] = spec["name"]
         trace.source_size = (32, 32)
@@ -103,7 +113,13 @@ def render_layout(path, sources, android, *, seed=None, fill=True, recipe_provid
             if trace is not None:
                 trace.recipe_cell(destination, "Transparent Android layout cell", [])
             continue
-        source, source_tile = spec["cells"].get(str(tile), ("recipe", tile) if seed is not None else (None, None))
+        if shared_actions.get(tile) == RETAINED_ANDROID:
+            out.paste(reference, (destination[0] * 32, destination[1] * 32))
+            retained.append(tile)
+            if trace is not None:
+                trace.android(destination, android, RETAINED_ANDROID)
+            continue
+        source, source_tile = cells.get(str(tile), (identity_source, tile))
         art = cell(donors[source], source_tile, 32) if source is not None else None
         if art is not None and art.getchannel("A").getbbox():
             if trace is not None:
@@ -114,25 +130,37 @@ def render_layout(path, sources, android, *, seed=None, fill=True, recipe_provid
                 layers = (layers,)
             for overlay in layers:
                 overlay_source, index = overlay["source"]
-                art = _apply_overlay(art, cell(donors[overlay_source], index, 32), overlay["mask"])
+                overlay_art = cell(donors[overlay_source], index, 32)
+                art = (_apply_overlay(art, overlay_art, overlay["mask"]) if "mask" in overlay else
+                       Image.alpha_composite(art, overlay_art))
                 if trace is not None:
-                    contributor = (donors[overlay_source], (index % 16, index // 16), identities[overlay_source])
+                    identity = identities.get(overlay_source, {"chapter": "Bundled tileset recipe",
+                                                                "palette_kind": "recipe"})
+                    contributor = (donors[overlay_source], (index % 16, index // 16), identity)
                     if not any(img is contributor[0] and pos == contributor[1] for img, pos, _ in contributors):
                         contributors.append(contributor)
             if tile in fit_outline:
                 art = _fit_outline_rows(art, reference)
             copied += 1
             if trace is not None:
-                action = "Approved Mobile cell with material overlays" if layers else "Approved Mobile cell"
+                action = ("Approved Mobile cell with material overlays" if layers else
+                          shared_actions.get(tile, "Approved Mobile cell"))
                 trace.recipe_cell(destination, action, contributors)
-        elif fill:
-            art = reference
-            backfilled += 1
-            if trace is not None:
-                trace.android(destination, android, "Approved Android fallback cell")
+        else:
+            gaps.append(tile)
+            if fill:
+                art = reference
+                if trace is not None:
+                    trace.android(destination, android, "Approved Android fallback cell")
+            elif trace is not None:
+                trace.recipe_cell(destination, "Missing Mobile donor for occupied Android cell", [])
         if art is not None:
             out.paste(art, (tile % 16 * 32, tile // 16 * 32))
     if trace is not None:
         trace.finish(out)
-    notes = [spec["name"], f"{copied} Mobile cells, {backfilled} Android fallback cells"]
+    notes = [spec["name"], f"{copied} Mobile cells, {len(gaps) if fill else 0} Android fallback cells"]
+    if retained:
+        notes.append("Retained Android cells: " + ", ".join(map(str, retained)))
+    if gaps and not fill:
+        notes.append("Missing Mobile cells: " + ", ".join(map(str, gaps)))
     return out, notes, next(iter(donors.values()), None)

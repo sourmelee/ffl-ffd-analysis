@@ -1,0 +1,17 @@
+{
+  "name": "MC66_1 Android atlas alias of mc56_1",
+  "target": [
+    66,
+    1
+  ],
+  "android_sha256": "55e40f5419bcc66a3d4101e70a9cf8ec3c9f6ea8fa2a85ea2be29e2c97309e65",
+  "sources": {
+    "reviewed": {
+      "tileset_layout": "mc56_1.json",
+      "target": "mc56_1",
+      "sha256": "e419c659fd6b38276925e385b0efe6e0c4cbbd8418fc4947a53db7f9e1542e65"
+    }
+  },
+  "cells": {},
+  "identity_source": "reviewed"
+}

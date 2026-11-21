@@ -1,0 +1,16 @@
+{
+  "name": "MC5_0 reproduces bundled mc5-gate-floor",
+  "target": [
+    5,
+    0
+  ],
+  "android_sha256": "04a5a21292c7e38cbff3d2b0d8a43c3b541ea03617d0628cbd9024a6aeb1ec15",
+  "sources": {
+    "recipe": {
+      "tileset_recipe": "mc5-gate-floor",
+      "sha256": "64378f1a5a970a9c2ee4f90124e0346729f5c23a94aca801ff042470c9e10aa3"
+    }
+  },
+  "cells": {},
+  "identity_source": "recipe"
+}

@@ -1,0 +1,18 @@
+{
+  "name": "MC51 reviewed native Mobile layout",
+  "target": [
+    51,
+    0
+  ],
+  "android_sha256": "30d57ba57699d6e68d3464844c5def6579d090afc21cd22da3a5f57057727900",
+  "sources": {
+    "native": {
+      "slot": "ChapterGladiatorHall",
+      "entry": 51,
+      "palette": 0,
+      "sha256": "ee475bfc1d8e8d9c29757690220f3f58e0a92d8bda0cdb95c8129a0507caae77"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

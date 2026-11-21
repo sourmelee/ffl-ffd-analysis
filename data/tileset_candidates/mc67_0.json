@@ -1,0 +1,17 @@
+{
+  "name": "MC67_0 Android atlas alias of mc2_2",
+  "target": [
+    67,
+    0
+  ],
+  "android_sha256": "935257e7ccdb91fab35fa9512ed057244aa5c9c00216e5bd2950ed60ce0111e1",
+  "sources": {
+    "reviewed": {
+      "tileset_layout": "mc2_2.json",
+      "target": "mc2_2",
+      "sha256": "0d8ed20236d7fb1cb2d9fe54b2af4204ad3fbe6993c92233dc0007cefa930a1c"
+    }
+  },
+  "cells": {},
+  "identity_source": "reviewed"
+}

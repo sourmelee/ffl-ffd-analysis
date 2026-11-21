@@ -1,0 +1,34 @@
+{
+  "format": "fforacle-tileset-geometry",
+  "version": 1,
+  "rules": {
+    "world-map-cpk0-relocated-cells-v1": {
+      "description": "Copy Mobile snowy settlements 59 and 60 to Android 220 and 221. Preserve the distinct Android settlements at 59 and 60.",
+      "target_mc_ids": [0, 76],
+      "cells": {"220": 59, "221": 60},
+      "retain_android_cells": [59, 60],
+      "automatic": {
+        "targets": {
+          "0_0": "3fff529fe5afe82bc0c5442f3566e1b2cb555df8e453c5b3e83869c2ca831939",
+          "0_1": "23b5b63d3cc554ad0da9a0f2b8897541f09562fd0716bfab8a692424c030f3bb",
+          "0_2": "3678d3c55f1e201d54377f8d76549037abcad79baa293d629c50ab116d7ddd83",
+          "0_3": "2d66f52bd2f4ce31b2d185657e5641d7ff430b366e7f606c5d2f8d2929e86524",
+          "76_1": "3678d3c55f1e201d54377f8d76549037abcad79baa293d629c50ab116d7ddd83"
+        },
+        "source_topologies": {
+          "59": ["3f72f553725f2db807d51d082bde8678233ea5601071a697492599e7e05ac796"],
+          "60": ["fb09d44fbba5d46640304735b3cd1c6331283a841d08c13d106248f1bfd8392c", "f791f881e0beb040b03b1c47302c99eeab3e7b6513bb1fc09b9f48e1dc94b06d"]
+        }
+      },
+      "evidence": "Reviewed native CPK0 palettes 0–3 against Android mc0_0 through mc0_3. Android mc76_1 is an exact alias of mc0_2.",
+      "confidence": "Reviewed snowy-settlement correspondence. The other settlements retain Android art until a Mobile donor is verified."
+    },
+    "field-tall-grass-v1": {
+      "description": "Use the reviewed native tall-grass joins at Android cells 66 and 83, retaining the selected donor's palette.",
+      "target_mc_ids": [13, 24, 26, 28, 37, 58, 70, 74, 75],
+      "cells": {"66": 53, "83": 54},
+      "evidence": "Existing reviewed layouts mc13_3, mc13_4, mc24_3, mc58_0, mc58_1, mc74_0, mc75_0 and mc75_1 all use this pair. Per-layout source/reference hashes and explicit donor selection remain required.",
+      "confidence": "HIGH for the declared reviewed layout family; not a rule for unrelated grass or snow atlases"
+    }
+  }
+}

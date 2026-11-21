@@ -1,0 +1,645 @@
+{
+  "name": "MC8 reviewed native Mobile layout",
+  "target": [
+    8,
+    0
+  ],
+  "android_sha256": "bea5ad6e6d62e848504609fc5eceb14c62dfebcf61dd691515b25af8b9b7baeb",
+  "sources": {
+    "interior": {
+      "slot": "Chapter3",
+      "entry": 8,
+      "palette": 0,
+      "sha256": "e43948d1f1735d38e8e97548454c5eefafdb2f1e5ea0fc875fadade863fabc2a"
+    },
+    "full_signs": {
+      "slot": "Chapter3",
+      "entry": 8,
+      "palette": 0,
+      "sha256": "e43948d1f1735d38e8e97548454c5eefafdb2f1e5ea0fc875fadade863fabc2a"
+    },
+    "bed": {
+      "slot": "Chapter3",
+      "entry": 8,
+      "palette": 0,
+      "sha256": "e43948d1f1735d38e8e97548454c5eefafdb2f1e5ea0fc875fadade863fabc2a"
+    },
+    "crate": {
+      "slot": "Chapter4",
+      "entry": 13,
+      "palette": 0,
+      "sha256": "15ae9c1a13e5b9dd529adc3ccc3bfcd73354b09e27830f9d5e6355b564a207f8"
+    }
+  },
+  "cells": {
+    "0": [
+      "interior",
+      0
+    ],
+    "1": [
+      "interior",
+      1
+    ],
+    "2": [
+      "interior",
+      2
+    ],
+    "3": [
+      "interior",
+      3
+    ],
+    "4": [
+      "interior",
+      4
+    ],
+    "5": [
+      "interior",
+      5
+    ],
+    "6": [
+      "interior",
+      6
+    ],
+    "7": [
+      "interior",
+      7
+    ],
+    "8": [
+      "interior",
+      8
+    ],
+    "9": [
+      "interior",
+      9
+    ],
+    "10": [
+      "interior",
+      10
+    ],
+    "11": [
+      "interior",
+      11
+    ],
+    "12": [
+      "interior",
+      12
+    ],
+    "13": [
+      "interior",
+      13
+    ],
+    "14": [
+      "interior",
+      14
+    ],
+    "16": [
+      "interior",
+      16
+    ],
+    "17": [
+      "interior",
+      17
+    ],
+    "18": [
+      "interior",
+      18
+    ],
+    "19": [
+      "interior",
+      19
+    ],
+    "20": [
+      "interior",
+      20
+    ],
+    "21": [
+      "interior",
+      21
+    ],
+    "22": [
+      "interior",
+      22
+    ],
+    "23": [
+      "interior",
+      23
+    ],
+    "24": [
+      "interior",
+      24
+    ],
+    "25": [
+      "interior",
+      25
+    ],
+    "26": [
+      "interior",
+      26
+    ],
+    "27": [
+      "interior",
+      27
+    ],
+    "28": [
+      "interior",
+      28
+    ],
+    "29": [
+      "interior",
+      29
+    ],
+    "30": [
+      "interior",
+      30
+    ],
+    "32": [
+      "interior",
+      32
+    ],
+    "33": [
+      "interior",
+      33
+    ],
+    "34": [
+      "interior",
+      34
+    ],
+    "35": [
+      "interior",
+      35
+    ],
+    "36": [
+      "interior",
+      36
+    ],
+    "37": [
+      "interior",
+      37
+    ],
+    "38": [
+      "interior",
+      38
+    ],
+    "39": [
+      "interior",
+      39
+    ],
+    "40": [
+      "interior",
+      40
+    ],
+    "41": [
+      "interior",
+      41
+    ],
+    "42": [
+      "interior",
+      42
+    ],
+    "43": [
+      "interior",
+      43
+    ],
+    "44": [
+      "interior",
+      44
+    ],
+    "45": [
+      "interior",
+      45
+    ],
+    "46": [
+      "interior",
+      46
+    ],
+    "48": [
+      "interior",
+      48
+    ],
+    "49": [
+      "interior",
+      49
+    ],
+    "50": [
+      "interior",
+      50
+    ],
+    "51": [
+      "interior",
+      51
+    ],
+    "52": [
+      "interior",
+      52
+    ],
+    "53": [
+      "interior",
+      53
+    ],
+    "54": [
+      "interior",
+      54
+    ],
+    "55": [
+      "interior",
+      55
+    ],
+    "56": [
+      "interior",
+      56
+    ],
+    "57": [
+      "interior",
+      57
+    ],
+    "58": [
+      "interior",
+      58
+    ],
+    "59": [
+      "interior",
+      59
+    ],
+    "60": [
+      "interior",
+      60
+    ],
+    "61": [
+      "interior",
+      61
+    ],
+    "62": [
+      "interior",
+      62
+    ],
+    "64": [
+      "interior",
+      64
+    ],
+    "65": [
+      "interior",
+      65
+    ],
+    "66": [
+      "interior",
+      66
+    ],
+    "67": [
+      "interior",
+      67
+    ],
+    "68": [
+      "interior",
+      68
+    ],
+    "69": [
+      "interior",
+      69
+    ],
+    "70": [
+      "interior",
+      70
+    ],
+    "71": [
+      "interior",
+      71
+    ],
+    "72": [
+      "interior",
+      72
+    ],
+    "73": [
+      "interior",
+      73
+    ],
+    "74": [
+      "interior",
+      74
+    ],
+    "75": [
+      "interior",
+      75
+    ],
+    "76": [
+      "interior",
+      76
+    ],
+    "77": [
+      "interior",
+      77
+    ],
+    "78": [
+      "interior",
+      78
+    ],
+    "80": [
+      "full_signs",
+      80
+    ],
+    "81": [
+      "full_signs",
+      81
+    ],
+    "82": [
+      "full_signs",
+      82
+    ],
+    "83": [
+      "full_signs",
+      83
+    ],
+    "86": [
+      "interior",
+      86
+    ],
+    "87": [
+      "interior",
+      87
+    ],
+    "88": [
+      "interior",
+      88
+    ],
+    "89": [
+      "interior",
+      89
+    ],
+    "90": [
+      "interior",
+      90
+    ],
+    "91": [
+      "interior",
+      91
+    ],
+    "92": [
+      "interior",
+      92
+    ],
+    "93": [
+      "interior",
+      93
+    ],
+    "95": [
+      "interior",
+      95
+    ],
+    "96": [
+      "full_signs",
+      96
+    ],
+    "97": [
+      "full_signs",
+      97
+    ],
+    "98": [
+      "full_signs",
+      98
+    ],
+    "99": [
+      "full_signs",
+      99
+    ],
+    "102": [
+      "interior",
+      102
+    ],
+    "103": [
+      "interior",
+      103
+    ],
+    "104": [
+      "interior",
+      104
+    ],
+    "105": [
+      "interior",
+      105
+    ],
+    "106": [
+      "interior",
+      106
+    ],
+    "107": [
+      "interior",
+      107
+    ],
+    "108": [
+      "interior",
+      108
+    ],
+    "109": [
+      "interior",
+      109
+    ],
+    "110": [
+      "interior",
+      110
+    ],
+    "111": [
+      "interior",
+      111
+    ],
+    "112": [
+      "interior",
+      112
+    ],
+    "113": [
+      "interior",
+      113
+    ],
+    "114": [
+      "interior",
+      114
+    ],
+    "115": [
+      "interior",
+      115
+    ],
+    "116": [
+      "interior",
+      116
+    ],
+    "117": [
+      "interior",
+      117
+    ],
+    "118": [
+      "interior",
+      118
+    ],
+    "119": [
+      "interior",
+      119
+    ],
+    "120": [
+      "interior",
+      120
+    ],
+    "121": [
+      "interior",
+      121
+    ],
+    "122": [
+      "interior",
+      122
+    ],
+    "123": [
+      "interior",
+      123
+    ],
+    "124": [
+      "interior",
+      124
+    ],
+    "125": [
+      "interior",
+      125
+    ],
+    "126": [
+      "interior",
+      126
+    ],
+    "127": [
+      "bed",
+      127
+    ],
+    "128": [
+      "interior",
+      128
+    ],
+    "129": [
+      "interior",
+      129
+    ],
+    "130": [
+      "interior",
+      130
+    ],
+    "131": [
+      "interior",
+      131
+    ],
+    "132": [
+      "interior",
+      132
+    ],
+    "133": [
+      "interior",
+      133
+    ],
+    "134": [
+      "interior",
+      134
+    ],
+    "135": [
+      "interior",
+      135
+    ],
+    "136": [
+      "interior",
+      136
+    ],
+    "137": [
+      "interior",
+      137
+    ],
+    "139": [
+      "interior",
+      139
+    ],
+    "140": [
+      "interior",
+      140
+    ],
+    "141": [
+      "interior",
+      141
+    ],
+    "143": [
+      "bed",
+      143
+    ],
+    "144": [
+      "interior",
+      144
+    ],
+    "145": [
+      "interior",
+      145
+    ],
+    "146": [
+      "interior",
+      146
+    ],
+    "147": [
+      "interior",
+      147
+    ],
+    "148": [
+      "interior",
+      148
+    ],
+    "149": [
+      "interior",
+      149
+    ],
+    "150": [
+      "interior",
+      150
+    ],
+    "160": [
+      "interior",
+      160
+    ],
+    "161": [
+      "interior",
+      161
+    ],
+    "162": [
+      "interior",
+      162
+    ],
+    "151": [
+      "interior",
+      0
+    ],
+    "152": [
+      "interior",
+      1
+    ],
+    "153": [
+      "interior",
+      2
+    ],
+    "154": [
+      "interior",
+      32
+    ],
+    "155": [
+      "interior",
+      33
+    ],
+    "156": [
+      "interior",
+      34
+    ],
+    "157": [
+      "interior",
+      48
+    ],
+    "158": [
+      "interior",
+      49
+    ],
+    "159": [
+      "interior",
+      50
+    ],
+    "94": [
+      "crate",
+      210
+    ]
+  },
+  "reviewed_geometry_template": "mc8_3"
+}

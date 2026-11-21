@@ -1,0 +1,17 @@
+{
+  "name": "MC57_0 Android atlas alias of mc23_0",
+  "target": [
+    57,
+    0
+  ],
+  "android_sha256": "0fa96df633c701f7548b7c2d9d03e48bedc82dca7a0346faaf5afb6887f82a74",
+  "sources": {
+    "reviewed": {
+      "tileset_layout": "mc23_0.json",
+      "target": "mc23_0",
+      "sha256": "f24128ae22016ab16f66bb7a9cc456655a5079990b5f024f994ea3c78945a77f"
+    }
+  },
+  "cells": {},
+  "identity_source": "reviewed"
+}

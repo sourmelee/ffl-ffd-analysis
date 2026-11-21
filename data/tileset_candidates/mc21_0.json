@@ -1,0 +1,18 @@
+{
+  "name": "MC21 reviewed native Mobile layout",
+  "target": [
+    21,
+    0
+  ],
+  "android_sha256": "6753a165244944002f689ef479a0d87c7b91b97c17b7a7ce12942e88de886713",
+  "sources": {
+    "native": {
+      "slot": "Chapter1",
+      "entry": 21,
+      "palette": 0,
+      "sha256": "d4f2da50740eabe7684d42c19d4257abd7a859bff265397c06868acfa1c7df94"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

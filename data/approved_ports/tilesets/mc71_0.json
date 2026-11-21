@@ -1,0 +1,17 @@
+{
+  "name": "MC71_0 Android atlas alias of mc25_3",
+  "target": [
+    71,
+    0
+  ],
+  "android_sha256": "7d8cea5ccd7f2d362843fbb7a55f465d145302e8253c00f9f24fd00c752a1582",
+  "sources": {
+    "reviewed": {
+      "tileset_layout": "mc25_3.json",
+      "target": "mc25_3",
+      "sha256": "f27fd5fdef260aa71b960eae421cb4440ffc3ec21faf63babebffdb485a57562"
+    }
+  },
+  "cells": {},
+  "identity_source": "reviewed"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "MC14_1 reproduces bundled mc14_1-shoreline",
+  "target": [
+    14,
+    1
+  ],
+  "android_sha256": "0506603e5c29ac4dd0d9bc3411d921671bc34566c3d82b29818b688ec9a22463",
+  "sources": {
+    "recipe": {
+      "tileset_recipe": "mc14_1-shoreline",
+      "sha256": "6eb0006345eaa34fe5c5e2774415cd46c33fd08b5043b6ebef469e5d7114f11d"
+    }
+  },
+  "cells": {},
+  "identity_source": "recipe"
+}

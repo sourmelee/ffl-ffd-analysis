@@ -1,0 +1,18 @@
+{
+  "name": "MC19_1 native Mobile interior palette",
+  "target": [
+    19,
+    1
+  ],
+  "android_sha256": "b986ee621fc250a5c5af00481683a62bcc058b6fc1222b07691bb8b7bad0e815",
+  "sources": {
+    "native": {
+      "slot": "Chapter5",
+      "entry": 19,
+      "palette": 1,
+      "sha256": "1117c4b1616aba959c2df9062d048512a401af04e996b53169838d64d35e3133"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

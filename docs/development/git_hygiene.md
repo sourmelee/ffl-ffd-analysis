@@ -20,6 +20,7 @@ annotation data.
 | `data/cache/` | Root cache exclusion, including graphics indexes/thumbnails | Disposable derived data; not authored annotations |
 | `data/*.json.bak*`, `.corrupt*`, `.tmp` | Scoped safety-copy rules | Rotating backups, failed writes and repair evidence |
 | `baked/`, `manual/`, `exports/` | Generated/local output directories | Can contain original game content and deployment artifacts |
+| Detailed tileset audit, matching and writer JSONs | Write under ignored `local/` | Reproducible per-cell and per-map evidence. Keep findings and commands in the public guide. |
 | `reports/gui_performance.json` | Exact default rerun filename | Routine local profiling output |
 | Raw Mobile leftover audit output | Existing dated output-directory exclusion | Includes extracted source art and comparisons |
 | `reports/tileset_genealogy/` local outputs | Existing nested `.gitignore` retained | Retail evidence, screenshots, caches and safety snapshots |
@@ -35,6 +36,10 @@ reviewed annotations, authored recipes and useful research documents.
 - End-user documentation, handoff/update rules, attribution and current specs.
 - Canonical `data/cpk_to_mc_overrides.json`, `data/custom_palettes.json`,
   `data/mc_overrides.json` and other reviewed recipes/annotations.
+- Approved and disabled tileset recipe files and their shared geometry rules.
+  These are conversion instructions and source identities. The
+  [tileset conversion guide](tileset_conversion_audit.md) records the findings
+  and how to run the audit with separately supplied game files.
 - Reviewed graphics performance baseline, updated measurement and validation JSONs
   dated 2026-11-21. These compact summaries are linked from the audit and reports
   index; they are distinct from disposable routine reruns.
@@ -67,6 +72,5 @@ python tools/docs_audit.py
 
 Check that the private/output examples match ignore rules, the canonical JSONs
 remain tracked, and reviewed reports/docs are visible. `git diff --cached` should
-show only the intended safety-copy index removals, rather than working-file
-deletions. Local files remain outside the commit even when no private directory
-has been created yet.
+show only the files intended for the current commit. Verify that an untracked
+safety copy still exists locally after an index-only removal.

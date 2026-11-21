@@ -1,0 +1,18 @@
+{
+  "name": "MC11_1 native Mobile palette layout",
+  "target": [
+    11,
+    1
+  ],
+  "android_sha256": "743c6b0b691d9aa4a660fc8a4671f4440cf27b2697af4aeb2b6efdbb42b3397b",
+  "sources": {
+    "native": {
+      "slot": "Chapter1",
+      "entry": 11,
+      "palette": 1,
+      "sha256": "a9a9a3ff77bb4469d478a0d4e0ad7b2c06d45549ef6abfee5de002773e0727a2"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

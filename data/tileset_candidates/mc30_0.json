@@ -1,0 +1,18 @@
+{
+  "name": "MC30 reviewed native Mobile layout",
+  "target": [
+    30,
+    0
+  ],
+  "android_sha256": "88bcfe5de37d662e09890ad84939d97a63ab832cf204ce7ee2dd3beb11ff097a",
+  "sources": {
+    "native": {
+      "slot": "Chapter5",
+      "entry": 30,
+      "palette": 0,
+      "sha256": "e3c5e7f73070315c70c9f88873a2463276ead64472fdf755d1846519f0de7ba3"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

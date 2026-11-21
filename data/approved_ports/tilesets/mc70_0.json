@@ -1,0 +1,18 @@
+{
+  "name": "MC70_0 Android atlas alias of mc13_3",
+  "target": [
+    70,
+    0
+  ],
+  "android_sha256": "54a714db83ab5a8c59f6ec9a4f68a813820fcf629bd9d728dd5d1a1c63782de3",
+  "sources": {
+    "reviewed": {
+      "tileset_layout": "mc13_3.json",
+      "target": "mc13_3",
+      "sha256": "783d2e4370123557b072de8d78d08942bc68de8aa3ee3803d7d76604732adfaa",
+      "seed_recipe": "mc13_3-fitted-terrain"
+    }
+  },
+  "cells": {},
+  "identity_source": "reviewed"
+}

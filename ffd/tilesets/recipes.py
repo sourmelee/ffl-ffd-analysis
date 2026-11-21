@@ -28,11 +28,12 @@ def approved_recipes():
             if recipe["approved"] and recipe.get("automatic", True)}
 
 
-def render_recipe(key, source_provider, android_provider, *, fill=False, trace=None):
-    """Replay a recipe using verified source images, with optional Android backfill."""
+def render_recipe(key, source_provider, android_provider, *, fill=False, trace=None, as_donor=False):
+    """Replay verified material. Internal donors retain cells outside the final layout."""
     from ..maps.seam_analysis import crop_fingerprint
-    from ..sprites.mobile_tile_to_android import _fill_missing_cells_from_android
+    from ..sprites.mobile_tile_to_android import _fill_missing_cells_from_android, preserve_android_empty_cells
     from .recipe_materials import Assembly, OPERATIONS
+    from .geometry import copy_verified_mobile_cells, retain_verified_android_cells, verified_geometry
 
     registry = recipes()
     recipe = registry[key]
@@ -58,6 +59,7 @@ def render_recipe(key, source_provider, android_provider, *, fill=False, trace=N
             raise RecipeUnavailable(f"{label} requires {chapter} CPK{entry} palette {palette}.")
         sources.append(image)
 
+    native = sources[0]
     if colors := recipe.get("source_palette"):
         recolor = getattr(source_provider, "with_palette", None)
         chapter, entry, _ = identities[0]
@@ -110,11 +112,18 @@ def render_recipe(key, source_provider, android_provider, *, fill=False, trace=N
     output = assembly.image.resize((512, 512), Image.Resampling.NEAREST)
     if crop_fingerprint(output) != recipe["result_sha256"]:
         raise ValueError(f"{label} produced pixels that differ from its reviewed output.")
+    if as_donor:
+        return output
 
     if trace is not None:
         for tile, (action, donors) in assembly.changes.items():
             trace.recipe_cell((tile % 16, tile // 16), action,
                               [(sources[i], (t % 16, t // 16), identities[i]) for i, t in donors])
+    geometry = verified_geometry(native, android, *recipe["target"])
+    if geometry:
+        copy_verified_mobile_cells(output, sources[0], geometry, trace=trace)
+        retain_verified_android_cells(output, android, geometry, trace)
     if fill:
         output = _fill_missing_cells_from_android(output, android, trace=trace)
+    preserve_android_empty_cells(output, android, trace=trace)
     return trace.finish(output, label) if trace is not None else output

@@ -1,0 +1,18 @@
+{
+  "name": "MC48 reviewed native Mobile layout",
+  "target": [
+    48,
+    0
+  ],
+  "android_sha256": "deb3473741dcc896ae8e3ae29f427d09dac87702407f74cc86d03c9cf0aabfc1",
+  "sources": {
+    "native": {
+      "slot": "Chapter3",
+      "entry": 48,
+      "palette": 0,
+      "sha256": "14d5cb10f3017b70316a1dedf7ccdcbbcad2b175b4d038311170947f6c95d4c2"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

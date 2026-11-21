@@ -44,10 +44,10 @@ def mobile_tileset_provider(data, *, fill_from_android=None, strategy="native", 
     obb = data.obb_files or {}
     provider = make_source_provider(slots, paths)
     images, selected, fallbacks, provenance = {}, {}, [], {}
-    approved, held, unavailable = {}, set(), {}
+    approved, held, unavailable, pending = {}, set(), {}, {}
     if use_approved:
         from ..ports.android import AndroidBase
-        from ..ports.approved import OLDER_TILESETS, approved_catalog, bind_source
+        from ..ports.approved import OLDER_TILESETS, approved_catalog, bind_source, pending_tileset_references
         from ..ports.convert import convert_item
         from ..ports.session import available_scratchpads, local_scratchpad_paths
         from ..ports.sources import MobileSources
@@ -55,13 +55,14 @@ def mobile_tileset_provider(data, *, fill_from_android=None, strategy="native", 
         approved = {(item.target["id"], item.target["variant"]): item for item in approved_catalog().items
                     if item.kind == "tileset"}
         held = OLDER_TILESETS - approved.keys()
+        pending = pending_tileset_references()
         review_slots, review_paths = available_scratchpads(data, local_scratchpad_paths())
         sources = MobileSources(review_slots)
-        base = AndroidBase(proper=obb)
+        base = AndroidBase(raw=obb, proper=obb)
         context = {"sp_paths": review_paths, "tileset_builds": builds}
     bundled = {target: name for target, name in approved_recipes().items()
                if all(slot_for(source[0]) is not None for source in recipes()[name]["sources"])
-               and "mc%d_%d.png" % target in obb} if use_bundled else {}
+               and ("mc%d_%d.png" % target in obb or "mc%d_%d.dat" % target in obb)} if use_bundled else {}
 
     def has_saved_build(binding):
         slot = slot_for(binding.chapter)
@@ -89,6 +90,11 @@ def mobile_tileset_provider(data, *, fill_from_android=None, strategy="native", 
                     trace.context.update(binding_method="approved_conversion", build_note=item.note)
                     provenance[key] = trace
                 return images[key]
+        if key in pending and key not in held and key not in unavailable:
+            from .reconstruction import fingerprint
+            reference = base.original_image(f"mc{mc_id}_{variant}")
+            if reference is not None and fingerprint(reference) == pending[key]:
+                held.add(key)
         if key in held or key in unavailable:
             original = load_android_mc_png(obb, *key)
             images[key] = original

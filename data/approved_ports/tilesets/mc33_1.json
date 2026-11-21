@@ -1,0 +1,17 @@
+{
+  "name": "MC33_1 Android atlas alias of mc8_1",
+  "target": [
+    33,
+    1
+  ],
+  "android_sha256": "991c3bbaf123926d2733b85bef0c3aa777fa04f47495887c0f4ef350e49ce302",
+  "sources": {
+    "reviewed": {
+      "tileset_layout": "mc8_1.json",
+      "target": "mc8_1",
+      "sha256": "ab89afe5d73b016a956e002f95fc0a798aa4a97bfcd8397118b933066aa50ee7"
+    }
+  },
+  "cells": {},
+  "identity_source": "reviewed"
+}

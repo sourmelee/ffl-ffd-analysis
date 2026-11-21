@@ -75,8 +75,12 @@ attribution are different kinds of information.
 - Keep the README and documentation approachable for an end user researching
   the games. Technical depth remains accessible through linked references.
 - Keep public handoffs portable. Machine-specific notes remain private/local.
-- Group the current performance, documentation and handoff/ignore cleanup into
-  one combined commit. Future commits should follow the scope then requested.
+- The graphics performance, documentation and Git cleanup landed together in
+  `6b9984b`. Commit each completed, verified development batch with a message
+  describing the behavior change. Follow any narrower commit instructions for
+  the current task.
+- Keep tileset recipes, implementation, tests and documented audit findings in
+  Git. Regenerate detailed reports under `local/`.
 - Stop tracking the three generated safety copies listed in the
   [Git hygiene assessment](git_hygiene.md), while preserving them locally and in
   existing Git history. Canonical annotation JSONs remain tracked.
@@ -120,6 +124,28 @@ or release-version bump is part of this batch.
 - Frozen research fixtures are unchanged. Detailed evidence and test commands
   remain in the linked audit/testing documents.
 
+## Current continuation: Mobile tilesets
+
+The unified-review pass covered 171 Android targets. The approved catalog now
+has 84 recipes, with 66 additional disabled candidates. Preserve native palettes
+where present, fit explicit target variants where needed and keep missing Mobile
+art visible. Use the shared tall-grass rule for declared compatible layouts.
+Preserve zero-alpha destination cells from the exact Android variant. In
+`mc0_0` through `mc0_3` and `mc76_1`, copy Mobile 59 and 60 to 220 and 221
+and retain the two distinct Android settlements. The current audit found
+three referenced missing cells across `mc1_2` and `mc19_0`. The `mc6_0`
+layered draft leaves Android 59 empty and composites 60+59 and 62+63 in
+their occupied destinations. Check the alternate ground at maps 1015 and
+1021 before adopting the draft.
+[Conversion audit and source evidence](tileset_conversion_audit.md)
+
+The complete 56-sheet selection built successfully through the Android OBB
+and FFSeraph overlay writers in the expansion pass. All 84 current approved
+recipes passed texture round-trips. The indexed map census covered 1,679
+Android records. The remaining work is to review the disabled candidates and
+their animation seams, prioritizing the referenced world-map and interior
+gaps. Live Android and FFSeraph gameplay checks remain open.
+
 ## Before completing a handoff update
 
 1. Inspect changes and refresh current guides/specifications; add a changelog
@@ -130,6 +156,6 @@ or release-version bump is part of this batch.
 3. Review `git status`, `git diff` and staged content. Confirm private/generated
    output is ignored while authored research remains visible. Ignore rules do
    not untrack an existing file by themselves.
-4. Record genuine failures/skips and the next useful step. Commit only within
-   the current authorization; record a push separately if one was requested and
+4. Record genuine failures and skips, then commit the verified development
+   batch within the task's scope. Record a push separately when requested and
    completed.

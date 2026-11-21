@@ -3,6 +3,7 @@ from collections import defaultdict
 from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import lru_cache
+import json
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,6 +13,7 @@ from ..tilesets.matching import chapter_key, source_chapter
 
 
 CATALOG = Path(__file__).resolve().parents[2] / "data" / "approved_ports.json"
+REVIEW_CATALOG = CATALOG.with_name("tileset_review_candidates.json")
 
 # These bundled recipes and saved builds predate the current review. Leave
 # their Android sheets in place until their replacements enter the catalog.
@@ -27,11 +29,23 @@ OLDER_TILESETS = {
 def approved_catalog():
     portset = load_portset(CATALOG)
     for item in portset.items:
-        for option in ("spec", "tileset_layout"):
-            value = item.options.get(option)
-            if value and "/" in value:
-                item.options[option] = str(CATALOG.parent / value)
+        value = item.options.get("spec")
+        if value and "/" in value:
+            item.options["spec"] = str(CATALOG.parent / value)
     return portset
+
+
+@lru_cache(maxsize=1)
+def pending_tileset_references():
+    """Limit pending-review decisions to the Android textures actually audited."""
+    if not REVIEW_CATALOG.is_file():
+        return {}
+    references = {}
+    for item in load_portset(REVIEW_CATALOG).items:
+        layout = Path(item.options["tileset_layout"])
+        spec = json.loads(layout.read_text(encoding="utf-8"))
+        references[tuple(spec["target"])] = spec["android_sha256"]
+    return references
 
 
 def bind_source(item, sources, context):

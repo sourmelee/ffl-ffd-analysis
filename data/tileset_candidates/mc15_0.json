@@ -1,0 +1,18 @@
+{
+  "name": "MC15 reviewed native Mobile layout",
+  "target": [
+    15,
+    0
+  ],
+  "android_sha256": "42dec8333bbeb0594ee0954eba077502ef549532ecd8f409f298600bb9d89791",
+  "sources": {
+    "native": {
+      "slot": "ChapterOnline",
+      "entry": 15,
+      "palette": 0,
+      "sha256": "337987b0cfc00245f3d0846d841193ba55fe084fda85690e4539e54e5b3ff7d7"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

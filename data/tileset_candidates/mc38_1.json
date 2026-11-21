@@ -1,0 +1,18 @@
+{
+  "name": "MC38_1 native Mobile palette layout",
+  "target": [
+    38,
+    1
+  ],
+  "android_sha256": "ed0b4aa42c91a064518dc089c5ad23e96f5a16729cabe7aff31ffc2dca2dabfc",
+  "sources": {
+    "native": {
+      "slot": "Chapter4",
+      "entry": 38,
+      "palette": 1,
+      "sha256": "92879e76224ddf076f3d4b23f0f5b6143043a28eaca74f9d4d515b73e3db36af"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

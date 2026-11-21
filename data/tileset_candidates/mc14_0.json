@@ -1,0 +1,18 @@
+{
+  "name": "MC14 reviewed native Mobile layout",
+  "target": [
+    14,
+    0
+  ],
+  "android_sha256": "83c71a020d83b9b30bab4dcd9b5638023b29713dd297f70863a70f1e735f6fc9",
+  "sources": {
+    "native": {
+      "slot": "Chapter5",
+      "entry": 14,
+      "palette": 0,
+      "sha256": "0dea8c82fa6a8a3d250a32a5f8da1603582aed71cd90acaa6a9a9fbe2d2cd365"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

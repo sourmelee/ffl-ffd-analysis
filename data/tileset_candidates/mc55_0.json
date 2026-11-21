@@ -1,0 +1,16 @@
+{
+  "name": "MC55_0 reproduces bundled mc55-native",
+  "target": [
+    55,
+    0
+  ],
+  "android_sha256": "ad2a9adabca65dbce4b40789539fc023ac9719baafc8bfcaf8debb0aa397b060",
+  "sources": {
+    "recipe": {
+      "tileset_recipe": "mc55-native",
+      "sha256": "171de7e77d719f6520bdd1de1d66394809ce6bb2fd47bca0f9d5b0831dc29d3c"
+    }
+  },
+  "cells": {},
+  "identity_source": "recipe"
+}

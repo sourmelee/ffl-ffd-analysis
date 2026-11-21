@@ -16,6 +16,7 @@ from ffd.tilesets.substitution import mobile_tileset_provider
 from ffd.sprites.mobile_tile_to_android import convert_mobile_tileset_to_android, produce_build_tile, render_tileset_variant
 from ffd.sprites.converter_tab import SpriteConverterTab
 from ffd.ports.convert import _tileset
+from ffd.ports.android import AndroidBase
 from ffd.ports.model import PortItem
 from tests import test_tileset_matching as fixtures
 from tests import test_map_linking as map_fixtures
@@ -158,7 +159,7 @@ class ConsumerTests(unittest.TestCase):
         port = PortItem(kind="tileset", source={"slot": "Prologue", "entry": 1}, target={"id": 5})
         sources = SimpleNamespace(slots=self.data.sp_slots, tile_resolver=lambda *_: fixtures.Resolver(),
                                   tileset=lambda *_: fixtures.Resolver().get(1))
-        converted, notes, _src = _tileset(port, sources, SimpleNamespace(proper=self.obb), {},
+        converted, notes, _src = _tileset(port, sources, AndroidBase(proper=self.obb), {},
             {"tileset_builds": self.builds, "sp_paths": self.data.sp_paths})
         preview_spec = {"android_target": {"palette_adaptation": adaptation}}
         preview = render_tileset_variant(fixtures.Resolver().get(1), self.original, self.original,

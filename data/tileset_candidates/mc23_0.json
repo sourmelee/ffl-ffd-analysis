@@ -1,0 +1,18 @@
+{
+  "name": "MC23 reviewed native Mobile layout",
+  "target": [
+    23,
+    0
+  ],
+  "android_sha256": "0fa96df633c701f7548b7c2d9d03e48bedc82dca7a0346faaf5afb6887f82a74",
+  "sources": {
+    "native": {
+      "slot": "Chapter1",
+      "entry": 23,
+      "palette": 0,
+      "sha256": "d851ffdb436e35a794c709222893b221c4b3bd24abdb355ca96f316e37d0a8c3"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

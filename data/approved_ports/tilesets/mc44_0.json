@@ -1,0 +1,18 @@
+{
+  "name": "MC44 reviewed native Mobile layout",
+  "target": [
+    44,
+    0
+  ],
+  "android_sha256": "421ee7ba52bebbbc66c0b1e20e4b9f689c690e8c9da2da7403af6cb9a5791e03",
+  "sources": {
+    "native": {
+      "slot": "Chapter1",
+      "entry": 44,
+      "palette": 0,
+      "sha256": "1d7e0186d39962b3ac96a367fe8c40e465a44622111113300d609abb5207bb20"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

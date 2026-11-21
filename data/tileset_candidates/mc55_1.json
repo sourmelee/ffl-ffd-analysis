@@ -1,0 +1,18 @@
+{
+  "name": "MC55_1 Mobile village palette",
+  "target": [
+    55,
+    1
+  ],
+  "android_sha256": "f3b88c5fc16ed532c9ebacef2f7c826a16fd0414bc3ff3085f8b7f64f9ac2a6f",
+  "sources": {
+    "native": {
+      "slot": "ChapterGladiatorHall",
+      "entry": 55,
+      "palette": 1,
+      "sha256": "5feb94f49d456d6d504c9c659f609b1f3dd011ceb5f385a5ce471ebeb5404754"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

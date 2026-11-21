@@ -1,0 +1,16 @@
+{
+  "name": "MC17_0 reproduces bundled mc17-stairs",
+  "target": [
+    17,
+    0
+  ],
+  "android_sha256": "ca2810ff6646a3a95c4afdc5d547feaf3a76724eb5c7c584c0f68f9d3adba95f",
+  "sources": {
+    "recipe": {
+      "tileset_recipe": "mc17-stairs",
+      "sha256": "6cb7334e2abf4ad87bc66d579da4cf4066b710925eaa2072e44c33e7f29df2b5"
+    }
+  },
+  "cells": {},
+  "identity_source": "recipe"
+}

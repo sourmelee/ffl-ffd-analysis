@@ -1,0 +1,18 @@
+{
+  "name": "MC18 reviewed native Mobile layout",
+  "target": [
+    18,
+    0
+  ],
+  "android_sha256": "f251e785007ab0f4de89abda14b32b0355e1ac89062c68c47266574e0f2aadf3",
+  "sources": {
+    "native": {
+      "slot": "Chapter4",
+      "entry": 18,
+      "palette": 0,
+      "sha256": "ad58a92550d6fda526745ab346e1b774e04ef05b1b78cf1e1434194b8a5c39c6"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

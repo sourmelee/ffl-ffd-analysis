@@ -1,0 +1,18 @@
+{
+  "name": "MC8_2 Android atlas alias of mc49_2",
+  "target": [
+    8,
+    2
+  ],
+  "android_sha256": "70ac56994843f2095afb60f2d7ced6e67d73bec432ac2de4bc99f9087253ff03",
+  "sources": {
+    "reviewed": {
+      "tileset_layout": "mc49_2.json",
+      "target": "mc49_2",
+      "sha256": "fd8ebbe7e739742ac5e760af9fe70aa992bb6c5876dd2c094f0cacf3114f3f7f",
+      "seed_recipe": "mc49_2-native-companion"
+    }
+  },
+  "cells": {},
+  "identity_source": "reviewed"
+}

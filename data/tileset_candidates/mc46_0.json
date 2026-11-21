@@ -1,0 +1,43 @@
+{
+  "name": "MC46 reviewed native Mobile layout",
+  "target": [
+    46,
+    0
+  ],
+  "android_sha256": "2e99774a21965e6ed48770fbadca94f49c847633937d5bac2d56841790d96b6d",
+  "sources": {
+    "native": {
+      "slot": "Chapter3",
+      "entry": 46,
+      "palette": 0,
+      "sha256": "1d81775473ca44b7f2c89c113cbe403035e9d691961714dac6a6733c0fcb8d71"
+    }
+  },
+  "cells": {
+    "105": [
+      "native",
+      52
+    ],
+    "106": [
+      "native",
+      53
+    ],
+    "107": [
+      "native",
+      54
+    ],
+    "253": [
+      "native",
+      52
+    ],
+    "254": [
+      "native",
+      53
+    ],
+    "255": [
+      "native",
+      54
+    ]
+  },
+  "identity_source": "native"
+}

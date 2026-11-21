@@ -547,10 +547,6 @@
       "grass",
       65
     ],
-    "66": [
-      "grass",
-      53
-    ],
     "68": [
       "grass",
       68
@@ -594,10 +590,6 @@
     "81": [
       "grass",
       81
-    ],
-    "83": [
-      "grass",
-      54
     ],
     "84": [
       "grass",
@@ -1594,5 +1586,15 @@
         "ffff"
       ]
     }
-  }
+  },
+  "target": [
+    75,
+    0
+  ],
+  "geometry_rules": [
+    {
+      "rule": "field-tall-grass-v1",
+      "source": "grass"
+    }
+  ]
 }

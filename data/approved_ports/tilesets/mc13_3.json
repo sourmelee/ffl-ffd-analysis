@@ -2,18 +2,6 @@
   "name": "mc13_3 Mobile atlas refinement",
   "android_sha256": "54a714db83ab5a8c59f6ec9a4f68a813820fcf629bd9d728dd5d1a1c63782de3",
   "cells": {
-    "66": [
-      "recipe",
-      53
-    ],
-    "69": [
-      null,
-      null
-    ],
-    "83": [
-      "recipe",
-      54
-    ],
     "82": [
       "recipe",
       101
@@ -27,5 +15,15 @@
   "fit_outline": [
     82,
     185
+  ],
+  "target": [
+    13,
+    3
+  ],
+  "geometry_rules": [
+    {
+      "rule": "field-tall-grass-v1",
+      "source": "recipe"
+    }
   ]
 }

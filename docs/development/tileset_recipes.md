@@ -8,6 +8,20 @@ port set. Recipe presets leave Android backfill off so missing artwork
 remains visible in gap review. Port Output writes the selected recipe
 using the normal Android texture encoder.
 
+The November tileset pass expanded the shared catalog to 84 reviewed sheets
+and added a disabled draft set. It also applied a shared tall-grass placement
+rule to compatible forest variants and exposed cells with missing Mobile
+artwork. The strict export selects 56 fully covered sheets. Android fallback
+is available through a separate hybrid port set. See the
+[conversion audit and build commands](tileset_conversion_audit.md).
+
+Converted sheets preserve fully transparent cells in their original Android
+layout. Across the four reviewed CPK0 palettes and the `mc76_1` alias, the
+world-map recipe copies Mobile 59 and 60 to Android 220 and 221. The two
+original Android settlements stay at 59 and 60. A separate `mc6_0` draft
+replays the Mobile ice-castle layers using the Android layout and records
+the Mobile maps that use a different ice base.
+
 **Add all approved conversions** reads the shared `data/approved_ports.json`
 catalog. Each item specifies the exact Android target and Mobile source
 palette or approved recolor. Existing enabled targets retain priority. The

@@ -1,0 +1,18 @@
+{
+  "name": "MC47 reviewed native Mobile layout",
+  "target": [
+    47,
+    0
+  ],
+  "android_sha256": "6520032354e5ca8f77ae472f70e3d4331f2dcf4ba59ad14df90f114f92a59177",
+  "sources": {
+    "native": {
+      "slot": "Chapter3",
+      "entry": 47,
+      "palette": 0,
+      "sha256": "c3fcf6149f3eae3ecedc6c24a3944b5e2d1e602a1c3f70bad74b306740547a6e"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

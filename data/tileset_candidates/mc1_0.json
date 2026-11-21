@@ -1,0 +1,18 @@
+{
+  "name": "MC1 reviewed native Mobile layout",
+  "target": [
+    1,
+    0
+  ],
+  "android_sha256": "e24f405ca4a746e25fe12b538650c8f0227390139dbb7a9251c45d6eb0cbd9b8",
+  "sources": {
+    "native": {
+      "slot": "Chapter5",
+      "entry": 1,
+      "palette": 0,
+      "sha256": "0372ed39060a8dde38a77af3badc714fd213afc1e2d9a019ebe60a0c8cfd95a3"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

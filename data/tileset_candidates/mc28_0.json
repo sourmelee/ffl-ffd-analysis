@@ -1,0 +1,24 @@
+{
+  "name": "MC28 reviewed native Mobile layout",
+  "target": [
+    28,
+    0
+  ],
+  "android_sha256": "d1bf4e65e217de3ab4e4f40da1fdffe64ed6b0f895c342ca55fb3e810c1079b3",
+  "sources": {
+    "native": {
+      "slot": "Chapter5",
+      "entry": 28,
+      "palette": 0,
+      "sha256": "6323bccaec45724e786a33980955a5ab8f9191696041fd16c41f24fa3e47b8d0"
+    }
+  },
+  "cells": {},
+  "identity_source": "native",
+  "geometry_rules": [
+    {
+      "rule": "field-tall-grass-v1",
+      "source": "native"
+    }
+  ]
+}

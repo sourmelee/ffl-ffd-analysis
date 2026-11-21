@@ -1,0 +1,17 @@
+{
+  "name": "MC69_0 Android atlas alias of mc11_2",
+  "target": [
+    69,
+    0
+  ],
+  "android_sha256": "f9aa6a858bf7461964d86403da721480506ad4beb9c93e6cf4da48aa3b3558b4",
+  "sources": {
+    "reviewed": {
+      "tileset_layout": "mc11_2.json",
+      "target": "mc11_2",
+      "sha256": "3b26c3d574de80684fb5d09a6720fd266db8050817a87717f437349d8c00a9d0"
+    }
+  },
+  "cells": {},
+  "identity_source": "reviewed"
+}

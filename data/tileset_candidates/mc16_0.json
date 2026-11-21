@@ -1,0 +1,18 @@
+{
+  "name": "MC16 reviewed native Mobile layout",
+  "target": [
+    16,
+    0
+  ],
+  "android_sha256": "3a54f08310bda4fc85d2a16b9b709d3a049fdcec96633b5fc5d80cf829276232",
+  "sources": {
+    "native": {
+      "slot": "ChapterOnline",
+      "entry": 16,
+      "palette": 0,
+      "sha256": "a31469b1a13cf8a070b95124a892d8d2177ff460dd333cb2356d7ae3098b0447"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

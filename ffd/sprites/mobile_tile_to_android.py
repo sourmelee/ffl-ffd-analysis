@@ -9,7 +9,9 @@ sheets:
   paste it into an Android-sized canvas."
 * No per-frame rectangles to resolve. Per-tile remapping is exposed as
   an optional ``cell_map`` for advanced cases where Android rearranges
-  tiles relative to Mobile, but is not the default workflow.
+  tiles relative to Mobile. Verified layout rules can also supply remaps.
+* Fully transparent cells in the exact Android target stay transparent
+  in the converted atlas, including when backfill is enabled.
 
 Two wrinkles the converter handles
 ----------------------------------
@@ -22,10 +24,9 @@ Two wrinkles the converter handles
    ``mc{id}_{variant}.png``. Result: a clean composite that uses
    Mobile pixels where they exist and Android pixels everywhere else.
 
-2. **Color variants.** Each Android tileset has multiple palette
-   variants (``mc{id}_0.png``, ``mc{id}_1.png``, ...). Mobile cpk
-   usually only ships ONE color (the base, variant 0). Two strategies
-   to generate variants 1..N:
+2. **Color variants.** Android variants use names such as
+   ``mc{id}_0.png`` and ``mc{id}_1.png``. The selected Mobile native
+   palette normally supplies the colors. Two alternate strategies are:
 
    * ``palette_strategy='verbatim'`` (default): use the original
      ``Android/proper_obb/mc{id}_{variant}.png`` byte-for-byte. Simple
@@ -388,12 +389,36 @@ def make_source_provider(sp_slots, sp_paths=None):
     return provider
 
 
+def preserve_android_empty_cells(output, reference, *, cell_w=ANDROID_TILE_CELL,
+                                  cell_h=ANDROID_TILE_CELL, trace=None):
+    """Clear output cells whose corresponding Android layout cell has no alpha."""
+    if reference is None:
+        return output
+    alpha = reference.convert("RGBA").getchannel("A")
+    width = min(output.width, reference.width)
+    height = min(output.height, reference.height)
+    for y in range(0, height - cell_h + 1, cell_h):
+        for x in range(0, width - cell_w + 1, cell_w):
+            box = (x, y, x + cell_w, y + cell_h)
+            if alpha.crop(box).getbbox() is None:
+                output.paste((0, 0, 0, 0), box)
+                if trace is not None:
+                    trace.recipe_cell((x // cell_w, y // cell_h), "Transparent Android layout cell", [])
+    return output
+
+
+_SAME_AS_FILL_REFERENCE = object()
+
+
 def convert_mobile_tileset_to_android(
     mobile_img: Image.Image,
     spec: Optional[dict] = None,
     android_orig_img: Optional[Image.Image] = None,
     source_provider=None,
     trace=None,
+    *,
+    android_layout_img=_SAME_AS_FILL_REFERENCE,
+    variant_recolor=None,
 ) -> Image.Image:
     """Convert a Mobile cpk tileset PNG into an Android mc PNG layout.
 
@@ -419,6 +444,7 @@ def convert_mobile_tileset_to_android(
     dst_cell_w = int(at.get("cell_w", ANDROID_TILE_CELL) or ANDROID_TILE_CELL)
     dst_cell_h = int(at.get("cell_h", ANDROID_TILE_CELL) or ANDROID_TILE_CELL)
     fill_from_android = bool(at.get("fill_from_android", True))
+    layout = android_orig_img if android_layout_img is _SAME_AS_FILL_REFERENCE else android_layout_img
 
     # Default to Android original sheet's dims when no explicit size in spec.
     if "output_size" in at and at["output_size"]:
@@ -442,8 +468,14 @@ def convert_mobile_tileset_to_android(
     out = Image.new("RGBA", (ow, oh), (0, 0, 0, 0))
     out.paste(upscaled, (0, 0), upscaled)
 
-    # Step 3 (optional): apply per-cell rearrangement on top.
+    # Apply verified stock geometry, then any saved per-cell rearrangement.
+    from ..tilesets.geometry import copy_verified_mobile_cells, retain_verified_android_cells, verified_geometry
     cell_map = spec.get("cell_map") or {}
+    geometry = None
+    if (src_cell_w, src_cell_h, dst_cell_w, dst_cell_h, scale, out.size) == (16, 16, 32, 32, 2, (512, 512)):
+        geometry = verified_geometry(src, layout, at.get("mc_id"), at.get("variant", 0))
+    if geometry:
+        copy_verified_mobile_cells(out, src, geometry, overrides=cell_map, trace=trace)
     if cell_map:
         out = _apply_cell_map(out, src, cell_map,
                               src_cell_w, src_cell_h,
@@ -484,6 +516,11 @@ def convert_mobile_tileset_to_android(
                                                cell_w=dst_cell_w,
                                                cell_h=dst_cell_h, trace=trace)
 
+    if variant_recolor is not None:
+        out = variant_recolor(out)
+    if geometry:
+        retain_verified_android_cells(out, layout, geometry, trace)
+    preserve_android_empty_cells(out, layout, cell_w=dst_cell_w, cell_h=dst_cell_h, trace=trace)
     return trace.finish(out, adaptation_label) if trace is not None else out
 
 
@@ -522,10 +559,13 @@ def render_tileset_variant(mobile_img, android_fill_img, android_variant_img,
     if mobile_img is None:
         return None
     variant = int(variant or 0)
+    if android_variant_img is None and mc_id is not None:
+        android_variant_img = load_android_mc_png(obb, mc_id, variant)
     from copy import deepcopy
     spec = deepcopy(spec) if spec else make_tileset_starter_spec(
         "export", cpk_entry=0, mc_id=mc_id or 0, variant=variant)
     at = spec.setdefault("android_target", {})
+    at["mc_id"] = mc_id
     at["variant"] = variant
     at["fill_from_android"] = bool(fill)
     at["palette_strategy"] = strategy
@@ -538,15 +578,13 @@ def render_tileset_variant(mobile_img, android_fill_img, android_variant_img,
     if not custom_palette and variant > 0 and strategy == "verbatim":
         image = android_variant_img.convert("RGBA") if android_variant_img is not None else None
         return trace.verbatim(image, mc_id, variant) if trace is not None and image is not None else image
-    base_out = convert_mobile_tileset_to_android(
-        mobile_img, spec, android_fill_img, source_provider=source_provider, trace=trace)
+    variant_recolor = None
     if not custom_palette and variant > 0 and strategy == "swap":
         base_pal_img = load_android_mc_png(obb, mc_id, 0, preserve_palette=True)
         target_pal_img = load_android_mc_png(
             obb, mc_id, variant, preserve_palette=True)
         if base_pal_img is not None and target_pal_img is not None:
-            result = apply_variant_palette_swap(base_out, base_pal_img, target_pal_img)
-            return trace.finish(result, "swap") if trace is not None else result
+            variant_recolor = lambda image: apply_variant_palette_swap(image, base_pal_img, target_pal_img)
     if not custom_palette and strategy == "nearest":
         # Applies to ANY variant (incl 0): snap the converted Mobile base to the
         # nearest colour in this variant's Android palette -- recolours variant>0
@@ -554,9 +592,11 @@ def render_tileset_variant(mobile_img, android_fill_img, android_variant_img,
         av = (android_variant_img if android_variant_img is not None
               else load_android_mc_png(obb, mc_id, variant))
         if av is not None:
-            result = apply_nearest_variant(base_out, av)
-            return trace.finish(result, "nearest") if trace is not None else result
-    return base_out
+            variant_recolor = lambda image: apply_nearest_variant(image, av)
+    result = convert_mobile_tileset_to_android(
+        mobile_img, spec, android_fill_img, source_provider=source_provider, trace=trace,
+        android_layout_img=android_variant_img, variant_recolor=variant_recolor)
+    return trace.finish(result, strategy) if trace is not None and variant_recolor is not None else result
 
 
 def _apply_force_android_cells(base: Image.Image,
@@ -705,7 +745,7 @@ def load_android_mc_png(obb_files: dict, mc_id: int,
                         variant: int = 0,
                         preserve_palette: bool = False
                         ) -> Optional[Image.Image]:
-    """Load ``mc{mc_id}_{variant}.png`` from the loaded OBB files dict.
+    """Load an Android tileset from decoded PNG or its raw OBB container.
 
     Args:
       obb_files: dict of filename -> bytes (FFData.obb_files).
@@ -722,7 +762,14 @@ def load_android_mc_png(obb_files: dict, mc_id: int,
     name = f"mc{mc_id}_{variant}.png"
     blob = obb_files.get(name)
     if blob is None:
-        return None
+        raw = obb_files.get(f"mc{mc_id}_{variant}.dat")
+        if raw is None:
+            return None
+        from ..ports.android import decode_container
+        try:
+            return decode_container(raw)
+        except (OSError, ValueError, AttributeError):
+            return None
     try:
         img = Image.open(io.BytesIO(blob))
         if preserve_palette and img.mode == "P":
@@ -741,7 +788,7 @@ def list_android_mc_variants(obb_files: dict, mc_id: int) -> list:
     prefix = f"mc{mc_id}_"
     variants = set()
     for name in obb_files:
-        if not (name.startswith(prefix) and name.endswith(".png")):
+        if not (name.startswith(prefix) and name.endswith((".png", ".dat"))):
             continue
         tail = name[len(prefix):-4]
         try:
@@ -858,7 +905,8 @@ def resolve_build_for_source(resolver, cpk_id, mc_id, variant, builds_data, sour
 def produce_build_tile(resolver, cpk_id, mc_id, variant, builds_data,
                        obb=None, normalize=False, output_size=(512, 512),
                        source_provider=None, palette=0, fill_from_android=None,
-                       strategy="native", source_files=None, chapter=None, trace=None, source_identity=None):
+                       strategy="native", source_files=None, chapter=None, trace=None, source_identity=None,
+                       android_reference=None):
     """Render a selected native palette or saved build through the shared renderer.
 
     Legacy inheritance and authored inline palettes are retained; explicit
@@ -895,7 +943,7 @@ def produce_build_tile(resolver, cpk_id, mc_id, variant, builds_data,
     fill = bool(build.get("fill_from_android")) if build else False
     if fill_from_android is not None:
         fill = bool(fill_from_android) and (fill if build else True)
-    original = load_android_mc_png(obb or {}, mc_id, variant)
+    original = android_reference if android_reference is not None else load_android_mc_png(obb or {}, mc_id, variant)
     fill_image = original
     if fill_image is None and (fill or (build and build.get("force_android_cells"))):
         fill_image = load_android_mc_png(obb or {}, mc_id, 0)

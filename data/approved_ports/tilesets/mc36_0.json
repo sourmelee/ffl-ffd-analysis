@@ -1,0 +1,18 @@
+{
+  "name": "MC36 reviewed native Mobile layout",
+  "target": [
+    36,
+    0
+  ],
+  "android_sha256": "240a9ce91f8395623e261e738f38e7564cf972f068d628a146b04a1d39375705",
+  "sources": {
+    "native": {
+      "slot": "Chapter3",
+      "entry": 36,
+      "palette": 0,
+      "sha256": "de69449386e3c4773ae2c8cff545f1e99077cd48c6ad31c50134989c7a35a229"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

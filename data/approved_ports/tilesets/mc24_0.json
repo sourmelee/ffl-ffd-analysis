@@ -1,0 +1,35 @@
+{
+  "name": "MC24 reviewed native Mobile layout",
+  "target": [
+    24,
+    0
+  ],
+  "android_sha256": "d451b25ed4c676ebd6136ce6a581c1fd7953f431ceeeaaae180861cdb009f83d",
+  "sources": {
+    "native": {
+      "slot": "Chapter3",
+      "entry": 24,
+      "palette": 0,
+      "sha256": "2cd2d6fee11cd5fc522b6fdf5fb59d5113d2e1b45eda88bec08f3e85033649fc"
+    },
+    "solid": {
+      "slot": "Chapter4",
+      "entry": 13,
+      "palette": 0,
+      "sha256": "15ae9c1a13e5b9dd529adc3ccc3bfcd73354b09e27830f9d5e6355b564a207f8"
+    }
+  },
+  "cells": {
+    "69": [
+      "solid",
+      69
+    ]
+  },
+  "geometry_rules": [
+    {
+      "rule": "field-tall-grass-v1",
+      "source": "native"
+    }
+  ],
+  "identity_source": "native"
+}

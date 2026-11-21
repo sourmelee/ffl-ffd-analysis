@@ -1,0 +1,18 @@
+{
+  "name": "MC29 reviewed native Mobile layout",
+  "target": [
+    29,
+    0
+  ],
+  "android_sha256": "593dcb6206a4aa85c076df9a6c31b6ff1c5456af76051dbe201d7130ccedb39a",
+  "sources": {
+    "native": {
+      "slot": "Chapter5",
+      "entry": 29,
+      "palette": 0,
+      "sha256": "10a77836d8a4621c266b7814423325e2c3472edc22e70ba6311b2850312537f8"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

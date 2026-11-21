@@ -1,6 +1,24 @@
 {
-  "name": "mc0_2 Android-aligned Mobile reconstruction",
+  "name": "MC0_2 Mobile world map with Android settlement positions",
   "android_sha256": "3678d3c55f1e201d54377f8d76549037abcad79baa293d629c50ab116d7ddd83",
   "cells": {},
-  "sources": {}
+  "sources": {
+    "native": {
+      "slot": "Chapter3",
+      "entry": 0,
+      "palette": 2,
+      "sha256": "705a5188840f743d6d2a046f23a612a59d58082aad2ca5e79ac1e091b09f2388"
+    }
+  },
+  "target": [
+    0,
+    2
+  ],
+  "identity_source": "native",
+  "geometry_rules": [
+    {
+      "rule": "world-map-cpk0-relocated-cells-v1",
+      "source": "native"
+    }
+  ]
 }

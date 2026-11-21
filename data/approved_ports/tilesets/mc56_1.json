@@ -1,0 +1,18 @@
+{
+  "name": "MC56_1 native Mobile palette layout",
+  "target": [
+    56,
+    1
+  ],
+  "android_sha256": "55e40f5419bcc66a3d4101e70a9cf8ec3c9f6ea8fa2a85ea2be29e2c97309e65",
+  "sources": {
+    "native": {
+      "slot": "ChapterGladiatorHall",
+      "entry": 56,
+      "palette": 1,
+      "sha256": "ed24d7e1e4d280a7555cfe3a1d6e3d5cf8667acb9908f5cb87447dd112107201"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

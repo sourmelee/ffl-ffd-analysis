@@ -1,0 +1,51 @@
+{
+  "name": "MC64_0 partial exact-cell Mobile correspondences",
+  "target": [
+    64,
+    0
+  ],
+  "android_sha256": "d1fc7bdd2375769d29a4c13104dfb156a988c81e275191f8dcde73fe57ec7c92",
+  "sources": {
+    "mc35_0": {
+      "tileset_layout": "../approved_ports/tilesets/mc35_0.json",
+      "target": "mc35_0",
+      "sha256": "74cd6652d678787ddf144471443045ccdf8f81517f1403995a3fa7ef97d28258"
+    },
+    "mc59_0": {
+      "tileset_layout": "../approved_ports/tilesets/mc59_0.json",
+      "target": "mc59_0",
+      "sha256": "5d6c3dbeff4be09b0849e9d4025caab98f1256a722a760db08b8c424b11addb0",
+      "seed_recipe": "mc59-fittings"
+    }
+  },
+  "cells": {
+    "35": [
+      "mc35_0",
+      35
+    ],
+    "119": [
+      "mc35_0",
+      119
+    ],
+    "150": [
+      "mc59_0",
+      150
+    ],
+    "166": [
+      "mc35_0",
+      166
+    ],
+    "180": [
+      "mc35_0",
+      180
+    ],
+    "235": [
+      "mc59_0",
+      235
+    ],
+    "250": [
+      "mc35_0",
+      250
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "MC52 reviewed native Mobile layout",
+  "target": [
+    52,
+    0
+  ],
+  "android_sha256": "2ff250481b3caad53b6a37fe88723f12a1e5befa881b7dad05b3effad8fd0539",
+  "sources": {
+    "native": {
+      "slot": "ChapterGladiatorHall",
+      "entry": 52,
+      "palette": 0,
+      "sha256": "37077a886caca2cbf18ef4525291b67035bd8be7d8a363b2006913cba0bfeadd"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

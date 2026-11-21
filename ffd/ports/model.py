@@ -215,8 +215,16 @@ def effective_options(it: PortItem) -> dict:
 
 
 def load_portset(path) -> PortSet:
-    with open(path, "r", encoding="utf-8") as f:
-        return PortSet.from_json(json.load(f))
+    path = Path(path)
+    with path.open("r", encoding="utf-8") as f:
+        portset = PortSet.from_json(json.load(f))
+    for item in portset.items:
+        if value := item.options.get("tileset_layout"):
+            layout = Path(value)
+            relative = path.parent / layout
+            if not layout.is_absolute() and relative.is_file():
+                item.options["tileset_layout"] = str(relative.resolve())
+    return portset
 
 
 def save_portset(ps: PortSet, path) -> None:

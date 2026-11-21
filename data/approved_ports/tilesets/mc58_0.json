@@ -2,18 +2,27 @@
   "name": "mc58_0 Android-aligned Mobile reconstruction",
   "android_sha256": "d451b25ed4c676ebd6136ce6a581c1fd7953f431ceeeaaae180861cdb009f83d",
   "cells": {
-    "66": [
-      "recipe",
-      53
-    ],
     "69": [
-      null,
-      null
-    ],
-    "83": [
-      "recipe",
-      54
+      "solid",
+      69
     ]
   },
-  "sources": {}
+  "sources": {
+    "solid": {
+      "slot": "Chapter4",
+      "entry": 13,
+      "palette": 0,
+      "sha256": "15ae9c1a13e5b9dd529adc3ccc3bfcd73354b09e27830f9d5e6355b564a207f8"
+    }
+  },
+  "target": [
+    58,
+    0
+  ],
+  "geometry_rules": [
+    {
+      "rule": "field-tall-grass-v1",
+      "source": "recipe"
+    }
+  ]
 }

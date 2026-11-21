@@ -20,6 +20,16 @@ commit as the changelog entry.
 
 ### Added
 
+- Expand the approved Mobile tileset catalog from 28 to 84 sheets and add 66
+  disabled, source-bound review candidates. Include native palettes, explicit
+  fitted variant colors, exact Android atlas aliases and shared forest grass
+  placement. Add an audit command and complete-sheet or opt-in hybrid port set
+  export for Android and FFSeraph.
+- Preserve empty cells from the original Android tileset through previews and
+  exports. Align the relocated world-map settlements across four Mobile
+  palettes and the exact `mc76_1` alias. Add a map-stack audit and a disabled
+  ice-castle draft for reviewing discrepancies on the rendered map.
+
 - Portable handoff/update rules covering end-user navigation, evidence, validation
   scope and what to include or omit. Add a Git hygiene assessment distinguishing
   authored research from private state, original archives and generated output.
@@ -44,6 +54,10 @@ commit as the changelog entry.
   Android reverse-upscale probes, and native versus inferred character examples.
 
 ### Fixed
+
+- Restore the Mobile backing tile at cell 69 in `mc13_3` and `mc58_0`.
+  Approved tileset previews expose missing Mobile cells by default. The audit
+  reports remaining coverage gaps and their indexed map or animation references.
 
 - Ignore local projects/saves, original archives, private notes, exports, derived
   caches, routine timing output and sidecar safety copies. Stop tracking two

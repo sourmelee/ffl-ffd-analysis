@@ -1,0 +1,18 @@
+{
+  "name": "MC35_0 Android atlas alias of mc54_0",
+  "target": [
+    35,
+    0
+  ],
+  "android_sha256": "044d8982bb69288732b9361700b80c695cec7847ec91b417cdca20cad059f03c",
+  "sources": {
+    "reviewed": {
+      "tileset_layout": "mc54_0.json",
+      "target": "mc54_0",
+      "sha256": "74cd6652d678787ddf144471443045ccdf8f81517f1403995a3fa7ef97d28258",
+      "seed_recipe": "mc54-cannon"
+    }
+  },
+  "cells": {},
+  "identity_source": "reviewed"
+}

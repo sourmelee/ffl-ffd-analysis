@@ -1,0 +1,18 @@
+{
+  "name": "MC45 reviewed native Mobile layout",
+  "target": [
+    45,
+    0
+  ],
+  "android_sha256": "2ff5b0ec14be8a579ebd4792e5b7f33013f4e81bc93684591159dcbde69a04e8",
+  "sources": {
+    "native": {
+      "slot": "Chapter5",
+      "entry": 45,
+      "palette": 0,
+      "sha256": "47e14be5e12faf2205791ba02a82a9bcf096805594428734727284c06342f541"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

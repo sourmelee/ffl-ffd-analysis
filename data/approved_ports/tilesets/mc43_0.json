@@ -1,0 +1,18 @@
+{
+  "name": "MC43 reviewed native Mobile layout",
+  "target": [
+    43,
+    0
+  ],
+  "android_sha256": "7aa37729a2115d6804c76cfa03690ea246afc492e9cc29483acb2f594d8d353d",
+  "sources": {
+    "native": {
+      "slot": "Chapter4",
+      "entry": 43,
+      "palette": 0,
+      "sha256": "41fbde70272eaaed11d3971ce9744cd95e42a9a2316237f5704feaaf58dfc96d"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

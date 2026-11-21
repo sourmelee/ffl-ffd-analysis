@@ -1,0 +1,32 @@
+{
+  "name": "MC6_0 ice-castle layer composition draft",
+  "target": [
+    6,
+    0
+  ],
+  "android_sha256": "32b5311cdfd3aded7e7aaa332082a380656d4f6b47258fa84d8a1a92dcb48d8b",
+  "sources": {
+    "native": {
+      "slot": "ChapterOnline",
+      "entry": 6,
+      "palette": 0,
+      "sha256": "0014fe1e9708861979d923e74ef43194cd92b64a664f6b67feb3ab9f29e02130"
+    }
+  },
+  "cells": {},
+  "identity_source": "native",
+  "overlays": {
+    "60": {
+      "source": [
+        "native",
+        59
+      ]
+    },
+    "62": {
+      "source": [
+        "native",
+        63
+      ]
+    }
+  }
+}

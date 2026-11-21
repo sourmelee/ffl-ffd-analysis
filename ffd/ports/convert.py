@@ -258,12 +258,12 @@ def convert_item(item: PortItem, sources, base: AndroidBase, ctx: Optional[dict]
             from ..tilesets.reconstruction import render_layout
             seed = None
             if opts.get("tileset_recipe"):
-                seed, _, _ = _tileset(item, sources, base, dict(opts, fill_from_android=False), ctx)
+                seed, _, _ = _tileset(item, sources, base, dict(opts, fill_from_android=False), ctx, as_donor=True)
             provider = make_source_provider(sources.slots, ctx.get("sp_paths") or {})
 
             def bundled_recipe(key):
                 return render_recipe(key, provider,
-                                     lambda mc, var: base.original_image(f"mc{mc}_{var}"), fill=False)
+                                     lambda mc, var: base.original_image(f"mc{mc}_{var}"), as_donor=True)
 
             layout_stack = set()
 
@@ -279,8 +279,14 @@ def convert_item(item: PortItem, sources, base: AndroidBase, ctx: Optional[dict]
                 finally:
                     layout_stack.remove(path)
 
-            def layout_source(path, target):
-                return render_bound_layout(path, target)[0]
+            def layout_source(path, target, *, seed_recipe=None):
+                donor_seed = None
+                if seed_recipe:
+                    from ..tilesets.recipes import recipes
+                    if target != "mc%d_%d" % tuple(recipes()[seed_recipe]["target"]):
+                        raise ValueError("Donor layout seed belongs to a different Android target")
+                    donor_seed = bundled_recipe(seed_recipe)
+                return render_bound_layout(path, target, seed=donor_seed)[0]
 
             if tile_trace is not None:
                 tile_trace.target = {"mc_id": item.target["id"], "variant": item.target.get("variant", 0)}
@@ -398,7 +404,7 @@ def _character(item, sources, base, opts, ctx, companions=None):
     return out.convert("RGBA"), notes, mob
 
 
-def _tileset(item, sources, base, opts, ctx, *, trace=None):
+def _tileset(item, sources, base, opts, ctx, *, trace=None, as_donor=False):
     """Render the selected native palette/build using the shared sheet renderer."""
     from ..sprites.mobile_tile_to_android import (produce_build_tile, make_source_provider,
                                                  resolve_build_for_source)
@@ -417,13 +423,14 @@ def _tileset(item, sources, base, opts, ctx, *, trace=None):
     fill = bool(opts.get("fill_from_android", True))
     provider = make_source_provider(sources.slots, paths)
     explicit = opts.get("tileset_recipe")
+    replacing = t.get("mode", "replace") == "replace"
     recipe_key = explicit
     if not explicit and opts.get("use_build", True) and build is None:
         recipe_key = approved_recipes().get((mc, var))
     if recipe_key:
         recipe = recipes().get(recipe_key)
         matches = (recipe and recipe["target"] == [mc, var] and recipe["sources"][0] == [identity, cid, pal]
-                   and t.get("mode", "replace") == "replace")
+                   and replacing)
         if explicit and not matches:
             raise ValueError("The bundled tileset recipe requires its listed source and replacement target.")
         if matches:
@@ -444,7 +451,7 @@ def _tileset(item, sources, base, opts, ctx, *, trace=None):
             try:
                 image = render_recipe(recipe_key, recipe_provider,
                                       lambda *target: base.original_image("mc%d_%d" % target), fill=fill,
-                                      trace=trace)
+                                      trace=trace, as_donor=as_donor)
             except RecipeUnavailable:
                 if explicit:
                     raise
@@ -460,10 +467,11 @@ def _tileset(item, sources, base, opts, ctx, *, trace=None):
                 return image, notes, source_image
     img = produce_build_tile(
         resolver, cid, mc, var, builds,
-        obb=base.proper, normalize=True, palette=pal,
+        obb=base.proper if replacing else None, normalize=True, palette=pal,
         fill_from_android=fill, strategy=opts.get("palette_strategy", "native"),
         source_provider=provider,
-        source_files=sources.slots[slot], chapter=slot, source_identity=identity, trace=trace)
+        source_files=sources.slots[slot], chapter=slot, source_identity=identity, trace=trace,
+        android_reference=base.original_image(f"mc{mc}_{var}") if replacing else None)
     if img is None:
         raise LookupError(f"{slot}: cpk {cid} palette {pal} not found")
     notes = ([f"saved tileset build ({chapter})"] if build is not None else

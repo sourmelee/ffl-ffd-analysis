@@ -1,0 +1,17 @@
+{
+  "name": "MC73_0 Android atlas alias of mc44_2",
+  "target": [
+    73,
+    0
+  ],
+  "android_sha256": "c8c28250b5c5d4ecb724c2a2783ee884808d0a61d74ca4f79b1bf7e059275a14",
+  "sources": {
+    "reviewed": {
+      "tileset_layout": "mc44_2.json",
+      "target": "mc44_2",
+      "sha256": "01622d70cc45a3d494ce68a1ca050ad80bf55559c8c56952e49a9e0321ef22dd"
+    }
+  },
+  "cells": {},
+  "identity_source": "reviewed"
+}

@@ -1,0 +1,18 @@
+{
+  "name": "MC31 reviewed native Mobile layout",
+  "target": [
+    31,
+    0
+  ],
+  "android_sha256": "39182849262a3f7c1c1e08a80accc68c93e755bc66134899497c3ab76d89d34d",
+  "sources": {
+    "native": {
+      "slot": "Chapter5",
+      "entry": 31,
+      "palette": 0,
+      "sha256": "6571fe72ab37cc9b2c13df55262f65bd08dd9479aa35d9ce494afa06c0b7b4d8"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

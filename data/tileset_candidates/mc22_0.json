@@ -1,0 +1,18 @@
+{
+  "name": "MC22 reviewed native Mobile layout",
+  "target": [
+    22,
+    0
+  ],
+  "android_sha256": "f0a065af770b3d31f4e8a658f18f5c41c7cdc79e63c51f4e5464f2fea57f9bc4",
+  "sources": {
+    "native": {
+      "slot": "Chapter1",
+      "entry": 22,
+      "palette": 0,
+      "sha256": "44e43af9958c6a4d6abc6be73e364bc1784438c24d9fdcbf786b8d8343abacbb"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

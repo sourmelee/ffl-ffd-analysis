@@ -1,0 +1,18 @@
+{
+  "name": "MC7_1 Android atlas alias of mc32_1",
+  "target": [
+    7,
+    1
+  ],
+  "android_sha256": "f812b6328183c27d493245ae0491369c125896e94d20a8f009318bac1cdfeedc",
+  "sources": {
+    "reviewed": {
+      "tileset_layout": "mc32_1.json",
+      "target": "mc32_1",
+      "sha256": "146881016b861a8b030c42c7033336bef72c557492a289b17351067c67803ede",
+      "seed_recipe": "mc32_1-native-palette"
+    }
+  },
+  "cells": {},
+  "identity_source": "reviewed"
+}

@@ -1,0 +1,33 @@
+{
+  "name": "MC13 reviewed native Mobile layout",
+  "target": [
+    13,
+    0
+  ],
+  "android_sha256": "943acc9010bed8e395caa6bd11590e40066ae48c5dc73be1c12cffff4fad764a",
+  "sources": {
+    "native": {
+      "slot": "Chapter4",
+      "entry": 13,
+      "palette": 0,
+      "sha256": "15ae9c1a13e5b9dd529adc3ccc3bfcd73354b09e27830f9d5e6355b564a207f8"
+    }
+  },
+  "cells": {
+    "82": [
+      "native",
+      101
+    ],
+    "186": [
+      "native",
+      170
+    ]
+  },
+  "geometry_rules": [
+    {
+      "rule": "field-tall-grass-v1",
+      "source": "native"
+    }
+  ],
+  "identity_source": "native"
+}

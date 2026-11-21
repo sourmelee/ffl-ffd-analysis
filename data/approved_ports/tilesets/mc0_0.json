@@ -1,0 +1,24 @@
+{
+  "name": "MC0_0 Mobile world map with Android settlement positions",
+  "target": [
+    0,
+    0
+  ],
+  "android_sha256": "3fff529fe5afe82bc0c5442f3566e1b2cb555df8e453c5b3e83869c2ca831939",
+  "sources": {
+    "native": {
+      "slot": "Chapter3",
+      "entry": 0,
+      "palette": 0,
+      "sha256": "8b2e2600a9cbcde0099fce4bc2e9c1a99293b0630bb2d67b29ddf7b888a99279"
+    }
+  },
+  "cells": {},
+  "identity_source": "native",
+  "geometry_rules": [
+    {
+      "rule": "world-map-cpk0-relocated-cells-v1",
+      "source": "native"
+    }
+  ]
+}

@@ -1,0 +1,139 @@
+{
+  "name": "MC2 reviewed native Mobile layout",
+  "target": [
+    2,
+    0
+  ],
+  "android_sha256": "da8d42e4f8a9eced097dde514405ca0fb56313192e471520eacb6ade854ea166",
+  "sources": {
+    "native": {
+      "slot": "Chapter4",
+      "entry": 2,
+      "palette": 0,
+      "sha256": "29ee76282efcfa900eb6f453fe856201cae8e2cadf7bfa5ac605154eabb1ab4e"
+    }
+  },
+  "cells": {
+    "110": [
+      "native",
+      109
+    ],
+    "37": [
+      "native",
+      3
+    ],
+    "59": [
+      "native",
+      1
+    ],
+    "60": [
+      "native",
+      1
+    ],
+    "75": [
+      "native",
+      1
+    ],
+    "76": [
+      "native",
+      1
+    ],
+    "45": [
+      "native",
+      1
+    ],
+    "46": [
+      "native",
+      1
+    ],
+    "47": [
+      "native",
+      1
+    ],
+    "61": [
+      "native",
+      1
+    ],
+    "62": [
+      "native",
+      1
+    ],
+    "63": [
+      "native",
+      1
+    ],
+    "77": [
+      "native",
+      1
+    ],
+    "78": [
+      "native",
+      1
+    ],
+    "79": [
+      "native",
+      1
+    ],
+    "73": [
+      "native",
+      3
+    ],
+    "57": [
+      "native",
+      2
+    ],
+    "74": [
+      "native",
+      3
+    ],
+    "58": [
+      "native",
+      38
+    ],
+    "72": [
+      "native",
+      2
+    ],
+    "106": [
+      "native",
+      94
+    ],
+    "109": [
+      null,
+      null
+    ],
+    "117": [
+      null,
+      null
+    ],
+    "118": [
+      null,
+      null
+    ],
+    "102": [
+      null,
+      null
+    ],
+    "86": [
+      null,
+      null
+    ],
+    "87": [
+      null,
+      null
+    ],
+    "103": [
+      null,
+      null
+    ],
+    "119": [
+      null,
+      null
+    ],
+    "107": [
+      null,
+      null
+    ]
+  },
+  "identity_source": "native"
+}

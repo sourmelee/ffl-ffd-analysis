@@ -1,0 +1,18 @@
+{
+  "name": "MC9 reviewed native Mobile layout",
+  "target": [
+    9,
+    0
+  ],
+  "android_sha256": "25c04945bb00b95c6c2c16244ee798778dca34a7a7d0a75c90659f067a0d8d62",
+  "sources": {
+    "native": {
+      "slot": "Chapter4",
+      "entry": 9,
+      "palette": 0,
+      "sha256": "af1363155e63bd76c82c2cc4e2c8e2120bb2bd6d4787b3fa15af3c3066845dd5"
+    }
+  },
+  "cells": {},
+  "identity_source": "native"
+}

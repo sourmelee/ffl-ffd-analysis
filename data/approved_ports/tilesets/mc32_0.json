@@ -1,0 +1,80 @@
+{
+  "name": "MC32 reviewed native Mobile layout",
+  "target": [
+    32,
+    0
+  ],
+  "android_sha256": "0c9be0aede78a197204982e116a02ac688fe638742caaa6168f3aaec318c2118",
+  "sources": {
+    "native": {
+      "slot": "Chapter4",
+      "entry": 32,
+      "palette": 0,
+      "sha256": "c06cc9a68c1db2250555df71ba185d7e260eb887eec0eae8a700fc9274386e6c"
+    }
+  },
+  "cells": {
+    "153": [
+      "native",
+      52
+    ],
+    "154": [
+      "native",
+      53
+    ],
+    "155": [
+      "native",
+      54
+    ],
+    "156": [
+      "native",
+      17
+    ],
+    "157": [
+      "native",
+      18
+    ],
+    "158": [
+      "native",
+      19
+    ],
+    "170": [
+      "native",
+      81
+    ],
+    "171": [
+      "native",
+      83
+    ],
+    "172": [
+      "native",
+      84
+    ],
+    "173": [
+      "native",
+      82
+    ],
+    "174": [
+      "native",
+      86
+    ],
+    "176": [
+      "native",
+      18
+    ],
+    "192": [
+      "native",
+      34
+    ],
+    "208": [
+      "native",
+      50
+    ],
+    "224": [
+      "native",
+      66
+    ]
+  },
+  "reviewed_geometry_template": "mc32_1",
+  "identity_source": "native"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "MC5_2 reproduces bundled mc5_2-fitted-palette",
+  "target": [
+    5,
+    2
+  ],
+  "android_sha256": "7d1e2e851643b336b53d181cbd8a150fbdef222252f46c00001b3a6ed709716f",
+  "sources": {
+    "recipe": {
+      "tileset_recipe": "mc5_2-fitted-palette",
+      "sha256": "d83f9572c031828344d7bd06f8a1d2f80132ef4e6ef29e301d1e571c6a87f16c"
+    }
+  },
+  "cells": {},
+  "identity_source": "recipe"
+}

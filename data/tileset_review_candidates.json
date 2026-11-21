@@ -1,0 +1,1527 @@
+{
+  "format": "fforacle-ports",
+  "version": 1,
+  "name": "Mobile tileset review candidates",
+  "notes": "Candidate layouts start disabled. Approve individual entries after reviewing source, palette, animation frames and map use. Android backfill is off.",
+  "sources": {},
+  "items": [
+    {
+      "id": "mc1_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "pack": "cpk",
+        "entry": 1,
+        "palette": 0
+      },
+      "target": {
+        "id": 1,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc1_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 183/185 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc1_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 1,
+        "palette": 1
+      },
+      "target": {
+        "id": 1,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc1_1.json",
+        "fill_from_android": false
+      },
+      "note": "Native Mobile palette with shared layout. 172/185 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc1_3",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 1,
+        "palette": 3
+      },
+      "target": {
+        "id": 1,
+        "variant": 3,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc1_3.json",
+        "fill_from_android": false
+      },
+      "note": "Native Mobile palette with shared layout. 183/185 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc2_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter4",
+        "pack": "cpk",
+        "entry": 2,
+        "palette": 0
+      },
+      "target": {
+        "id": 2,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc2_0.json",
+        "fill_from_android": false
+      },
+      "note": "Earlier authored Mobile remaps with Android filler removed. 224/224 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc2_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 2,
+        "palette": 0
+      },
+      "target": {
+        "id": 2,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc2_1.json",
+        "fill_from_android": false
+      },
+      "note": "Earlier authored Mobile remaps with Android filler removed. 224/224 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc2_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 2,
+        "palette": 0
+      },
+      "target": {
+        "id": 2,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc2_2.json",
+        "fill_from_android": false
+      },
+      "note": "Earlier authored Mobile remaps with Android filler removed. 224/224 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc3_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterOnline",
+        "pack": "cpk",
+        "entry": 3,
+        "palette": 0
+      },
+      "target": {
+        "id": 3,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc3_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 216/219 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc5_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterOnline",
+        "pack": "cpk",
+        "entry": 5,
+        "palette": 0
+      },
+      "target": {
+        "id": 5,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc5_0.json",
+        "fill_from_android": false
+      },
+      "note": "Previously reviewed bundled Mobile recipe. 246/247 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc5_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterOnline",
+        "pack": "cpk",
+        "entry": 5,
+        "palette": 0
+      },
+      "target": {
+        "id": 5,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc5_1.json",
+        "fill_from_android": false
+      },
+      "note": "Partial same-position layout with matched outlines and fitted variant palette. 190/247 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc5_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterOnline",
+        "pack": "cpk",
+        "entry": 5,
+        "palette": 0
+      },
+      "target": {
+        "id": 5,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc5_2.json",
+        "fill_from_android": false
+      },
+      "note": "Previously reviewed bundled Mobile recipe. 246/247 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc6_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterOnline",
+        "pack": "cpk",
+        "entry": 6,
+        "palette": 0
+      },
+      "target": {
+        "id": 6,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc6_0.json",
+        "fill_from_android": false
+      },
+      "note": "Draft ice-castle reconstruction. Mobile 60+59 and 62+63 supply the two baked corners. Map records 1015 and 1021 use Mobile ground 61, so review the remaining ice texture differences."
+    },
+    {
+      "id": "mc9_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter4",
+        "pack": "cpk",
+        "entry": 9,
+        "palette": 0
+      },
+      "target": {
+        "id": 9,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc9_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 211/219 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc9_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 9,
+        "palette": 1
+      },
+      "target": {
+        "id": 9,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc9_1.json",
+        "fill_from_android": false
+      },
+      "note": "Earlier authored Mobile remaps with Android filler removed. 218/218 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc9_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 9,
+        "palette": 0
+      },
+      "target": {
+        "id": 9,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc9_2.json",
+        "fill_from_android": false
+      },
+      "note": "Earlier authored Mobile remaps with Android filler removed. 200/218 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc10_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 10,
+        "palette": 0
+      },
+      "target": {
+        "id": 10,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc10_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 214/237 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc11_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 11,
+        "palette": 0
+      },
+      "target": {
+        "id": 11,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc11_2.json",
+        "fill_from_android": false
+      },
+      "note": "Fitted variant palette on source-bound Mobile art. 174/181 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc14_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "pack": "cpk",
+        "entry": 14,
+        "palette": 0
+      },
+      "target": {
+        "id": 14,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc14_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 93/123 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc15_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterOnline",
+        "pack": "cpk",
+        "entry": 15,
+        "palette": 0
+      },
+      "target": {
+        "id": 15,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc15_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 225/234 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc15_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 15,
+        "palette": 0
+      },
+      "target": {
+        "id": 15,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc15_1.json",
+        "fill_from_android": false
+      },
+      "note": "Fitted variant palette on source-bound Mobile art. 225/234 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc16_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterOnline",
+        "pack": "cpk",
+        "entry": 16,
+        "palette": 0
+      },
+      "target": {
+        "id": 16,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc16_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 103/138 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc16_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 16,
+        "palette": 0
+      },
+      "target": {
+        "id": 16,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc16_1.json",
+        "fill_from_android": false
+      },
+      "note": "Fitted variant palette on source-bound Mobile art. 103/138 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc17_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter4",
+        "pack": "cpk",
+        "entry": 17,
+        "palette": 0
+      },
+      "target": {
+        "id": 17,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc17_1.json",
+        "fill_from_android": false
+      },
+      "note": "Partial same-position layout with matched outlines and fitted variant palette. 196/239 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc18_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter4",
+        "pack": "cpk",
+        "entry": 18,
+        "palette": 0
+      },
+      "target": {
+        "id": 18,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc18_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 93/103 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc19_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "pack": "cpk",
+        "entry": 19,
+        "palette": 1
+      },
+      "target": {
+        "id": 19,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc19_1.json",
+        "fill_from_android": false
+      },
+      "note": "Native palette identified in aligned Mobile map records. 218/219 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc21_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 21,
+        "palette": 0
+      },
+      "target": {
+        "id": 21,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc21_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 205/217 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc22_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 22,
+        "palette": 0
+      },
+      "target": {
+        "id": 22,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc22_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 6/7 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc23_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 23,
+        "palette": 0
+      },
+      "target": {
+        "id": 23,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc23_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 148/172 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc23_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 23,
+        "palette": 0
+      },
+      "target": {
+        "id": 23,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc23_1.json",
+        "fill_from_android": false
+      },
+      "note": "Native Mobile palette with shared layout. 160/194 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc23_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 23,
+        "palette": 0
+      },
+      "target": {
+        "id": 23,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc23_2.json",
+        "fill_from_android": false
+      },
+      "note": "Fitted variant palette on source-bound Mobile art. 148/172 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc26_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 24,
+        "palette": 0
+      },
+      "target": {
+        "id": 26,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc26_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native Mobile palette with shared layout. 218/227 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc26_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 24,
+        "palette": 0
+      },
+      "target": {
+        "id": 26,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc26_1.json",
+        "fill_from_android": false
+      },
+      "note": "Fitted variant palette on source-bound Mobile art. 218/227 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc27_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 25,
+        "palette": 0
+      },
+      "target": {
+        "id": 27,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc27_1.json",
+        "fill_from_android": false
+      },
+      "note": "Partial same-position layout with matched outlines and fitted variant palette. 42/165 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc28_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "pack": "cpk",
+        "entry": 28,
+        "palette": 0
+      },
+      "target": {
+        "id": 28,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc28_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 231/234 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc28_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "pack": "cpk",
+        "entry": 28,
+        "palette": 0
+      },
+      "target": {
+        "id": 28,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc28_1.json",
+        "fill_from_android": false
+      },
+      "note": "Fitted variant palette on source-bound Mobile art. 231/234 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc29_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "pack": "cpk",
+        "entry": 29,
+        "palette": 0
+      },
+      "target": {
+        "id": 29,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc29_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 99/131 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc29_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "pack": "cpk",
+        "entry": 29,
+        "palette": 0
+      },
+      "target": {
+        "id": 29,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc29_1.json",
+        "fill_from_android": false
+      },
+      "note": "Fitted variant palette on source-bound Mobile art. 99/131 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc30_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "pack": "cpk",
+        "entry": 30,
+        "palette": 0
+      },
+      "target": {
+        "id": 30,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc30_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 243/245 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc30_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "pack": "cpk",
+        "entry": 30,
+        "palette": 0
+      },
+      "target": {
+        "id": 30,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc30_1.json",
+        "fill_from_android": false
+      },
+      "note": "Fitted variant palette on source-bound Mobile art. 243/245 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc31_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "pack": "cpk",
+        "entry": 31,
+        "palette": 0
+      },
+      "target": {
+        "id": 31,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc31_1.json",
+        "fill_from_android": false
+      },
+      "note": "Fitted variant palette on source-bound Mobile art. 200/200 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc37_3",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter4",
+        "pack": "cpk",
+        "entry": 13,
+        "palette": 0
+      },
+      "target": {
+        "id": 37,
+        "variant": 3,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc37_3.json",
+        "fill_from_android": false
+      },
+      "note": "Fitted variant palette on source-bound Mobile art. 222/222 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc38_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter4",
+        "pack": "cpk",
+        "entry": 38,
+        "palette": 1
+      },
+      "target": {
+        "id": 38,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc38_1.json",
+        "fill_from_android": false
+      },
+      "note": "Native Mobile palette with shared layout. 201/235 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc38_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter4",
+        "pack": "cpk",
+        "entry": 38,
+        "palette": 2
+      },
+      "target": {
+        "id": 38,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc38_2.json",
+        "fill_from_android": false
+      },
+      "note": "Native Mobile palette with shared layout. 201/236 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc38_3",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter4",
+        "pack": "cpk",
+        "entry": 38,
+        "palette": 2
+      },
+      "target": {
+        "id": 38,
+        "variant": 3,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc38_3.json",
+        "fill_from_android": false
+      },
+      "note": "Fitted variant palette on source-bound Mobile art. 201/235 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc40_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "pack": "cpk",
+        "entry": 40,
+        "palette": 0
+      },
+      "target": {
+        "id": 40,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc40_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 211/218 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc41_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter5",
+        "pack": "cpk",
+        "entry": 41,
+        "palette": 0
+      },
+      "target": {
+        "id": 41,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc41_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 120/135 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc42_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter4",
+        "pack": "cpk",
+        "entry": 42,
+        "palette": 0
+      },
+      "target": {
+        "id": 42,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc42_0.json",
+        "fill_from_android": false
+      },
+      "note": "Earlier authored Mobile remaps with Android filler removed. 162/164 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc46_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 46,
+        "palette": 0
+      },
+      "target": {
+        "id": 46,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc46_0.json",
+        "fill_from_android": false
+      },
+      "note": "Earlier authored Mobile remaps with Android filler removed. 241/246 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc48_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 48,
+        "palette": 0
+      },
+      "target": {
+        "id": 48,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc48_0.json",
+        "fill_from_android": false
+      },
+      "note": "Native layout candidate. 214/219 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc54_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 35,
+        "palette": 0
+      },
+      "target": {
+        "id": 54,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc54_1.json",
+        "fill_from_android": false
+      },
+      "note": "Partial same-position layout with matched outlines and fitted variant palette. 227/236 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc54_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 35,
+        "palette": 0
+      },
+      "target": {
+        "id": 54,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc54_2.json",
+        "fill_from_android": false
+      },
+      "note": "Partial same-position layout with matched outlines and fitted variant palette. 224/243 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc55_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "pack": "cpk",
+        "entry": 55,
+        "palette": 0
+      },
+      "target": {
+        "id": 55,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc55_0.json",
+        "fill_from_android": false
+      },
+      "note": "Previously reviewed bundled Mobile recipe. 239/241 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc55_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "entry": 55,
+        "palette": 1,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 55,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc55_1.json",
+        "fill_from_android": false
+      },
+      "note": "Native Mobile village palette. 239/241 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc55_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "entry": 55,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 55,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc55_2.json",
+        "fill_from_android": false
+      },
+      "note": "Fitted variant palette on source-bound Mobile art. 210/212 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc57_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 23,
+        "palette": 0
+      },
+      "target": {
+        "id": 57,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc57_0.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias using verified Mobile layout. 148/172 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc64_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 35,
+        "palette": 0
+      },
+      "target": {
+        "id": 64,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc64_0.json",
+        "fill_from_android": false
+      },
+      "note": "Partial exact Android cell matches with a unique reviewed Mobile output. 7/252 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc64_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 35,
+        "palette": 0
+      },
+      "target": {
+        "id": 64,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc64_1.json",
+        "fill_from_android": false
+      },
+      "note": "Partial same-position layout with matched outlines and fitted variant palette. 202/252 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc65_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "pack": "cpk",
+        "entry": 55,
+        "palette": 0
+      },
+      "target": {
+        "id": 65,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc65_0.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias using verified Mobile layout. 239/241 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc65_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "entry": 55,
+        "palette": 1,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 65,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc65_1.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias using verified Mobile layout. 239/241 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc65_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "entry": 55,
+        "palette": 0,
+        "pack": "cpk"
+      },
+      "target": {
+        "id": 65,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc65_2.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias using verified Mobile layout. 210/212 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc67_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 2,
+        "palette": 0
+      },
+      "target": {
+        "id": 67,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc67_0.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias using verified Mobile layout. 224/224 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc68_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "ChapterOnline",
+        "pack": "cpk",
+        "entry": 5,
+        "palette": 0
+      },
+      "target": {
+        "id": 68,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc68_0.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias using verified Mobile layout. 246/247 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc69_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter1",
+        "pack": "cpk",
+        "entry": 11,
+        "palette": 0
+      },
+      "target": {
+        "id": 69,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc69_0.json",
+        "fill_from_android": false
+      },
+      "note": "Exact Android atlas alias using verified Mobile layout. 174/181 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc75_2",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 24,
+        "palette": 0
+      },
+      "target": {
+        "id": 75,
+        "variant": 2,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc75_2.json",
+        "fill_from_android": false
+      },
+      "note": "Partial same-position layout with matched outlines and fitted variant palette. 196/220 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc78_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 35,
+        "palette": 0
+      },
+      "target": {
+        "id": 78,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc78_0.json",
+        "fill_from_android": false
+      },
+      "note": "Partial exact Android cell matches with a unique reviewed Mobile output. 6/252 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc78_1",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter3",
+        "pack": "cpk",
+        "entry": 35,
+        "palette": 0
+      },
+      "target": {
+        "id": 78,
+        "variant": 1,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc78_1.json",
+        "fill_from_android": false
+      },
+      "note": "Partial same-position layout with matched outlines and fitted variant palette. 188/252 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    },
+    {
+      "id": "mc79_0",
+      "enabled": false,
+      "kind": "tileset",
+      "source": {
+        "slot": "Chapter4",
+        "pack": "cpk",
+        "entry": 9,
+        "palette": 0
+      },
+      "target": {
+        "id": 79,
+        "variant": 0,
+        "mode": "replace"
+      },
+      "options": {
+        "use_build": false,
+        "logical": "original",
+        "tileset_layout": "tileset_candidates/mc79_0.json",
+        "fill_from_android": false
+      },
+      "note": "Partial same-position layout with matched outlines and fitted variant palette. 182/216 occupied cells have Mobile donors. Review candidate. Inspect its positions, palette and gaps before enabling."
+    }
+  ]
+}

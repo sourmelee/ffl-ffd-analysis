@@ -1,0 +1,35 @@
+{
+  "name": "MC24_1 native Mobile palette layout",
+  "target": [
+    24,
+    1
+  ],
+  "android_sha256": "5eeeb7604a48274518b6ba96744a5693a29150f2ed044739b97be25a8730371e",
+  "sources": {
+    "native": {
+      "slot": "Chapter3",
+      "entry": 24,
+      "palette": 1,
+      "sha256": "0a44ed871013642bbee7419fc81460bbc998485f5265c663667d0ed9352ae43e"
+    },
+    "solid": {
+      "slot": "Chapter4",
+      "entry": 13,
+      "palette": 0,
+      "sha256": "15ae9c1a13e5b9dd529adc3ccc3bfcd73354b09e27830f9d5e6355b564a207f8"
+    }
+  },
+  "cells": {
+    "69": [
+      "solid",
+      69
+    ]
+  },
+  "geometry_rules": [
+    {
+      "rule": "field-tall-grass-v1",
+      "source": "native"
+    }
+  ],
+  "identity_source": "native"
+}
