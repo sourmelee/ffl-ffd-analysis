@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- fforacle-permanent-review -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FFOracle · Unified graphics review</title>
+<style>/* REVIEW_CSS */</style>
+</head>
+<body>
+<header class="top">
+  <div><a href="#browse" class="brand">FFOracle</a><h1>Unified graphics review</h1></div>
+  <div class="actions">
+    <span id="feedback-count" role="status"></span>
+    <button id="import">Import feedback</button>
+    <input id="feedback-file" type="file" accept=".json,application/json" hidden>
+    <button id="export" class="accent">Export feedback</button>
+  </div>
+</header>
+<main id="browse">
+  <section class="filters" aria-label="Filter assets">
+    <label class="search">Search<input id="search" type="search" placeholder="Asset, source, recipe, or note"></label>
+    <label>Category<select id="category"><option value="">All categories</option></select></label>
+    <label>Show<select id="filter">
+      <option value="candidates">All candidates</option><option>Approved</option><option>Draft</option>
+      <option>Saved option</option><option value="missing">Without candidates</option>
+      <option value="feedback">With feedback</option><option value="all">All assets</option>
+    </select></label>
+  </section>
+  <div class="listing-bar">
+    <span id="result" aria-live="polite"></span>
+    <div class="actions"><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></div>
+  </div>
+  <section id="cards" class="cards" aria-label="Assets"></section>
+</main>
+
+<dialog id="inspector" aria-labelledby="asset-title">
+  <header class="dialog-head">
+    <div><span id="asset-group" class="eyebrow"></span><h2 id="asset-title"></h2></div>
+    <button id="close">Close</button>
+  </header>
+  <div class="dialog-body">
+    <section class="compare" aria-label="Compare Artwork">
+      <div class="view-controls">
+        <label>Candidate<select id="option"></select></label>
+        <label>View<select id="view"></select></label>
+        <label class="check"><input type="checkbox" id="grid"> Tile grid</label>
+      </div>
+      <div id="option-info" class="option-info"></div>
+      <div id="panes" class="panes"></div>
+      <div id="cursor" class="muted" aria-live="polite">Click an image to select a pixel.</div>
+      <div id="pins" class="pin-tools">
+        <button id="pin-source" disabled>Use point as source</button>
+        <button id="pin-target" disabled>Use point as target</button>
+      </div>
+    </section>
+    <aside class="feedback" aria-label="Recipe feedback">
+      <h3>Review decision</h3>
+      <div id="decisions" class="decisions">
+        <button data-decision="confirm">Confirm</button>
+        <button data-decision="revise">Request changes</button>
+        <button data-decision="keep-android">Keep Android</button>
+        <button data-decision="">Clear</button>
+      </div>
+      <div id="revision-warning" class="warning" hidden></div>
+      <label>Notes<textarea id="notes" rows="3" placeholder="What should this recipe do?"></textarea></label>
+      <h3>Recipe directions</h3>
+      <label>Action<select id="action">
+        <option value="remap">Copy or remap</option><option value="palette">Palette or colors</option>
+        <option value="retain">Retain Android art</option><option value="clear">Clear a region</option>
+        <option value="animation">Animation or timing</option><option value="inspect">Inspect or compare</option>
+        <option value="other">Other</option>
+      </select></label>
+      <div class="coordinates"><label>Source<input id="source" placeholder="Donor tile, pose, or selected point"></label>
+      <label>Target<input id="target" placeholder="Output tile, pose, or selected point"></label></div>
+      <label>Direction<textarea id="direction" rows="2" placeholder="For example, use the darker palette for this region"></textarea></label>
+      <button id="add-direction" class="accent">Add direction</button>
+      <ol id="directions"></ol>
+    </aside>
+  </div>
+</dialog>
+<div id="notice" class="notice" role="status" hidden></div>
+<script type="application/json" id="review-data">/* REVIEW_DATA */</script>
+<script>/* REVIEW_SCRIPT */</script>
+</body>
+</html>

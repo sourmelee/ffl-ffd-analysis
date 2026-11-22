@@ -36,6 +36,9 @@ commit as the changelog entry.
 - Add 17 disabled partial tileset candidates for four terrain families, including
   seven exact Android atlas aliases. Keep unsupported animation runs open and
   document what to review in each palette.
+- Refresh the unified graphics gallery in place with saved comparisons,
+  approved and draft recipes, and 15 new battle-effect candidates. Record review
+  decisions and recipe directions with separate source and target pins.
 
 - Portable handoff/update rules covering end-user navigation, evidence, validation
   scope and what to include or omit. Add a Git hygiene assessment distinguishing

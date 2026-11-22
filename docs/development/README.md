@@ -27,6 +27,7 @@ export commands.
 | Compare maps and inspect cells | [Linked Maps](linked_maps.md) · [Tile inspector](tile_inspector.md) |
 | Find tile correspondences or seam problems | [Tileset matching](tileset_matching.md) · [Seam checker](seam_checker.md) |
 | Review and share conversions | [Tileset review](tileset_review.md) · [Bundled recipes](tileset_recipes.md) |
+| Review graphics and give recipe directions | [Unified graphics review](asset_review.md) |
 | Run cross-chapter genealogy | [GUI guide](tileset_genealogy_gui.md) · [Family analyzer](tileset_genealogy.md) |
 | Understand palette-independent matching | [Palette genealogy](tileset_genealogy_palette.md) |
 | Measure missing-chapter coverage | [Leave-one-chapter-out study](tileset_genealogy_leave_one_out.md) |

@@ -124,7 +124,16 @@ or release-version bump is part of this batch.
 - Frozen research fixtures are unchanged. Detailed evidence and test commands
   remain in the linked audit/testing documents.
 
-## Current continuation: Mobile tilesets
+## Current continuation: Graphics review
+
+Refresh **Unified graphics review → Review comparisons.html** for all
+graphics review batches. The gallery opens on candidates by default. Use
+candidate-scoped decisions, source and target pins, and JSON feedback for
+the next recipe pass. The November 22 refresh includes 15 new disabled
+battle-effect recipes. Generated images and feedback remain local.
+[Gallery and feedback workflow](asset_review.md)
+
+### Mobile tilesets
 
 The unified-review pass covered 171 Android targets. The approved catalog now
 has 84 recipes, with 83 additional disabled candidates. Preserve native palettes

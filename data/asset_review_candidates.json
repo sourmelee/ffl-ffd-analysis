@@ -1,0 +1,384 @@
+{
+  "format": "fforacle-ports",
+  "version": 1,
+  "name": "Battle effect review candidates",
+  "notes": "Disabled candidates paired by the shared Mobile and Android spell records. Review the sampled frames before enabling.",
+  "sources": {},
+  "items": [
+    {
+      "id": "spell-effect-1-17",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 1,
+        "entry": 17,
+        "variant": 6
+      },
+      "target": {
+        "bank": 1,
+        "entry": 17,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 120. Review palette 6 and effect timing."
+    },
+    {
+      "id": "spell-effect-1-102",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 1,
+        "entry": 17,
+        "variant": 2
+      },
+      "target": {
+        "bank": 1,
+        "entry": 102,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 124. Review palette 2 and effect timing."
+    },
+    {
+      "id": "spell-effect-1-103",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 1,
+        "entry": 17,
+        "variant": 0
+      },
+      "target": {
+        "bank": 1,
+        "entry": 103,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 126. Review palette 0 and effect timing."
+    },
+    {
+      "id": "spell-effect-1-104",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 1,
+        "entry": 17,
+        "variant": 5
+      },
+      "target": {
+        "bank": 1,
+        "entry": 104,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 119. Review palette 5 and effect timing."
+    },
+    {
+      "id": "spell-effect-1-105",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 1,
+        "entry": 17,
+        "variant": 1
+      },
+      "target": {
+        "bank": 1,
+        "entry": 105,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 123. Review palette 1 and effect timing."
+    },
+    {
+      "id": "spell-effect-1-106",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 1,
+        "entry": 17,
+        "variant": 4
+      },
+      "target": {
+        "bank": 1,
+        "entry": 106,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 118. Review palette 4 and effect timing."
+    },
+    {
+      "id": "spell-effect-4-14",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 4,
+        "entry": 14,
+        "variant": 0
+      },
+      "target": {
+        "bank": 4,
+        "entry": 14,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 24. Review palette 0 and effect timing."
+    },
+    {
+      "id": "spell-effect-4-15",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 4,
+        "entry": 15,
+        "variant": 0
+      },
+      "target": {
+        "bank": 4,
+        "entry": 15,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 16. Review palette 0 and effect timing."
+    },
+    {
+      "id": "spell-effect-4-16",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 4,
+        "entry": 16,
+        "variant": 0
+      },
+      "target": {
+        "bank": 4,
+        "entry": 16,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 36, 395. Review palette 0 and effect timing."
+    },
+    {
+      "id": "spell-effect-4-17",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 4,
+        "entry": 17,
+        "variant": 0
+      },
+      "target": {
+        "bank": 4,
+        "entry": 17,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 26. Review palette 0 and effect timing."
+    },
+    {
+      "id": "spell-effect-4-18",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 4,
+        "entry": 18,
+        "variant": 0
+      },
+      "target": {
+        "bank": 4,
+        "entry": 18,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 32, 319. Review palette 0 and effect timing."
+    },
+    {
+      "id": "spell-effect-4-19",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 4,
+        "entry": 19,
+        "variant": 0
+      },
+      "target": {
+        "bank": 4,
+        "entry": 19,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 41, 273. Review palette 0 and effect timing."
+    },
+    {
+      "id": "spell-effect-4-20",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 4,
+        "entry": 20,
+        "variant": 0
+      },
+      "target": {
+        "bank": 4,
+        "entry": 20,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 35, 365, 396. Review palette 0 and effect timing."
+    },
+    {
+      "id": "spell-effect-4-21",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 4,
+        "entry": 21,
+        "variant": 0
+      },
+      "target": {
+        "bank": 4,
+        "entry": 21,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 11, 393, 437. Review palette 0 and effect timing."
+    },
+    {
+      "id": "spell-effect-4-22",
+      "enabled": false,
+      "kind": "effect",
+      "source": {
+        "slot": "ChapterGladiatorHall",
+        "bank": 4,
+        "entry": 22,
+        "variant": 0
+      },
+      "target": {
+        "bank": 4,
+        "entry": 22,
+        "mode": "replace"
+      },
+      "options": {
+        "keep": [
+          "events",
+          "actors",
+          "weapons"
+        ],
+        "keep_variants": "auto"
+      },
+      "note": "Matched via shared spell IDs 44, 474. Review palette 0 and effect timing."
+    }
+  ]
+}
