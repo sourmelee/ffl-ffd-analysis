@@ -1,6 +1,6 @@
 # FFOracle
 
-[![version](https://img.shields.io/badge/version-0.40.1-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.41.0-blue.svg)](CHANGELOG.md)
 
 **FFOracle** is a research toolkit and documentation archive for **Final Fantasy
 Legends** (DoCoMo FOMA Mobile) and **Final Fantasy Dimensions** (Android). Browse
@@ -45,6 +45,7 @@ projects contain and how to keep research portable.
 | Compare or bake Mobile tileset replacements | Ports → Port Builder / Port Output | [Tileset conversion, review and build](docs/development/tileset_conversion_audit.md) |
 | Research items, jobs, abilities and battle rules | Game data → Data Browser; Battle → Battle Sandbox | [Data and battle workflow](docs/user_guide/research_workflows.md#game-data-and-battle-behavior) |
 | Read text or inspect original saves | Text & audio → Text; Project → Save Editor | [Text](docs/formats/text.md) · [Saves](docs/formats/saves.md) |
+| Extract Mobile melodies and convert them to MIDI | Text & audio → Music → Extract all .mld + MIDI | [MLD and MIDI export](docs/formats/audio.md#export-mld-and-midi) |
 | Extract, convert or package assets | Project → Extract; Ports → Port Builder / Port Output | [Conversion and packaging](docs/development/ports.md) |
 | Run analysis or reproduce a native-engine result | Tools → Tool Runner | [ARM oracle](docs/development/arm_oracle.md) · [Mobile JVM oracle](docs/development/jvm_oracle.md) |
 | Implement an engine using recovered behavior | Read specifications and conformance vectors | [Engine contracts](docs/development/README.md#engine-contracts-and-conformance) |

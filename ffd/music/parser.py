@@ -30,7 +30,7 @@ The legacy parser assumed snd.dat was a stream of *gzip-wrapped* melodies
 and scanned for ``1f 8b`` -- but the real container is uncompressed, so it
 found nothing.  This version parses the actual bank/offset tables.
 
-MFi (.mld) internal layout -- notes for a future MFi->MIDI converter
+MFi (.mld) internal layout
 --------------------------------------------------------------------
     "melo"                4 bytes magic
     u32  body_len         bytes after this field (whole file = 8 + body_len)
@@ -39,9 +39,9 @@ MFi (.mld) internal layout -- notes for a future MFi->MIDI converter
                           vers, note, exst, sorc, supt, date, titl, ...
     <track chunks>        "trac" [u32 len][event stream]  (one per track)
 
-These blobs are MFi v5 (``vers 0500`` / ``supt MFi5PlugIn_DoCoMo``).  The
-per-``trac`` event stream is variable-length and not yet decoded, so the
-melody->MIDI conversion is deferred; raw ``.mld`` export is byte-exact.
+These blobs are MFi v5 (``vers 0500`` / ``supt MFi5PlugIn_DoCoMo``).
+Raw ``.mld`` export is byte-exact. The Music tab uses the external MLD
+Player decoder for MIDI conversion (see :mod:`ffd.music.midi`).
 """
 
 from __future__ import annotations

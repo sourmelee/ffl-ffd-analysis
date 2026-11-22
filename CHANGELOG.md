@@ -95,6 +95,15 @@ commit as the changelog entry.
   in Port Builder. Correct the unsupported claim that Android never reads its
   retained Mobile-format background animation file.
 
+## [0.41.0] - 2026-11-22
+
+### Added
+
+- **Music → Extract all .mld + MIDI** exports byte-exact MLD files and matching
+  Standard MIDI files from all loaded Mobile chapters and the Android OBB.
+  Uses a local MLD Player JAR and Java JDK 11+, keeps raw files if conversion
+  fails, and reports affected tracks. Looped tracks use the full MIDI export.
+
 ## [0.40.1] - 2026-11-21
 
 ### Fixed

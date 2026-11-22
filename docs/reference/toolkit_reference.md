@@ -186,7 +186,7 @@ The four panes (Mobile | Android | Preview | Inspector) sit inside a `ttk.PanedW
 
 **Monsters** — bestiary. Mobile uses big-endian boot_data section 8 (the old §12 claim was wrong — §12 is the tileset preload pack table; see `ffd/monsters/parser.py`); Android uses LE section 9 via the shared name+desc+body record layout. Android records show the full **drop / steal / battle-model** breakdown decoded from `GameClass::LoadMonsterData` — drop rate out of 255, common/rare item ids and weights, steal rate + item + gil, and the `mon{id}_{variant}.png` model.
 
-**Music** — `snd.dat` and `res.bin`. `snd.dat` is an uncompressed 3-bank container of raw MFi (`melo…`) melodies exported as `.mld` (banks 0/1 = BGM, bank 2 = SFX); the Music tab pulls them from every loaded Mobile chapter and the Android `.obb` (single save or **Export all**). The audio-name list comes from `res.bin`. MFi v5 → `.mid` conversion is deferred.
+**Music** — `snd.dat` and `res.bin`. `snd.dat` is an uncompressed 3-bank container of raw MFi (`melo…`) melodies exported as `.mld` (banks 0/1 = BGM, bank 2 = SFX). **Extract all .mld + MIDI** exports the original melodies and MIDI files from every loaded Mobile chapter and the Android `.obb`. See [MLD and MIDI export](../formats/audio.md#export-mld-and-midi) for converter setup. The audio-name list comes from `res.bin`.
 
 **Abilities** — magic / passive / command, all from the Android boot_data section TOC (sections 2 / 3 / 4 in the namedesc TOC).
 

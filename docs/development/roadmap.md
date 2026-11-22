@@ -115,7 +115,7 @@ evidence rather than from the old task list:
 * Exact RNG (bionic `random()` seeded from the clock) — bit-exact replay is impossible and
   unnecessary; only draw *counts* and *order* matter.
 * ~~Original `save.bin` (15 KB/slot) — entirely undecoded.~~ The slot record has been decoded and ARM-verified both ways (2026-09-30, `formats/saves.md`). A retail file round-trips byte-identically. The suspend record (slot 15, `SaveResumeData`) is decoded too. Still open: the rest of the system header and a retail save with items / event flags.
-* Mobile-format assets shipped unused in the Android OBB; MFi v5 `trac` → MIDI.
+* Mobile-format assets shipped unused in the Android OBB and a native MFi v5 `trac` specification.
 * Chain explosion (magic special 11), magic specials 5/12/13, `form.bin` AI-guest records:
   engine capabilities with **no retail user** (censused 2026-09-28) — implement only for modding.
 
@@ -177,7 +177,7 @@ New Game → ending run.
 7. **Test scaffolding** — see testing_strategy.md; start with parser fixtures (README already names this as highest-value).
 8. **MonsterTab/CrossRef honesty fix** — stop displaying fabricated zeros (contradictions #5); wire exp/gil which are already decoded.
 9. **Docstring refresh sweep** — ffsmith_bake header, mc_overrides, README tab count/§12 (contradictions #1–#3, #7).
-10. **MFi trac decode → MIDI** (deferred; nice-to-have for preservation).
+10. **Native MFi `trac` decoder**. MIDI export is available through [MLD Player](../formats/audio.md#export-mld-and-midi).
 11. **Mobile collision source** hunt (capk equivalent) — enables Mobile map collision rendering.
 
 ## Hygiene

@@ -56,7 +56,7 @@ A Tk workbench with **40 registered views** (2026-11-21) over a headless parser 
 | Text | ✅ HIGH (message.dat) | ✅ HIGH (.msd, system_message 6-lang, msg{N} banks) | |
 | Items/Jobs/Monsters/Abilities/Characters | ✅ HIGH (BE §4/§5/§8, chara_set) | ✅ HIGH (LE §5/§6/§9, §2/§3/§4) | namedesc shared decoder; bodies partially field-mapped (see formats/) |
 | boot_data | ✅ HIGH TOC + labels (~21 sections) | ✅ HIGH all 16 sections enumerated; §1 scenario decoded 0.7.24 | |
-| Audio | ✅ HIGH (snd.dat MFi banks → .mld) | ✅ HIGH (OGG banks, bgm_loop, res.bin names) | MFi→MIDI deferred (trac stream undecoded) |
+| Audio | ✅ HIGH (snd.dat MFi banks → .mld) | ✅ HIGH (OGG banks, bgm_loop, res.bin names) | [Batch MIDI export](../formats/audio.md#export-mld-and-midi) via MLD Player |
 | Formations | ✅ HIGH (form.bin) | ✅ HIGH — `form.bin` parser and retail/oracle checks | |
 | Saves | n/a | original `save.bin` record is ARM-verified (`formats/saves.md`); FFSmith FSAV is a separate engine format | |
 | Battle/AI logic | preservation runtime models and JVM checks (`formats/mobile_runtime.md`) | `bsc.dat` VM decoded (0.9.2) | |
@@ -369,7 +369,7 @@ Item/monster/job/character record identity verified cross-platform by byte compa
 - `decode_icp` is a port of Colmines92's logic, not a from-spec decoder; the from-spec engine model is `ffd/images/texture.py` (the "variant-prefix tail" was byte 3: only 0 / 1 occur).
 - Automated tests cover only the decoded battle/progression/shop systems (`tests/`); maps, tilesets, sprites, audio and the GUI are still eyeball-verified. (The audit's "no automated tests" was true on 2026-06-10.)
 - Only 6/14 chapters available; Mobile coverage is structurally chapter-limited.
-- MFi `trac` event stream undecoded → no MIDI conversion.
+- Native MFi `trac` decoding remains open. Batch MIDI export uses MLD Player.
 - Item / magic / monster / job bodies are fully mapped (2026-09-21); a few monster bytes and some flag bits remain unnamed (formats/battles.md, battle_resolution.md §3).
 
 ## Mobile runtime (2026-10-05, 0.14.0)
