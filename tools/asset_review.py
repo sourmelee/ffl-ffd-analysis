@@ -399,7 +399,9 @@ def main(argv=None):
     sources = MobileSources.from_paths(paths, source_files, jar_files(args.jar)) if (paths or source_files) else None
     builds = json.loads((ROOT / "data/custom_palettes.json").read_text(encoding="utf-8"))
     context = {"sp_paths": paths, "tileset_builds": builds}
-    recipes = read_items(CATALOG, [REVIEW_CATALOG, ROOT / "data/asset_review_candidates.json"], args.history, args.portset)
+    drafts = [REVIEW_CATALOG, ROOT / "data/asset_review_candidates.json",
+              ROOT / "data/palette_shape_candidates.json"]
+    recipes = read_items(CATALOG, drafts, args.history, args.portset)
     count = import_recipes(gallery, recipes, sources, base, context)
 
     # A fresh checkout can also inventory known Android graphics without an old gallery.

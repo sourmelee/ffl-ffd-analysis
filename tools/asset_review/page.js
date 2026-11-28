@@ -113,15 +113,28 @@ function imageElement(pic, label, lazy = false) {
   return image;
 }
 
-function renderCards() {
+function unresolved(asset, candidate) {
+  const record = feedback.get(key(asset.id, candidate.id));
+  const revision = candidate.image?.revision || asset.original?.revision;
+  if (record?.decision) return (record.decisionRevision || record.revision) !== revision;
+  return candidate.status !== "Approved";
+}
+
+function matchingAssets() {
   const filter = el("filter").value, group = el("category").value;
   const query = el("search").value.trim().toLowerCase().split(/\s+/);
   const reviewed = new Set(entries().map(record => record.asset));
-  const matches = assets.filter(a => (!group || a.group === group) &&
+  return assets.filter(a => (!group || a.group === group) &&
     query.every(word => searchIndex.get(a.id).includes(word)) &&
     (filter === "all" || (filter === "candidates" && a.options.length > 0) ||
      (filter === "missing" && !a.options.length) || (filter === "feedback" && reviewed.has(a.id)) ||
-     a.options.some(o => o.status === filter)));
+     (filter === "unresolved" && a.options.some(o => unresolved(a, o))) || a.options.some(o => o.status === filter)));
+}
+
+function renderCards() {
+  const filter = el("filter").value;
+  const reviewed = new Set(entries().map(record => record.asset));
+  const matches = matchingAssets();
   const count = Math.max(1, Math.ceil(matches.length / pageSize));
   page = Math.min(page, count - 1);
   el("page").textContent = (page + 1) + " / " + count;
@@ -129,7 +142,8 @@ function renderCards() {
   el("next").disabled = page + 1 >= count;
   el("result").textContent = matches.length.toLocaleString() + " matching assets";
   const cards = matches.slice(page * pageSize, (page + 1) * pageSize).map(asset => {
-    const preferred = asset.options.find(o => o.status === filter && o.image) ||
+    const preferred = (filter === "unresolved" && asset.options.find(o => unresolved(asset, o))) ||
+      asset.options.find(o => o.status === filter && o.image) ||
       asset.options.find(o => o.status === filter) || asset.options.find(o => o.image) || asset.options[0];
     const card = node("button", undefined, "card");
     const thumbs = node("span", undefined, "thumbs");
@@ -208,6 +222,22 @@ function drawFeedback() {
     directions.push(li);
   }
   el("directions").replaceChildren(...directions);
+  const templates = new Map();
+  for (const entry of entries().reverse()) {
+    for (const d of [...entry.directions].reverse()) {
+      if (!d.action || d.legacyReference) continue;
+      const source = d.source?.pin ? "" : d.source?.label || "";
+      const target = d.target?.pin ? "" : d.target?.label || "";
+      if (!d.text && !source && !target) continue;
+      const value = JSON.stringify([d.action, source, target, d.text || ""]);
+      if (!templates.has(value)) templates.set(value, [d.action, source, target, d.text].filter(Boolean).join(" · "));
+    }
+  }
+  const reuse = el("reuse");
+  reuse.replaceChildren();
+  selectOption(reuse, "", "Choose a previous direction");
+  for (const [value, label] of templates) selectOption(reuse, value, label);
+  reuse.disabled = !templates.size;
 }
 
 function pane(pic, side, useGrid, viewLabel) {
@@ -285,7 +315,7 @@ function switchOption() {
 
 function openAsset(asset, candidate) {
   active = asset;
-  returnFocus = document.activeElement;
+  if (!dialog.open) returnFocus = document.activeElement;
   el("asset-title").textContent = asset.id;
   el("asset-group").textContent = asset.group;
   picker.replaceChildren();
@@ -294,9 +324,58 @@ function openAsset(asset, candidate) {
   ].filter(Boolean).join(" · "));
   if (!asset.options.length) selectOption(picker, "android-original", "Android original");
   if (candidate) picker.value = candidate;
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   switchOption();
 }
+
+function nextUnresolved() {
+  if (["source", "target", "direction"].some(id => el(id).value.trim())) {
+    notice("Add or clear the direction before moving to another candidate.");
+    return;
+  }
+  const filter = el("filter").value;
+  const eligible = new Set(matchingAssets().map(a => a.id));
+  // Keep the current position even after its last pending decision removes it from the filter.
+  const queue = assets.filter(a => eligible.has(a.id) || a === active)
+    .flatMap(a => a.options.map(o => [a, o]));
+  const start = queue.findIndex(([a, o]) => a === active && o === option);
+  for (let step = 1; step <= queue.length; step++) {
+    const [a, o] = queue[(start + step) % queue.length];
+    if (!eligible.has(a.id) || (a === active && o === option) || !unresolved(a, o)) continue;
+    if (["Draft", "Approved", "Saved option"].includes(filter) && o.status !== filter) continue;
+    openAsset(a, o.id);
+    return;
+  }
+  notice("No other unresolved candidate matches the current filters.");
+}
+
+el("advance").addEventListener("click", nextUnresolved);
+el("reuse").addEventListener("change", event => {
+  if (!event.target.value) return;
+  if (["source", "target", "direction"].some(id => el(id).value.trim())) {
+    notice("Add or clear the current direction before reusing another.");
+  } else {
+    const [action, source, target, text] = JSON.parse(event.target.value);
+    resetDirection();
+    el("action").value = action;
+    el("source").value = source;
+    el("target").value = target;
+    el("direction").value = text;
+    el("direction").focus();
+  }
+  event.target.value = "";
+});
+
+dialog.addEventListener("keydown", event => {
+  if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+      event.target.closest("input, textarea, select, [contenteditable=true]")) return;
+  const shortcut = event.key.toLowerCase();
+  if (shortcut === "n") { event.preventDefault(); nextUnresolved(); return; }
+  const decision = {c: "confirm", r: "revise", k: "keep-android"}[shortcut];
+  if (!decision) return;
+  const button = el("decisions").querySelector('[data-decision="' + decision + '"]');
+  if (!button.disabled) { event.preventDefault(); button.click(); }
+});
 
 for (const id of ["search", "category", "filter"]) el(id).addEventListener("input", () => { page = 0; renderCards(); });
 el("prev").addEventListener("click", () => { page--; renderCards(); });
@@ -304,7 +383,7 @@ el("next").addEventListener("click", () => { page++; renderCards(); });
 el("close").addEventListener("click", () => dialog.close());
 dialog.addEventListener("close", () => {
   active = option = null;
-  if (el("filter").value === "feedback") renderCards();
+  renderCards();
   if (returnFocus?.isConnected) returnFocus.focus();
 });
 picker.addEventListener("change", switchOption);

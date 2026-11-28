@@ -40,6 +40,7 @@ projects contain and how to keep research portable.
 | Browse images, palettes and monster records | Graphics → Characters; World → Tilesets / Backgrounds; Game data → Monsters | [Graphics browsing and exports](docs/user_guide/graphics.md) |
 | Inspect animation keys or effects | Graphics → Animation / Effect Player | [Animation and playback](docs/user_guide/graphics.md#animations-and-effects) |
 | Recolor a character or try another character's palette | Ports → Character Lab (experimental) | [Character Lab](docs/development/character_lab.md) |
+| Confirm a conversion or propose a palette or shape fix | Unified graphics review → Awaiting decision | [Permanent gallery and keyboard controls](docs/development/asset_review.md) |
 | Investigate Mobile art retained in Android | Load both source types; compare the galleries | [Mobile leftover investigation](docs/reverse_engineering/mobile_leftovers_2026-11-21.md) |
 | Study maps, events and tile relationships | World → Maps / Script Tools; Analysis → Tileset Genealogy | [Map research workflow](docs/user_guide/research_workflows.md#maps-events-and-tilesets) |
 | Compare or bake Mobile tileset replacements | Ports → Port Builder / Port Output | [Tileset conversion, review and build](docs/development/tileset_conversion_audit.md) |

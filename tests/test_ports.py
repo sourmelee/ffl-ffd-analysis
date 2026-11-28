@@ -327,6 +327,24 @@ class TestMonsterRecords(unittest.TestCase):
 
 
 class TestBuild(unittest.TestCase):
+    def test_exact_picture_recipe_checks_visible_rgb_and_all_alpha(self):
+        item = self.portset().items[2]
+        item.options["verify_pixels"] = True
+        donor = Image.new("RGBA", (2, 1), (12, 34, 56, 128))
+        donor.putpixel((0, 0), (1, 2, 3, 0))
+        item.options["scale"] = 1
+        with patch.object(C, "mobile_picture", return_value=donor):
+            reference = donor.copy()
+            reference.putpixel((0, 0), (9, 8, 7, 0))
+            for pixel, matches in [((12, 34, 56, 128), True), ((13, 34, 56, 128), False),
+                                   ((12, 34, 56, 127), False)]:
+                reference.putpixel((1, 0), pixel)
+                base = AN.AndroidBase({"TitleLogo.png": C.png_bytes(reference)})
+                batch = B.plan(PortSet(items=[item]), self.sources, base)
+                self.assertEqual(bool(batch.converted), matches)
+                self.assertEqual(bool(batch.warnings), not matches)
+                self.assertFalse(batch.errors)
+
     def setUp(self):
         self.sources = MobileSources({"Test": {"ene.dat": gif_pack(), "img_etc.dat": gif_pack()}})
         old, _c, _n = C.encode(Image.new("RGBA", (4, 4), (50, 60, 70, 255)), "ICP", 0, (3, 3))

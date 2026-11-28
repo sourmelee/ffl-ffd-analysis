@@ -144,7 +144,12 @@ Refresh **Unified graphics review → Review comparisons.html** for all
 graphics review batches. The gallery opens on candidates by default. Use
 candidate-scoped decisions, source and target pins, and JSON feedback for
 the next recipe pass. The November 22 refresh includes 15 new disabled
-battle-effect recipes. Generated images and feedback remain local.
+battle-effect recipes. On November 28 the same page gained 197 exact effect
+textures and 114 review candidates. Only exact full-canvas visible RGB and
+alpha matches may activate automatically. Review the 90 monster and 24 effect
+texture proposals through the filtered queue and export the candidate-specific
+decisions. FFSeraph consumes the same pinned recipe files. Generated images,
+feedback and detailed audit output remain local.
 [Gallery and feedback workflow](asset_review.md)
 
 ### Mobile tilesets

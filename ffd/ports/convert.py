@@ -157,6 +157,10 @@ def png_bytes(img: Image.Image) -> bytes:
     return bio.getvalue()
 
 
+class PixelMismatch(ValueError):
+    """An exact-match recipe does not reproduce this Android reference."""
+
+
 def _clean_transparent(img: Image.Image) -> Image.Image:
     """Fully transparent pixels -> (0, 0, 0, 0) so they share one palette slot."""
     r, g, b, a = img.convert("RGBA").split()
@@ -300,6 +304,11 @@ def convert_item(item: PortItem, sources, base: AndroidBase, ctx: Optional[dict]
         canvas, _pos, content = place(src, opts, meta.get("size"))
         logical = _logical(opts, content, canvas, meta)
         notes = []
+        if opts.get("verify_pixels"):
+            original = base.original_image(stem)
+            if (original is None or original.size != canvas.size or
+                    _clean_transparent(original).tobytes() != _clean_transparent(canvas).tobytes()):
+                raise PixelMismatch(f"{stem} differs from the expected Mobile artwork. Retaining Android.")
     cont, filt = _resolve_encoding(opts, meta, stem)
     extra = [_companion(item, opts, base, stem + suffix, img, encode_files)
              for suffix, img in companions]

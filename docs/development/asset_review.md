@@ -9,17 +9,25 @@ battle backgrounds, field textures, weapon pictures, battle UI and effects.
 
 1. Search by asset, source, spell ID, recipe, or description. **All candidates**
    shows approved recipes, drafts, and saved options. Use **Without candidates**
-   to inspect assets that lack a proposed conversion.
+   to inspect assets that lack a proposed conversion. **Awaiting decision**
+   finds drafts and saved options with no decision, plus changed previews
+   that need a fresh decision. Search `palette_shape_candidates` for the
+   November 28 drafts.
 2. Open a card and pick the candidate to review. Compare the Android original,
    the rendered candidate, and the Mobile source where available. **View**
    opens saved map excerpts, crops, or other detail comparisons.
 3. Use **Confirm**, **Request changes**, or **Keep Android** to record a
-   decision about that candidate. Keep broader instructions in **Notes**.
+   decision about that candidate. With focus outside a text field or picker,
+   press **C**, **R**, or **K** for those decisions. Press **N** or select
+   **Next unresolved** to move through the candidates in the current filters.
+   Notes alone keep a candidate in the queue.
 4. Add directions with an action, source, target, and description. You can type
    a tile or pose ID. You can also click an image and use **Use point as
    source** or **Use point as target**. Source and target can come from
    different pictures or views. The export records their coordinates,
-   image revisions, and applicable tile, pose, or frame labels.
+   image revisions, and applicable tile, pose, or frame labels. **Reuse a
+   saved direction** copies the action, text and typed labels into an editable
+   draft. Select new pins on the current images, then choose **Add direction**.
 5. Select **Export feedback** to save a JSON file for the next recipe pass.
    **Import feedback** accepts this file and earlier FFOracle review exports.
 
@@ -36,7 +44,7 @@ From the repository root, supply the local Mobile and Android inputs:
 python tools/asset_review.py --sp-dir path/to/Scratchpads --raw-dir path/to/raw_obb --proper path/to/proper_obb --jar path/to/game.jar
 ```
 
-The refresh reads the approved catalog, both disabled draft catalogs, saved
+The refresh reads the approved catalog, the disabled draft catalogs, saved
 port sets, and earlier comparison pages under `baked/`. It renders recipes
 through the Ports implementation and includes companion and grouped outputs.
 Use `--portset` to add another source-bound recipe file and `--history` to point
@@ -57,5 +65,25 @@ The six song variants use Mobile bank 1, entry 17, with distinct palettes
 for the Android destinations. Nine other entries use shared spell IDs for
 their effect pairing. Sampled frame strips show the Mobile, converted, and
 Android renderings. Live battle timing and actor interaction remain open.
+
+## November 28 palette and shape review
+
+The 197 enabled effect-texture recipes reproduce the complete Android alpha
+channel and every visible RGB value. Each encoded output was checked against
+the local OBB references, including the 1.2.0 release. These matches document
+Mobile artwork already present in Android. Exact-match recipes check the pixels
+again at conversion time. An incompatible reference stays on Android artwork.
+
+The 114 optional recipes cover 24 effect textures and 90 monsters. For the
+monsters, a previously mapped Android sheet has identical alpha at every pixel
+and a consistent color substitution at each visible position. Each recipe
+names that reference. Eighty-eight use a native Mobile palette and two infer
+a recolor. Review shading and placement on the rendered monster. For effect
+textures, check the individual cells of the atlas and their edges in motion.
+
+The refreshed gallery lists 1,721 assets with candidates and 434 without.
+The largest remaining groups are 229 battle-effect textures, 111 monsters
+and 74 character sheets. Search by recipe ID or catalog filename to narrow
+the review queue to a particular batch.
 
 [Development index](README.md)

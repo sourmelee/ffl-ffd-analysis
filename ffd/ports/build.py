@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 from .android import AndroidBase, monsters_using, patch_monster_models, MONSTER_MODEL_LIMIT
-from .convert import Converted, convert_item
+from .convert import Converted, PixelMismatch, convert_item
 from .model import KINDS, PortSet, target_stem
 
 Log = Optional[Callable[[str], None]]
@@ -126,6 +126,12 @@ def plan(ps: PortSet, sources, base: AndroidBase, ctx: Optional[dict] = None, lo
             if mode == "replace" and it.kind != "picture" and stem not in base.stems() and base.names():
                 p.warnings.append(f"{it.id}: {stem} does not exist in the Android base (written as a new file)")
             c = convert_item(it, sources, base, ctx, stem=stem)
+        except PixelMismatch as error:
+            if strict:
+                raise
+            p.warnings.append(f"{it.id}: {error}")
+            log("WARNING " + p.warnings[-1])
+            continue
         except Exception as e:                       # one bad item must not sink the batch
             msg = f"{it.id} ({it.label()}): {e}"
             if strict:

@@ -24,7 +24,7 @@
     <label>Show<select id="filter">
       <option value="candidates">All candidates</option><option>Approved</option><option>Draft</option>
       <option>Saved option</option><option value="missing">Without candidates</option>
-      <option value="feedback">With feedback</option><option value="all">All assets</option>
+      <option value="unresolved">Awaiting decision</option><option value="feedback">With feedback</option><option value="all">All assets</option>
     </select></label>
   </section>
   <div class="listing-bar">
@@ -37,7 +37,7 @@
 <dialog id="inspector" aria-labelledby="asset-title">
   <header class="dialog-head">
     <div><span id="asset-group" class="eyebrow"></span><h2 id="asset-title"></h2></div>
-    <button id="close">Close</button>
+    <div class="actions"><button id="advance" title="Next unresolved candidate (N)">Next unresolved</button><button id="close">Close</button></div>
   </header>
   <div class="dialog-body">
     <section class="compare" aria-label="Compare Artwork">
@@ -57,14 +57,15 @@
     <aside class="feedback" aria-label="Recipe feedback">
       <h3>Review decision</h3>
       <div id="decisions" class="decisions">
-        <button data-decision="confirm">Confirm</button>
-        <button data-decision="revise">Request changes</button>
-        <button data-decision="keep-android">Keep Android</button>
+        <button data-decision="confirm" title="Confirm (C)">Confirm</button>
+        <button data-decision="revise" title="Request changes (R)">Request changes</button>
+        <button data-decision="keep-android" title="Keep Android (K)">Keep Android</button>
         <button data-decision="">Clear</button>
       </div>
       <div id="revision-warning" class="warning" hidden></div>
       <label>Notes<textarea id="notes" rows="3" placeholder="What should this recipe do?"></textarea></label>
       <h3>Recipe directions</h3>
+      <label>Reuse a saved direction<select id="reuse"></select></label>
       <label>Action<select id="action">
         <option value="remap">Copy or remap</option><option value="palette">Palette or colors</option>
         <option value="retain">Retain Android art</option><option value="clear">Clear a region</option>
