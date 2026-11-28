@@ -95,6 +95,22 @@ commit as the changelog entry.
   in Port Builder. Correct the unsupported claim that Android never reads its
   retained Mobile-format background animation file.
 
+## [0.42.0] - 2026-11-28
+
+### Added
+
+- Check an extracted FFSeraph game data folder against a native save from the
+  Save Editor or `ffsave_edit.py check-data`. Restore the active party's HP and
+  MP in one action, including revival. Revert unsaved edits from the editor.
+
+### Fixed
+
+- Open and round-trip native suspended sessions that contain field dash input.
+  The editor displays the saved anchor and keeps the continuation read-only.
+- Preserve a distinct backup for each in-place save, reject edits to a file
+  that changed on disk, and protect the opened save from JSON export.
+- Keep KO in sync when editing current HP through native save fields or JSON.
+
 ## [0.41.0] - 2026-11-22
 
 ### Added

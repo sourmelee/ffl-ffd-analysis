@@ -110,6 +110,20 @@ class TestCodec(unittest.TestCase):
 
 
 class TestFile(unittest.TestCase):
+    def test_guarded_writes_keep_each_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 's.bin')
+            E.write_edited_file(path, b'original')
+            first = E.write_edited_file(path, b'first edit', original=b'original')
+            second = E.write_edited_file(path, b'second edit', original=b'first edit')
+            self.assertEqual((first.name, second.name), ('s.bin.bak', 's.bin.bak.2'))
+            self.assertEqual((first.read_bytes(), second.read_bytes()), (b'original', b'first edit'))
+            self.assertIsNone(E.write_edited_file(path, b'second edit', original=b'second edit'))
+            with self.assertRaisesRegex(E.SaveEditError, 'changed on disk'):
+                E.write_edited_file(path, b'stale edit', original=b'original')
+            with open(path, 'rb') as fh:
+                self.assertEqual(fh.read(), b'second edit')
+
     def test_suspend_checksums_and_slots(self):
         sus = bytearray(AS.SUSPEND_SIZE)
         gc = bytearray(0x4e000)

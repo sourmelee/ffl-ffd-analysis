@@ -176,12 +176,16 @@ class NamedSaveView(ttk.Frame):
             'Equipment': self._equipment, 'Map position': self._position,
             'Story progression': self._story, 'Settings': self._settings,
         }[section]()
+        if 'session' in self.data:
+            self.description.set('Suspended session (read-only). Showing the saved anchor before session inputs.')
         self.table.yview_moveto(top)
 
     def _row(self, label, value, detail='', edit=None):
         terms = self.search.get().casefold().split()
         if not all(term in f'{label} {value} {detail}'.casefold() for term in terms):
             return
+        if 'session' in self.data:
+            edit = None
         if edit:
             detail = f'{detail}  ·  Editable' if detail else 'Editable'
         iid = self.table.insert('', 'end', text=label, values=(value, detail))
@@ -204,7 +208,8 @@ class NamedSaveView(ttk.Frame):
             self.row_detail.set('')
 
     def _button(self, label, action):
-        ttk.Button(self.buttons, text=label, command=action).pack(side='left', padx=(0, 6))
+        if 'session' not in self.data:
+            ttk.Button(self.buttons, text=label, command=action).pack(side='left', padx=(0, 6))
 
     def _value(self, control, action):
         self._dialog(control.label, (control,), action)
@@ -236,6 +241,8 @@ class NamedSaveView(ttk.Frame):
         choices = [(-1, 'Empty')] + [(i, member_name(i, roster)) for i in roster]
         if self.native and active != self.party_side and any(i >= 0 for i in group):
             self._button('Make active party', lambda: self._run(lambda: self._write('active_party', self.party_side)))
+        if self.native and active == self.party_side and any(i in roster for i in group):
+            self._button('Restore party HP / MP', lambda: self._run(self._restore_party))
         for index, member in enumerate(group):
             label = f'Position {index + 1}'
             control = choose(label, member, choices)
@@ -246,6 +253,10 @@ class NamedSaveView(ttk.Frame):
                     self._legacy(lambda d: assign_member(get_value(d, path)[self.party_side], index, value))
 
                 self._row(label, member_name(member, roster), edit=lambda c=control, f=change: self._value(c, f))
+
+    def _restore_party(self):
+        self.editor.file.restore_active_party()
+        self.editor._named_saved()
 
     def _characters(self):
         member = members(self.data, self.native)[self.char_id]

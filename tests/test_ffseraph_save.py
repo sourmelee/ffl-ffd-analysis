@@ -8,12 +8,15 @@ import copy
 import glob
 import os
 import struct
+import tempfile
 import unittest
+from pathlib import Path
 
 from ffd.formats import ffseraph_save as F
 from ffd.saves_view.catalog import MapRecord
 from ffd.saves_view.model import edit_native, story_entries
 from ffd.services.tables import Row
+from tools import ffsave_edit as CLI
 
 
 def synthetic() -> bytes:
@@ -132,6 +135,48 @@ class TestFormat(unittest.TestCase):
         self.assertEqual(decoded, data)
         self.assertEqual(F.encode(decoded, raw), raw)
 
+    def test_dash_suspend_round_trips_through_editor(self):
+        data = F.decode(self.raw)
+        payload = 'FFSERAPH_SESSION 1 0.1.263 10 25 9002 1 -1 0 1\n0 2 35651584 0 0 ""\n'
+        data['session'] = F.decode_session(payload)
+        raw = F.encode(data)
+        save = F.NativeSaveFile(raw)
+        exported = save.decode(0)
+        save.encode(0, exported)
+        self.assertEqual(save.data, raw)
+        self.assertEqual(exported['session']['ticks'], 2)
+        with self.assertRaisesRegex(F.FFSeraphSaveError, 'Invalid session keys'):
+            F.decode_session(payload.replace('35651584', str(0x04000000)))
+        with self.assertRaisesRegex(F.FFSeraphSaveError, 'read-only'):
+            save.restore_active_party()
+        exported['members'][0]['fields']['hp'] = 0
+        with self.assertRaisesRegex(F.FFSeraphSaveError, 'read-only'):
+            save.encode(0, exported)
+        exported = save.decode(0)
+        exported['gil']['wallets'][0] += 1
+        with self.assertRaisesRegex(F.FFSeraphSaveError, 'read-only'):
+            save.encode(0, exported)
+        self.assertEqual(save.data, raw)
+
+    def test_replay_data_fingerprint_and_cli_compatibility(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'data'
+            (root / 'a').mkdir(parents=True)
+            kept = [('a/mon123_1.dat', b'nested'), ('a.dat', b'root'), ('mon123.dat', b'table')]
+            for name, contents in kept + [('a/image.png', b'png'), ('sysanm.dat', b'art'), ('mon123_1.dat', b'art')]:
+                (root / name).write_bytes(contents)
+            stream = b''.join(struct.pack('<Q', len(name)) + name.encode('ascii') +
+                              struct.pack('<Q', len(data)) + data for name, data in kept)
+            expected = F.fnv64(stream)
+            self.assertEqual(F.replay_data_fingerprint(root), expected)
+            data = F.decode(self.raw)
+            data['meta']['game_data'] = expected
+            path = Path(directory) / 'save.ffsave'
+            path.write_bytes(F.encode(data))
+            self.assertEqual(CLI.main(['check-data', str(path), str(root)]), 0)
+            (root / 'a.dat').write_bytes(b'changed')
+            self.assertEqual(CLI.main(['check-data', str(path), str(root)]), 1)
+
 
 class TestEditing(unittest.TestCase):
     def setUp(self):
@@ -185,6 +230,38 @@ class TestEditing(unittest.TestCase):
         self.assertEqual(bank['flags4'], [0, 0, 0, 512, 0, 0])
         self.assertEqual(story_entries(bank, 'flags', 4, 3)[9], 1)
         self.assertEqual(bank['vars1'][5][79], -21)
+
+    def test_raw_hp_updates_ko_and_restores_only_active_party(self):
+        data = F.decode(self.file.data)
+        data['party']['groups'][0][1] = -1
+        data['party']['groups'][1][0] = 1
+        active = bytearray.fromhex(data['members'][0]['image'])
+        active[0x120:0x124] = (0x4004).to_bytes(4, 'little')
+        data['members'][0]['image'] = active.hex()
+        self.file = F.NativeSaveFile(F.encode(data))
+        edits = self.file.decode(0)
+        edits['members'][0]['fields']['hp'] = 0
+        self.file.encode(0, edits)
+        self.assertEqual(self.file.decode(0)['members'][0]['fields']['status'], 0x4084)
+        self.file.restore_active_party()
+        restored = F.decode(self.file.data)
+        member = F.member_fields(restored['members'][0])
+        self.assertEqual((member['hp'], member['mp'], member['status']), (100, 30, 0x4004))
+        active = bytearray.fromhex(restored['members'][0]['image'])
+        active[0x118:0x120] = bytes.fromhex(data['members'][0]['image'])[0x118:0x120]
+        restored['members'][0]['image'] = active.hex()
+        self.assertEqual(restored, data)
+
+    def test_cli_restore_and_output_alias_protection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'save.ffsave'
+            output = Path(directory) / 'restored.ffsave'
+            source.write_bytes(self.file.data)
+            self.assertIsNone(CLI.main(['restore-party', str(source), '-o', str(output)]))
+            self.assertEqual(F.NativeSaveFile.load(output).decode(0)['members'][0]['fields']['hp'], 100)
+            with self.assertRaisesRegex(SystemExit, 'different output path'):
+                CLI.main(['json', str(source), '-o', str(source)])
+            self.assertEqual(source.read_bytes(), self.file.data)
 
     def test_inventory_and_map_change(self):
         class Catalog:

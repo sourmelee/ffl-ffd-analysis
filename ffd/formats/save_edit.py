@@ -22,7 +22,10 @@ Load-side quirks of the original that an editor should know (``saves.md``):
 
 from __future__ import annotations
 
+import os
 import struct
+import tempfile
+from pathlib import Path
 
 from . import android_save as AS
 
@@ -31,6 +34,49 @@ FILE_SLOTS = 16
 
 class SaveEditError(ValueError):
     """A value outside its field's range, or a malformed structure (message names the path)."""
+
+
+def same_file(first, second):
+    first, second = Path(first), Path(second)
+    if first.resolve() == second.resolve():
+        return True
+    try:
+        return first.samefile(second)
+    except FileNotFoundError:
+        return False
+
+
+def write_edited_file(path, data, *, original=None):
+    """Write atomically. An in-place edit checks its source and keeps each backup."""
+    path = Path(path).resolve()
+    backup = None
+    if original is not None:
+        if path.read_bytes() != original:
+            raise SaveEditError('The save changed on disk. Save your edits to a different file or reopen it.')
+        if data == original:
+            return None
+        backup = path.with_name(path.name + '.bak')
+        number = 2
+        while True:
+            try:
+                with backup.open('xb') as out:
+                    out.write(original)
+                break
+            except FileExistsError:
+                backup = path.with_name(f'{path.name}.bak.{number}')
+                number += 1
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+            temp = Path(out.name)
+            out.write(data)
+        if original is not None and path.read_bytes() != original:
+            raise SaveEditError('The save changed on disk. Save your edits to a different file or reopen it.')
+        os.replace(temp, path)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+    return backup
 
 
 # ------------------------------------------------------------------ primitives ----
@@ -352,8 +398,7 @@ class SaveFile:
             return cls(fh.read())
 
     def save(self, path):
-        with open(path, 'wb') as fh:
-            fh.write(self.data)
+        write_edited_file(path, self.data)
 
     # header
     def header(self) -> dict:

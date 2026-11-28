@@ -4,8 +4,9 @@ from __future__ import annotations
 import copy
 import json
 import os
-import shutil
 from functools import cached_property
+from queue import Empty, SimpleQueue
+from threading import Thread
 
 from ..gui_stub import tk, ttk, filedialog, messagebox, ScrolledText
 from ..gui_core.base import TabBase
@@ -44,6 +45,9 @@ class SaveEditorTab(TabBase):
         self.slot = None
         self.view = None            # decoded dict of the current slot (working copy)
         self.dirty = False
+        self._baseline = None
+        self._checking_data = False
+        self._data_check_job = None
         self._build()
 
     # ------------------------------------------------------------------ UI
@@ -61,16 +65,25 @@ class SaveEditorTab(TabBase):
         bar.pack(fill='x', padx=4, pady=4)
         ttk.Button(bar, text='Open save.bin / .ffsave…', command=self.open_file).pack(side='left')
         ttk.Button(bar, text='Save as…', command=self.save_as).pack(side='left', padx=(6, 0))
-        ttk.Button(bar, text='Save (keep .bak)', command=self.save_in_place).pack(side='left', padx=(6, 0))
+        ttk.Button(bar, text='Save with backup', command=self.save_in_place).pack(side='left', padx=(6, 0))
         ttk.Separator(bar, orient='vertical').pack(side='left', fill='y', padx=8)
         self.copy_button = ttk.Button(bar, text='Copy slot to…', command=self.copy_slot)
         self.copy_button.pack(side='left')
         self.clear_button = ttk.Button(bar, text='Mark slot empty', command=self.clear_slot)
         self.clear_button.pack(side='left', padx=(6, 0))
         ttk.Button(bar, text='Export JSON…', command=self.export_json).pack(side='left', padx=(6, 0))
-        ttk.Button(bar, text='Import JSON…', command=self.import_json).pack(side='left', padx=(6, 0))
+        self.import_button = ttk.Button(bar, text='Import JSON…', command=self.import_json, state='disabled')
+        self.import_button.pack(side='left', padx=(6, 0))
         self.path_var = tk.StringVar(value='No file open')
         ttk.Label(self, textvariable=self.path_var).pack(fill='x', padx=6, pady=(0, 4))
+        actions = ttk.Frame(self)
+        actions.pack(fill='x', padx=4, pady=(0, 4))
+        self.check_button = ttk.Button(actions, text='Check game data folder…', command=self.check_game_data,
+                                       state='disabled')
+        self.check_button.pack(side='left')
+        self.revert_button = ttk.Button(actions, text='Revert unsaved edits', command=self.revert,
+                                        state='disabled')
+        self.revert_button.pack(side='left', padx=(6, 0))
 
         pw = ttk.Panedwindow(self, orient='horizontal')
         pw.pack(fill='both', expand=True, padx=4, pady=(0, 4))
@@ -110,7 +123,8 @@ class SaveEditorTab(TabBase):
         nb.add(jf, text='JSON')
         jb = ttk.Frame(jf)
         jb.pack(fill='x')
-        ttk.Button(jb, text='Apply JSON to slot', command=self.apply_json_text).pack(side='left')
+        self.apply_button = ttk.Button(jb, text='Apply JSON to slot', command=self.apply_json_text, state='disabled')
+        self.apply_button.pack(side='left')
         ttk.Button(jb, text='Reload from slot', command=self._fill_json).pack(side='left', padx=6)
         self.json_text = ScrolledText(jf, font=MONO, wrap='none')
         self.json_text.pack(fill='both', expand=True)
@@ -141,10 +155,10 @@ class SaveEditorTab(TabBase):
             messagebox.showerror('Open failed', str(e))
             return
         self.file = opened
-        self.path = path
-        self.dirty = False
+        self.path = os.path.abspath(path)
+        self._baseline = raw
+        self._sync_file_controls()
         h = self.file.header()
-        self.path_var.set(str(path))
         for button in (self.copy_button, self.clear_button):
             button.configure(state='disabled' if self._native() else 'normal')
         self._fill_slots(preserve_selection=False)
@@ -170,14 +184,24 @@ class SaveEditorTab(TabBase):
     def _native(self):
         return isinstance(self.file, FS.NativeSaveFile)
 
-    def _write(self, path):
-        try:
-            self.file.save(path)
-        except OSError as exc:
-            messagebox.showerror('Save failed', str(exc), parent=self)
-            return
-        self.dirty = False
-        self.status.set(f'wrote {path}')
+    def _suspended(self):
+        return self._native() and self.view is not None and 'session' in self.view
+
+    def _sync_file_controls(self):
+        self.dirty = self.file.data != self._baseline
+        self.path_var.set(f'{self.path}' + ('  (unsaved edits)' if self.dirty else ''))
+        self.revert_button.configure(state='normal' if self.dirty else 'disabled')
+        self.check_button.configure(state='normal' if self._native() and not self._checking_data else 'disabled')
+
+    def _write(self, path, *, in_place=False):
+        backup = E.write_edited_file(path, self.file.data, original=self._baseline if in_place else None)
+        self.path = path
+        self._baseline = bytes(self.file.data)
+        self._sync_file_controls()
+        if backup:
+            self.status.set(f'Saved to {path}. Previous version kept at {backup}.')
+        else:
+            self.status.set('The save is already up to date.' if in_place else f'Saved to {path}.')
 
     def save_as(self):
         if self.file is None:
@@ -186,21 +210,79 @@ class SaveEditorTab(TabBase):
         p = filedialog.asksaveasfilename(title='Save edited save as', defaultextension=ext,
                                          initialfile=os.path.basename(self.path or 'save' + ext))
         if p:
-            if self.path and os.path.normcase(os.path.abspath(p)) == os.path.normcase(os.path.abspath(self.path)):
-                return self.save_in_place()
-            self._write(p)
+            try:
+                if E.same_file(p, self.path):
+                    return self.save_in_place()
+                self._write(p)
+            except (OSError, E.SaveEditError) as exc:
+                messagebox.showerror('Save failed', str(exc), parent=self)
 
     def save_in_place(self):
         if self.file is None or not self.path:
             return
-        if not messagebox.askyesno('Save', f'Overwrite {self.path}?\nA copy is kept as {self.path}.bak'):
+        if self.dirty and not messagebox.askyesno('Save', f'Overwrite {self.path}?\nThe previous version gets a new backup.',
+                                                 parent=self):
             return
         try:
-            shutil.copyfile(self.path, str(self.path) + '.bak')
-        except OSError as exc:
-            messagebox.showerror('Backup failed', str(exc), parent=self)
+            self._write(self.path, in_place=True)
+        except (OSError, E.SaveEditError) as exc:
+            messagebox.showerror('Save failed', str(exc), parent=self)
+
+    def revert(self):
+        if self.dirty and messagebox.askyesno('Revert edits', 'Discard all unsaved edits to this file?', parent=self):
+            self.file = type(self.file)(self._baseline)
+            self._sync_file_controls()
+            self._fill_slots()
+            self._on_slot()
+
+    def check_game_data(self):
+        if not self._native() or self._checking_data:
             return
-        self._write(self.path)
+        folder = filedialog.askdirectory(title='Select the extracted FFSeraph game data folder', parent=self)
+        if not folder:
+            return
+        opened = self.file
+        expected = self.view['meta']['game_data']
+        result = SimpleQueue()
+
+        def scan():
+            try:
+                result.put(FS.replay_data_fingerprint(folder))
+            except (OSError, E.SaveEditError) as exc:
+                result.put(exc)
+
+        def poll():
+            self._data_check_job = None
+            try:
+                actual = result.get_nowait()
+            except Empty:
+                self._data_check_job = self.after(100, poll)
+                return
+            self._checking_data = False
+            self._sync_file_controls()
+            if self.file is not opened:
+                return
+            if isinstance(actual, Exception):
+                self.status.set('Could not check game data.')
+                messagebox.showerror('Game data check failed', str(actual), parent=self)
+            else:
+                matched = actual == expected
+                self.status.set('Game data matches this save.' if matched else 'Game data differs from this save.')
+                details = f'Save expects {expected:016x}\nSelected folder has {actual:016x}\n\n{folder}'
+                if not matched:
+                    details += '\n\nTry the extracted folder used when this save was created.'
+                messagebox.showinfo(self.status.get(), details, parent=self)
+
+        self._checking_data = True
+        self._sync_file_controls()
+        self.status.set('Checking game data…')
+        Thread(target=scan, daemon=True).start()
+        self._data_check_job = self.after(100, poll)
+
+    def destroy(self):
+        if self._data_check_job is not None:
+            self.after_cancel(self._data_check_job)
+        super().destroy()
 
     # ---------------------------------------------------------------- slots
     def _on_slot(self):
@@ -212,12 +294,16 @@ class SaveEditorTab(TabBase):
         st = self.file.state(self.slot)
         if st not in ('ok', 'bad checksum'):
             self.view = None
+            self.apply_button.configure(state='disabled')
+            self.import_button.configure(state='disabled')
             self.tree.delete(*self.tree.get_children())
             self.json_text.delete('1.0', 'end')
             self.named.refresh(None, self._native(), reset)
             self.status.set(f'slot {self.slot}: {st}')
             return
         self.view = self.file.decode(self.slot)
+        for button in (self.apply_button, self.import_button):
+            button.configure(state='disabled' if self._suspended() else 'normal')
         self._fill_tree()
         self._fill_json()
         self.named.refresh(self.view, self._native(), reset)
@@ -226,12 +312,12 @@ class SaveEditorTab(TabBase):
 
     def _named_saved(self):
         self.view = self.file.decode(self.slot)
-        self.dirty = True
+        self._sync_file_controls()
         self._fill_tree()
         self._fill_json()
         self.named.refresh(self.view, self._native())
         self.slots.set(str(self.slot), 'state', self.file.summary(self.slot))
-        self.status.set('Unsaved changes. Use Save as or Save to write the file.')
+        self.status.set('Unsaved changes. Use Save as or Save with backup.' if self.dirty else self.file.summary(self.slot))
 
     def copy_slot(self):
         if self.file is None or self.slot is None:
@@ -247,7 +333,7 @@ class SaveEditorTab(TabBase):
         except E.SaveEditError as e:
             messagebox.showerror('Copy failed', str(e))
             return
-        self.dirty = True
+        self._sync_file_controls()
         self._fill_slots()
         self.status.set(f'copied slot {self.slot} to {dst} (not written yet)')
 
@@ -259,7 +345,7 @@ class SaveEditorTab(TabBase):
             return
         if messagebox.askyesno('Mark empty', f'Mark slot {self.slot} empty (version byte 0)?'):
             self.file.clear_slot(self.slot)
-            self.dirty = True
+            self._sync_file_controls()
             self._fill_slots()
             self._on_slot()
 
@@ -283,7 +369,7 @@ class SaveEditorTab(TabBase):
                 self.tree.insert(iid, 'end', text='…')          # lazy
             else:
                 iid = self.tree.insert(parent, 'end', text=label,
-                                       values=(json.dumps(v, ensure_ascii=True), NOTES.get(str(k), '')))
+                                       values=(json.dumps(v, ensure_ascii=True), '' if self._native() else NOTES.get(str(k), '')))
             self._paths[iid] = p
 
     @staticmethod
@@ -303,7 +389,7 @@ class SaveEditorTab(TabBase):
 
     def _on_edit(self, event):
         iid = self.tree.identify_row(event.y)
-        if not iid or iid not in self._paths or self.view is None:
+        if not iid or iid not in self._paths or self.view is None or self._suspended():
             return
         path = self._paths[iid]
         if path == ('checksum_ok',):
@@ -330,16 +416,22 @@ class SaveEditorTab(TabBase):
             messagebox.showerror('Invalid value', str(e))
             return
         self.view = self.file.decode(self.slot)
-        self.dirty = True
+        self._sync_file_controls()
         if iid is not None and not isinstance(val, (dict, list)):
             self.tree.set(iid, 'value', json.dumps(get_value(self.view, path), ensure_ascii=True))
+            if self._native() and path[-2:] == ('fields', 'hp'):
+                status_path = path[:-1] + ('status',)
+                for row, row_path in self._paths.items():
+                    if row_path == status_path:
+                        self.tree.set(row, 'value', str(get_value(self.view, status_path)))
+                        break
         else:
             self._fill_tree()
         self._fill_json()
         self.named.refresh(self.view, self._native())
         self.slots.set(str(self.slot), 'state', self.file.summary(self.slot))
         note = ''
-        if path[-1] in ('bonus_hp', 'bonus_mp') and path[:1] == ('members',) and path[1] != 0:
+        if not self._native() and path[-1] in ('bonus_hp', 'bonus_mp') and path[:1] == ('members',) and path[1] != 0:
             note = ' — note: the game ignores this on load (it uses member 0\'s)'
         self.status.set(f'{_path_str(path)} = {json.dumps(val, ensure_ascii=False)} (not written yet){note}')
 
@@ -350,7 +442,7 @@ class SaveEditorTab(TabBase):
             self.json_text.insert('1.0', json.dumps(self.view, ensure_ascii=True, indent=1))
 
     def apply_json_text(self):
-        if self.view is None:
+        if self.view is None or self._suspended():
             return
         try:
             d = json.loads(self.json_text.get('1.0', 'end'))
@@ -358,7 +450,7 @@ class SaveEditorTab(TabBase):
         except (json.JSONDecodeError, E.SaveEditError) as e:
             messagebox.showerror('JSON not applied', str(e))
             return
-        self.dirty = True
+        self._sync_file_controls()
         self._on_slot()
         self._fill_slots()
 
@@ -367,18 +459,27 @@ class SaveEditorTab(TabBase):
             return
         p = filedialog.asksaveasfilename(defaultextension='.json', initialfile=f'slot{self.slot}.json')
         if p:
-            with open(p, 'w', encoding='utf-8') as fh:
-                json.dump(self.view, fh, ensure_ascii=True, indent=1)
-            self.status.set(f'wrote {p}')
+            try:
+                if E.same_file(p, self.path):
+                    raise E.SaveEditError('Choose a different path for the JSON export.')
+                text = json.dumps(self.view, ensure_ascii=True, indent=1)
+                E.write_edited_file(p, text.encode('utf-8'))
+                self.status.set(f'Exported JSON to {p}.')
+            except (OSError, E.SaveEditError) as exc:
+                messagebox.showerror('Export failed', str(exc), parent=self)
 
     def import_json(self):
-        if self.view is None:
+        if self.view is None or self._suspended():
             return
         p = filedialog.askopenfilename(filetypes=[('JSON', '*.json')])
         if not p:
             return
-        with open(p, encoding='utf-8') as fh:
-            text = fh.read()
+        try:
+            with open(p, encoding='utf-8') as fh:
+                text = fh.read()
+        except (OSError, UnicodeError) as exc:
+            messagebox.showerror('Import failed', str(exc), parent=self)
+            return
         self.json_text.delete('1.0', 'end')
         self.json_text.insert('1.0', text)
         self.apply_json_text()

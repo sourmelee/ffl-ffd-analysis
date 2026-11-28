@@ -2,7 +2,7 @@
 
 [Documentation home](../README.md) · [Development index](README.md) · [Research workflows](../user_guide/research_workflows.md)
 
-Snapshot: **2026-11-22**. This is the portable continuation entry point for
+Snapshot: **2026-11-28**. This is the portable continuation entry point for
 FFOracle, both a research toolkit and an end-user documentation archive. Update
 this file's snapshot and current-state sections as work changes. The rules below
 apply to every handoff update; they are not an invitation to repeat old session
@@ -123,6 +123,20 @@ or release-version bump is part of this batch.
   Six surviving Mobile scratchpads do not establish recovery of missing chapters.
 - Frozen research fixtures are unchanged. Detailed evidence and test commands
   remain in the linked audit/testing documents.
+
+## Save Editor maintenance
+
+FFOracle 0.42.0 adds a read-only game data check, party HP/MP restoration and
+draft revert. In-place writes keep numbered backups. `SUSP` accepts field dash
+input and its anchor stays read-only. See the [save format and editor guide](../formats/saves.md).
+
+FFSeraph 0.1.263 (`64ec8ef158bf60cd05893087a7d3b22f19776ee6`) is the reference
+for the input mask and `storyReplayDataFingerprint`. The comparison covered 22
+copied native files and one engine-written dash session. All matched the C++ dump
+and round-tripped byte for byte. The engine restored a healed copy and the dash
+session headlessly and drew both restored fields. The save test modules passed
+37 tests with the native corpus, alongside a Tk workflow smoke test. Retail
+Android `save.bin` keeps its own separate codec.
 
 ## Current continuation: Graphics review
 

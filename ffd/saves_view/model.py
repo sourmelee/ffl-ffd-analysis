@@ -1,6 +1,5 @@
 """Compound save edits backed by the game data and checked on a working copy."""
 from dataclasses import dataclass
-import struct
 
 from ..formats import ffseraph_save as FS
 from ..formats.save_edit import SaveEditError
@@ -185,11 +184,8 @@ def edit_native(file, action, *args):
         elif field == 'row':
             image[0x134] = (image[0x134] & ~1) | integer(value, 0, 1)
         elif field in ('hp', 'mp'):
-            at, fmt = FS.MEMBER_FIELDS[field]
             points = integer(value, 0, fields['max_' + field])
-            struct.pack_into(fmt, image, at, points)
-            if field == 'hp':
-                image[0x120] = (image[0x120] & ~0x80) | (0 if points else 0x80)
+            FS.set_member_points(image, field, points)
         elif field == 'jp' and fields['job_system']:
             image[0xc0] = integer(value, 0, 255)
         else:

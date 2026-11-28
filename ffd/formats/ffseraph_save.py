@@ -24,13 +24,11 @@ to be the other.
 from __future__ import annotations
 
 import copy
-import os
 import re
 import struct
-import tempfile
 from pathlib import Path
 
-from .save_edit import SaveEditError
+from .save_edit import SaveEditError, write_edited_file
 
 MAGIC = b'FFSV'
 FORMAT = 1
@@ -49,18 +47,60 @@ MEMBER_FIELDS = {'job': (0x34, '<B'), 'exp': (0x38, '<i'), 'bonus_hp': (0x3c, '<
                  'jp': (0xc0, '<B'), 'hp': (0x118, '<i'), 'mp': (0x11c, '<i'), 'status': (0x120, '<I'),
                  'max_hp': (0x1f0, '<i'), 'max_mp': (0x1f4, '<i'), 'ability_cells': (0x302, '<h')}
 MEMBER_EDITABLE = {'hp', 'mp'}
+SESSION_KEYS = 0x007f0e80 | 0x01000000 | 0x02000000  # retail controls, menu grid, field dash
+_ARTWORK_STEM = re.compile(r'(?:fldchr|mc|feimg|mon|btlbg|sysimg|efcimg)[0-9][0-9_]*_[0-9_]*')
 
 
 class FFSeraphSaveError(SaveEditError):
     """Invalid, damaged or unsupported FFSeraph native save, or a refused edit."""
 
 
-def fnv64(*parts: bytes) -> int:
+def _fnv64(parts) -> int:
     h = 14695981039346656037
     for p in parts:
         for b in p:
             h = ((h ^ b) * 1099511628211) & 0xffffffffffffffff
     return h
+
+
+def fnv64(*parts: bytes) -> int:
+    return _fnv64(parts)
+
+
+def replay_data_fingerprint(root) -> int:
+    """FFSeraph's storyReplayDataFingerprint for an extracted game data folder."""
+    root = Path(root)
+    if not root.is_dir():
+        raise FFSeraphSaveError('Select an extracted FFSeraph game data folder')
+    files = []
+    for path in root.rglob('*'):
+        relative = path.relative_to(root)
+        if relative.suffix == '.png':
+            continue
+        if len(relative.parts) == 1 and (
+                relative.name == 'sysanm.dat'
+                or relative.suffix == '.dat' and _ARTWORK_STEM.fullmatch(relative.stem)):
+            continue
+        if path.is_file():
+            files.append(relative)
+    _req(files, 'No game data found in this folder')
+
+    def parts():
+        for relative in sorted(files, key=lambda p: p.parts):
+            path = root / relative
+            name = relative.as_posix().encode('utf-8')
+            with path.open('rb') as stream:
+                size = path.stat().st_size
+                yield struct.pack('<Q', len(name))
+                yield name
+                yield struct.pack('<Q', size)
+                read = 0
+                for chunk in iter(lambda: stream.read(65536), b''):
+                    read += len(chunk)
+                    yield chunk
+                _req(size == read, f'Game data changed while checking {relative}')
+
+    return _fnv64(parts())
 
 
 def _req(ok, why):
@@ -170,7 +210,7 @@ def decode_session(payload: str) -> dict:
             kind, repeat, keys, confirm, amount = map(int, words[at:at + 5])
             text = words[at + 5]
             _req(0 <= kind <= 26 and 1 <= repeat <= 12000 - actions, 'Unknown or unbounded session input')
-            _req(0 <= keys < 2**32 and not keys & ~(0x7f0e80 | 0x01000000), 'Invalid session keys')
+            _req(0 <= keys < 2**32 and not keys & ~SESSION_KEYS, 'Invalid session keys')
             _req(confirm in (0, 1) and -2**31 <= amount < 2**31, 'Invalid session input value')
             _req(len(text) <= 6 and all(33 <= ord(c) < 127 for c in text), 'Invalid session name')
             if kind == 0:
@@ -423,6 +463,14 @@ def member_fields(m) -> dict:
     return f
 
 
+def set_member_points(image, field, points):
+    offset, fmt = MEMBER_FIELDS[field]
+    struct.pack_into(fmt, image, offset, points)
+    if field == 'hp':
+        status, _ = MEMBER_FIELDS['status']
+        image[status] = (image[status] & ~0x80) | (0 if points else 0x80)
+
+
 # ------------------------------------------------------------------ file
 def decode(raw: bytes) -> dict:
     raw = bytes(raw)
@@ -475,7 +523,11 @@ def _check_edits(d, base):
     """Refuse changes to values that are engine-owned or engine-derived."""
     old = decode(base)
     if 'session' in old:
+        for member in d['members']:
+            fields = member.pop('fields', None)
+            _req(fields is None or fields == member_fields(member), 'Suspended session member fields are read-only')
         _req(d == old, 'Suspended sessions are read-only; changing the anchor invalidates their verified continuation')
+        return
     for k in ('format', '_reserved', '_order', '_chunk_flags', 'extensions', 'map_entry', 'session'):
         _req(d.get(k) == old.get(k), f'{k} is read-only')
     for k in ('kind', 'engine', 'game_data', 'artwork', 'frames', 'debug_profile', '_reserved', 'map_name_id'):
@@ -519,6 +571,13 @@ def _check_edits(d, base):
                 d['names'][m['id']] = f['name']
         changed = [i for i in range(MEMBER_SIZE) if img[i] != old_img[i]]
         _req(all(i < 0x30 or 0x118 <= i < 0x120 for i in changed), f'members[{m["id"]}]: only HP, MP and the name can change')
+        for field in ('hp', 'mp'):
+            offset, fmt = MEMBER_FIELDS[field]
+            points = struct.unpack_from(fmt, img, offset)[0]
+            if points != struct.unpack_from(fmt, old_img, offset)[0]:
+                maximum = struct.unpack_from(fmt, old_img, MEMBER_FIELDS['max_' + field][0])[0]
+                _req(0 <= points <= maximum, f'members[{m["id"]}].{field} must be 0..{maximum}')
+                set_member_points(img, field, points)
         if any(i < 0x30 for i in changed):
             nm = bytes(img[:0x30]).split(b'\0', 1)[0].decode('utf-8', 'replace')
             _req(d['names'][m['id']] == nm, f'members[{m["id"]}]: name table and image disagree')
@@ -640,21 +699,30 @@ class NativeSaveFile:
             return cls(fh.read())
 
     def save(self, path):
-        temp = None
-        try:
-            with tempfile.NamedTemporaryFile(dir=Path(path).parent, delete=False) as fh:
-                temp = Path(fh.name)
-                fh.write(self.data)
-            os.replace(temp, path)
-        finally:
-            if temp is not None:
-                temp.unlink(missing_ok=True)
+        write_edited_file(path, self.data)
 
     def header(self) -> dict:
         return {'magic': 'FFSV', 'last_slot': 0, 'engine': decode(self.data)['meta']['engine']}
 
     def state(self, slot) -> str:
         return 'ok' if slot == 0 else 'empty'
+
+    def restore_active_party(self):
+        """Refill the active party's HP and MP, clearing KO for revived members."""
+        d = decode(self.data)
+        _req('session' not in d, 'Suspended sessions are read-only')
+        group = d['party']['groups'][d['party']['active']]
+        roster = {member['id']: member for member in d['members']}
+        active = {member_id for member_id in group if member_id >= 0}
+        _req(active and active <= roster.keys(), 'The active party is empty or has missing character records')
+        for member_id in active:
+            member = roster[member_id]
+            fields = member_fields(member)
+            image = bytearray.fromhex(member['image'])
+            for field in ('hp', 'mp'):
+                set_member_points(image, field, fields['max_' + field])
+            member['image'] = image.hex()
+        self.data = encode(d)
 
     def decode(self, slot) -> dict:
         _req(slot == 0, 'FFSeraph saves have one slot')

@@ -114,7 +114,13 @@ Before the banks, `LoadData` handles the story bank. If FC+0xe464 (just loaded f
 - `clear-slot --slot N` sets the version byte to 0.
 - Output goes to `-o`. `--in-place` keeps a `.bak` first.
 
-In **Project → Save Editor**, the **Save details** tab shows named sections with a search field and selectors for party, character and bag. Double-click rows marked **Editable** to open the relevant control. The adjacent **Fields** and **JSON** tabs offer advanced editing and import/export. Android saves also support copying or emptying slots. **Save as** makes a new file. **Save** creates a `.bak` of the original first.
+In **Project → Save Editor**, **Save details** shows named sections with a search field
+and selectors for party, character and bag. Double-click an **Editable** row or select
+it and press Enter. **Fields** and **JSON** offer advanced editing and import/export.
+Android saves also support copying or emptying slots. **Save as** lets you continue in
+a copy. **Revert unsaved edits** restores the last opened or saved version in the editor.
+**Save with backup** keeps the previous bytes in `.bak`, `.bak.2`, and so on. If a game
+or another editor changes the file while it is open, save to a different file or reopen it.
 
 ### Slot summaries (the load / save menu): HIGH (ARM, 2026-09-30)
 
@@ -207,6 +213,9 @@ The reader recognizes the optional display map-name ID (`MPNM`) and current fiel
 recovery transition (`MOVE`). A recovery save carries a source position and a pending
 map entry. **Map position** shows both. **Story progression** and the position fields are
 locked for recovery saves because that transition depends on its original context.
+Suspended sessions (`SUSP`) from FFSeraph 0.1.263, including those with field dash
+input, open read-only and can be copied byte for byte. **Save details** shows the
+stored anchor. FFSeraph reconstructs the session endpoint from that anchor.
 
 **Save details** uses names from the Android game data for jobs, abilities, spells,
 items, equipment and maps. It offers edits for party formation, character names and
@@ -214,6 +223,19 @@ vitals, battle row, job unlocks and JP, items and gil, saved map position, index
 event flags and variables, reward rates and game settings. Equipped items, selected
 job, assigned abilities and spell knowledge are displayed for inspection. Those
 changes require the engine's character recalculation.
+
+In **Party**, select the active party and use **Restore party HP / MP** to refill
+vitals and clear KO for members who are revived. The action preserves other statuses
+and only changes the draft until you save it. For FFSeraph's game data mismatch,
+open the save and use **Check game data folder…**. Select the extracted data folder
+that the launcher passes to the game, rather than the OBB archive. This checks the
+save's game data fingerprint. A suspended session also needs a compatible runtime
+and text layout. The check leaves the save's fingerprints intact.
+
+```text
+python tools/ffsave_edit.py check-data slot.ffsave PATH_TO_EXTRACTED_DATA
+python tools/ffsave_edit.py restore-party slot.ffsave -o restored.ffsave
+```
 
 **Editing rules.** `encode(d, base)` compares every change with the file it came from.
 Allowed: gil wallets; the quantity (1..99) of an item already held; a member's current HP

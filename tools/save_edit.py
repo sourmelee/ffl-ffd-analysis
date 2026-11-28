@@ -26,7 +26,6 @@ import argparse
 import json
 import os
 import random
-import shutil
 import struct
 import sys
 
@@ -77,18 +76,18 @@ def parse_value(text):
 
 
 # ------------------------------------------------------------------------- IO ----
-def _write(f, args):
+def _write(f, args, original):
     if args.in_place:
-        shutil.copyfile(args.save, args.save + '.bak')
         out = args.save
     elif args.out:
-        if os.path.abspath(args.out) == os.path.abspath(args.save):
+        if E.same_file(args.out, args.save):
             raise E.SaveEditError('refusing to overwrite the input without --in-place')
         out = args.out
     else:
         raise E.SaveEditError('give -o OUT (or --in-place)')
-    f.save(out)
-    print(f'wrote {out}')
+    backup = E.write_edited_file(out, f.data, original=original if args.in_place else None)
+    print(f'unchanged {out}' if args.in_place and backup is None else
+          f'wrote {out}' + (f' (backup {backup})' if backup else ''))
 
 
 def cmd_info(args):
@@ -105,8 +104,9 @@ def cmd_dump(args):
     f = E.SaveFile.load(args.save)
     text = json.dumps(f.decode(args.slot), ensure_ascii=False, indent=1)
     if args.out:
-        with open(args.out, 'w', encoding='utf-8') as fh:
-            fh.write(text + '\n')
+        if E.same_file(args.out, args.save):
+            raise E.SaveEditError('choose a different output path for the JSON dump')
+        E.write_edited_file(args.out, (text + '\n').encode('utf-8'))
         print(f'wrote {args.out}')
     else:
         print(text)
@@ -115,9 +115,10 @@ def cmd_dump(args):
 
 def _edit(args, fn):
     f = E.SaveFile.load(args.save)
+    original = bytes(f.data)
     d = fn(f.decode(args.slot))
     f.encode(args.slot, d)
-    _write(f, args)
+    _write(f, args, original)
     return 0
 
 
@@ -140,15 +141,17 @@ def cmd_set(args):
 
 def cmd_copy(args):
     f = E.SaveFile.load(args.save)
+    original = bytes(f.data)
     f.copy_slot(args.src, args.dst)
-    _write(f, args)
+    _write(f, args, original)
     return 0
 
 
 def cmd_clear(args):
     f = E.SaveFile.load(args.save)
+    original = bytes(f.data)
     f.clear_slot(args.slot)
-    _write(f, args)
+    _write(f, args, original)
     return 0
 
 
@@ -260,8 +263,9 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='cmd', required=True)
 
     def out_args(p):
-        p.add_argument('-o', '--out')
-        p.add_argument('--in-place', action='store_true')
+        target = p.add_mutually_exclusive_group()
+        target.add_argument('-o', '--out')
+        target.add_argument('--in-place', action='store_true')
 
     p = sub.add_parser('info'); p.add_argument('save')
     p = sub.add_parser('dump'); p.add_argument('save'); p.add_argument('--slot', type=int, default=0)
