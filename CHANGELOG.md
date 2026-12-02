@@ -19,6 +19,7 @@ commit as the changelog entry.
 ## [Unreleased]
 
 ### Fixed
+- Preserve English dialogue speaker names in optional FMS2 banks for FFSmith and reject truncated message records instead of baking partial banks.
 - Preserve character-name tokens in FFSmith dialogue banks instead of replacing every name with a generic placeholder; the new FMS2 format requires a current FFSmith build.
 
 ## [0.43.1] - 2026-12-02

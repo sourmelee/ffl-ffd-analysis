@@ -128,14 +128,19 @@ world-map rendering remain incomplete (`docs/formats/maps.md`, FFSmith
 decoded direction, style, color and duration; field scheduling, band-wipe
 rendering and warp recovery remain approximate (`ffd/field/screen.py`,
 `docs/formats/maps.md`, FFSmith `docs/systems/rendering.md`).
+**HIGH:** optional `text/names{N}.bin` FMS2 banks preserve English speaker
+slots and tokens. **MEDIUM:** FFSmith draws resolved speaker names in a
+separate window; font metrics, name-window flags and dynamic names remain
+incomplete (`ffd/text/field_text.py`, FFSmith `docs/systems/dialogue.md`).
+Older bundles continue without names; truncated banks are rejected.
 
-Focused validation: `python -m unittest tests.test_ffsmith_use_bake` (2 tests);
-FFSmith `ffsmith_unit --group unit` (74 groups / 979 checks),
-`--group integration` (26 / 363), and the retail `opening` filter
+Focused validation: `python -B -m unittest tests.test_ffsmith_use_bake` (3 tests);
+FFSmith `ffsmith_unit` (75 unit groups / 980 checks and 26 integration
+groups / 363 checks), and the retail `opening` filter
 (two groups / 16 checks against a separately supplied bundle); the earlier
 `baked_message_character_names` filter passed four checks, and
 `story_message` passed five. Local opening-frame
-captures and a map-edge camera capture were inspected but not compared against the original. These checks do
+captures, a named dialogue and a map-edge camera capture were inspected but not compared against the original. These checks do
 not establish campaign or visual fidelity. The local playable build uses the rebuilt engine and FMS2 banks;
 generated assets and saves stay local. Other existing FFOracle edits outside
 this batch must be preserved.

@@ -2,7 +2,7 @@
 
 [Documentation home](../README.md) · [Section index](README.md)
 
-*Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.21.0: FABJ; rev. 2026-10-21, FFOracle 0.31.0: map format **FFM7**, `data/capk.bin`, every battle background; rev. 2026-12-02: FMN3 AP, FABJ v2 modifiers and FUSE v2 shop prices). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
+*Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.21.0: FABJ; rev. 2026-10-21, FFOracle 0.31.0: map format **FFM7**, `data/capk.bin`, every battle background; rev. 2026-12-02: FMN3 AP, FABJ v2 modifiers, FUSE v2 shop prices and optional speaker banks). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Incompatible record changes require updating both and bumping the relevant magic.*
 
 All baked integers are **little-endian** unless noted. `pstr16` = u16 length + bytes (UTF-8).
 
@@ -16,6 +16,7 @@ out_dir/
   tex/mc{N}_{V}.tex             FTEX tilesheets (only those referenced by baked maps)
   sprites/fldchr{IMG}_{VAR}.tex FTEX character/object sheets (those referenced by events, plus the battle sheets of data/btlchr.bin)
   text/msg{N}.bin               FMS2 dialogue banks (one per map group seen)
+  text/names{N}.bin             optional FMS2 speaker-name banks
   text/font.tex + font.meta     FTEX atlas + FMET metrics (DejaVuSansMono, ASCII 32+95)
   ui/title.tex, ui/btlbg.tex    title logo (currently FFL logo) + battle background 0 / 0 (older engines)
   ui/btlbg{BG}_{V}.tex          every battle background (FFOracle 0.31.0+; ScriptEncount p1 / p2, BSC LOAD_BG)
@@ -155,6 +156,7 @@ Every item / magic record with a body is listed (retail: 640 / 512). The engine 
 **FCAN** chip animation: `"FCAN" u32 n_tilesets`; per tileset: mc u16, cnt u16; per chip: inner u16, type u8 (loop/ping-pong), frames u8, speed u8.
 **FCFL** chip floor attrs: `"FCFL" u32 n`; per tileset: mc u16, cnt u16; per chip: inner u16, floor u8 (bit 0x10 = damage).
 **FMS2** messages: `"FMS2" u32 n`; per: id u32, len u32, UTF-8 bytes (English slot of `msg{N}.msd`, with original text tokens preserved). FFSmith also reads legacy **FMSG** banks, which replaced simple character-name tokens with a generic placeholder. **HIGH:** text is no longer rewritten by the baker. **MEDIUM:** FFSmith resolves simple `<chaN>` tokens from baked default names; custom names and other token providers remain unimplemented. Rebuild FFSmith before re-baking; older engines cannot read FMS2.
+**FMS2** speakers: optional `text/names{N}.bin` uses the same records keyed by message id, containing nonempty English speaker slots (`message * 12 + 3`) with tokens preserved. **HIGH:** slot selection follows `GetMessageData` and `ffd/text/field_text.py`; malformed or truncated input is rejected. Missing files mean no names, so older bundles still load, and older engines ignore these additive files; no record-format magic change is needed.
 **FMET** font meta: `"FMET" cw u16, ch u16, cols u16, first u16`.
 **FAUD** audio: `"FAUD" u16 count` + count loop-flag bytes (from `bgm_loop.dat`; flag 1 = loop whole track).
 **FSTR** start table: `"FSTR" u16 n`; per: map u16, x u8, y u8, story u8 (boot §1 scenario records; record 0 = retail New Game. x/y are **vestigial** — the engine uses the map-default spawn).

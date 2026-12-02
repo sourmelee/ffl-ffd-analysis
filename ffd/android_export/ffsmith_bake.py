@@ -317,29 +317,29 @@ def _write_ffmap(path, parsed, engine, pass_grid, events, info=None):
 _FONT_FIRST, _FONT_LAST, _FONT_COLS, _FONT_CW, _FONT_CH = 32, 127, 16, 8, 14
 
 
-def _read_msg_bank(files, bank):
-    """{msg_id: english_text} from msg{bank}.msd (per-area dialogue bank)."""
+def _read_msg_bank(files, bank, slot=2):
+    """{msg_id: English text or speaker} from msg{bank}.msd."""
     name = f"msg{bank}.msd"
     blob = files.get(name) if hasattr(files, "get") else None
     if blob is None and name in files:
         blob = files[name]
-    if not blob or len(blob) < 2:
+    if blob is None:
         return {}
+    if len(blob) < 2:
+        raise ValueError(f"{name}: truncated message count")
     count = (blob[0] << 8) | blob[1]
     p = 2
     strs = []
     for _ in range(count * 12):                 # 6 languages x 2 slots (text, name)
         if p + 2 > len(blob):
-            break
+            raise ValueError(f"{name}: truncated length at string {len(strs)}")
         L = (blob[p] << 8) | blob[p + 1]; p += 2
-        if p + L > len(blob):
-            break
-        strs.append(blob[p:p + L].decode("utf-8", "replace") if L else ""); p += L
-        if p < len(blob):
-            p += 1                              # NUL terminator
+        if p + L >= len(blob) or blob[p + L] != 0:
+            raise ValueError(f"{name}: truncated or unterminated string {len(strs)}")
+        strs.append(blob[p:p + L].decode("utf-8")); p += L + 1
     out = {}
     for m in range(count):
-        i = m * 12 + 2                          # English (lang 1) dialogue-text slot
+        i = m * 12 + slot
         if i < len(strs) and strs[i]:
             out[m] = strs[i]
     return out
@@ -918,6 +918,12 @@ def _bake_messages(files, out_dir, banks):
             f.write(b"FMS2"); f.write(struct.pack("<I", len(msgs)))
             for mid, text in sorted(msgs.items()):
                 b = text.encode("utf-8")
+                f.write(struct.pack("<II", mid, len(b))); f.write(b)
+        names = _read_msg_bank(files, bank, 3)
+        with open(Path(out_dir) / "text" / f"names{bank}.bin", "wb") as f:
+            f.write(b"FMS2"); f.write(struct.pack("<I", len(names)))
+            for mid, name in sorted(names.items()):
+                b = name.encode("utf-8")
                 f.write(struct.pack("<II", mid, len(b))); f.write(b)
         total += len(msgs)
     return total

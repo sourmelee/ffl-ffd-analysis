@@ -66,7 +66,7 @@ projects contain and how to keep research portable.
 - **[Project architecture](docs/architecture/README.md):** project roles,
   capability history and baked-bundle specifications. The FFSmith export now
   emits FMN3 monster AP rewards, FABJ v2 ability modifiers, FUSE v2 shop prices,
-  and FMS2 message banks with text tokens preserved. Rebuild FFSmith before
+  and FMS2 message and optional speaker-name banks with text tokens preserved. Rebuild FFSmith before
   baking FMS2; current readers retain compatibility with older bundle records.
 
 Documentation distinguishes **confirmed**, **partial**, **inferred** and
