@@ -112,13 +112,17 @@ Android. New Game now clears FFSmith's inventory and wallets; field opcodes
 `0x07` / `0x08` apply money and item changes with signed wrapping via the shop
 rules. **MEDIUM:** party initialization, independent three-bag selection,
 other event operations, scheduling, image effects and field rendering remain
-incomplete (`ffd/field/party_ops.py`, `ffd/shops/model.py`).
+incomplete (`ffd/field/party_ops.py`, `ffd/shops/model.py`). Message wait flag
+`0x40` and ordinary opcode `0x78` now pause and resume nested events after
+dismissal; **MEDIUM:** original paging, kept-open state, scene-pause variant
+and trigger scheduling remain incomplete (`ffd/field/dialog_ops.py`).
 
 Focused validation: `python -m unittest tests.test_ffsmith_use_bake` (2 tests);
 FFSmith `ffsmith_unit --group unit` (74 groups / 979 checks),
-`--group integration` (17 / 83), and the retail `opening` filter
+`--group integration` (21 / 104), and the retail `opening` filter
 (two groups / 16 checks against a separately supplied bundle); the earlier
-`baked_message_character_names` filter passed four checks. Local opening-frame
+`baked_message_character_names` filter passed four checks, and
+`story_message` passed five. Local opening-frame
 captures were inspected but not compared against the original. These checks do
 not establish campaign or visual fidelity. The local playable build uses the rebuilt engine and FMS2 banks;
 generated assets and saves stay local. Other existing FFOracle edits outside
