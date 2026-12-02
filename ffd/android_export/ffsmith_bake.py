@@ -317,11 +317,6 @@ def _write_ffmap(path, parsed, engine, pass_grid, events, info=None):
 _FONT_FIRST, _FONT_LAST, _FONT_COLS, _FONT_CW, _FONT_CH = 32, 127, 16, 8, 14
 
 
-def _clean_message(s: str) -> str:
-    import re
-    return re.sub(r"<cha\d>", "Hero", s)   # party-name placeholders -> generic
-
-
 def _read_msg_bank(files, bank):
     """{msg_id: english_text} from msg{bank}.msd (per-area dialogue bank)."""
     name = f"msg{bank}.msd"
@@ -346,7 +341,7 @@ def _read_msg_bank(files, bank):
     for m in range(count):
         i = m * 12 + 2                          # English (lang 1) dialogue-text slot
         if i < len(strs) and strs[i]:
-            out[m] = _clean_message(strs[i])
+            out[m] = strs[i]
     return out
 
 
@@ -920,7 +915,7 @@ def _bake_messages(files, out_dir, banks):
         if not msgs:
             continue
         with open(Path(out_dir) / "text" / f"msg{bank}.bin", "wb") as f:
-            f.write(b"FMSG"); f.write(struct.pack("<I", len(msgs)))
+            f.write(b"FMS2"); f.write(struct.pack("<I", len(msgs)))
             for mid, text in sorted(msgs.items()):
                 b = text.encode("utf-8")
                 f.write(struct.pack("<II", mid, len(b))); f.write(b)

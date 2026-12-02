@@ -15,7 +15,7 @@ out_dir/
   data/common_events.ffmap      map 10000 (CallEvent pool, 26 routines) as a 1×1 FFM7 shell
   tex/mc{N}_{V}.tex             FTEX tilesheets (only those referenced by baked maps)
   sprites/fldchr{IMG}_{VAR}.tex FTEX character/object sheets (those referenced by events, plus the battle sheets of data/btlchr.bin)
-  text/msg{N}.bin               FMSG dialogue banks (one per map group seen)
+  text/msg{N}.bin               FMS2 dialogue banks (one per map group seen)
   text/font.tex + font.meta     FTEX atlas + FMET metrics (DejaVuSansMono, ASCII 32+95)
   ui/title.tex, ui/btlbg.tex    title logo (currently FFL logo) + battle background 0 / 0 (older engines)
   ui/btlbg{BG}_{V}.tex          every battle background (FFOracle 0.31.0+; ScriptEncount p1 / p2, BSC LOAD_BG)
@@ -154,7 +154,7 @@ Every item / magic record with a body is listed (retail: 640 / 512). The engine 
 **FSG2** sprite geometry (was `FSGE`): `"FSG2" u16 n`; per sprite: img u16, mode u8 (0 char / 1 static / 2 grid / 3 multifile / 4 special / 5 battlechar / 6 directional), isObject u8 (0 not-object / 1 object-frame-0 / 2 object-loops), anchor px i16, py i16, nframes u16, then nframes × (x i16, y i16, w u16, h u16). Keyed by **sprite img id** (fldchrN) from `data/sheet_anim.json` (per-sheet classification), NOT by field_anm entry index. `static`/`grid` frames crop the bound `fldchr{img}_0` sheet; `multifile` frames are sibling `fldchr{img}_{k}` textures. Manual `sprite_grid.json` overrides still merge on top. Loader keeps `FSGE` back-compat. _Bundle-format bump: requires an FFSmith rebuild before re-baking._
 **FCAN** chip animation: `"FCAN" u32 n_tilesets`; per tileset: mc u16, cnt u16; per chip: inner u16, type u8 (loop/ping-pong), frames u8, speed u8.
 **FCFL** chip floor attrs: `"FCFL" u32 n`; per tileset: mc u16, cnt u16; per chip: inner u16, floor u8 (bit 0x10 = damage).
-**FMSG** messages: `"FMSG" u32 n`; per: id u32, len u32, UTF-8 bytes (English slot of `msg{N}.msd`).
+**FMS2** messages: `"FMS2" u32 n`; per: id u32, len u32, UTF-8 bytes (English slot of `msg{N}.msd`, with original text tokens preserved). FFSmith also reads legacy **FMSG** banks, which replaced simple character-name tokens with a generic placeholder. **HIGH:** text is no longer rewritten by the baker. **MEDIUM:** FFSmith resolves simple `<chaN>` tokens from baked default names; custom names and other token providers remain unimplemented. Rebuild FFSmith before re-baking; older engines cannot read FMS2.
 **FMET** font meta: `"FMET" cw u16, ch u16, cols u16, first u16`.
 **FAUD** audio: `"FAUD" u16 count` + count loop-flag bytes (from `bgm_loop.dat`; flag 1 = loop whole track).
 **FSTR** start table: `"FSTR" u16 n`; per: map u16, x u8, y u8, story u8 (boot §1 scenario records; record 0 = retail New Game. x/y are **vestigial** — the engine uses the map-default spawn).

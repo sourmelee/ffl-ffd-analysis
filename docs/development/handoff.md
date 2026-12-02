@@ -2,7 +2,7 @@
 
 [Documentation home](../README.md) · [Development index](README.md) · [Research workflows](../user_guide/research_workflows.md)
 
-Snapshot: **2026-11-28**. This is the portable continuation entry point for
+Snapshot: **2026-12-02**. This is the portable continuation entry point for
 FFOracle, both a research toolkit and an end-user documentation archive. Update
 this file's snapshot and current-state sections as work changes. The rules below
 apply to every handoff update; they are not an invitation to repeat old session
@@ -86,6 +86,41 @@ attribution are different kinds of information.
   existing Git history. Canonical annotation JSONs remain tracked.
 
 ## Implementation and evidence snapshot
+
+### FFSmith opening and message banks (2026-12-02)
+
+The current objective is to replace FFSmith approximations per system with
+FFOracle's decoded Android behavior, preserving useful prototype modes. The
+user authorized relevant tests, compatible bundle changes and local commits.
+Opening changes in FFSmith `1ba6aad` remove the fabricated New Game intro,
+reset script state, route basic script audio and honor control-actor visibility.
+The current batch preserves message tokens in **FMS2** banks, resolves simple
+character names from baked defaults and pauses explicit sentence waits. FFSmith
+still accepts legacy FMSG banks; rebuild it before baking FMS2. See the
+[asset pipeline](../architecture/asset_pipeline.md) and FFSmith's
+`docs/systems/dialogue.md`.
+
+**HIGH:** FMS2 retains the original tokens. **MEDIUM:** default-name resolution
+and waiting for narration dismissal cover only part of the original behavior.
+**LOW:** sentence layout, fades, timing and triggering remain approximations.
+The invented blue narration backdrop and prompt have been removed; palette
+effects and the original font remain incomplete. The opening and maps have not
+been visually verified against Android. Party initialization, event operations,
+scheduling, image effects and field rendering also remain incomplete.
+
+Focused validation: `python -m unittest tests.test_ffsmith_use_bake` (2 tests);
+FFSmith `ffsmith_unit --group unit` (73 groups / 975 checks),
+`--group integration` (12 / 50), and retail filters
+`baked_message_character_names` and `opening_event` (one group / four checks
+each against a separately supplied bundle). These do not establish campaign or
+visual fidelity. The local playable build uses the rebuilt engine and FMS2 banks;
+generated assets and saves stay local. Other existing FFOracle edits outside
+this batch must be preserved.
+
+Next, implement the original sentence lifecycle and field scheduler from
+`ffd/field/sentence.py` and the ARM evidence, then reconcile scenario party and
+inventory initialization with the event mutations that follow. Compare opening
+timing and presentation against the original before declaring it faithful.
 
 The earlier character/palette work was committed at `238575e`; the subsequent
 acknowledgement edit at `9caf262` is preserved in the
