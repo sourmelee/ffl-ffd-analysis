@@ -114,12 +114,15 @@ rules. **MEDIUM:** party initialization, independent three-bag selection,
 other event operations, scheduling, image effects and field rendering remain
 incomplete (`ffd/field/party_ops.py`, `ffd/shops/model.py`). Message wait flag
 `0x40` and ordinary opcode `0x78` now pause and resume nested events after
-dismissal; **MEDIUM:** original paging, kept-open state, scene-pause variant
-and trigger scheduling remain incomplete (`ffd/field/dialog_ops.py`).
+dismissal; **MEDIUM:** kept-open state, scene-pause variant and trigger
+scheduling remain incomplete (`ffd/field/dialog_ops.py`). FFSmith now defaults
+to instant, three-line dialogue pages and a 12-tick page turn; its bitmap-font
+wrapping and other message flags/styles still approximate the original
+(`ffd/field/message.py`, `docs/formats/events.md`).
 
 Focused validation: `python -m unittest tests.test_ffsmith_use_bake` (2 tests);
 FFSmith `ffsmith_unit --group unit` (74 groups / 979 checks),
-`--group integration` (21 / 104), and the retail `opening` filter
+`--group integration` (22 / 114), and the retail `opening` filter
 (two groups / 16 checks against a separately supplied bundle); the earlier
 `baked_message_character_names` filter passed four checks, and
 `story_message` passed five. Local opening-frame
