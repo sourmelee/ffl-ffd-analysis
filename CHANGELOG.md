@@ -18,8 +18,19 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.1] - 2026-12-02
+
 ### Added
 
+- Extend FUSE to v2 with item and spell prices, enabling FFSmith's decoded in-game
+  shop rules while retaining compatibility with FUSE v1 bundles.
+
+## [0.43.0] - 2026-12-02
+
+### Added
+
+- Extend FFSmith bundle baking with FMN3 monster AP and FABJ v2 ability modifier
+  records, enabling the engine's ARM-verified job progression port.
 - Expand the approved Mobile tileset catalog from 28 to 84 sheets and add 66
   disabled, source-bound review candidates. Include native palettes, explicit
   fitted variant colors, exact Android atlas aliases and shared forest grass

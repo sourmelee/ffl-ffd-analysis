@@ -1,6 +1,6 @@
 # FFOracle
 
-[![version](https://img.shields.io/badge/version-0.42.0-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.43.1-blue.svg)](CHANGELOG.md)
 
 **FFOracle** is a research toolkit and documentation archive for **Final Fantasy
 Legends** (DoCoMo FOMA Mobile) and **Final Fantasy Dimensions** (Android). Browse
@@ -64,7 +64,9 @@ projects contain and how to keep research portable.
 - **[Toolkit reference](docs/reference/toolkit_reference.md):** detailed view,
   package and command-line reference, including FFSmith bundle export.
 - **[Project architecture](docs/architecture/README.md):** project roles,
-  capability history and baked-bundle specifications.
+  capability history and baked-bundle specifications. The FFSmith export now
+  emits FMN3 monster AP rewards, FABJ v2 ability modifiers and FUSE v2 shop prices;
+  its readers retain compatibility with earlier bundle records.
 
 Documentation distinguishes **confirmed**, **partial**, **inferred** and
 **unverified** behavior. A dated audit describes its inspected corpus, rather than

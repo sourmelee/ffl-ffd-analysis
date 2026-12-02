@@ -2,7 +2,7 @@
 
 [Documentation home](../README.md) · [Section index](README.md)
 
-*Audit 2026-06-10; member job fields 2026-09-21; original record fully decoded, ARM-verified 2026-09-30.*
+*Audit snapshot 2026-12-02; member job fields 2026-09-21; original record fully decoded, ARM-verified 2026-09-30. FFSmith's private FSAV table refreshed through v10.*
 
 ## Original game save (`save.bin`): HIGH (ARM, 2026-09-30)
 
@@ -256,8 +256,13 @@ Writer/reader: `Engine/src/main.cpp` (writeSave/readSave). Little-endian.
 | 3 | +equip i32×6 per member (225 B total round-trip verified) | 2026-06-08 |
 | 4 | +level, exp i32×2 per member | 2026-06-08 |
 | 5 | +script-state blob: u32 len + SST payload | 2026-06-10 |
+| 6 | +active side and both Light/Dark party rosters | 2026-06-14 |
+| 7 | +member status, stat-up bonuses, learned spells/abilities and cells; bag learned tables and Recollect pool | 2026-10-13 |
+| 8 | +member job, job-system flag, JP, job levels/caps, row and learned-job mask | 2026-10-13 |
+| 9 | +20 signed 16-bit per-job AP values per member | 2026-12-02 |
+| 10 | +gil and 32-byte shared-magic bitsets for both sides | 2026-12-02 |
 
-Reader accepts any version ≥ its features; writer always emits 5.
+**HIGH —** `readSave` retains version-gated readers for v1–v10; the writer emits v10. The v10 trailer supplements the legacy active-side gil and magic fields. **MEDIUM —** a testbed v10 write/load smoke passed, but nonzero bilateral values and migration from a retail-generated save have not been independently round-trip tested.
 
 ## SST blob (script state) — HIGH
 
@@ -265,7 +270,7 @@ Reader accepts any version ≥ its features; writer always emits 5.
 
 ## Notes
 
-- Older docs mention FSAV v2/v3 as current — see Engine contradiction report #4.
+- Older docs mention FSAV v2/v3 as current — see the resolved history in Engine contradiction report #4.
 - FSAV stores `charIdx` (index into chars.bin), so saves are **bundle-dependent**: rebaking with a different character table silently corrupts party identity (no hash check — LOW-priority hardening idea: store the manifest source hash).
 
 ## Mobile saves (preservation)

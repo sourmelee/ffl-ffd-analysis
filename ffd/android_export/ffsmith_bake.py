@@ -492,8 +492,8 @@ def _bake_menu_data(files, out_dir):
             # magic-evade = body[21], SPD range = body[24..25].
             # (2026-09-21: body[19]/[20] were swapped here before — ARM-verified
             # LoadMonsterData + SetBtlEnemyParam + IsPhysicAttackHit, see
-            # docs/formats/battle_resolution.md §3.3.  The FMN2 layout is unchanged;
-            # only the source bytes of the mdef/eva fields were corrected.)
+            # docs/formats/battle_resolution.md §3.3. The FMN2 base layout is unchanged;
+            # FMN3 appends body[14] AP after the existing battle-sprite fields.
             # The enemy's attack STAT (BTLACT+0x3c) is its LEVEL; MP = HP/8.
             lvl = bd[0] if bd else 1
             hp2 = int.from_bytes(bd[2:6], "big") if len(bd) >= 6 else hp
@@ -504,6 +504,7 @@ def _bake_menu_data(files, out_dir):
             meva = bd[21] if len(bd) > 21 else 0
             amin = bd[24] if len(bd) > 24 else 0
             amax = bd[25] if len(bd) > 25 else 0
+            ap = bd[14] if len(bd) > 14 else 0
             # Battle graphic = mon{group}_{variant}.png: group = BE-u16 body[56..57],
             # variant = body[58] (SetBtlEnemyModel mon%d_%d -> in-mem +0x46 group / +0x48
             # variant; LoadMonsterData packs body[54..63] into +0x44..+0x4c).  Each
@@ -513,7 +514,7 @@ def _bake_menu_data(files, out_dir):
             mvar = bd[58] if len(bd) >= 59 else 0
             mrecs.append((mid, en, min(hp2, 65535), watk, dfn,
                           min(lvl, 255), exp, gil, mdef, eva, meva, amin, amax,
-                          mgrp, mvar))
+                          mgrp, mvar, ap))
         # Monster battle sprites: bake one static image per (group,variant) used, to
         # tex/mon{group}_{variant}.tex.  The FFD mon{N}_{M}.png "variants" are distinct
         # monsters/recolours (same silhouette, different palette) -- NOT animation frames.
@@ -535,14 +536,15 @@ def _bake_menu_data(files, out_dir):
         except Exception as _e:
             print(f"[bake] monster sprites skipped: {_e}")
         with open(Path(out_dir) / "data" / "monsters.bin", "wb") as f:
-            f.write(b"FMN2"); f.write(struct.pack("<I", len(mrecs)))
+            f.write(b"FMN3"); f.write(struct.pack("<I", len(mrecs)))
             for (mid, en, hp, atk, df, lvl, exp, gil,
-                 mdef, eva, meva, amin, amax, mgrp, mvar) in mrecs:
+                 mdef, eva, meva, amin, amax, mgrp, mvar, ap) in mrecs:
                 nb = en.encode("utf-8")
                 f.write(struct.pack("<IH", mid, len(nb))); f.write(nb)
                 f.write(struct.pack("<HHHBII", hp, atk, df, lvl, exp & 0xFFFFFFFF, gil & 0xFFFFFFFF))
                 f.write(struct.pack("<BBBBB", mdef, eva, meva, amin, amax))
                 f.write(struct.pack("<HB", mgrp & 0xffff, mvar & 0xff))   # battle sprite: group u16 + variant u8
+                f.write(struct.pack("<B", ap))                           # AP reward (monster body[14])
         counts["monsters"] = len(mrecs)
         # Real spell table, decoded from the boot magic section body (54 B, same
         # family as items).  Replaces the old hardcoded 11-spell approximation:
@@ -643,13 +645,13 @@ def _bake_equip_rules(boot, chars, out_dir):
 
 
 def _bake_ability_rules(boot, out_dir, sm=None):
-    """Bake ``data/ability.bin`` ("FABJ" v1): the data the Ability / Job / Formation rules read
+    """Bake ``data/ability.bin`` ("FABJ" v2): the data the Ability / Job / Formation rules read
     (``docs/formats/ability_job.md`` section 1; asset_pipeline.md "FABJ").  The boot section 8
     level table as the game copies it (``*(GameClass+0x213f8)``: EXP thresholds, HP / MP /
     stat bases), every job record's in-memory fields (side, equip types and class, growth,
     cells, innate abilities, the 20 learn entries, menu order, flags) with its English name,
     and every ability record's fields (cells, family, rank, command, +0x1c equip types, +0x22
-    / +0x24 flags, the two sort bytes) with its English name."""
+    / +0x24 flags, the two sort bytes, both modifier type/value pairs) with its English name."""
     from ..jobs.progression import parse_ability_defs, parse_job_records
     if not boot or len(boot) < 68:
         return 0
@@ -663,7 +665,7 @@ def _bake_ability_rules(boot, out_dir, sm=None):
         return struct.pack("<B", len(nb)) + nb
 
     with open(Path(out_dir) / "data" / "ability.bin", "wb") as f:
-        f.write(b"FABJ"); f.write(struct.pack("<I", 1))
+        f.write(b"FABJ"); f.write(struct.pack("<I", 2))
         f.write(struct.pack("<H", len(levels))); f.write(levels)
         f.write(struct.pack("<H", len(jobs)))
         for j in jobs:
@@ -680,12 +682,14 @@ def _bake_ability_rules(boot, out_dir, sm=None):
             f.write(struct.pack("<HBbBBIHBBB", a.id, a.cost & 0xff, struct.unpack("<b", bytes([a.category & 0xff]))[0],
                                 a.priority & 0xff, a.command & 0xff, a.equip_types & 0xffffffff, a.flags12c & 0xffff,
                                 a.flags130 & 0xff, a.sort_group & 0xff, a.sort_flags & 0xff))
+            f.write(struct.pack("<BBBB", a.mod1[0] & 0xff, a.mod1[1] & 0xff,
+                                a.mod2[0] & 0xff, a.mod2[1] & 0xff))
             f.write(_name("PassiveAbility", a.id, a.name))
     return len(jobs)
 
 
 def _bake_use_rules(boot, cs, out_dir, sm=None):
-    """Bake ``data/use.bin`` ("FUSE" v1): the data the field item / magic rules read
+    """Bake ``data/use.bin`` ("FUSE" v2): the data the field item / magic rules read
     (``docs/formats/field_use.md`` §1; asset_pipeline.md "FUSE").  Every item's type, use
     category, item event, spell, use flags, +0x26 flags and +0x38 / +0x3a; the magic table
     (its size = GameClass+0x343e0) with the fields ``UseMagic`` / ``MakeList_Mgc`` read; every
@@ -707,7 +711,7 @@ def _bake_use_rules(boot, cs, out_dir, sm=None):
             continue
         x = Item.from_body(bytes(it["body"]))
         irecs.append((iid, x.type, x.use_category, x.field_event, x.get(0x1c, "u16"), x.use_flags, x.flags,
-                      x.get(0x38, "i16"), x.get(0x3a, "i16")))
+                      x.get(0x38, "i16"), x.get(0x3a, "i16"), x.price))
     mags = parse_magic_android(boot)
     mrecs = []
     for sid, m in enumerate(mags):
@@ -718,21 +722,22 @@ def _bake_use_rules(boot, cs, out_dir, sm=None):
         mrecs.append(((sid, g.b[0x10], g.b[0x11], g.b[0x19], g.b[0x20], g.get(0x22, "u16"))
                       + tuple(g.get(o, "i16") for o in (0x24, 0x26, 0x28, 0x2a, 0x2c, 0x34))
                       + (g.b[0x3c], g.b[0x3e], g.get(0x40, "u16"), g.get(0x42, "u16"), g.b[0x44]),
-                      nm.encode("utf-8")[:255]))
+                      nm.encode("utf-8")[:255], g.price))
     cmds = parse_command_defs(boot)
     abil = parse_ability_defs(boot)
     links = parse_magic_links(boot)
     start = parse_chara_start_learned(cs) if cs else []
     slots = [list(c.get("abilities", [])) for c in parse_chara_set_android(cs)] if cs else []   # ReadStartData's ability cells
     with open(Path(out_dir) / "data" / "use.bin", "wb") as f:
-        f.write(b"FUSE"); f.write(struct.pack("<I", 1))
+        f.write(b"FUSE"); f.write(struct.pack("<I", 2))
         f.write(struct.pack("<H", len(irecs)))
         for r in irecs:
-            f.write(struct.pack("<HBBHHHHhh", r[0], r[1] & 0xff, r[2] & 0xff, r[3] & 0xffff, r[4], r[5] & 0xffff,
-                                r[6] & 0xffff, r[7], r[8]))
+            f.write(struct.pack("<HBBHHHHhhI", r[0], r[1] & 0xff, r[2] & 0xff, r[3] & 0xffff, r[4], r[5] & 0xffff,
+                                r[6] & 0xffff, r[7], r[8], r[9] & 0xffffffff))
         f.write(struct.pack("<HH", len(mags), len(mrecs)))
-        for r, nb in mrecs:
+        for r, nb, price in mrecs:
             f.write(struct.pack("<HBBBBHhhhhhhBBHHB", *r))
+            f.write(struct.pack("<I", price & 0xffffffff))
             f.write(struct.pack("<B", len(nb))); f.write(nb)
         f.write(struct.pack("<H", len(cmds)))
         for c in cmds:

@@ -1,0 +1,43 @@
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from ffd.android_export.ffsmith_bake import _bake_use_rules
+
+
+class TestFfsmithUseBake(unittest.TestCase):
+    @patch("ffd.characters.parser.parse_chara_set_android", return_value=[])
+    @patch("ffd.characters.parser.parse_chara_start_learned", return_value=[])
+    @patch("ffd.battle.commands.parse_magic_links", return_value=[])
+    @patch("ffd.jobs.progression.parse_command_defs", return_value=[])
+    @patch("ffd.jobs.progression.parse_ability_defs", return_value=[])
+    @patch("ffd.abilities.parser.parse_magic_android")
+    @patch("ffd.items.parser.parse_items_android")
+    def test_fuse_v2_appends_item_and_spell_prices(
+        self, parse_items, parse_magic, *_mocks
+    ):
+        item = bytearray(54)
+        item[1:5] = (1200).to_bytes(4, "big")
+        spell = bytearray(54)
+        spell[2:6] = (2400).to_bytes(4, "big")
+        parse_items.return_value = [{"body": bytes(item)}]
+        parse_magic.return_value = [{"body": bytes(spell), "name": "Spell"}]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            data_dir.mkdir()
+            self.assertEqual(_bake_use_rules(b"synthetic", None, tmp), 1)
+            baked = (data_dir / "use.bin").read_bytes()
+
+        self.assertEqual(baked[:4], b"FUSE")
+        self.assertEqual(struct.unpack_from("<I", baked, 4)[0], 2)
+        item_offset = 10
+        self.assertEqual(struct.unpack_from("<I", baked, item_offset + 16)[0], 1200)
+        magic_offset = item_offset + 20 + 4
+        self.assertEqual(struct.unpack_from("<I", baked, magic_offset + 27)[0], 2400)
+
+
+if __name__ == "__main__":
+    unittest.main()

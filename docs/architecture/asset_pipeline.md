@@ -2,7 +2,7 @@
 
 [Documentation home](../README.md) · [Section index](README.md)
 
-*Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.21.0: FABJ; rev. 2026-10-21, FFOracle 0.31.0: map format **FFM7**, `data/capk.bin`, every battle background). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
+*Audit 2026-06-10 (rev. 2026-10-13, FFOracle 0.21.0: FABJ; rev. 2026-10-21, FFOracle 0.31.0: map format **FFM7**, `data/capk.bin`, every battle background; rev. 2026-12-02: FMN3 AP, FABJ v2 modifiers and FUSE v2 shop prices). This supersedes the "Bundle layout (v0 draft)" in `Engine/docs/ASSET_PIPELINE.md` (kept there for its principles/symbiosis rules). Writer: `ffd/android_export/ffsmith_bake.py`. Reader: `Engine/src/data/bundle.cpp`. Any change must touch both and bump the relevant magic.*
 
 All baked integers are **little-endian** unless noted. `pstr16` = u16 length + bytes (UTF-8).
 
@@ -73,7 +73,7 @@ The per-layer **wrap flags** (layer record bytes 3 / 4, `CheckMovePass` / `GetPa
 
 **FITM** items: `"FITM" u32 n`; per: id u32, name pstr16, desc pstr16, atk u16, def u16, item_type u8 (0 consumable/key, 1–15 weapon classes, 16 shield, 17–19 head, 20–22 body, 23 hands/acc). atk/def are the **decoded body[32] primary stat** (weapon ATK or armor DEF by item_type), 0.7.27 — replaced the old "ATK n"/"DEF n" description regex (`LoadItemData` @149955; 206/209 + 164/167 desc agreement).
 **FCHR** chars: `"FCHR" u32 n`; per: id u32, name pstr16, equip 6×u16, job u8, level u8, str/spd/vit/int/mnd 5×u16, hp u16, mp u16, chpk u16 (field-sprite id).
-**FMN2** monsters (0.7.26; loader also accepts old FMON): `"FMN2" u32 n`; per: id u32, name pstr16, hp u16 (BE u32 @ body[2]), atk u16 (= weapon-attack, body[15]), def u16 (body[18]), level u8 (body[0]), exp u32, gil u32 (body[6]/[10] BE), mdef u8, eva u8, meva u8, amin u8, amax u8 (body[19/20/21/24/25]). Decoded via `LoadMonsterData` c:151254 + `SetBtlEnemyParam` c:88427; enemy attack STAT = level, MP = HP/8.
+**FMN3** monsters (0.10.0; loader also accepts FMN2 and old FMON): same FMN2 record plus trailing `AP u8` from monster body[14]. AP comes from `BattleClass::AddEnemyDropData` and contributes to the capped battle AP pool; citations and confidence: `formats/battles.md` "Rewards", HIGH / ARM.
 **field_constant.bin** (0.9.0): `field_constant.dat` baked **verbatim** (306 B). It is also the engine's table of **reserved variable / flag indices** (FieldClass+0xfbc0 = GameClass+0x44c90): bytes 0x29..0x2e name the bank-0 variables `GetReferenceBattle` reads (retail 10, 11, 12, 13, 14, 60 — `battle_resolution.md` §8.20). Full byte map: `formats/field_constant.md`. NPC movement timing: walk-duration table @0x37 (8 × u8 ticks/step, speed clamped to [cfg[0x32], cfg[0x34]-1] per `CalcCharaAnimeSpeed` c:118074); wander-wait table @0x42 (u8 ticks, freq clamped to [cfg[0x3f], cfg[0x40]-1] per the `SetCharaAction` c:117759 wait-command branch). Retail values: walk {44,30,14,6,4,22,8,6}, wait {180,90,45,21,0}. The engine compiles in these decoded defaults, so pre-FFM6 bundles still run.
 
 **FENC** encounters (0.7.26; from `form.bin` via `parse_form_bin_android`): `"FENC" u8 n_banks`; per bank: bank u8, n_recs u16; per record: formation_id u16, no_escape u8, battle_script i16 (bsc.dat id — unimplemented engine-side), n_enemies u8 × { enemy_id u16, x i16, y i16, flags u8 }, n_entries u8 × { slot u8, value u8, param i16 }.
@@ -90,16 +90,18 @@ u16 n_abil;   per: id u16, cost u8 (+0x10), equip_types u32 (+0x1c), flags12c u1
 ```
 Retail: 586 items, 33 jobs, 21 characters, 113 abilities (9.5 KB).
 
-**FUSE** field item / magic use (0.20.0, new; `_bake_use_rules`; reader `Engine/src/data/bundle.cpp` `load_use`, FFSmith 0.8.0): what the Item and Magic screens read (`formats/field_use.md` §1, `development/contract_field_use.md` §2). An absent file is fine (FFSmith then lists the bag with nothing usable and no magic).
+**FUSE** field item / magic use (`_bake_use_rules`; reader `Engine/src/data/bundle.cpp` `load_use`): what the Item and Magic screens read (`formats/field_use.md` §1, `development/contract_field_use.md` §2). FUSE v1 is the 0.20.0 schema; **FUSE v2** appends item and spell prices needed by in-game shops. Readers keep v1 compatibility. An absent file is fine (FFSmith then lists the bag with nothing usable and no magic).
 ```
-"FUSE"; version u32 (= 1)
+"FUSE"; version u32 (= 1 or 2)
 u16 n_items;  per: id u16, type u8 (+0x10), category u8 (+0x18), event u16 (+0x1a), spell u16 (+0x1c),
               use u16 (+0x20), flags u16 (+0x26), param i16 (+0x38), param2 i16 (+0x3a)   -- every item with a body
+              v2 appends price u32 (+0x14)
 u16 table_size (GameClass+0x343e0); u16 n_magic;
               per: id u16, category u8 (+0x10), level u8 (+0x11), cost u8 (+0x19), use u8 (+0x20), kind u16 (+0x22),
                    mode, src, formula, power, factor, special i16 (+0x24/+0x26/+0x28/+0x2a/+0x2c/+0x34),
                    event u8 (+0x3c), status_mode u8 (+0x3e), status_mask u16 (+0x40), flags u16 (+0x42), target u8 (+0x44),
-                   name u8 len + UTF-8 (English, system_message)
+                   v1: name u8 len + UTF-8 (English, system_message)
+                   v2: price u32 (+0x14), then name u8 len + UTF-8
 u16 n_cmds;   per: id u16, mode u16 (+0x1e), categories u32 (+0x20), side u8 (+0x2a), sort u8 (+0x2b), field u8 (+0x2c),
                    name u8 len + UTF-8
 u16 n_abil;   per: id u16, cost u8 (+0x10), command u8 (+0x16), level_mask u16 (+0x18), flags u8 (+0x24),
@@ -108,11 +110,11 @@ u16 n_links;  per: spell u16, learned_if u16       (boot §10, IsMagicLearn)
 u16 n_chars;  per (chara_set id order): u8 n + n×u16 learned abilities, u8 m + m×u16 spells (section 2),
                    u8 k + k×u16 ability cells (the record's list, non-zero)
 ```
-Retail: 640 items, a 512-spell table, 50 commands, 113 abilities, 10 links, 21 characters (31 KB).
+Retail: 640 items, a 512-spell table, 50 commands, 113 abilities, 10 links, 21 characters (v2 adds 4 bytes per item/spell record).
 
-**FABJ** abilities and jobs (0.21.0, new; `_bake_ability_rules`; reader `Engine/src/data/bundle.cpp` `load_ability`, FFSmith 0.9.0): what the Ability, Job and Formation screens read (`formats/ability_job.md` §1, `development/contract_ability_job.md` §2). An absent file is fine (FFSmith then builds the screens from FEQP / FUSE / FJOB with no learn tables and keeps its older stat code).
+**FABJ** abilities and jobs (0.21.0; `_bake_ability_rules`; reader `Engine/src/data/bundle.cpp` `load_ability`, FFSmith 0.10.0): what the Ability, Job and Formation screens and AP progression read (`formats/ability_job.md` §1, `job_progression.md`, `development/contract_ability_job.md` §2). An absent file is fine (FFSmith then builds the screens from FEQP / FUSE / FJOB with no learn tables and keeps its older stat code).
 ```
-"FABJ"; version u32 (= 1)
+"FABJ"; version u32 (= 2; readers retain v1 compatibility)
 u16 n; n bytes  the boot §8 level table as the game copies it (*(GameClass+0x213f8): HP / MP / stat
                 bases at 9·L + 2 / + 4 / + 6, the EXP for level k + 1 as the BE u32 at 0x10 + 9·k)
 u16 n_jobs;  per: id u16, side u8 (+0x10), equip_types u32 (+0x18), class u8 (+0x1c), growth 7×u8 (+0x1d..),
@@ -121,7 +123,8 @@ u16 n_jobs;  per: id u16, side u8 (+0x10), equip_types u32 (+0x18), class u8 (+0
                   menu_order u8 (+0x90), flags u8 (+0x91), name u8 len + UTF-8 (English, system_message)
 u16 n_abil;  per: id u16, cost u8 (+0x10), category i8 (+0x14), priority u8 (+0x15), command u8 (+0x16),
                   equip_types u32 (+0x1c), flags12c u16 (+0x22), flags130 u8 (+0x24), sort u8 (+0x29),
-                  sort_flags u8 (+0x2a), name u8 len + UTF-8
+                  sort_flags u8 (+0x2a), modifier1 type/value u8×2 (+0x25/+0x27),
+                  modifier2 type/value u8×2 (+0x26/+0x28), name u8 len + UTF-8
 ```
 Retail: a 1 289-byte level table, 33 jobs, 113 abilities (8.7 KB).
 **FBCH** battle characters (0.16.1, new; `_bake_battle_chars`; reader `Engine/src/data/battle_chr.cpp`, FFSmith 0.5.0): what draws a party member or a party-style monster in battle (`docs/development/engine_notes_0_16.md` §3).
@@ -159,7 +162,7 @@ Every item / magic record with a body is listed (retail: 640 / 512). The engine 
 
 ## Engine-side persistent formats (written by FFSmith, documented here for completeness)
 
-**FSAV v5** (`Engine/src/main.cpp`): `"FSAV" ver u8(5); map_key pstr16; x u16; y u16; facing u8; img i32; party_count u8 × {charIdx,hp,mp i32×3; equip i32×6; level,exp i32×2}; inv_count u16 × {id,count i32×2}; gil i32; blob_len u32 + SST blob`. Versions: v1 position only; v2 +party/inv/gil; v3 +equip; v4 +level/exp; v5 +script state. v6: `side u8` + both parties (`count u8` × the member record above); v7 (0.8.0): per member of both parties `status u32, hp_bonus i16, mp_bonus i16, magic 32 B, abilities 16 B, cells 7 × i16`, then the bag's magic 32 B, abilities 16 B and the Recollect pool 5 × i32; **v8** (0.9.0): per member of both parties `job i32 (−1 = the chara_set job), jp i32, job_system u8, levels 20 × i8, caps 20 × i8, row i32`, then the learned jobs (3 B, GameClass+0x21524). Older saves load with a new game's job state.
+**FSAV v9** (`Engine/src/main.cpp`): `"FSAV" ver u8(9); map_key pstr16; x u16; y u16; facing u8; img i32; party_count u8 × {charIdx,hp,mp i32×3; equip i32×6; level,exp i32×2}; inv_count u16 × {id,count i32×2}; gil i32; blob_len u32 + SST blob`. Versions: v1 position only; v2 +party/inv/gil; v3 +equip; v4 +level/exp; v5 +script state. v6: `side u8` + both parties (`count u8` × the member record above); v7: per member of both parties `status u32, hp_bonus i16, mp_bonus i16, magic 32 B, abilities 16 B, cells 7 × i16`, then the bag's magic 32 B, abilities 16 B and the Recollect pool 5 × i32; v8: per member of both parties `job i32, jp i32, job_system u8, levels 20 × i8, caps 20 × i8, row i32`, then learned jobs (3 B); **v9**: per member of both parties, job AP (20 × i16), preserving it between job changes. Readers retain older versions; older saves start with zero AP.
 **SST v1** (`script_state.cpp`): `"SST"+0x01` + fixed-order LE u32 dump of all flag/var banks + system specials + timer = 4,032 bytes total.
 
 ## Bake pipeline order (`bake()`)
@@ -173,4 +176,4 @@ capk → chipanim/chipfloor/capk.bin → per-map (parse chunk + engine header + 
 3. Pixel art is only ever integer nearest-neighbor scaled.
 4. No original assets committed; bundles are user-baked.
 
-**FMN2 (0.7.30):** monster record gains a trailing `sprite_id u16 + nframes u8`; monster battle sprites bake to `tex/mon{sprite_id}.tex` (horizontal idle-frame strip, frame_w = texW/nframes).
+**FMN2 (0.7.30):** monster record gained a trailing `sprite_id u16 + nframes u8`; **FMN3 (0.10.0)** appends AP u8 after those fields. Both retain backwards-compatible readers; monster sprites bake to `tex/mon{sprite_id}.tex` (horizontal idle-frame strip, frame_w = texW/nframes).
