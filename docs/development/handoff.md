@@ -101,26 +101,30 @@ still accepts legacy FMSG banks; rebuild it before baking FMS2. See the
 `docs/systems/dialogue.md`.
 
 **HIGH:** FMS2 retains the original tokens. **MEDIUM:** default-name resolution
-and waiting for narration dismissal cover only part of the original behavior.
-**LOW:** sentence layout, fades, timing and triggering remain approximations.
-The invented blue narration backdrop and prompt have been removed; palette
-effects and the original font remain incomplete. The opening and maps have not
-been visually verified against Android. Party initialization, event operations,
-scheduling, image effects and field rendering also remain incomplete.
+covers only part of the original behavior. FFSmith now decodes sentence packets
+and uses independently timed fade-in, hold and fade-out slots, rendering their
+rectangles, alignment and colors; it defaults to the Android 30 Hz frame cap.
+Font metrics, wrapping, scheduler ordering, `sentence_end` trigger dispatch and
+the fixed-timestep catch-up remain approximations. The invented blue narration
+backdrop and prompt have been removed; palette effects and the original font
+remain incomplete. The opening and maps have not been compared visually with
+Android. Party initialization, event operations, scheduling, image effects and
+field rendering also remain incomplete.
 
 Focused validation: `python -m unittest tests.test_ffsmith_use_bake` (2 tests);
 FFSmith `ffsmith_unit --group unit` (73 groups / 975 checks),
-`--group integration` (12 / 50), and retail filters
-`baked_message_character_names` and `opening_event` (one group / four checks
-each against a separately supplied bundle). These do not establish campaign or
-visual fidelity. The local playable build uses the rebuilt engine and FMS2 banks;
+`--group integration` (15 / 76), and the retail `opening_event` filter
+(one group / 13 checks against a separately supplied bundle); the earlier
+`baked_message_character_names` filter passed four checks. Local opening-frame
+captures were inspected but not compared against the original. These checks do
+not establish campaign or visual fidelity. The local playable build uses the rebuilt engine and FMS2 banks;
 generated assets and saves stay local. Other existing FFOracle edits outside
 this batch must be preserved.
 
-Next, implement the original sentence lifecycle and field scheduler from
-`ffd/field/sentence.py` and the ARM evidence, then reconcile scenario party and
-inventory initialization with the event mutations that follow. Compare opening
-timing and presentation against the original before declaring it faithful.
+Next, reconcile scenario party and inventory initialization with the event
+mutations that follow, then implement the original field scheduler and palette
+effects. Compare opening timing and presentation against the original before
+declaring it faithful.
 
 The earlier character/palette work was committed at `238575e`; the subsequent
 acknowledgement edit at `9caf262` is preserved in the
