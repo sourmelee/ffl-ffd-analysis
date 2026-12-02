@@ -119,14 +119,18 @@ scheduling remain incomplete (`ffd/field/dialog_ops.py`). FFSmith now defaults
 to instant, three-line dialogue pages and a 12-tick page turn; its bitmap-font
 wrapping and other message flags/styles still approximate the original
 (`ffd/field/message.py`, `docs/formats/events.md`).
+**MEDIUM:** FFSmith now honors the FFM7 camera-clamp flag, exposing wrapped or
+clear chips outside unclamped maps; its easing, movement wrapping and 3D
+world-map rendering remain incomplete (`docs/formats/maps.md`, FFSmith
+`docs/systems/camera.md`).
 
 Focused validation: `python -m unittest tests.test_ffsmith_use_bake` (2 tests);
 FFSmith `ffsmith_unit --group unit` (74 groups / 979 checks),
-`--group integration` (22 / 114), and the retail `opening` filter
+`--group integration` (23 / 121), and the retail `opening` filter
 (two groups / 16 checks against a separately supplied bundle); the earlier
 `baked_message_character_names` filter passed four checks, and
 `story_message` passed five. Local opening-frame
-captures were inspected but not compared against the original. These checks do
+captures and a map-edge camera capture were inspected but not compared against the original. These checks do
 not establish campaign or visual fidelity. The local playable build uses the rebuilt engine and FMS2 banks;
 generated assets and saves stay local. Other existing FFOracle edits outside
 this batch must be preserved.
