@@ -108,23 +108,26 @@ Font metrics, wrapping, scheduler ordering, `sentence_end` trigger dispatch and
 the fixed-timestep catch-up remain approximations. The invented blue narration
 backdrop and prompt have been removed; palette effects and the original font
 remain incomplete. The opening and maps have not been compared visually with
-Android. Party initialization, event operations, scheduling, image effects and
-field rendering also remain incomplete.
+Android. New Game now clears FFSmith's inventory and wallets; field opcodes
+`0x07` / `0x08` apply money and item changes with signed wrapping via the shop
+rules. **MEDIUM:** party initialization, independent three-bag selection,
+other event operations, scheduling, image effects and field rendering remain
+incomplete (`ffd/field/party_ops.py`, `ffd/shops/model.py`).
 
 Focused validation: `python -m unittest tests.test_ffsmith_use_bake` (2 tests);
-FFSmith `ffsmith_unit --group unit` (73 groups / 975 checks),
-`--group integration` (15 / 76), and the retail `opening_event` filter
-(one group / 13 checks against a separately supplied bundle); the earlier
+FFSmith `ffsmith_unit --group unit` (74 groups / 979 checks),
+`--group integration` (17 / 83), and the retail `opening` filter
+(two groups / 16 checks against a separately supplied bundle); the earlier
 `baked_message_character_names` filter passed four checks. Local opening-frame
 captures were inspected but not compared against the original. These checks do
 not establish campaign or visual fidelity. The local playable build uses the rebuilt engine and FMS2 banks;
 generated assets and saves stay local. Other existing FFOracle edits outside
 this batch must be preserved.
 
-Next, reconcile scenario party and inventory initialization with the event
-mutations that follow, then implement the original field scheduler and palette
-effects. Compare opening timing and presentation against the original before
-declaring it faithful.
+Next, reconcile scenario party and independent bag initialization with the
+event mutations that follow, then implement the original field scheduler and
+palette effects. Compare opening timing and presentation against the original
+before declaring it faithful.
 
 The earlier character/palette work was committed at `238575e`; the subsequent
 acknowledgement edit at `9caf262` is preserved in the
