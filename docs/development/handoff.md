@@ -123,10 +123,15 @@ wrapping and other message flags/styles still approximate the original
 clear chips outside unclamped maps; its easing, movement wrapping and 3D
 world-map rendering remain incomplete (`docs/formats/maps.md`, FFSmith
 `docs/systems/camera.md`).
+**HIGH:** FFSmith's screen-fade state replays 212 Android vectors from
+`tests/fixtures/field_screen_vectors.json`. **MEDIUM:** opcode `0x2a` uses its
+decoded direction, style, color and duration; field scheduling, band-wipe
+rendering and warp recovery remain approximate (`ffd/field/screen.py`,
+`docs/formats/maps.md`, FFSmith `docs/systems/rendering.md`).
 
 Focused validation: `python -m unittest tests.test_ffsmith_use_bake` (2 tests);
 FFSmith `ffsmith_unit --group unit` (74 groups / 979 checks),
-`--group integration` (23 / 121), and the retail `opening` filter
+`--group integration` (26 / 363), and the retail `opening` filter
 (two groups / 16 checks against a separately supplied bundle); the earlier
 `baked_message_character_names` filter passed four checks, and
 `story_message` passed five. Local opening-frame
