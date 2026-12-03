@@ -2,7 +2,7 @@
 
 [Documentation home](../README.md) · [Development index](README.md) · [Research workflows](../user_guide/research_workflows.md)
 
-Snapshot: **2026-12-02**. This is the portable continuation entry point for
+Snapshot: **2026-12-03**. This is the portable continuation entry point for
 FFOracle, both a research toolkit and an end-user documentation archive. Update
 this file's snapshot and current-state sections as work changes. The rules below
 apply to every handoff update; they are not an invitation to repeat old session
@@ -204,7 +204,11 @@ Android `save.bin` keeps its own separate codec.
 ## Current continuation: Graphics review
 
 Refresh **Unified graphics review → Review comparisons.html** for all
-graphics review batches. The gallery opens on candidates by default. Use
+graphics review batches. The December pass adds seven native monster palette
+drafts searchable by `dec02-mon`. Compare silhouettes with the sheet opacity
+slider and check the lower edge of each monster before recording a decision.
+
+The gallery opens on candidates by default. Use
 candidate-scoped decisions, source and target pins, and JSON feedback for
 the next recipe pass. The November 22 refresh includes 15 new disabled
 battle-effect recipes. On November 28 the same page gained 197 exact effect

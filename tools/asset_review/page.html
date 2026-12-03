@@ -48,6 +48,13 @@
       </div>
       <div id="option-info" class="option-info"></div>
       <div id="panes" class="panes"></div>
+      <details id="overlay" hidden>
+        <summary>Overlay Android and candidate sheets</summary>
+        <label>Candidate opacity <output id="opacity-value" for="opacity">50%</output>
+          <input type="range" id="opacity" min="0" max="100" step="1" value="50">
+        </label>
+        <div class="picture-wrap checker"><div id="overlay-images" class="picture-box"></div></div>
+      </details>
       <div id="cursor" class="muted" aria-live="polite">Click an image to select a pixel.</div>
       <div id="pins" class="pin-tools">
         <button id="pin-source" disabled>Use point as source</button>

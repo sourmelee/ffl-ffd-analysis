@@ -281,6 +281,11 @@ function renderPanes() {
     ...(option.donor ? [{label: "Mobile source", picture: option.donor}] : [])
   ];
   const tiles = !view && active.group === "Tilesets";
+  const overlay = el("overlay");
+  overlay.hidden = Boolean(view) || !active.original || !option.image ||
+    !active.original.size.every((value, i) => value === option.image.size[i]);
+  el("overlay-images").replaceChildren();
+  if (overlay.open && !overlay.hidden) drawOverlay();
   el("grid").disabled = !tiles;
   el("panes").replaceChildren(...pictures.map(p => pane(p.picture, p.label, tiles, view?.label || "Sheets")));
   const notes = [option.status, option.source, option.note, option.error, ...(option.render_notes || []),
@@ -294,6 +299,31 @@ function renderPanes() {
   el("pin-source").disabled = el("pin-target").disabled = true;
   el("cursor").textContent = "Click an image to select a pixel.";
 }
+
+function setOpacity() {
+  const value = Number(el("opacity").value);
+  const images = el("overlay-images").children;
+  if (images.length === 2) {
+    images[0].style.opacity = String(1 - value / 100);
+    images[1].style.opacity = String(value / 100);
+  }
+  el("opacity-value").textContent = value + "%";
+}
+
+function drawOverlay() {
+  const box = el("overlay-images");
+  if (!active || !option || !el("overlay").open || el("overlay").hidden) {
+    box.replaceChildren();
+    return;
+  }
+  const candidate = imageElement(option.image, "Candidate overlay");
+  candidate.className = "overlay-top";
+  box.replaceChildren(imageElement(active.original, "Android overlay"), candidate);
+  setOpacity();
+}
+
+el("overlay").addEventListener("toggle", drawOverlay);
+el("opacity").addEventListener("input", setOpacity);
 
 function resetDirection() {
   sourcePin = targetPin = null;

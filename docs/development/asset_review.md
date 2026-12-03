@@ -86,4 +86,18 @@ The largest remaining groups are 229 battle-effect textures, 111 monsters
 and 74 character sheets. Search by recipe ID or catalog filename to narrow
 the review queue to a particular batch.
 
+## December monster placement review
+
+Search `dec02-mon` to see seven new drafts for models 13, 43, 60 and 64.
+Each uses a native Mobile palette at 2× scale, centered horizontally and
+aligned to the lower edge of the visible Android sprite. Their silhouette
+overlap ranges from 88.5% to 94.0%. The chapter monster tables did not
+provide a matching named record for these targets. Review placement and
+shading before confirming a recipe.
+
+Open **Overlay Android and candidate sheets** on any same-size pair and move
+**Candidate opacity** between 0% (Android) and 100% (candidate). The arrow keys
+adjust the focused slider. Use the individual panels to pin a source or target
+pixel for a proposed fix.
+
 [Development index](README.md)
