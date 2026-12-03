@@ -62,7 +62,7 @@ part  = u8 flags; flags & 3 = kind
   - 7 anti-transpose.
 
   The 2-D path passes `field_820[attr]` = {0, 1, 2, 3, 4, 6, 7, 5} to DoJa `setFlipMode`. The oracle's stub Graphics implements DoJa modes 4–7 to match.
-- **Clock (`method_840`):** each tick adds the speed (16 by default) to a counter. When the counter reaches `duration << 4`, the frame advances. When `loop_from < loop_to`, reaching `loop_to` jumps back to `loop_from`; otherwise the last frame holds.
+- **Clock (`method_840`):** each tick first consumes any elapsed frame durations from the counter, then adds the speed (16 by default). A fresh frame with duration 1 and speed 16 stays on frame 0 after the first tick and advances on the second. A valid loop wraps after consuming the frame at `loop_to`. A sequence without a loop holds its final frame. The bytecode compares the frame index with `loop_to` itself. The decompiler incorrectly assigns the difference between the two loop endpoints to the value used for that comparison.
 - **Coverage:** every `btlanm.dat` blob of the dumped chapters parses (129–132 animations per chapter). They use all eight transforms, alpha and fills.
 
 ### Image ids in battle animations — MEDIUM (jar decompile read, not executed)

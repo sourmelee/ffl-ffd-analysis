@@ -23,9 +23,10 @@ Layout of one animation blob (all offsets BE s16, relative to the blob start)::
 transforms are the quad mappings of ``method_842`` (see :func:`transform`); the 2-D path
 hands ``field_820[attr]`` = {0,1,2,3,4,6,7,5}[attr] to DoJa ``Graphics.setFlipMode``.
 
-Clock (``method_840``): every tick the counter grows by the speed (16 by default); when it
-reaches ``duration << 4`` the frame advances.  A loop ``loop_from < loop_to`` jumps back
-from ``loop_to`` to ``loop_from``; otherwise the last frame holds.
+Clock (``method_840``): each tick consumes elapsed durations (``duration << 4``) before adding
+the speed (16 by default). At speed 16, a fresh frame of duration 1 advances on the second
+tick. A loop ``loop_from < loop_to`` jumps back after consuming frame ``loop_to``. A sequence
+without a loop holds its final frame.
 """
 
 from __future__ import annotations
