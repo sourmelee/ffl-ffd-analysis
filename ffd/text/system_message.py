@@ -31,6 +31,13 @@ interleaved): JP_name, JP_desc, EN_name, EN_desc, ... -- 12 slots total.
 Section -> asset mapping confirmed by record-count match against the
 Android boot_data namedesc tables and chara_set.dat:
 
+    sec 1   System text      596 recs ×  6 slots  (decoded 2026-12-08:
+            GameClass::LoadMessageData loads TOC word 1 with
+            LoadMessageData_UTF8(mode 1) into the string array at
+            GameClass+0x4de00 (c:132751). UI words, status and shop prompts,
+            support and staff lines. Record 579 (a staff name) is the only
+            1.1.9 -> 1.2.0 difference in the whole file. Layout exact on both
+            releases; the consumers of +0x4de00 are not traced.)
     sec 4   Battle messages 673 recs ×  6 slots  (decoded 2026-09-21:
             GameClass::LoadMessageData stores this section at
             GameClass+0x44d88 == BattleClass+8, the table indexed by the
@@ -60,6 +67,7 @@ LANGUAGES = ["ja", "en", "fr", "zh_cn", "zh_tw", "ko"]
 
 # Section ID -> (asset_name, slots_per_record, has_desc)
 SYSTEM_MESSAGE_SECTIONS = {
+    1:  ("SystemText",         6, False),   # GameClass+0x4de00 (LoadMessageData, c:132751)
     4:  ("BattleMessage",      6, False),   # BattleClass+8 table (MSG/BOTTOM_MSG in bsc.dat)
     5:  ("Character",          6, False),
     6:  ("CommandAbility",    12, True),

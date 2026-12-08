@@ -68,6 +68,37 @@ def parse_message(data: bytes):
     return sections
 
 
+STORY_SLOTS = 12   # 6 languages x (text, speaker) per story message record
+
+
+def parse_story_msd(data: bytes) -> list:
+    """Strictly parse a story dialogue bank ``msg{N}.msd`` (docs/formats/text.md).
+
+    Layout: u16-BE record count; per record 12 slots (ja, en, fr, zh-Hans,
+    zh-Hant, ko, each as text then speaker); per slot u16-BE byte length,
+    UTF-8 payload, NUL. English text is slot 2, English speaker slot 3.
+    Bytes after the last record are ignored. Returns a list of records (each a
+    list of 12 strings); raises ``ValueError`` if the data is not this layout.
+    """
+    if len(data) < 2:
+        raise ValueError("truncated story message count")
+    count = (data[0] << 8) | data[1]
+    pos, records = 2, []
+    for index in range(count):
+        record = []
+        for slot in range(STORY_SLOTS):
+            if pos + 2 > len(data):
+                raise ValueError(f"truncated length at record {index} slot {slot}")
+            length = (data[pos] << 8) | data[pos + 1]
+            end = pos + 2 + length
+            if end >= len(data) or data[end] != 0:
+                raise ValueError(f"unterminated string at record {index} slot {slot}")
+            record.append(data[pos + 2:end].decode("utf-8"))
+            pos = end + 1
+        records.append(record)
+    return records
+
+
 def parse_msd(data: bytes, encoding: str = "utf-8") -> list:
     """
     Parse a single .msd dialogue/text file from the Android .obb.
@@ -77,7 +108,12 @@ def parse_msd(data: bytes, encoding: str = "utf-8") -> list:
     be the same length-prefixed string scheme used elsewhere, but with
     UTF-8 (or Latin-1 fallback) encoding.
 
-    Two layouts are tried:
+    Story dialogue banks (``msg0.msd`` .. ``msg15.msd``) are detected first and
+    parsed strictly with :func:`parse_story_msd`; they return one section of
+    the English message texts (slot 2). Corrected 2026-12-08: they were
+    previously misread with one-byte length prefixes.
+
+    Otherwise two layouts are tried:
       1. Multi-section: LE u32 n_sections, then n_sections × LE u32 offsets
          (same as message.dat — used when msg0.msd etc. are separate files
          each representing one chapter)
@@ -89,6 +125,13 @@ def parse_msd(data: bytes, encoding: str = "utf-8") -> list:
     """
     if not data:
         return []
+
+    try:
+        story = parse_story_msd(data)
+    except (ValueError, UnicodeDecodeError):
+        story = None
+    if story:
+        return [[record[2] for record in story]]
 
     # Probe: does it start with a sane section count?
     if len(data) >= 8:
