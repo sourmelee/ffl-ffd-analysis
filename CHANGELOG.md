@@ -18,6 +18,12 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.6] - 2026-12-08
+
+### Added
+
+- `ffd/events/layouts.py`: 0x3F Jump and 0x40 RandomJump layouts (block role; RandomJump as repeated 2-byte blocks), with the branch-range semantics in their notes: a block at or past the event's block count ends the script, a negative block reads out of bounds, n = 0 reads past the packet.
+
 ## [0.43.5] - 2026-12-08
 
 ### Added

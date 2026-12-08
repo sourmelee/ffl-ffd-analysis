@@ -26,6 +26,16 @@ but neither `MoveScript` nor `MoveEventScript` reads it; 0x68 copies its
 command bytes into the actor's 32-entry buffer without a bound (retail
 maximum 32), and a count of 0 still calls `SetCharaEventActionStart`.
 
+0.43.6 adds tier C: 0x3f Jump and 0x40 RandomJump (role `block`). Branch
+range (decompile, `MoveEventScript`, HIGH): after a jump the line is
+compared with the event's block count, so a destination **at or past the
+count ends the script** (retail 1.2.0: 128 of 5,728 Jumps target exactly the
+count; none go past it or below 0); a negative destination passes that
+check and indexes the command table out of bounds on the next step. Every
+retail backward Jump loops over at least one waiting, calling, ending or
+conditional command (803 of 803), consistent with the scheduler running a
+script until it yields.
+
 ## Shared command encoding — HIGH
 
 Both platforms store each command as a **length-prefixed packet**: `u8 len; script[0]=opcode; script[1..len-1]=operands`. Operands are **big-endian** (`GetBuffToWord/GetBuffToLong`). Opcode space 0x00..0xAB with gaps; **96 opcodes catalogued** in `EVENT_SCRIPT_OPCODES` (name, advisory fmt, desc with `[Mobile]`/`[Android]` tags). The fmt string is for pretty-printing only — `len` is the source of truth.

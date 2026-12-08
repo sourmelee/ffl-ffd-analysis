@@ -109,6 +109,9 @@ Story bank (docs only, 2026-12-08, from FFArchitect): the `form.bin` bank is var
 ("MoveScenario"), so it follows progression rather than the map; corpus fit and the
 dormant-area rule are in `formats/battles.md` § Formations. No code change.
 
+0.43.6 (2026-12-08): tier C layouts (0x3f Jump, 0x40 RandomJump) and the branch-range
+semantics FFArchitect validates against.
+
 0.43.5 (2026-12-08): layouts gain repeated items and tier B (0x04, 0x07, 0x08, 0x35,
 0x36, 0x75, 0x66, 0x68 with indirect forms). Open: ARM mutation check that 0x66 byte 1
 and the unread mask bits are never read.

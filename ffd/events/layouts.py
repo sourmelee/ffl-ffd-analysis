@@ -203,6 +203,21 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
              "counts above 32 overrun it (retail maximum 32). Count 0 still starts the action. "
              "An unknown actor does nothing.",
         repeat=Repeat(4, 1, (OperandField("Command", 0, 1, reference="actor_command"),), maximum=32)),)),
+    # ---- Tier C: local branches (FFArchitect edits them with validation) ----
+    OpcodeLayout(0x3F, "Jump", (Variant(3, (
+        OperandField("Block", 1, 2, "block", signed=True, minimum=0),),
+        evidence=("corpus", "decompile", "arm"),
+        citation="MoveScript case 0x3f: frame words 4..6 = (1, block, 0); MoveEventScript sets the line; "
+                 "ARM tools/field_oracle.py family vmop (every distinct retail op)",
+        note="A block at or past the event's block count ends the script (retail: 128 of 5,728 in "
+             "1.2.0 jump to exactly the count); a negative block indexes the command table out of "
+             "bounds. A Jump to its own block never yields (the scheduler runs commands until a wait)."),)),
+    OpcodeLayout(0x40, "RandomJump", (Variant(2, (
+        OperandField("Choice count", 1, 1, "count"),),
+        evidence=("corpus", "decompile", "arm"),
+        citation="MoveScript case 0x40: block = entry GameClass::Rand(n); ARM tools/field_oracle.py family vmop",
+        note="n = 0 still reads entry 0, past the packet (no retail use; retail n is 2–8).",
+        repeat=Repeat(1, 2, (OperandField("Block", 0, 2, "block", signed=True, minimum=0),))),)),
 )}
 
 

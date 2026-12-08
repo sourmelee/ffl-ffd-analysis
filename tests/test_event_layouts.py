@@ -77,3 +77,12 @@ def test_repeat_needs_a_count_field():
         check_variant(Variant(2, (OperandField("N", 1, 1, "count"),)))
     with pytest.raises(ValueError, match="bits unnamed"):
         check_variant(Variant(2, (OperandField("Low", 1, 1, bit_mask=0x0F),)))
+
+
+def test_tier_c_branches():
+    variant = layout_for(bytes.fromhex("3f0002"))
+    assert variant.fields[0].role == "block"
+    packet = bytes.fromhex("4002000a0003")
+    fields = layout_for(packet).fields_for(packet)
+    assert [(f.name, f.offset, f.read(packet)) for f in fields[1:]] == [("Block 1", 2, 10), ("Block 2", 4, 3)]
+    assert layout_for(bytes.fromhex("4002000a")) is None
