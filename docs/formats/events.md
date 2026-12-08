@@ -69,6 +69,15 @@ the name of member record n (GameClass+0x1a180 + 0x4c4·n) without checking
 n. What remains without a layout: 0x25 AddEffect, 0x01 ScriptSentence, 0x96
 SetScreenFilter, 0x2c ScreenShake (four lengths) and 0x4f OpenShop.
 
+0.43.11 adds those five, so every retail opcode FFArchitect did not already
+edit with its own schema has a layout (advisory fmt of 0x25 corrected to 16
+operand bytes). 0x25 has four variants: a mode byte of 0 makes that side an
+actor whose Y word is read and ignored (decompile; `AddEffect`'s side flags
+are effects.md §2.2, ARM). 0x2c is 14 bytes plus one actor id per count
+(retail counts 0, 1, 3, 22); its byte 12 goes to shake record +8, which no
+documented routine reads (MEDIUM). FFArchitect's census still counts packets
+only FFArchitect describes (its own schemas, step E of its coverage plan).
+
 ## Shared command encoding — HIGH
 
 Both platforms store each command as a **length-prefixed packet**: `u8 len; script[0]=opcode; script[1..len-1]=operands`. Operands are **big-endian** (`GetBuffToWord/GetBuffToLong`). Opcode space 0x00..0xAB with gaps; **96 opcodes catalogued** in `EVENT_SCRIPT_OPCODES` (name, advisory fmt, desc with `[Mobile]`/`[Android]` tags). The fmt string is for pretty-printing only — `len` is the source of truth.

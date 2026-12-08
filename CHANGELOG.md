@@ -18,6 +18,16 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.11] - 2026-12-08
+
+### Added
+
+- `ffd/events/layouts.py`: layouts for 0x25 AddEffect (four variants by actor/coordinate sides), 0x01 ScriptSentence, 0x96 SetScreenFilter, 0x2C ScreenShake (repeated actors) and 0x4F OpenShop. With these, every retail opcode that FFArchitect did not already edit with its own schema has a layout.
+
+### Fixed
+
+- Opcode table: 0x25 has 16 operand bytes (`BBBBBBwwBwwB`; the old fmt listed 17).
+
 ## [0.43.10] - 2026-12-08
 
 ### Added

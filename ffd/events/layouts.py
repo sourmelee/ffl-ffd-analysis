@@ -137,6 +137,36 @@ def _no_operands(opcode, name, citation, note=""):
     return OpcodeLayout(opcode, name, (Variant(1, (), (), ("corpus", "decompile"), citation, note),))
 
 
+def _effect_side(prefix, mode_offset, x_offset, actor):
+    mode = OperandField(f"{prefix} mode", mode_offset, 1,
+                        choices=((0, "Actor"), (1, "Map tile"), (2, "Screen"), (3, "Map pixel")))
+    if actor:
+        return (mode, OperandField(f"{prefix} actor", x_offset, 2, signed=True, reference="event"),
+                OperandField(f"Unused {prefix.lower()} Y", x_offset + 2, 2, "unread"))
+    return (mode, OperandField(f"{prefix} X", x_offset, 2, signed=True),
+            OperandField(f"{prefix} Y", x_offset + 2, 2, signed=True))
+
+
+def _effect_variant(source_actor, target_actor):
+    when = (((6, 0),) if source_actor else ()) + (((11, 0),) if target_actor else ())
+    return Variant(17, (
+        OperandField("Bank", 1, 1), OperandField("Entry", 2, 1), OperandField("Observe ID", 3, 1),
+        OperandField("Draw order", 4, 1), OperandField("Variant", 5, 1),
+        *_effect_side("Source", 6, 7, source_actor), *_effect_side("Target", 11, 12, target_actor),
+        OperandField("Wait", 16, 1, bit_mask=0x01),
+        OperandField("Release automatically", 16, 1, bit_mask=0x02),
+        OperandField("Placement flags", 16, 1, "mode", bit_mask=0x0C),
+        OperandField("Flag bits 4-7", 16, 1, bit_mask=0xF0)),
+        when=when, evidence=("corpus", "decompile", "arm"),
+        citation="MoveScript case 0x25 → AddEffect; flags = 0x10 << (source mode & 7)·4 | 0x20 << (target "
+                 "mode & 7)·4 | byte 16 (effects.md §2.2, ARM)",
+        note="A mode byte of 0 makes that side an actor (its X word is the event id, its Y word is read "
+             "and ignored); otherwise both coordinates are offsets from the 640 × 384 design screen. "
+             "Mode labels: 1 tile (flags 0x100/0x200), 2 screen (flags bit 12/13: no camera), other "
+             "map pixels (MEDIUM for values ≥ 3). Placement bits 2-3 both clear make AddEffect drop "
+             "every flag but 1 (wait). Wait only applies when AddEffect returns a record.")
+
+
 _ARM = ("corpus", "decompile", "arm")
 
 # ---- Tier A: commands with no operand bytes (every retail packet is 1 byte) ----
@@ -470,6 +500,61 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
         citation="MoveScript case 0x79: strcpy of GetMessageData(message) into GameClass member record "
                  "+0x1a180 + 0x4c4·character (0x30 bytes)",
         note="The character index is not checked: values past the 24 records write outside them."),)),
+    # ---- Tier D: effect, caption, screen filter, shake and shop (2026-12-08) ----
+    OpcodeLayout(0x25, "AddEffect", tuple(_effect_variant(m1_actor, m2_actor) for m1_actor, m2_actor in
+                                          ((True, True), (True, False), (False, True), (False, False)))),
+    OpcodeLayout(0x01, "ScriptSentence", (Variant(25, (
+        OperandField("Message", 1, 2, signed=True, reference="message"),
+        OperandField("Frames in", 3, 2, signed=True), OperandField("Frames shown", 5, 2, signed=True),
+        OperandField("Mode", 7, 1), OperandField("Alignment", 8, 1), OperandField("Spacing", 9, 1),
+        OperandField("X", 10, 2, signed=True), OperandField("Y", 12, 2, signed=True),
+        OperandField("Width", 14, 2, signed=True), OperandField("Height", 16, 2, signed=True),
+        OperandField("Wait", 18, 1),
+        OperandField("Colour A red", 19, 1), OperandField("Colour A green", 20, 1), OperandField("Colour A blue", 21, 1),
+        OperandField("Colour B red", 22, 1), OperandField("Colour B green", 23, 1), OperandField("Colour B blue", 24, 1)),
+        evidence=_ARM, citation="FieldClass::ScriptSentence (text_layout.md §5); ARM tools/text_oracle.py family "
+                                "script, field_oracle dialog",
+        note="Frames shown 0: a key ends the caption. Mode 2 divides the fade-out frames by the line "
+             "count. All 16 slots busy: nothing is shown and the op does not wait."),)),
+    OpcodeLayout(0x96, "SetScreenFilter", (Variant(22, (
+        OperandField("Kind", 1, 1, choices=((0, "Off"), (1, "Side curtains"), (2, "Vignette"))),
+        OperandField("Red", 2, 1), OperandField("Green", 3, 1), OperandField("Blue", 4, 1),
+        OperandField("Alpha", 5, 1),
+        OperandField("Strength", 6, 4),
+        OperandField("Stored byte 10", 10, 1), OperandField("Stored byte 11", 11, 1),
+        OperandField("Stored word 12", 12, 2, signed=True), OperandField("Stored long 14", 14, 4),
+        OperandField("Stored float 18", 18, 4)),
+        evidence=_ARM, citation="MoveScript case 0x96 → FC+0xdb88..; DrawScreenFilter (maps.md, Over the screen); "
+                                "ARM field_oracle flow",
+        note="Strength is a big-endian IEEE float (> 1: a second pass). The last five values land in "
+             "FC+0xdb94..0xdba3 and are never read (MoveScreenFilter is empty)."),)),
+    OpcodeLayout(0x2C, "ScreenShake", (Variant(14, (
+        OperandField("State", 1, 1, choices=((0, "Rising"), (1, "Steady"), (2, "Decaying"))),
+        OperandField("Wave", 2, 1, choices=((0, "Triangle"), (1, "Sine"), (2, "Parabola"), (3, "Random"))),
+        OperandField("Duration", 3, 2, signed=True),
+        OperandField("Amplitude X", 5, 1), OperandField("Period X", 6, 2, signed=True),
+        OperandField("Amplitude Y", 8, 1), OperandField("Period Y", 9, 2, signed=True),
+        OperandField("Wait", 11, 1),
+        OperandField("Shake word 8", 12, 1),
+        OperandField("Actor count", 13, 1, "count")),
+        evidence=("corpus", "decompile", "arm"),
+        citation="FieldClass::ScriptShake (FC+0xda70 record) and MoveShake (events.md, Fade, flash and "
+                 "shake, ARM); waits (kind 0xe) when the wait byte ≠ 0 and the duration ≠ 0",
+        note="Byte 12 is stored at shake record +8, which nothing documented reads (MEDIUM). Each "
+             "listed actor that exists gets its bit set in FC+0xdaa4.. (the actors the shake moves).",
+        repeat=Repeat(13, 1, (OperandField("Actor", 0, 1, reference="event"),))),)),
+    OpcodeLayout(0x4F, "OpenShop", (Variant(138, (
+        OperandField("Type", 1, 1, "mode", choices=((0, "Items"), (1, "Magic"))),
+        OperandField("Title", 2, 2, signed=True, reference="message"),
+        OperandField("Discarded word", 4, 2, "unread"),
+        OperandField("Stored word", 6, 2, signed=True), OperandField("Stored byte", 8, 1),
+        OperandField("Count", 9, 1, maximum=64))
+        + tuple(OperandField(f"Slot {k + 1}", 10 + 2 * k, 2, signed=True, reference="shop_entry")
+                for k in range(64)),
+        evidence=("corpus", "decompile", "arm"),
+        citation="FieldClass::ScriptShop (formats/shops.md); ARM tools/shop_oracle.py",
+        note="Slots at or past the count are cleared. The stored word and byte are kept at "
+             "GameClass+0x19ed0 / +0x19ed4 and never read; retail stores 0/47/31/29/21 and 1."),)),
     # ---- Tier C: local branches (FFArchitect edits them with validation) ----
     OpcodeLayout(0x3F, "Jump", (Variant(3, (
         OperandField("Block", 1, 2, "block", signed=True, minimum=0),),

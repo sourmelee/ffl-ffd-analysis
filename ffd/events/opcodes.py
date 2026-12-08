@@ -60,7 +60,7 @@ EVENT_SCRIPT_OPCODES = {
     0x22: {"name": "SetNPCOffsetX",       "fmt": "BW",     "desc": "NPC pixel X-offset (BE word)"},
     0x23: {"name": "SetNPCOffsetY",       "fmt": "BW",     "desc": "NPC pixel Y-offset (BE word)"},
     0x24: {"name": "SetNPCPassable",      "fmt": "Bb",     "desc": "NPC collision on/off (flag 0x40)"},
-    0x25: {"name": "AddEffect",           "fmt": "BBBBBBBBBBBBBBBBB", "desc": "Spawn VFX (full record)"},
+    0x25: {"name": "AddEffect",           "fmt": "BBBBBBwwBwwB", "desc": "Show an effect: bank, entry, observe id, draw order, variant, source mode + x/y words, target mode + x/y words, flag byte (mode 0: the x word is an actor event id and the y word is ignored; effects.md §2.2, layouts.py)"},
     0x26: {"name": "RemoveEffect",        "fmt": "B",      "desc": "Remove VFX by observe_id"},
     0x27: {"name": "SetPaletteChange",    "fmt": "BBBBBBBBBB","desc": "Palette/colour transition effect"},
     0x28: {"name": "UpdatePaletteChange", "fmt": "BB",     "desc": "Update palette change (mode 0)"},
