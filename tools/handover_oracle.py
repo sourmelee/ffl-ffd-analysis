@@ -22,6 +22,7 @@ every formation of the user's own ``form.bin`` (diff-only, never exported).
     python tools/handover_oracle.py diff [--n N] [--seed S] [--family F]
     python tools/handover_oracle.py export-vectors   # tests/fixtures/field_handover_vectors.json
     python tools/handover_oracle.py retail --form path/to/form.bin
+    python tools/handover_oracle.py trailing [--so path/to/libjniproxy.so]  # 23-byte retail op 0x50
 
 Needs ``pip install unicorn pyelftools`` and your own ``libjniproxy.so``.
 """
@@ -442,7 +443,7 @@ def run(o, r, family):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=('diff', 'export-vectors', 'retail', 'census'))
+    ap.add_argument('cmd', choices=('diff', 'export-vectors', 'retail', 'census', 'trailing'))
     ap.add_argument('--so', default=DEFAULT_SO)
     ap.add_argument('--n', type=int, default=150)
     ap.add_argument('--seed', type=int, default=1)
@@ -456,6 +457,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.cmd == 'census':
         return census(args.obb)
+    if args.cmd == 'trailing':
+        return trailing(args.so, args.n, args.seed)
     o = HandoverOracle(args.so)
     if args.cmd == 'retail':
         return retail(o, args.form)
@@ -490,6 +493,44 @@ def main(argv=None):
                       fh, separators=(',', ':'))
         print(f'wrote {len(vecs)} vectors to {args.out}')
     return 0 if good == args.n else 1
+
+
+#: the shape of the game's only op 0x50 (common event 257 script 11): every operand
+#: indirect through bank-2 variables 0..6, plus the trailing byte retail packets carry
+RETAIL_OP50 = bytes.fromhex('50 01 00 00 01 00 01 01 00 02 01 00 03 01 00 04 01 00 05 01 00 06 00')
+
+
+def trailing(so_path, n=60, seed=1):
+    """Retail op 0x50 packets are 23 bytes; ScriptEncount reads bytes 1..21 only.
+
+    Runs ``encount`` states natively with the 22-byte op and with the same op plus a
+    trailing byte (random, 0x00, 0xff) and requires identical results.  Negative control:
+    flipping the flags operand byte (offset 21) must be observable.  Every tenth state uses
+    the retail shape.  Prints a summary; nothing is written.
+    """
+    r = random.Random(seed)
+    bad = sensitive = 0
+    for i in range(n):
+        st = gen_encount(r)
+        if i % 10 == 0:
+            words = {int(k): v for k, v in st['words'].items()}
+            for k, v in enumerate([r.randrange(4), r.randint(0, 60), r.randint(0, 5), r.randint(0, 3),
+                                   r.randint(0, 40), r.randint(0, 40), r.randint(0, 3)]):
+                words[H.BANK2 + k] = v
+            st['words'] = {str(k): v for k, v in words.items()}
+            st['op'] = RETAIL_OP50[:22].hex()
+        base = bytes.fromhex(st['op'])
+        runs = [arm_encount(HandoverOracle(so_path), dict(st, op=(base + tail).hex()))
+                for tail in (b'', bytes([r.randrange(256)]), b'\x00', b'\xff')]
+        flipped = bytearray(base)
+        flipped[21] ^= 3
+        sensitive += arm_encount(HandoverOracle(so_path), dict(st, op=bytes(flipped).hex())) != runs[0]
+        if any(x != runs[0] for x in runs[1:]) or any(x['null'] for x in runs):
+            bad += 1
+            print(f'case {i}: trailing byte changed the result ({base.hex()})')
+    print(f'trailing byte: {n - bad}/{n} identical over 4 variants; control sensitive {sensitive}/{n}; '
+          f'so {_sha256(so_path)[:16]}')
+    return 0 if not bad and sensitive else 1
 
 
 def census(folder):

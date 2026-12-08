@@ -1697,6 +1697,20 @@ Not constant: the random encounter (event 262: `encount` / `map` references), ev
 (re-issues a battle saved in bank-0 vars 50..57), and a few scripts that pick the formation
 from a variable or add 1 to the BGM on one branch.
 
+**Branch-aware reading (2026-12-08, DATA).** The 386 sites above deduplicate the identical
+common-event copies of the 15 groups; counted per map instance there are 421 calls to event
+257 (same total on the 1.1.9 and 1.2.0 assets). A forward data-flow over each event's local
+control flow (jumps, `ScriptIf` edges, choices; blocks unreachable from block 0 treated as
+possible `CallEvent` entries; other calls assumed to clobber bank-2) resolves the formation
+operand of 374 of the 421 calls to constants. Weighted random battles are one shape: a random
+roll (`GetReference` target 0x0f), a chain of `ScriptIf` range tests each followed by
+`BulkSetVars` and a `Jump` to a shared `CallEvent(0x101)` — 14 sites, 5- or 6-way. Their last
+range test can fall through without a write (an infeasible out-of-range roll), so a static
+reading flags them as partially unresolved. Most of the 47 unresolved calls are in the
+common-event maps (the random encounter). Implementation: FFArchitect
+`ffarchitect/battle_calls.py` (not ARM; the per-path candidate sets are an
+over-approximation). Op 0x50 itself is 23 bytes in retail; the last byte is unread (`events.md`).
+
 Verified (`python tools/handover_oracle.py diff --n 450`): families `getref`, `encount`,
 `pause` — 450 / 450; 180 vectors in `tests/fixtures/field_handover_vectors.json`
 (`fforacle.field.handover/1`, seed 20261006), `tests/test_handover.py`.

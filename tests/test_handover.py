@@ -134,6 +134,20 @@ class TestVectors(unittest.TestCase):
         bad = [(i, HO.replay(v)[1][:2]) for i, v in enumerate(data['vectors']) if not HO.replay(v)[0]]
         self.assertEqual(bad, [])
 
+    def test_retail_trailing_byte_is_ignored(self):
+        # Retail op 0x50 packets are 23 bytes; the last byte is never read (ARM:
+        # tools/handover_oracle.py trailing).  The model must agree on every stored vector.
+        import handover_oracle as HO
+        self.assertEqual(len(HO.RETAIL_OP50), 23)
+        with open(VECTORS) as fh:
+            vectors = [v for v in json.load(fh)['vectors'] if v['family'] == 'encount']
+        self.assertTrue(vectors)
+        for i, v in enumerate(vectors):
+            for tail in (b'\x00', b'\xff'):
+                st = dict(v['state'], op=(bytes.fromhex(v['state']['op']) + tail).hex())
+                with self.subTest(vector=i, tail=tail):
+                    self.assertEqual(HO.diff_one(HO.MODEL['encount'](st), v['expect']), [])
+
 
 OBB = os.environ.get('FFD_PROPER_OBB') or os.path.join(os.path.dirname(os.path.dirname(HERE)),
                                                        'Android', 'proper_obb')
