@@ -86,6 +86,21 @@ recorded on the way: 0x3d's bytes 2 and 12 only reach the script work area;
 0x6d's byte 1 is never read; status, flag and indirect bits a handler never
 tests are named `unread`.
 
+**ARM pass (0.43.13, `tools/layout_oracle.py`, HIGH).** `MoveScript` runs under
+emulation on random packets of every variant (natively with the routines that
+read the packet: `GetBuffTo*`, `ReadScriptVariableParams*`, `ScriptIf`,
+`ScriptShop`, `ScriptShake`, `ScriptSentence`, `ScriptEncount`,
+`SetEncountEffect`, `GetCharaOfEventID`, ...; other callees are recorded stubs
+compared up to their arity). Result on 1.1.9 and 1.2.0: 98/98 variants — no
+`unread` byte is ever loaded, changing an `unread`/`ignored` byte or bit changes
+nothing, every other named field is loaded in some case, and a control
+mutation is observable. Corrections it forced: four bytes are loaded but
+ignored rather than unread (new role `ignored`: 0x25's actor-side Y word,
+0x4f's discarded word, 0x6d's byte 1, 0x74's word — passed to
+`SetEncountEffect(int, int)`, which ignores it). 0x27's last byte reaches
+`SetPaletteChange`'s bool parameter (≠ 0 → 1), and `s_PalatteModes` = (−1, 0,
+1, 2, 3, 4, 7) on both libraries — Mobile's mode values.
+
 ## Shared command encoding — HIGH
 
 Both platforms store each command as a **length-prefixed packet**: `u8 len; script[0]=opcode; script[1..len-1]=operands`. Operands are **big-endian** (`GetBuffToWord/GetBuffToLong`). Opcode space 0x00..0xAB with gaps; **96 opcodes catalogued** in `EVENT_SCRIPT_OPCODES` (name, advisory fmt, desc with `[Mobile]`/`[Android]` tags). The fmt string is for pretty-printing only — `len` is the source of truth.

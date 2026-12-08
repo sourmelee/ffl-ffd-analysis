@@ -18,6 +18,18 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.13] - 2026-12-08
+
+### Added
+
+- `tools/layout_oracle.py`: ARM check of every event layout variant against the user's `libjniproxy.so` — `unread` bytes are never loaded by `MoveScript`, `unread`/`ignored` bytes and bits change nothing (FieldClass and GameClass images, script frame, writable segments, stub calls up to each callee's arity), every other named field is loaded, and a control mutation is observable. 98/98 variants pass on 1.1.9 and 1.2.0.
+- Layout role `ignored`: bytes the handler loads but that change nothing (0x25's ignored Y word of an actor side, 0x4F's discarded word, 0x6D's byte 1, 0x74's word, which reaches `SetEncountEffect(int, int)` and is ignored there).
+- 0x27 mode names from `FieldClass::s_PalatteModes` = (−1, 0, 1, 2, 3, 4, 7) (both libraries) with Mobile's colour meanings.
+
+### Changed
+
+- 0x27's last byte is confirmed (ARM) as `SetPaletteChange`'s bool parameter; 0x66 byte 1, 0x2F byte 3, 0x30/0x3A byte 2, 0x16 byte 1 and the untested mask bits are confirmed never read.
+
 ## [0.43.12] - 2026-12-08
 
 ### Added

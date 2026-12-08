@@ -18,19 +18,23 @@ byte (:func:`check_variant`). Field roles:
                is set when it is non-zero;
 * ``count``    the number of repeated items that follow (:class:`Repeat`);
 * ``block``    a block index inside the same event (control flow);
-* ``unread``   a byte the native handler never reads (padding).
+* ``unread``   a byte the native handler never loads (padding);
+* ``ignored``  a byte the handler loads but that changes nothing (``tools/layout_oracle.py``).
 
 Evidence follows the project labels: ``corpus`` (every retail packet of the
 variant has this length and decodes; all bytes named), ``decompile`` (the
 ``FieldClass::MoveScript`` handler was read), ``arm`` (the handler was run
-under emulation). Coverage work for FFArchitect, started 2026-12-08: tier A
-holds the operand-less commands.
+under emulation). Byte roles of every variant are checked under emulation by
+``tools/layout_oracle.py`` (2026-12-08: 98/98 variants on 1.1.9 and 1.2.0):
+``unread`` bytes are never loaded, ``unread``/``ignored`` bytes and bits change
+nothing, and every other named field is loaded. Every retail event packet of
+both releases matches a variant (FFArchitect's retail suite).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-ROLES = ("value", "mode", "indirect", "block", "unread", "count")
+ROLES = ("value", "mode", "indirect", "block", "unread", "ignored", "count")
 #: Bank-2 work variables an indirect operand can name (events.md "Variables").
 INDIRECT_VARIABLES = 32
 EVIDENCE = ("corpus", "decompile", "arm")
@@ -151,12 +155,17 @@ _CALC = ((0, "Set"), (1, "Add"), (2, "Subtract"), (3, "Multiply"), (4, "Divide")
          (6, "And"), (7, "Or"), (8, "Xor"))
 
 
+#: FieldClass::s_PalatteModes (1.1.9 and 1.2.0) with Mobile's colour names (§9, MEDIUM).
+PALETTE_MODES = ((0, "Original colours (-1)"), (1, "Greyscale (0)"), (2, "Tint (1)"),
+                 (3, "Grey tint (2)"), (4, "Sepia (3)"), (5, "Negative (4)"), (6, "Solid colour (7)"))
+
+
 def _effect_side(prefix, mode_offset, x_offset, actor):
     mode = OperandField(f"{prefix} mode", mode_offset, 1,
                         choices=((0, "Actor"), (1, "Map tile"), (2, "Screen"), (3, "Map pixel")))
     if actor:
         return (mode, OperandField(f"{prefix} actor", x_offset, 2, signed=True, reference="event"),
-                OperandField(f"Unused {prefix.lower()} Y", x_offset + 2, 2, "unread"))
+                OperandField(f"Unused {prefix.lower()} Y", x_offset + 2, 2, "ignored"))
     return (mode, OperandField(f"{prefix} X", x_offset, 2, signed=True),
             OperandField(f"{prefix} Y", x_offset + 2, 2, signed=True))
 
@@ -256,8 +265,8 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
         evidence=("corpus", "decompile", "arm"),
         citation="MoveScript case 0x66 → ReadScriptVariableParamsOfShort(p, 2, 2), EventIDToIndex; "
                  "ARM tools/field_oracle.py family flow (every distinct retail op)",
-        note="Byte 1 is 0 or 1 in retail (1.2.0: 2,008 / 7,418) but neither MoveScript nor "
-             "MoveEventScript reads it (decompile; MEDIUM until an ARM mutation check). Block "
+        note="Byte 1 is 0 or 1 in retail (1.2.0: 2,008 / 7,418) and MoveScript never loads it "
+             "(ARM tools/layout_oracle.py on 1.1.9 and 1.2.0; MoveEventScript reads only the opcode). Block "
              "indexes the called event's script, not this one."),)),
     OpcodeLayout(0x68, "StartEntityAction", (Variant(5, (
         OperandField("Actor", 1, 1, reference="event"),
@@ -380,7 +389,7 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
              "outside the layer (row stride = map width); a negative layer indexes out of bounds. "
              "Byte 3 is 0 or 1 in retail (1,783 / 834) but never read."),)),
     OpcodeLayout(0x27, "SetPaletteChange", (Variant(12, (
-        OperandField("Mode", 1, 1, "mode", maximum=6),
+        OperandField("Mode", 1, 1, "mode", maximum=6, choices=PALETTE_MODES),
         OperandField("Red", 2, 1), OperandField("Green", 3, 1), OperandField("Blue", 4, 1),
         OperandField("Frames", 5, 2, signed=True),
         OperandField("Legs", 7, 1),
@@ -388,12 +397,13 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
         OperandField("Selection", 9, 1),
         OperandField("Wait", 10, 1),
         OperandField("From current", 11, 1)),
-        evidence=("corpus", "decompile"),
+        evidence=("corpus", "decompile", "arm"),
         citation="MoveScript case 0x27 → SetPaletteChange(s_PalatteModes[mode], RGB, frames, legs, kind, "
-                 "selection, bool); waits (kind 0xd) when legs ≠ 0 and wait ≠ 0",
-        note="Mode indexes the 7-entry s_PalatteModes table (larger modes read past it). Legs 0 "
-             "ping-pongs forever (Mobile §9). From current: SetPaletteChange's seventh (bool) "
-             "parameter; the decompile shows six arguments, so it is MEDIUM until an ARM check."),)),
+                 "selection, from_current ≠ 0); waits (kind 0xd) when legs ≠ 0 and wait ≠ 0; ARM "
+                 "tools/layout_oracle.py (byte 11 reaches the bool parameter on 1.1.9 and 1.2.0)",
+        note="Mode indexes FieldClass::s_PalatteModes = (−1, 0, 1, 2, 3, 4, 7) (both libraries; "
+             "larger modes read past it). Colour names follow Mobile's modes (§9, MEDIUM). Legs 0 "
+             "ping-pongs forever (Mobile §9)."),)),
     OpcodeLayout(0x43, "SetOblique", (Variant(5, (
         OperandField("Angle", 1, 1),
         OperandField("Frames", 2, 2, signed=True),
@@ -461,7 +471,7 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
         evidence=_ARM, citation="MoveScript case 0x70: GameClass+0x3447c bits 0..10 take the value bit where "
                                 "the mask bit is set; ARM field_oracle vmop"),)),
     OpcodeLayout(0x74, "SetEncountEffect", (Variant(4, (
-        OperandField("Effect", 1, 1, maximum=3), OperandField("Ignored word", 2, 2, "unread")),
+        OperandField("Effect", 1, 1, maximum=3), OperandField("Ignored word", 2, 2, "ignored")),
         evidence=_ARM, citation="MoveScript case 0x74 → SetEncountEffect(effect); the word is read and "
                                 "discarded; ARM field_oracle pdata"),)),
     OpcodeLayout(0x76, "ShowHelpDialog", (Variant(4, (
@@ -554,13 +564,13 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
         evidence=("corpus", "decompile", "arm"),
         citation="FieldClass::ScriptShake (FC+0xda70 record) and MoveShake (events.md, Fade, flash and "
                  "shake, ARM); waits (kind 0xe) when the wait byte ≠ 0 and the duration ≠ 0",
-        note="Byte 12 is stored at shake record +8, which nothing documented reads (MEDIUM). Each "
+        note="Byte 12 is stored at shake record +8 (FC+0xda78, ARM), which nothing documented reads. Each "
              "listed actor that exists gets its bit set in FC+0xdaa4.. (the actors the shake moves).",
         repeat=Repeat(13, 1, (OperandField("Actor", 0, 1, reference="event"),))),)),
     OpcodeLayout(0x4F, "OpenShop", (Variant(138, (
         OperandField("Type", 1, 1, "mode", choices=((0, "Items"), (1, "Magic"))),
         OperandField("Title", 2, 2, signed=True, reference="message"),
-        OperandField("Discarded word", 4, 2, "unread"),
+        OperandField("Discarded word", 4, 2, "ignored"),
         OperandField("Stored word", 6, 2, signed=True), OperandField("Stored byte", 8, 1),
         OperandField("Count", 9, 1, maximum=64))
         + tuple(OperandField(f"Slot {k + 1}", 10 + 2 * k, 2, signed=True, reference="shop_entry")
@@ -748,7 +758,7 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
         evidence=_ARM, citation="MoveScript case 0x6b → SetVariable per pair; ARM field_oracle vmop",
         repeat=Repeat(2, 6, (OperandField("Index", 0, 2, signed=True), OperandField("Value", 2, 4, signed=True)))),)),
     OpcodeLayout(0x6D, "LearnForgetJob", (Variant(4, (
-        OperandField("Byte 1", 1, 1, "unread"), OperandField("Job", 2, 1, reference="job"),
+        OperandField("Byte 1", 1, 1, "ignored"), OperandField("Job", 2, 1, reference="job"),
         OperandField("Learn", 3, 1, bit_mask=0x01), OperandField("Unused flag bits", 3, 1, "unread", bit_mask=0xFE)),
         evidence=_ARM, citation="MoveScript case 0x6d (progression_ops.py); ARM field_oracle prog"),)),
     OpcodeLayout(0x71, "SetPartyConfig", (Variant(4, (
