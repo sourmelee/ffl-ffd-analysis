@@ -18,6 +18,11 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.3] - 2026-12-08
+
+### Fixed
+- OBB repacking can now preserve the original container: `repack_obb(original, replacements, out)` keeps chunk layout, `FFDL` chunk prefixes, padding, the header end-offset word and the 16 trailing bytes, so a no-op repack of the 1.1.9 or 1.2.0 OBB is byte-identical. `dict_to_obb` remains the one-chunk-per-file writer; the documented claim that it repacked byte-identically was wrong.
+
 ## [0.43.2] - 2026-12-08
 
 ### Added

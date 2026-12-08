@@ -98,9 +98,11 @@ system-text table (`SystemText`, GameClass+0x4de00), and its record 579 is the o
 1.1.9→1.2.0 difference; `parse_msd` now reads story banks with the correct u16 layout
 (`parse_story_msd`). Validation: full suite 1,253 passed, 182 skipped, 3 failed — the
 same three failures as the unchanged baseline (`test_battle.py::TestInitBtl::test_vectors`
-and two Mobile retail tests that need local files). Next: layout-preserving OBB repack
-(owner-approved), and re-check the 2026-05 discoveries-log claim that `dict_to_obb`
-repacks byte-identically, which a no-op 1.2.0 repack through FFArchitect contradicts.
+and two Mobile retail tests that need local files).
+
+0.43.3 adds `repack_obb` (owner-approved layout-preserving repack): no-op repacks of the
+1.1.9 and 1.2.0 OBBs are byte-identical and size-changing edits round-trip; the 2026-05
+claim that `dict_to_obb` repacks byte-identically is corrected in the discoveries log.
 
 ### FFSmith opening and message banks (2026-12-02)
 

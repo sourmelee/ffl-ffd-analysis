@@ -9,9 +9,15 @@ Audit update 2026-11-21: Mobile leftover re-audit and character palette evidence
 | 2026-12-08 | HIGH: every retail op 0x50 packet is 23 bytes; `ScriptEncount` never reads the last byte | Decompile + ARM on 1.1.9 and 1.2.0 libraries (`tools/handover_oracle.py trailing`) | `formats/events.md`, `events/opcodes.py` |
 | 2026-12-08 | MEDIUM (DATA): 374 of 421 per-map calls to battle launcher 257 resolve to constant formations by branch-aware data-flow; weighted random battles join at one call | Corpus scan, 1.1.9 and 1.2.0 assets; FFArchitect `battle_calls.py` | `formats/battle_resolution.md` §8.20.1 |
 | 2026-12-08 | HIGH: `system_message.msd` §1 = system text (596×6) at GameClass+0x4de00; the only 1.1.9→1.2.0 difference in the file is record 579 (a staff name) | Decompile c:132751; exact parse of both releases | `text/system_message.py`, `formats/text.md` |
+| 2026-12-08 | HIGH: retail OBB layout — 79 data chunks packing 2,533 files contiguously in FAT order, each chunk prefixed `FFDL` and ending in zero padding; header word [4:8] = end of the last chunk (read and discarded by `CreateFileTable_ModeOnePack`); 16 trailing bytes after the last chunk, not read by the loader (not an MD5 of the obvious ranges). `repack_obb` reproduces 1.1.9 and 1.2.0 OBBs byte-identically on a no-op and round-trips size-changing edits | Decompile `MtxFileManager::CreateFileTable_ModeOnePack`; both retail OBBs | `containers/obb.py` |
 | 2026-12-08 | Correction: `parse_msd` misread story banks (u8 lengths); story layout now parsed strictly first | Synthetic tests; FFArchitect retail round-trip of all 16 banks | `text/parser.py` |
 | 2026-11-21 | HIGH: 24/509 retained Mobile picture variants absent from all six SPs; 11 assembled background variants absent too | Exact decoded RGBA hashes in reproducible OBB/SP audit | `tools/mobile_leftover_audit.py`, `reverse_engineering/mobile_leftovers_2026-11-21.md` |
 | 2026-11-21 | HIGH: postgame chpk 43 and 46 retain palettes 0–7, including member slots 0 (Sol) and 4 (Nacht) | Native entry tables plus chara_set palette relationship | Same report; `development/character_lab.md` |
+
+**Negative result (2026-12-08):** the 2026-05 entry said `dict_to_obb` repacks
+byte-identically. It does not: it lays out one chunk per file, so a no-op repack of
+the retail OBB is payload-identical but 9,163 bytes larger. Use `repack_obb` to
+preserve the original container.
 
 **Negative results / corrected hypotheses (2026-11-21):** "Android never reads
 the retained Mobile files" was too strong: native initialization registers
@@ -28,7 +34,7 @@ historical recovery. See the source-bound report above for limits.
 | pre-project | `.sp` scratchpad container (header 64 B, dir @0x41A4) | GuyPerfect's extraction breakthrough + Java research | `containers/sp.py` |
 | pre-project | Mobile sprite/ic layout | PowerPanda's manual YYCHR work | `images/ic.py`, `sprites/container.py` |
 | pre-project | OBB extraction reference | Colmines92's FFDimensionsTool | `containers/obb.py` (byte-for-byte target) |
-| 2026-05 | OBB outer format: global XOR-0x14, chunk_offsets, FAT records | round-trip: `dict_to_obb` repacks byte-identically | obb.py |
+| 2026-05 | OBB outer format: global XOR-0x14, chunk_offsets, FAT records | payload round-trip through `dict_to_obb` (**corrected 2026-12-08**: payload-exact only — it writes one chunk per file; byte-identical repacking is `repack_obb`) | obb.py |
 | 2026-05 | INP/mtxs/ICP payload magics; msd rename allowlist | 2137/2137 ICP pixel-perfect | obb.py / icp.py |
 | 2026-05-13 | boot_data 16-section LE TOC + full Android section map (§1..§15) | loader dispatch table in libjniproxy | `boot/sections.py` |
 | 2026-05-13 | **Android mc_id selector**: streaming LoadMapInfo parse, mc not at fixed offset | 73% strict match vs 168 manual annotations | `maps/android.py` |

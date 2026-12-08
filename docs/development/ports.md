@@ -234,7 +234,7 @@ The character kind writes the companion `fldchr{job}_{p}_1` too when the spec na
 
 | Target | Writer | Notes |
 |---|---|---|
-| Android | `write_obb(plan, base_obb, out)` | the user's `main.obb` raw entries + the overlay, packed by `dict_to_obb` (one chunk per file), then **read back** and every ported entry compared. Refuses to overwrite the base |
+| Android | `write_obb(plan, base_obb, out)` | the user's `main.obb` raw entries + the overlay, packed by `dict_to_obb` (one chunk per file; `repack_obb` preserves the original layout instead), then **read back** and every ported entry compared. Refuses to overwrite the base |
 | FFSeraph | `write_ffseraph(plan, out_dir, base_dir)` | copies the extracted folder (or writes only the changes), then each ported image as **both** `stem.dat` (raw container: logical size and filter bit kept; FFSeraph looks for `.dat` before `.png`) and `stem.png` (for other folder readers) |
 | FFSmith | `bake_ffsmith(plan, base_proper, out_dir)` | `bake()` over the base proper files with the overlay on top. FFSmith currently bakes `mon*`, `fldchr*`, `mc*`, `TitleLogo` and `btlbg0_0` only |
 

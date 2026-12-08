@@ -39,7 +39,7 @@ A Tk workbench with **40 registered views** (2026-11-21) over a headless parser 
 | Source | Status |
 |---|---|
 | Mobile `.sp` scratchpads | ✅ HIGH — full directory decode (`containers/sp.py`); 6 of 14 chapters dumped (rest lost media) |
-| Android `.obb` | ✅ HIGH — XOR-0x14 container, FAT, INP/mtxs/ICP payloads; **byte-identical repack** (`dict_to_obb` round-trips) |
+| Android `.obb` | ✅ HIGH — XOR-0x14 container, FAT, INP/mtxs/ICP payloads; **byte-identical repack** with `repack_obb` (layout-preserving, verified on the 1.1.9 and 1.2.0 OBBs 2026-12-08); `dict_to_obb` is payload-exact only (one chunk per file) |
 | `.apk`/`.jar`/folders | ✅ HIGH — zip/folder loaders |
 | ICP images | ✅ pixel-perfect 2137/2137 decode + a working **encoder** (`android_export/icp.py`); the engine's ICP / INP loaders modelled and ARM-verified (`ffd/images/texture.py`, 0.24.0) — byte 3 is a draw-nearest flag, only 0 / 1 in retail (HIGH) |
 
