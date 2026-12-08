@@ -18,7 +18,18 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.2] - 2026-12-08
+
+### Added
+- `system_message.msd` section 1 is parsed as `SystemText` (596 records × 6 languages; GameClass+0x4de00).
+- `parse_story_msd` strictly parses story dialogue banks (`msg0.msd` .. `msg15.msd`).
+- `tools/handover_oracle.py trailing`: ARM check that `ScriptEncount` ignores the trailing byte of the 23-byte retail op 0x50.
+
+### Changed
+- Op 0x50 documentation: retail packets are 23 bytes with one unread trailing byte; branch-aware battle-call reading added to `battle_resolution.md` §8.20.1.
+
 ### Fixed
+- `parse_msd` read story dialogue banks with one-byte length prefixes; it now detects the story layout first and returns the English text slots.
 - Preserve English dialogue speaker names in optional FMS2 banks for FFSmith and reject truncated message records instead of baking partial banks.
 - Preserve character-name tokens in FFSmith dialogue banks instead of replacing every name with a generic placeholder; the new FMS2 format requires a current FFSmith build.
 

@@ -6,6 +6,10 @@ Audit update 2026-11-21: Mobile leftover re-audit and character palette evidence
 
 | When | Discovery | Evidence | Lives in |
 |---|---|---|---|
+| 2026-12-08 | HIGH: every retail op 0x50 packet is 23 bytes; `ScriptEncount` never reads the last byte | Decompile + ARM on 1.1.9 and 1.2.0 libraries (`tools/handover_oracle.py trailing`) | `formats/events.md`, `events/opcodes.py` |
+| 2026-12-08 | MEDIUM (DATA): 374 of 421 per-map calls to battle launcher 257 resolve to constant formations by branch-aware data-flow; weighted random battles join at one call | Corpus scan, 1.1.9 and 1.2.0 assets; FFArchitect `battle_calls.py` | `formats/battle_resolution.md` §8.20.1 |
+| 2026-12-08 | HIGH: `system_message.msd` §1 = system text (596×6) at GameClass+0x4de00; the only 1.1.9→1.2.0 difference in the file is record 579 (a staff name) | Decompile c:132751; exact parse of both releases | `text/system_message.py`, `formats/text.md` |
+| 2026-12-08 | Correction: `parse_msd` misread story banks (u8 lengths); story layout now parsed strictly first | Synthetic tests; FFArchitect retail round-trip of all 16 banks | `text/parser.py` |
 | 2026-11-21 | HIGH: 24/509 retained Mobile picture variants absent from all six SPs; 11 assembled background variants absent too | Exact decoded RGBA hashes in reproducible OBB/SP audit | `tools/mobile_leftover_audit.py`, `reverse_engineering/mobile_leftovers_2026-11-21.md` |
 | 2026-11-21 | HIGH: postgame chpk 43 and 46 retain palettes 0–7, including member slots 0 (Sol) and 4 (Nacht) | Native entry tables plus chara_set palette relationship | Same report; `development/character_lab.md` |
 

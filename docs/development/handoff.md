@@ -2,7 +2,7 @@
 
 [Documentation home](../README.md) · [Development index](README.md) · [Research workflows](../user_guide/research_workflows.md)
 
-Snapshot: **2026-12-03**. This is the portable continuation entry point for
+Snapshot: **2026-12-08**. This is the portable continuation entry point for
 FFOracle, both a research toolkit and an end-user documentation archive. Update
 this file's snapshot and current-state sections as work changes. The rules below
 apply to every handoff update; they are not an invitation to repeat old session
@@ -86,6 +86,21 @@ attribution are different kinds of information.
   existing Git history. Canonical annotation JSONs remain tracked.
 
 ## Implementation and evidence snapshot
+
+### Battle launcher, story text and 1.2.0 deltas (0.43.2, 2026-12-08)
+
+Corrections proposed by FFArchitect's retail census and approved by the owner:
+op 0x50 is 23 bytes in retail with one unread trailing byte (ARM on both the 1.1.9
+and 1.2.0 libraries, `python tools/handover_oracle.py trailing --so <libjniproxy.so>`);
+`battle_resolution.md` §8.20.1 gains the branch-aware call reading (374 of 421 per-map
+launcher calls resolve to constant formations, DATA); `system_message.msd` §1 is the
+system-text table (`SystemText`, GameClass+0x4de00), and its record 579 is the only
+1.1.9→1.2.0 difference; `parse_msd` now reads story banks with the correct u16 layout
+(`parse_story_msd`). Validation: full suite 1,253 passed, 182 skipped, 3 failed — the
+same three failures as the unchanged baseline (`test_battle.py::TestInitBtl::test_vectors`
+and two Mobile retail tests that need local files). Next: layout-preserving OBB repack
+(owner-approved), and re-check the 2026-05 discoveries-log claim that `dict_to_obb`
+repacks byte-identically, which a no-op 1.2.0 repack through FFArchitect contradicts.
 
 ### FFSmith opening and message banks (2026-12-02)
 
