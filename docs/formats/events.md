@@ -62,6 +62,13 @@ is always 1 and never read, and 0x74's word is read and discarded. The only
 indirect 0x5e in retail is common-event code reading bank-2 variables 10–13
 (15 packets in 1.2.0).
 
+0.43.10 adds 0x28, 0x2e, 0x61, 0x72 and 0x79 (decompile + census). 0x2e
+writes fixed-point steps to tile-animation record FC+0xdba8 + 0x30·n ((s8)
+whole << 12 | fraction << 4) without checking n; 0x79 copies a message into
+the name of member record n (GameClass+0x1a180 + 0x4c4·n) without checking
+n. What remains without a layout: 0x25 AddEffect, 0x01 ScriptSentence, 0x96
+SetScreenFilter, 0x2c ScreenShake (four lengths) and 0x4f OpenShop.
+
 ## Shared command encoding — HIGH
 
 Both platforms store each command as a **length-prefixed packet**: `u8 len; script[0]=opcode; script[1..len-1]=operands`. Operands are **big-endian** (`GetBuffToWord/GetBuffToLong`). Opcode space 0x00..0xAB with gaps; **96 opcodes catalogued** in `EVENT_SCRIPT_OPCODES` (name, advisory fmt, desc with `[Mobile]`/`[Android]` tags). The fmt string is for pretty-printing only — `len` is the source of truth.

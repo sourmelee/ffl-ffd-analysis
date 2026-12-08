@@ -18,6 +18,12 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.10] - 2026-12-08
+
+### Added
+
+- `ffd/events/layouts.py`: layouts for 0x28 UpdatePaletteChange, 0x2E SetTileAnim, 0x61 SetConnect, 0x72 SetMapZoom and 0x79 SetNPCName (decompile + retail census).
+
 ## [0.43.9] - 2026-12-08
 
 ### Added

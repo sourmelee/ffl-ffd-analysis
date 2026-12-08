@@ -109,6 +109,9 @@ Story bank (docs only, 2026-12-08, from FFArchitect): the `form.bin` bank is var
 ("MoveScenario"), so it follows progression rather than the map; corpus fit and the
 dormant-area rule are in `formats/battles.md` § Formations. No code change.
 
+0.43.10 (2026-12-08): layouts for 0x28, 0x2e, 0x61, 0x72, 0x79. Left without a layout: 0x25, 0x01,
+0x96, 0x2c, 0x4f (plus FFArchitect's existing schemas, step E).
+
 0.43.9 (2026-12-08): fifteen dialog/menu/flow/state layouts from existing ARM models.
 
 0.43.8 (2026-12-08): layouts for 0x02, 0x2f, 0x27, 0x43, 0x64. Open: ARM checks that 0x2f byte 3

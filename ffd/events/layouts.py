@@ -440,6 +440,36 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
                                 "w, h, a ≠ 0, b ≠ 0); ARM field_oracle dialog"),)),
     OpcodeLayout(0xA1, "RemoveButton", (Variant(2, (OperandField("Button ID", 1, 1),),
         evidence=_ARM, citation="MoveScript case 0xa1 → RemoveScriptButton(id); ARM field_oracle dialog"),)),
+    OpcodeLayout(0x28, "UpdatePaletteChange", (Variant(3, (
+        OperandField("Kind", 1, 1, choices=((0, "Selected graphics"), (1, "One actor"))),
+        OperandField("Selection", 2, 1)),
+        evidence=("corpus", "decompile"),
+        citation="MoveScript case 0x28 → UpdatePaletteChange(0, kind, selection) (0x29 passes 1)",
+        note="Pauses running palette changes and resumes paused ones (Mobile §9)."),)),
+    OpcodeLayout(0x2E, "SetTileAnim", (Variant(6, (
+        OperandField("Animation", 1, 1),
+        OperandField("X step", 2, 1, signed=True), OperandField("X step fraction", 3, 1),
+        OperandField("Y step", 4, 1, signed=True), OperandField("Y step fraction", 5, 1)),
+        evidence=("corpus", "decompile"),
+        citation="MoveScript case 0x2e: record FC+0xdba8 + 0x30·animation, +0x10 = (s8 x) << 12 | "
+                 "x_fraction << 4, +0x14 likewise for y",
+        note="The animation index is not bounds-checked."),)),
+    OpcodeLayout(0x61, "SetConnect", (Variant(3, (
+        OperandField("Value A", 1, 1), OperandField("Value B", 2, 1)),
+        evidence=("corpus", "decompile"),
+        citation="MoveScript case 0x61: FC+0xfca0 = a, +0xfca4 = b, SetConnect(b, a); wait kind 10, mode 0x50000"),)),
+    OpcodeLayout(0x72, "SetMapZoom", (Variant(5, (
+        OperandField("Zoom", 1, 1), OperandField("Frames", 2, 2, signed=True), OperandField("Wait", 4, 1)),
+        evidence=("corpus", "decompile"),
+        citation="MoveScript case 0x72 → SetMapZoom(zoom·16 + 0x800, frames); waits (kind 0x15) when "
+                 "wait ≠ 0 and IsMapZoomActive"),)),
+    OpcodeLayout(0x79, "SetNPCName", (Variant(4, (
+        OperandField("Character", 1, 1, reference="character"),
+        OperandField("Message", 2, 2, signed=True, reference="message")),
+        evidence=("corpus", "decompile"),
+        citation="MoveScript case 0x79: strcpy of GetMessageData(message) into GameClass member record "
+                 "+0x1a180 + 0x4c4·character (0x30 bytes)",
+        note="The character index is not checked: values past the 24 records write outside them."),)),
     # ---- Tier C: local branches (FFArchitect edits them with validation) ----
     OpcodeLayout(0x3F, "Jump", (Variant(3, (
         OperandField("Block", 1, 2, "block", signed=True, minimum=0),),
