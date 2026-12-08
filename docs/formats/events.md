@@ -75,8 +75,16 @@ operand bytes). 0x25 has four variants: a mode byte of 0 makes that side an
 actor whose Y word is read and ignored (decompile; `AddEffect`'s side flags
 are effects.md §2.2, ARM). 0x2c is 14 bytes plus one actor id per count
 (retail counts 0, 1, 3, 22); its byte 12 goes to shake record +8, which no
-documented routine reads (MEDIUM). FFArchitect's census still counts packets
-only FFArchitect describes (its own schemas, step E of its coverage plan).
+documented routine reads (MEDIUM). 0.43.12 adds the 37 opcodes FFArchitect already edited, transcribed
+from the ARM-verified models (dialog, flow, vmop, prog, op, party, side,
+pdata, if, sched, handover). **Every retail event packet of Android 1.2.0
+(166,863) now matches a layout that names each of its bytes** (FFArchitect's
+retail test `test_every_packet_of_a_described_opcode_matches_its_layout` and
+decode census). Evidence per variant is in the layout; bytes marked `unread`
+come from the decompile and are listed for an ARM mutation pass. New names
+recorded on the way: 0x3d's bytes 2 and 12 only reach the script work area;
+0x6d's byte 1 is never read; status, flag and indirect bits a handler never
+tests are named `unread`.
 
 ## Shared command encoding — HIGH
 

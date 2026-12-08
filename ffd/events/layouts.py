@@ -137,6 +137,20 @@ def _no_operands(opcode, name, citation, note=""):
     return OpcodeLayout(opcode, name, (Variant(1, (), (), ("corpus", "decompile"), citation, note),))
 
 
+def _indirect_bits(offset, names):
+    """A mask byte whose bit i makes operand ``names[i]`` a bank-2 variable; other bits unread."""
+    fields = [OperandField(f"{name} indirect", offset, 1, "indirect", bit_mask=1 << i, controls=name)
+              for i, name in enumerate(names)]
+    rest = 0xFF & ~((1 << len(names)) - 1)
+    if rest:
+        fields.append(OperandField("Unused indirect bits", offset, 1, "unread", bit_mask=rest))
+    return tuple(fields)
+
+
+_CALC = ((0, "Set"), (1, "Add"), (2, "Subtract"), (3, "Multiply"), (4, "Divide"), (5, "Modulo"),
+         (6, "And"), (7, "Or"), (8, "Xor"))
+
+
 def _effect_side(prefix, mode_offset, x_offset, actor):
     mode = OperandField(f"{prefix} mode", mode_offset, 1,
                         choices=((0, "Actor"), (1, "Map tile"), (2, "Screen"), (3, "Map pixel")))
@@ -555,6 +569,213 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
         citation="FieldClass::ScriptShop (formats/shops.md); ARM tools/shop_oracle.py",
         note="Slots at or past the count are cleared. The stored word and byte are kept at "
              "GameClass+0x19ed0 / +0x19ed4 and never read; retail stores 0/47/31/29/21 and 1."),)),
+    # ---- Step E: opcodes FFArchitect already edited (from the ARM models; 2026-12-08) ----
+    OpcodeLayout(0x00, "SetMessage", (Variant(8, (
+        OperandField("Message", 1, 2, signed=True, reference="message"),
+        OperandField("Box style", 3, 1),
+        OperandField("Argument", 4, 2, signed=True),
+        OperandField("Window bits", 6, 1, bit_mask=0x03),
+        OperandField("Option bit 2", 6, 1, bit_mask=0x04),
+        OperandField("Option bit 3 (inverted)", 6, 1, bit_mask=0x08),
+        OperandField("Story message (inverted)", 6, 1, bit_mask=0x10),
+        OperandField("Window bit 2", 6, 1, bit_mask=0x20),
+        OperandField("Wait", 6, 1, bit_mask=0x40),
+        OperandField("Unused flag bit", 6, 1, "unread", bit_mask=0x80),
+        OperandField("Position", 7, 1)),
+        evidence=_ARM, citation="MoveScript case 0 → SetMessage(~b6>>4 & 1, msg, ~b6>>3 & 1, arg, b3>>1, "
+                                "1<<(b7/3) | 0x10<<(b7%3), (b6>>3 & 4) | (b6 & 3), b3 == 0, b6>>2 & 1); "
+                                "b6 bit 6 → wait kind 8; ARM field_oracle dialog"),)),
+    OpcodeLayout(0x03, "SetReferenceVariable", (Variant(17, (
+        OperandField("Reference target", 1, 1),
+        *_indirect_bits(2, ("Bank", "Index", "Operation", "P2", "K", "I")),
+        OperandField("Bank", 3, 2, signed=True), OperandField("Index", 5, 2, signed=True),
+        OperandField("Operation", 7, 2, signed=True, choices=_CALC),
+        OperandField("P2", 9, 2, signed=True), OperandField("K", 11, 2, signed=True),
+        OperandField("I", 13, 4, signed=True)),
+        evidence=_ARM, citation="MoveScript case 3 → SetReferenceVariable(bank, idx, calc, target, p2, k, i); "
+                                "ARM field_oracle vmop / calc"),)),
+    OpcodeLayout(0x06, "ScriptTimer", (Variant(9, (
+        OperandField("Mode", 1, 1, choices=((0, "Set and start"), (1, "Stop"), (2, "Resume"))),
+        OperandField("Shown", 2, 1), OperandField("Count down", 3, 1),
+        *_indirect_bits(4, ("Minutes", "Seconds")),
+        OperandField("Minutes", 5, 2, signed=True), OperandField("Seconds", 7, 2, signed=True)),
+        evidence=("decompile", "arm"), citation="MoveScript case 6 (events.md, Script timer); ARM field_oracle vmop",
+        note="No retail use."),)),
+    OpcodeLayout(0x09, "EquipItem", (Variant(8, (
+        OperandField("Force", 1, 1), OperandField("Slot", 2, 1, maximum=4),
+        *_indirect_bits(3, ("Member", "Item")),
+        OperandField("Member", 4, 2, signed=True, reference="character"),
+        OperandField("Item", 6, 2, signed=True, reference="item")),
+        evidence=_ARM, citation="MoveScript case 9 (events.md, Equipping); ARM field_oracle prog"),)),
+    OpcodeLayout(0x0B, "ChangeJob", (Variant(6, (
+        *_indirect_bits(1, ("Member", "Job")),
+        OperandField("Member", 2, 2, signed=True, reference="character"),
+        OperandField("Job", 4, 2, signed=True, reference="job")),
+        evidence=_ARM, citation="MoveScript case 0xb: member < 24 and IsLearnJob(job) → ChangeJob; ARM field_oracle prog"),)),
+    OpcodeLayout(0x0D, "LearnForgetAbility", (Variant(4, (
+        OperandField("Member", 1, 1, reference="character"), OperandField("Ability", 2, 1, reference="ability"),
+        OperandField("Learn", 3, 1, bit_mask=0x01), OperandField("Bag table", 3, 1, "mode", bit_mask=0x02),
+        OperandField("Unused flag bits", 3, 1, "unread", bit_mask=0xFC)),
+        evidence=_ARM, citation="MoveScript case 0xd (progression_ops.py); ARM field_oracle prog"),)),
+    OpcodeLayout(0x0E, "LearnForgetMagic", (Variant(5, (
+        OperandField("Member", 1, 1, reference="character"),
+        OperandField("Magic", 2, 2, signed=True, reference="magic"),
+        OperandField("Learn", 4, 1, bit_mask=0x01), OperandField("Bag table", 4, 1, "mode", bit_mask=0x02),
+        OperandField("Unused flag bits", 4, 1, "unread", bit_mask=0xFC)),
+        evidence=_ARM, citation="MoveScript case 0xe (progression_ops.py); ARM field_oracle prog"),)),
+    *(OpcodeLayout(code, name, (Variant(5, (
+        OperandField("Every party slot", 1, 1, "mode", bit_mask=0x01),
+        OperandField("Absolute", 1, 1, bit_mask=0x02),
+        OperandField("Character indirect", 1, 1, "indirect", bit_mask=0x04, controls="Character"),
+        OperandField("Value indirect", 1, 1, "indirect", bit_mask=0x08, controls="Value"),
+        OperandField("Unused flag bits", 1, 1, "unread", bit_mask=0xF0),
+        OperandField("Character", 2, 1, reference="character"), OperandField("Value", 3, 2, signed=True)),
+        evidence=_ARM, citation=f"MoveScript case {code:#x} (party_ops.py); ARM field_oracle op"),))
+      for code, name in ((0x10, "SetMemberHP"), (0x11, "SetMemberMP"))),
+    OpcodeLayout(0x12, "SetMemberCondition", (Variant(5, (
+        OperandField("Every party slot", 1, 1, "mode", bit_mask=0x01),
+        OperandField("Character indirect", 1, 1, "indirect", bit_mask=0x02, controls="Character"),
+        OperandField("Set", 1, 1, bit_mask=0x04), OperandField("Repair", 1, 1, bit_mask=0x08),
+        OperandField("Unused flag bits", 1, 1, "unread", bit_mask=0xF0),
+        OperandField("Character", 2, 1, reference="character"),
+        OperandField("Status mask", 3, 2, signed=True)),
+        evidence=_ARM, citation="MoveScript case 0x12 (party_ops.py); ARM field_oracle op",
+        note="The mask is sign-extended: 0x8000.. also sets or clears status bits 16-31."),)),
+    OpcodeLayout(0x13, "FullHeal", (Variant(2, (
+        OperandField("Character", 1, 1, signed=True, minimum=-1, reference="character"),),
+        evidence=_ARM, citation="MoveScript case 0x13 (party_ops.py); ARM field_oracle op",
+        note="-1 heals every party slot."),)),
+    OpcodeLayout(0x14, "SetPartyFormation", (Variant(2, (OperandField("Count", 1, 1, "count"),),
+        evidence=_ARM, citation="MoveScript case 0x14; ARM field_oracle party",
+        note="Ids above 23 print a debug line.",
+        repeat=Repeat(1, 1, (OperandField("Character", 0, 1, reference="character"),))),)),
+    OpcodeLayout(0x17, "SetPartyLineup", (Variant(11, tuple(
+        f for i in range(5) for f in (OperandField(f"Slot {i} character", 1 + 2 * i, 1, signed=True,
+                                                   minimum=-1, reference="character"),
+                                      OperandField(f"Slot {i} value", 2 + 2 * i, 1))),
+        evidence=_ARM, citation="MoveScript case 0x17 → SetPartyMember(0..4); ARM field_oracle party"),)),
+    OpcodeLayout(0x18, "AddRemovePartyMember", (Variant(7, (
+        OperandField("Use value", 1, 1, bit_mask=0x01), OperandField("Use slot", 1, 1, bit_mask=0x02),
+        OperandField("Replace occupied slot", 1, 1, bit_mask=0x04),
+        OperandField("Unused flag bits", 1, 1, "unread", bit_mask=0xF8),
+        *_indirect_bits(2, ("Character", "Join", "Value", "Slot")),
+        OperandField("Character", 3, 1, reference="character"), OperandField("Join", 4, 1),
+        OperandField("Value", 5, 1), OperandField("Slot", 6, 1, maximum=7)),
+        evidence=_ARM, citation="MoveScript case 0x18; ARM field_oracle party"),)),
+    OpcodeLayout(0x1B, "CameraFollow", (Variant(3, (
+        OperandField("Actor indirect", 1, 1, "indirect", bit_mask=0x01, controls="Actor"),
+        OperandField("Unused indirect bits", 1, 1, "unread", bit_mask=0xFE),
+        OperandField("Actor", 2, 1, reference="event")),
+        evidence=("corpus", "decompile"), citation="MoveScript case 0x1b → SetLookChara (unknown actor: nothing)"),)),
+    OpcodeLayout(0x1F, "SetCharaSpeed", (Variant(3, (
+        OperandField("Actor", 1, 1, reference="event"), OperandField("Speed", 2, 1)),
+        evidence=("corpus", "decompile"),
+        citation="MoveScript case 0x1f: 255 resets (−1); below 128 clamped to field_constant 0x32..0x34−1; "
+                 "128..254 stored as is; unknown actor: a debug print"),)),
+    OpcodeLayout(0x21, "SetNPCVisible", (Variant(3, (
+        OperandField("Actor", 1, 1, reference="event"), OperandField("Visible", 2, 1)),
+        evidence=("corpus", "decompile"), citation="MoveScript case 0x21 → SetCharaFlags(chara, 0x400, byte ≠ 0)"),)),
+    OpcodeLayout(0x24, "SetNPCPassable", (Variant(3, (
+        OperandField("Actor", 1, 1, reference="event"), OperandField("Collision", 2, 1)),
+        evidence=("corpus", "decompile"), citation="MoveScript case 0x24 → SetCharaFlags(chara, 0x40, byte ≠ 0)"),)),
+    *(OpcodeLayout(code, name, (Variant(4, (
+        OperandField("Actor", 1, 1, reference="event"), OperandField("Offset", 2, 2, signed=True)),
+        evidence=("corpus", "decompile"),
+        citation=f"MoveScript case {code:#x}: chara +{0x34 if code == 0x22 else 0x38:#x} = offset"),))
+      for code, name in ((0x22, "SetNPCOffsetX"), (0x23, "SetNPCOffsetY"))),
+    OpcodeLayout(0x2A, "SetFade", (Variant(10, (
+        OperandField("Direction", 1, 1, choices=((0, "Fade out"), (1, "Fade in"))), OperandField("Type", 2, 1),
+        OperandField("Red", 3, 1), OperandField("Green", 4, 1), OperandField("Blue", 5, 1),
+        OperandField("Alpha", 6, 1), OperandField("Frames", 7, 2, signed=True), OperandField("Wait", 9, 1)),
+        evidence=_ARM, citation="MoveScript case 0x2a → SetFade(a, b, RGBA, frames); ARM field_oracle flow"),)),
+    OpcodeLayout(0x2B, "SetBGColor", (Variant(5, (
+        OperandField("Red", 1, 1), OperandField("Green", 2, 1), OperandField("Blue", 3, 1),
+        OperandField("Frames", 4, 1, signed=True)),
+        evidence=_ARM, citation="MoveScript case 0x2b: FC+0x38 colour, +0x3c = 2·frames; ARM field_oracle flow"),)),
+    OpcodeLayout(0x32, "WaitFrames", (Variant(3, (OperandField("Frames", 1, 2, signed=True),),
+        evidence=_ARM, citation="MoveScript case 0x32 (wait kind 1); ARM field_oracle flow"),)),
+    OpcodeLayout(0x34, "BGMFade", (Variant(5, (
+        OperandField("Kind", 1, 1), OperandField("Wait", 2, 1), OperandField("Frames", 3, 2, signed=True)),
+        evidence=_ARM, citation="MoveScript case 0x34 → BGMFadeSet(kind, frames); ARM field_oracle flow"),)),
+    OpcodeLayout(0x3B, "YesNoDialog", (Variant(6, (
+        OperandField("Message", 1, 2, signed=True, reference="message"),
+        OperandField("Message flag", 3, 1, bit_mask=0x01), OperandField("Diverge flag", 3, 1, bit_mask=0x02),
+        OperandField("Message flag 2", 3, 1, bit_mask=0x04), OperandField("Diverge flag 2", 3, 1, bit_mask=0x08),
+        OperandField("Unused flag bits", 3, 1, "unread", bit_mask=0xF0),
+        OperandField("No block", 4, 2, "block", signed=True)),
+        evidence=_ARM, citation="MoveScript case 0x3b (events.md, Dialog and menu ops); ARM field_oracle dialog"),)),
+    OpcodeLayout(0x3C, "MultiChoiceDialog", (Variant(3, (
+        OperandField("Message flag", 1, 1, bit_mask=0x01), OperandField("Diverge flag", 1, 1, bit_mask=0x02),
+        OperandField("Unused flag bits", 1, 1, "unread", bit_mask=0xFC),
+        OperandField("Choice count", 2, 1, "count")),
+        evidence=_ARM, citation="MoveScript case 0x3c; ARM field_oracle dialog",
+        repeat=Repeat(2, 4, (OperandField("Value", 0, 2, signed=True),
+                             OperandField("Block", 2, 2, "block", signed=True)))),)),
+    OpcodeLayout(0x3D, "ScriptIf", (Variant(26, (
+        *_indirect_bits(1, ("Left P2", "Left K", "Left I", "Right P2", "Right K", "Right I", "Operator")),
+        OperandField("Left work byte", 2, 1), OperandField("Left target", 3, 1),
+        OperandField("Left P2", 4, 2, signed=True), OperandField("Left K", 6, 2, signed=True),
+        OperandField("Left I", 8, 4, signed=True),
+        OperandField("Right work byte", 12, 1), OperandField("Right target", 13, 1),
+        OperandField("Right P2", 14, 2, signed=True), OperandField("Right K", 16, 2, signed=True),
+        OperandField("Right I", 18, 4, signed=True),
+        OperandField("Operator", 22, 2, signed=True), OperandField("Block", 24, 2, "block", signed=True)),
+        evidence=_ARM, citation="FieldClass::ScriptIf (vm_vars.script_if); ARM field_oracle if",
+        note="The work bytes only reach the script work area. The op jumps when the condition fails "
+             "and on an invalid operator."),)),
+    *(OpcodeLayout(code, name, (Variant(12, (
+        *_indirect_bits(1, ("Map", "Layer", "X", "Y", "Facing")),
+        OperandField("Map", 2, 2, signed=True, reference="map"), OperandField("Layer", 4, 2, signed=True),
+        OperandField("X", 6, 2, signed=True), OperandField("Y", 8, 2, signed=True),
+        OperandField("Facing", 10, 2, signed=True, maximum=3)),
+        evidence=_ARM, citation=f"MoveScript case {code:#x}; ARM event_oracle sched (scheduler_ops.py)"),))
+      for code, name in ((0x41, "MapChange"), (0x55, "MovePlayer"))),
+    OpcodeLayout(0x50, "StartBattle", tuple(Variant(length, tuple(
+        f for i, label in enumerate(("Formation", "Background", "Background variant", "Initiative", "BGM",
+                                     "Keep-BGM comparison", "Battle flags"))
+        for f in (OperandField(f"{label} indirect", 1 + 3 * i, 1, "indirect", controls=label),
+                  OperandField(label, 2 + 3 * i, 2, signed=True)))
+        + ((OperandField("Trailing byte", 22, 1, "unread"),) if length == 23 else ()),
+        evidence=("corpus", "decompile", "arm") if length == 23 else ("decompile", "arm"),
+        citation="FieldClass::ScriptEncount; ARM tools/handover_oracle.py encount / trailing")
+        for length in (23, 22))),
+    OpcodeLayout(0x67, "WaitKey", (Variant(5, (
+        OperandField("Bank", 1, 1), OperandField("Index", 2, 2), OperandField("Key mask", 4, 1)),
+        evidence=_ARM, citation="MoveScript case 0x67: wait kind 2, value bank << 24 | index << 8 | mask; "
+                                "ARM field_oracle flow, event_oracle sched"),)),
+    OpcodeLayout(0x6B, "BulkSetVars", (Variant(3, (
+        OperandField("Bank", 1, 1, signed=True), OperandField("Pair count", 2, 1, "count")),
+        evidence=_ARM, citation="MoveScript case 0x6b → SetVariable per pair; ARM field_oracle vmop",
+        repeat=Repeat(2, 6, (OperandField("Index", 0, 2, signed=True), OperandField("Value", 2, 4, signed=True)))),)),
+    OpcodeLayout(0x6D, "LearnForgetJob", (Variant(4, (
+        OperandField("Byte 1", 1, 1, "unread"), OperandField("Job", 2, 1, reference="job"),
+        OperandField("Learn", 3, 1, bit_mask=0x01), OperandField("Unused flag bits", 3, 1, "unread", bit_mask=0xFE)),
+        evidence=_ARM, citation="MoveScript case 0x6d (progression_ops.py); ARM field_oracle prog"),)),
+    OpcodeLayout(0x71, "SetPartyConfig", (Variant(4, (
+        OperandField("Set party side", 1, 1, "mode", bit_mask=0x01),
+        OperandField("Set item bag", 1, 1, "mode", bit_mask=0x02),
+        OperandField("Unused flag bits", 1, 1, "unread", bit_mask=0xFC),
+        OperandField("Party side", 2, 1), OperandField("Item bag", 3, 1)),
+        evidence=_ARM, citation="MoveScript case 0x71 → SetUsePartyNumber / SetUseItemBagNo; ARM field_oracle side"),)),
+    OpcodeLayout(0x73, "AddJP", (Variant(4, (
+        OperandField("Every member", 1, 1, "mode", bit_mask=0x01),
+        OperandField("Member indirect", 1, 1, "indirect", bit_mask=0x04, controls="Member"),
+        OperandField("Amount indirect", 1, 1, "indirect", bit_mask=0x08, controls="Amount"),
+        OperandField("Unused flag bits", 1, 1, "unread", bit_mask=0xF2),
+        OperandField("Member", 2, 1, reference="character"), OperandField("Amount", 3, 1)),
+        evidence=_ARM, citation="MoveScript case 0x73 (progression_ops.py); ARM field_oracle prog"),)),
+    *(OpcodeLayout(code, name, (Variant(5, (
+        OperandField(every, 1, 1, "mode", bit_mask=0x01), OperandField("Absolute", 1, 1, bit_mask=0x02),
+        OperandField(f"{target} indirect", 1, 1, "indirect", bit_mask=0x04, controls=target),
+        OperandField(f"{value} indirect", 1, 1, "indirect", bit_mask=0x08, controls=value),
+        OperandField("Unused flag bits", 1, 1, "unread", bit_mask=0xF0),
+        OperandField(target, 2, 1), OperandField(value, 3, 2, signed=True)),
+        evidence=_ARM, citation=citation),))
+      for code, name, every, target, value, citation in (
+          (0x7B, "SetPartyMemory", "Every counter", "Counter", "Value",
+           "MoveScript case 0x7b (party_data_ops.py); ARM field_oracle pdata"),
+          (0x7C, "SetMemberLevel", "Every party slot", "Member", "Level",
+           "MoveScript case 0x7c (progression_ops.py); ARM field_oracle prog"))),
     # ---- Tier C: local branches (FFArchitect edits them with validation) ----
     OpcodeLayout(0x3F, "Jump", (Variant(3, (
         OperandField("Block", 1, 2, "block", signed=True, minimum=0),),
