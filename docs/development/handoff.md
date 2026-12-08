@@ -104,6 +104,11 @@ and two Mobile retail tests that need local files).
 1.1.9 and 1.2.0 OBBs are byte-identical and size-changing edits round-trip; the 2026-05
 claim that `dict_to_obb` repacks byte-identically is corrected in the discoveries log.
 
+Story bank (docs only, 2026-12-08, from FFArchitect): the `form.bin` bank is variable
+5:0, which `FieldClass::LoadData` sets from the pending scenario 5:3 on map load
+("MoveScenario"), so it follows progression rather than the map; corpus fit and the
+dormant-area rule are in `formats/battles.md` § Formations. No code change.
+
 ### FFSmith opening and message banks (2026-12-02)
 
 The current objective is to replace FFSmith approximations per system with

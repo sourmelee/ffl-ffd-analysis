@@ -2,10 +2,11 @@
 
 [Documentation home](../README.md) · [Section index](README.md)
 
-Audit update 2026-11-21: Mobile leftover re-audit and character palette evidence below.
+Audit update 2026-12-08: story bank (MoveScenario). Earlier: 2026-11-21 Mobile leftover re-audit and character palette evidence below.
 
 | When | Discovery | Evidence | Lives in |
 |---|---|---|---|
+| 2026-12-08 | HIGH: the `form.bin` bank is the active scenario — variable 5:0 (GameClass+0x19fe0), copied from the pending scenario 5:3 (FieldClass+0xe464) by `FieldClass::LoadData` on map load ("MoveScenario"); it follows progression, not the map. DATA: 400 constant retail writes; 929/946 constrained maps fit their pack group, 17 need another bank; 43 maps' encounter areas are dormant (ratio 0, MEDIUM) | Decompile c:103535, c:109620, c:133807–133849; corpus 1.1.9 and 1.2.0 (FFArchitect `story_banks.py`) | `formats/battles.md` § Formations |
 | 2026-12-08 | HIGH: every retail op 0x50 packet is 23 bytes; `ScriptEncount` never reads the last byte | Decompile + ARM on 1.1.9 and 1.2.0 libraries (`tools/handover_oracle.py trailing`) | `formats/events.md`, `events/opcodes.py` |
 | 2026-12-08 | MEDIUM (DATA): 374 of 421 per-map calls to battle launcher 257 resolve to constant formations by branch-aware data-flow; weighted random battles join at one call | Corpus scan, 1.1.9 and 1.2.0 assets; FFArchitect `battle_calls.py` | `formats/battle_resolution.md` §8.20.1 |
 | 2026-12-08 | HIGH: `system_message.msd` §1 = system text (596×6) at GameClass+0x4de00; the only 1.1.9→1.2.0 difference in the file is record 579 (a staff name) | Decompile c:132751; exact parse of both releases | `text/system_message.py`, `formats/text.md` |
