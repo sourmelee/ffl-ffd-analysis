@@ -572,6 +572,118 @@ def dict_to_obb(files, out_path, *, junk_bytes=b"FFDL"):
     return total_size
 
 
+def _obb_layout(data: bytearray):
+    """Parse the decrypted top header and FAT into a layout description.
+
+    Returns ``(chunk_offsets, fat_start, records)`` where each record is
+    ``[index, name, c_size, u_size, chunk_id, d_offset, d_high]``. Names use the
+    same sanitising as :func:`load_obb_as_dict` (raw mode keys).
+    """
+    num_chunks = struct.unpack_from("<I", data, 8)[0]
+    if num_chunks < 1 or 12 + 4 * (num_chunks + 1) > len(data):
+        raise ValueError("invalid OBB chunk table")
+    chunk_offsets = [struct.unpack_from("<I", data, 12 + 4 * i)[0] for i in range(num_chunks + 1)]
+    if chunk_offsets != sorted(chunk_offsets) or chunk_offsets[-1] > len(data):
+        raise ValueError("OBB chunk offsets are not monotonic or exceed the file")
+    fat_start = chunk_offsets[0]
+    info_size = struct.unpack_from("<I", data, fat_start + 8)[0]
+    num_files = struct.unpack_from("<I", data, fat_start + 16)[0]
+    str_block_abs = fat_start + info_size
+    records = []
+    for i in range(num_files):
+        entry = fat_start + 20 + 24 * i
+        name_offset, c_size, u_size, chunk_id, d_offset, d_high = struct.unpack_from("<IIIIII", data, entry)
+        start = str_block_abs + name_offset + 1
+        end = data.index(0, start)
+        name = sanitize_filepath(bytes(data[start:end]).decode("utf-8", "ignore"), i)
+        if not 1 <= chunk_id < num_chunks + 1 or c_size != u_size or d_high:
+            raise ValueError(f"unsupported OBB record {i} ({name})")
+        if chunk_offsets[chunk_id] + d_offset + c_size > chunk_offsets[chunk_id + 1]:
+            raise ValueError(f"OBB record {i} ({name}) exceeds its chunk")
+        records.append([i, name, c_size, u_size, chunk_id, d_offset, d_high])
+    return chunk_offsets, fat_start, records
+
+
+def repack_obb(original_path, replacements, out_path):
+    """Write ``original_path`` with some payloads replaced, preserving its layout.
+
+    Unlike :func:`dict_to_obb` (one chunk per file), this keeps the original
+    container byte for byte wherever nothing changed: the plaintext first four
+    bytes, the header word at [4:8] (retail stores the end offset of the last
+    chunk there, which the loader reads and discards; it is updated only when it
+    held that value), chunk boundaries, each chunk's ``FFDL`` prefix,
+    inter-file gaps and tail padding, FAT order and names, and the trailing bytes
+    after the last chunk (not read by ``CreateFileTable_ModeOnePack``). A payload
+    of the same size is replaced in place; a different size shifts the rest of
+    its chunk and every later chunk, and the FAT records and chunk table are
+    updated. ``replacements`` maps raw-mode names (as ``load_obb_as_dict(...,
+    mode="raw")`` returns them) to new bytes.
+
+    Returns ``{"changed": [names], "size": bytes written, "size_delta": int}``.
+    An empty ``replacements`` reproduces the original file exactly.
+    """
+    with open(original_path, "rb") as fh:
+        raw = fh.read()
+    data = bytearray(raw)
+    _xor14_inplace(data, 4)
+    chunk_offsets, fat_start, records = _obb_layout(data)
+    by_name = {}
+    for record in records:
+        if record[1] in by_name:
+            raise ValueError(f"duplicate OBB entry name {record[1]!r}")
+        by_name[record[1]] = record
+    unknown = sorted(set(replacements) - set(by_name))
+    if unknown:
+        raise ValueError(f"not in the original OBB: {', '.join(unknown[:5])}")
+
+    by_chunk = {}
+    for record in records:
+        by_chunk.setdefault(record[4], []).append(record)
+    end_of_chunks = chunk_offsets[-1]
+    new_offsets = [chunk_offsets[0]]
+    body = bytearray(data[:chunk_offsets[1]])      # header + FAT chunk (patched below)
+    new_d = {}
+    changed = []
+    for chunk in range(1, len(chunk_offsets) - 1):
+        start, end = chunk_offsets[chunk], chunk_offsets[chunk + 1]
+        entries = sorted(by_chunk.get(chunk, ()), key=lambda r: r[5])
+        piece = bytearray()
+        cursor = 0                                   # position in the original chunk
+        for record in entries:
+            offset, size = record[5], record[2]
+            if offset < cursor:
+                raise ValueError(f"overlapping OBB records in chunk {chunk}")
+            piece += data[start + cursor:start + offset]          # prefix / gap bytes
+            new_d[record[0]] = len(piece)
+            original = bytes(data[start + offset:start + offset + size])
+            payload = replacements.get(record[1])
+            if payload is not None and bytes(payload) != original:
+                changed.append(record[1])
+            piece += original if payload is None else payload
+            cursor = offset + size
+        piece += data[start + cursor:end]                          # tail padding
+        new_offsets.append(len(body))
+        body += piece
+    new_offsets.append(len(body))
+    trailing = data[end_of_chunks:]
+    out = body + trailing
+
+    if struct.unpack_from("<I", data, 4)[0] == end_of_chunks:
+        struct.pack_into("<I", out, 4, new_offsets[-1])       # retail: end of the last chunk
+    for i, value in enumerate(new_offsets):
+        struct.pack_into("<I", out, 12 + 4 * i, value)
+    for record in records:
+        payload = replacements.get(record[1])
+        size = record[2] if payload is None else len(payload)
+        struct.pack_into("<IIII", out, fat_start + 20 + 24 * record[0] + 4,
+                         size, size, record[4], new_d[record[0]])
+    _xor14_inplace(out, 4)
+    out[0:4] = raw[0:4]
+    with open(out_path, "wb") as fh:
+        fh.write(out)
+    return {"changed": sorted(changed), "size": len(out), "size_delta": len(out) - len(raw)}
+
+
 def folder_to_obb(folder, out_path, *, junk_bytes=b"FFDL"):
     """
     Pack every file under ``folder`` (recursively) into an FFD .obb.
