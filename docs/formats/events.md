@@ -46,6 +46,14 @@ takes four values and zeroes the height. Corrected advisory formats: 0x20 has
 8 operand bytes (was 9), 0x7a is `BBL*` (byte, byte, descriptor u32, optional
 bytes).
 
+0.43.8 adds 0x02, 0x2f, 0x27, 0x43 and 0x64. Findings (decompile, HIGH
+unless noted): 0x2f does not clip its rectangle (cells past the map edge
+write outside the layer; a negative layer indexes out of bounds) and never
+reads byte 3, which retail sets to 0 or 1 (1,783 / 834); 0x27's mode indexes
+the 7-entry `s_PalatteModes` table, and its last byte is `SetPaletteChange`'s
+seventh (bool) parameter (MEDIUM: the decompile shows six arguments); every
+retail 0x02 (583 in 1.2.0) has byte 1 = 0, so none sets a map name.
+
 ## Shared command encoding — HIGH
 
 Both platforms store each command as a **length-prefixed packet**: `u8 len; script[0]=opcode; script[1..len-1]=operands`. Operands are **big-endian** (`GetBuffToWord/GetBuffToLong`). Opcode space 0x00..0xAB with gaps; **96 opcodes catalogued** in `EVENT_SCRIPT_OPCODES` (name, advisory fmt, desc with `[Mobile]`/`[Android]` tags). The fmt string is for pretty-printing only — `len` is the source of truth.

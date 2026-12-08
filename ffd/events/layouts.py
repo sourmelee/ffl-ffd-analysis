@@ -301,6 +301,74 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
             (2, OperandField("Frequency", 0, 1)), (3, OperandField("Look direction", 0, 1)),
             (4, OperandField("Animation speed", 0, 1)), (5, OperandField("Draw bias", 0, 1)),
             (6, OperandField("Animation type", 0, 1)), (7, OperandField("Alpha", 0, 1))))),)),
+    # ---- Tier D: map and screen commands (decompile + retail census, 2026-12-08) ----
+    OpcodeLayout(0x02, "ShowMapName", (
+        Variant(4, (OperandField("Set name", 1, 1, "mode"),
+                    OperandField("Unused name ID", 2, 2, "unread")), when=((1, 0),),
+                evidence=("corpus", "decompile", "arm"),
+                citation="MoveScript case 2: byte 1 = 0 skips the ID; ARM tools/field_oracle.py family dialog",
+                note="Shows the current map name (FC byte 0x5b1 = 1). Every retail use (583 in 1.2.0)."),
+        Variant(4, (OperandField("Set name", 1, 1, "mode"),
+                    OperandField("Name ID", 2, 2, signed=True, reference="map_name")),
+                evidence=("decompile", "arm"),
+                citation="MoveScript case 2: byte 1 ≠ 0 → FC+0x5b4 = id (saved), then shows it; "
+                         "ARM tools/field_oracle.py family dialog"),)),
+    OpcodeLayout(0x2F, "FillMapRect", (Variant(13, (
+        OperandField("Width", 1, 1),
+        OperandField("Height", 2, 1),
+        OperandField("Byte 3", 3, 1, "unread"),
+        OperandField("Layer indirect", 4, 1, "indirect", bit_mask=0x01, controls="Layer"),
+        OperandField("X indirect", 4, 1, "indirect", bit_mask=0x02, controls="X"),
+        OperandField("Y indirect", 4, 1, "indirect", bit_mask=0x04, controls="Y"),
+        OperandField("Value indirect", 4, 1, "indirect", bit_mask=0x08, controls="Value"),
+        OperandField("Unused indirect bits", 4, 1, "unread", bit_mask=0xF0),
+        OperandField("Layer", 5, 2, signed=True, minimum=0, maximum=5),
+        OperandField("X", 7, 2, signed=True, minimum=0),
+        OperandField("Y", 9, 2, signed=True, minimum=0),
+        OperandField("Value", 11, 2, signed=True)),
+        evidence=("corpus", "decompile"),
+        citation="MoveScript case 0x2f → ReadScriptVariableParamsOfShort(p, 4, 4); "
+                 "IsLayerEnable / IsLayerAttributeEnable",
+        note="Layers 0–2 get the tile word, 3+ the attribute byte of layer (n mod 3); disabled layers "
+             "are skipped. The rectangle is not bounds-checked: cells past the map edge write "
+             "outside the layer (row stride = map width); a negative layer indexes out of bounds. "
+             "Byte 3 is 0 or 1 in retail (1,783 / 834) but never read."),)),
+    OpcodeLayout(0x27, "SetPaletteChange", (Variant(12, (
+        OperandField("Mode", 1, 1, "mode", maximum=6),
+        OperandField("Red", 2, 1), OperandField("Green", 3, 1), OperandField("Blue", 4, 1),
+        OperandField("Frames", 5, 2, signed=True),
+        OperandField("Legs", 7, 1),
+        OperandField("Kind", 8, 1, choices=((0, "Selected graphics"), (1, "One actor"))),
+        OperandField("Selection", 9, 1),
+        OperandField("Wait", 10, 1),
+        OperandField("From current", 11, 1)),
+        evidence=("corpus", "decompile"),
+        citation="MoveScript case 0x27 → SetPaletteChange(s_PalatteModes[mode], RGB, frames, legs, kind, "
+                 "selection, bool); waits (kind 0xd) when legs ≠ 0 and wait ≠ 0",
+        note="Mode indexes the 7-entry s_PalatteModes table (larger modes read past it). Legs 0 "
+             "ping-pongs forever (Mobile §9). From current: SetPaletteChange's seventh (bool) "
+             "parameter; the decompile shows six arguments, so it is MEDIUM until an ARM check."),)),
+    OpcodeLayout(0x43, "SetOblique", (Variant(5, (
+        OperandField("Angle", 1, 1),
+        OperandField("Frames", 2, 2, signed=True),
+        OperandField("Wait", 4, 1)),
+        evidence=("corpus", "decompile"),
+        citation="MoveScript case 0x43 → SetOblique(angle, frames); waits (kind 0x13) when wait ≠ 0 "
+                 "and IsObliqueActive"),)),
+    OpcodeLayout(0x64, "SetMapFlags", (Variant(5, (
+        OperandField("Unused selector bits", 1, 1, "unread", bit_mask=0xFC),
+        OperandField("Select 0x1000, 0x2000", 1, 1, "mode", bit_mask=0x03),
+        OperandField("Select 4, 0x10, 0x40, 0x20, 0x800, 0x100, 0x200, 0x80", 2, 1, "mode"),
+        OperandField("Unused value bits 14-15, 10", 3, 1, "unread", bit_mask=0xC4),
+        OperandField("Values 0x100, 0x200, 0x800, 0x1000, 0x2000", 3, 1, bit_mask=0x3B),
+        OperandField("Values 4, 0x10, 0x20, 0x40, 0x80", 4, 1, bit_mask=0xF4),
+        OperandField("Unused value bits 0, 1, 3", 4, 1, "unread", bit_mask=0x0B)),
+        evidence=("corpus", "decompile", "arm"),
+        citation="MoveScript case 100: selector bit i picks flag {4, 0x10, 0x40, 0x20, 0x800, 0x100, "
+                 "0x200, 0x80, 0x1000, 0x2000}[i] of FC+0xdc28; ARM FFSeraph map_camera_arm_254 "
+                 "(contract_ffseraph_event_vm.md)",
+        note="Value bits are the flags themselves, not the selector bits. 0x100 is the camera clamp "
+             "(FC+0xdc30); 4, 0x10, 0x20 and 0x40 also rewrite layer records."),)),
     # ---- Tier C: local branches (FFArchitect edits them with validation) ----
     OpcodeLayout(0x3F, "Jump", (Variant(3, (
         OperandField("Block", 1, 2, "block", signed=True, minimum=0),),

@@ -103,3 +103,10 @@ def test_actor_teleport_and_sprite_layouts():
     assert described(bytes.fromhex("200f0005010a0b0200"))
     assert described(bytes.fromhex("5a0008000301130000"))
     assert layout_for(bytes.fromhex("200f0005010a0b02")) is None
+
+
+def test_map_and_screen_layouts():
+    assert layout_for(bytes.fromhex("02000000")).fields[1].role == "unread"
+    assert layout_for(bytes.fromhex("02010012")).fields[1].name == "Name ID"
+    for hexstr in ("2f0101000000010000000a0003", "270680808000060101010100", "4328001e01", "6400200100"):
+        assert described(bytes.fromhex(hexstr)), hexstr

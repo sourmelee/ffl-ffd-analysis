@@ -18,6 +18,12 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.8] - 2026-12-08
+
+### Added
+
+- `ffd/events/layouts.py`: layouts for 0x02 ShowMapName (two variants: byte 1 = 0 never reads the ID), 0x2F FillMapRect, 0x27 SetPaletteChange, 0x43 SetOblique and 0x64 SetMapFlags.
+
 ## [0.43.7] - 2026-12-08
 
 ### Added
