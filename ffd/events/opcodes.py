@@ -102,7 +102,7 @@ EVENT_SCRIPT_OPCODES = {
     0x64: {"name": "SetMapFlags",         "fmt": "WW",     "desc": "u16 selector mask, u16 flag values (ARM). Selector 5 maps flag 0x100 to camera clamp FC+0xdc30; selector bits and value bits are different."},
     0x66: {"name": "CallEvent",           "fmt": "BBww",   "desc": "[_, mask, event s16, script s16] (mask bits 0/1 → bank-2 var): frame words 7..10 = (1, EventIDToIndex(event), script, 0). Common pool = map 10000: 0x101 battle launcher, 0x103 spawn, 0x104 warp (ARM)"},
     0x67: {"name": "WaitKey",             "fmt": "l",      "desc": "Wait (kind 2) for a key: value = bank<<24 | var<<8 | key mask; pressed & mask is stored in the variable, the wait ends when non-zero (ARM, scheduler)"},
-    0x68: {"name": "StartEntityAction",   "fmt": "BBBB*",  "desc": "Start NPC action sequence"},
+    0x68: {"name": "StartEntityAction",   "fmt": "BBBB*",  "desc": "Start NPC action sequence: actor u8 (flags bit 2 → bank-2 var), mode u8, flags (bits 0-1 → start flags << 12), n, n command bytes (32-entry buffer, copy unbounded); layouts.py"},
     0x69: {"name": "WaitEntityAction",    "fmt": "",       "desc": "Wait for the event's actor action to finish (no operands; layouts.py)"},
     0x6b: {"name": "BulkSetVars",         "fmt": "bB*",    "desc": "SetVariable for n (s16 idx, s32 value) pairs of bank b1 (0..5, bank-5 specials; other banks: nothing); warp idiom sets var0=map,2=x,3=y,4=dir (ARM)"},
     0x6c: {"name": "NameInput",           "fmt": "wwBB",   "desc": "SetMenuNameInput(a, b, c, d); wait kind 0x14, next mode 0x30003 (ARM)"},

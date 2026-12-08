@@ -17,6 +17,15 @@ Coverage is tracked by FFArchitect's decode census; tier A (operand-less
 commands, 16,309 of 166,863 retail packets) is in. Correction found on the
 way: 0x69 WaitEntityAction has no operand (advisory fmt said `B`).
 
+0.43.5 adds repeated items (`Repeat`: a one-byte `count` field in the head,
+fixed-size items after it) and tier B: 0x04, 0x07, 0x08, 0x35, 0x36, 0x75,
+0x66 and 0x68, every variant including indirect forms. Mask bits a handler
+never tests are named `unread` (decompile). Two observations (MEDIUM until an
+ARM mutation check): 0x66 byte 1 is 0 or 1 in retail (1.2.0: 2,008 / 7,418)
+but neither `MoveScript` nor `MoveEventScript` reads it; 0x68 copies its
+command bytes into the actor's 32-entry buffer without a bound (retail
+maximum 32), and a count of 0 still calls `SetCharaEventActionStart`.
+
 ## Shared command encoding — HIGH
 
 Both platforms store each command as a **length-prefixed packet**: `u8 len; script[0]=opcode; script[1..len-1]=operands`. Operands are **big-endian** (`GetBuffToWord/GetBuffToLong`). Opcode space 0x00..0xAB with gaps; **96 opcodes catalogued** in `EVENT_SCRIPT_OPCODES` (name, advisory fmt, desc with `[Mobile]`/`[Android]` tags). The fmt string is for pretty-printing only — `len` is the source of truth.

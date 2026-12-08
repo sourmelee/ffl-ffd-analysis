@@ -12,8 +12,11 @@ byte (:func:`check_variant`). Field roles:
 
 * ``value``    an operand value (editable within ``minimum``/``maximum``/``choices``);
 * ``mode``     a byte that selects the layout or meaning of other bytes;
-* ``indirect`` a flag byte: non-zero makes the field it ``controls`` a
-               work-variable index (bank 2) instead of a literal;
+* ``indirect`` a flag: when set, the field it ``controls`` is a bank-2
+               work-variable index (FieldClass+0xe9ac + 4·n) instead of a
+               literal. A bit field is set when its bit is 1; a whole byte
+               is set when it is non-zero;
+* ``count``    the number of repeated items that follow (:class:`Repeat`);
 * ``block``    a block index inside the same event (control flow);
 * ``unread``   a byte the native handler never reads (padding).
 
@@ -25,9 +28,11 @@ holds the operand-less commands.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-ROLES = ("value", "mode", "indirect", "block", "unread")
+ROLES = ("value", "mode", "indirect", "block", "unread", "count")
+#: Bank-2 work variables an indirect operand can name (events.md "Variables").
+INDIRECT_VARIABLES = 32
 EVIDENCE = ("corpus", "decompile", "arm")
 
 
@@ -54,16 +59,47 @@ class OperandField:
 
 
 @dataclass(frozen=True)
+class Repeat:
+    """Items after a fixed head: ``packet[count_offset]`` items of ``size`` bytes.
+
+    Item field offsets are relative to the item start. ``maximum`` is the
+    largest count the native handler stores safely (editing bound only).
+    """
+    count_offset: int
+    size: int
+    fields: tuple
+    maximum: int | None = None
+
+
+@dataclass(frozen=True)
 class Variant:
-    length: int
+    length: int                     # whole packet, or the head before repeated items
     fields: tuple = ()
     when: tuple = ()                # ((offset, value), ...) that must all hold
     evidence: tuple = ("corpus",)
     citation: str = ""
     note: str = ""
+    repeat: Repeat | None = None
 
     def matches(self, packet: bytes) -> bool:
-        return len(packet) == self.length and all(packet[o] == v for o, v in self.when)
+        if self.repeat is None:
+            size = self.length
+        else:
+            if len(packet) <= self.repeat.count_offset:
+                return False
+            size = self.length + packet[self.repeat.count_offset] * self.repeat.size
+        return len(packet) == size and all(packet[o] == v for o, v in self.when)
+
+    def fields_for(self, packet: bytes) -> tuple:
+        """Head fields plus repeated item fields at absolute offsets."""
+        if self.repeat is None:
+            return self.fields
+        items = []
+        for i in range(packet[self.repeat.count_offset]):
+            start = self.length + i * self.repeat.size
+            items.extend(replace(f, name=f"{f.name} {i + 1}", offset=start + f.offset)
+                         for f in self.repeat.fields)
+        return self.fields + tuple(items)
 
 
 @dataclass(frozen=True)
@@ -92,24 +128,96 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
     _no_operands(0x54, "WaitBattle", "MoveScript case 0x54"),
     _no_operands(0x51, "OpenItemBag", "MoveScript case 0x51; FFOracle modes.py 0x30005 StartSaveScene"),
     _no_operands(0x6F, "MergePartyData", "MoveScript case 0x6f"),
+    # ---- Tier B: opcodes whose indirect forms FFArchitect refused (2026-12-08) ----
+    OpcodeLayout(0x04, "SetReferenceFlag", (Variant(8, (
+        OperandField("Bank indirect", 1, 1, "indirect", bit_mask=0x01, controls="Bank"),
+        OperandField("Flag indirect", 1, 1, "indirect", bit_mask=0x02, controls="Flag"),
+        OperandField("Control indirect", 1, 1, "indirect", bit_mask=0x04, controls="Control"),
+        OperandField("Unused mask bits", 1, 1, "unread", bit_mask=0xF8),
+        OperandField("Bank", 2, 2, signed=True, minimum=0, maximum=5, reference="flag_bank"),
+        OperandField("Flag", 4, 2, signed=True, minimum=0, reference="flag"),
+        OperandField("Control", 6, 2, signed=True,
+                     choices=((0, "Clear"), (1, "Set"), (2, "Toggle")))),
+        evidence=("corpus", "decompile", "arm"),
+        citation="MoveScript case 4 → ReadScriptVariableParamsOfShort(p, 1, 3) → SetReferenceFlag; "
+                 "ARM tools/field_oracle.py family vmop (every distinct retail op)",
+        note="Other control values print a debug line and write nothing. Mask bits 3–7 are never "
+             "tested (decompile)."),)),
+    OpcodeLayout(0x07, "AddMoney", (Variant(6, (
+        OperandField("Amount indirect", 1, 1, "indirect", controls="Amount"),
+        OperandField("Amount", 2, 4, signed=True)),
+        evidence=("corpus", "decompile", "arm"),
+        citation="MoveScript case 7 (GetBuffToLong; a non-zero byte 1 reads bank 2) → GameClass::AddMoney; "
+                 "ARM tools/field_oracle.py family op (every distinct retail op)"),)),
+    OpcodeLayout(0x08, "AddItem", (Variant(6, (
+        OperandField("Item indirect", 1, 1, "indirect", bit_mask=0x01, controls="Item"),
+        OperandField("Count indirect", 1, 1, "indirect", bit_mask=0x02, controls="Count"),
+        OperandField("Unused mask bits", 1, 1, "unread", bit_mask=0xFC),
+        OperandField("Item", 2, 2, signed=True, reference="item"),
+        OperandField("Count", 4, 2, signed=True)),
+        evidence=("corpus", "decompile", "arm"),
+        citation="MoveScript case 8 → ReadScriptVariableParamsOfShort(p, 1, 2) → GameClass::AddItem; "
+                 "ARM tools/field_oracle.py family op (every distinct retail op)",
+        note="Mask bits 2–7 are never tested (decompile)."),)),
+    OpcodeLayout(0x35, "PlayBGM", (Variant(4, (
+        OperandField("BGM indirect", 1, 1, "indirect", controls="BGM"),
+        OperandField("BGM", 2, 2, signed=True, reference="bgm")),
+        evidence=("corpus", "decompile", "arm"),
+        citation="MoveScript case 0x35 (GetBuffToWord, sign-extended) → ReserveBGM when id < 100; "
+                 "ARM tools/field_oracle.py family flow (every distinct retail op)",
+        note="IDs of 100 or more do nothing."),)),
+    OpcodeLayout(0x36, "PlaySE", (Variant(4, (
+        OperandField("SE indirect", 1, 1, "indirect", controls="SE"),
+        OperandField("SE", 2, 2, signed=True, reference="se")),
+        evidence=("corpus", "decompile", "arm"),
+        citation="MoveScript case 0x36 → SoundCtrlClass::ReserveSE; ARM tools/field_oracle.py family flow"),)),
+    OpcodeLayout(0x75, "PlayJingle", (Variant(4, (
+        OperandField("Jingle indirect", 1, 1, "indirect", controls="Jingle"),
+        OperandField("Jingle", 2, 2, signed=True, reference="jingle")),
+        evidence=("corpus", "decompile", "arm"),
+        citation="MoveScript case 0x75 → SoundCtrlClass::ReserveJINGLE; ARM tools/field_oracle.py family flow"),)),
+    OpcodeLayout(0x66, "CallEvent", (Variant(7, (
+        OperandField("Byte 1", 1, 1, "unread"),
+        OperandField("Event indirect", 2, 1, "indirect", bit_mask=0x01, controls="Event"),
+        OperandField("Block indirect", 2, 1, "indirect", bit_mask=0x02, controls="Block"),
+        OperandField("Unused mask bits", 2, 1, "unread", bit_mask=0xFC),
+        OperandField("Event", 3, 2, signed=True, reference="event"),
+        OperandField("Block", 5, 2, signed=True, minimum=0, reference="called_event_block")),
+        evidence=("corpus", "decompile", "arm"),
+        citation="MoveScript case 0x66 → ReadScriptVariableParamsOfShort(p, 2, 2), EventIDToIndex; "
+                 "ARM tools/field_oracle.py family flow (every distinct retail op)",
+        note="Byte 1 is 0 or 1 in retail (1.2.0: 2,008 / 7,418) but neither MoveScript nor "
+             "MoveEventScript reads it (decompile; MEDIUM until an ARM mutation check). Block "
+             "indexes the called event's script, not this one."),)),
+    OpcodeLayout(0x68, "StartEntityAction", (Variant(5, (
+        OperandField("Actor", 1, 1, reference="event"),
+        OperandField("Mode", 2, 1),
+        OperandField("Start flags", 3, 1, bit_mask=0x03),
+        OperandField("Actor indirect", 3, 1, "indirect", bit_mask=0x04, controls="Actor"),
+        OperandField("Unused flag bits", 3, 1, "unread", bit_mask=0xF8),
+        OperandField("Command count", 4, 1, "count", maximum=32)),
+        evidence=("corpus", "decompile"),
+        citation="MoveScript case 0x68 → GetCharaOfEventID, GetCharaCommands, "
+                 "SetCharaEventActionStart(chara, frame, mode, (flags & 3) << 12, count)",
+        note="Commands go to the actor's 32-entry buffer; the native copy is not bounded, so "
+             "counts above 32 overrun it (retail maximum 32). Count 0 still starts the action. "
+             "An unknown actor does nothing.",
+        repeat=Repeat(4, 1, (OperandField("Command", 0, 1, reference="actor_command"),), maximum=32)),)),
 )}
 
 
-def check_variant(variant: Variant) -> None:
-    """Raise ValueError unless every operand byte is named exactly once."""
-    if variant.length < 1:
-        raise ValueError("Packet length must include the opcode")
+def _check_bytes(fields, first, end):
     owners: dict[int, list] = {}
-    for f in variant.fields:
+    for f in fields:
         if f.role not in ROLES:
             raise ValueError(f"{f.name}: unknown role {f.role}")
-        if f.size not in (1, 2, 4) or f.offset < 1 or f.offset + f.size > variant.length:
+        if f.size not in (1, 2, 4) or f.offset < first or f.offset + f.size > end:
             raise ValueError(f"{f.name}: outside the packet")
         if f.bit_mask and f.size != 1:
             raise ValueError(f"{f.name}: bit fields are one byte")
         for i in range(f.offset, f.offset + f.size):
             owners.setdefault(i, []).append(f)
-    for i in range(1, variant.length):
+    for i in range(first, end):
         fields = owners.get(i, [])
         if not fields:
             raise ValueError(f"byte {i} is not named")
@@ -119,6 +227,25 @@ def check_variant(variant: Variant) -> None:
                 raise ValueError(f"byte {i} is claimed by overlapping fields")
             if sum(masks) != 0xFF:
                 raise ValueError(f"byte {i}: bit fields leave bits unnamed")
+        elif fields[0].bit_mask and fields[0].bit_mask != 0xFF:
+            raise ValueError(f"byte {i}: bit fields leave bits unnamed")
+
+
+def check_variant(variant: Variant) -> None:
+    """Raise ValueError unless every operand byte is named exactly once."""
+    if variant.length < 1:
+        raise ValueError("Packet length must include the opcode")
+    _check_bytes(variant.fields, 1, variant.length)
+    if variant.repeat is not None:
+        r = variant.repeat
+        counters = [f for f in variant.fields if f.offset == r.count_offset]
+        if len(counters) != 1 or counters[0].role != "count" or counters[0].size != 1:
+            raise ValueError("Repeat count must be a one-byte count field in the head")
+        if r.size < 1:
+            raise ValueError("Repeated items need at least one byte")
+        _check_bytes(r.fields, 0, r.size)
+    elif any(f.role == "count" for f in variant.fields):
+        raise ValueError("Count field without repeated items")
     for f in variant.fields:
         if f.role == "indirect" and f.controls not in {g.name for g in variant.fields}:
             raise ValueError(f"{f.name}: controls an unknown field")

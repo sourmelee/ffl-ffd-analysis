@@ -18,6 +18,16 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.5] - 2026-12-08
+
+### Added
+
+- `ffd/events/layouts.py`: repeated operand items (`Repeat`, role `count`, `Variant.fields_for`) and layouts for 0x04 SetReferenceFlag, 0x07 AddMoney, 0x08 AddItem, 0x35 PlayBGM, 0x36 PlaySE, 0x75 PlayJingle, 0x66 CallEvent and 0x68 StartEntityAction, including their indirect (bank-2 variable) forms and unread mask bits. `check_variant` now also rejects a lone bit field that leaves bits unnamed.
+
+### Changed
+
+- Opcode table: 0x68 StartEntityAction description gives its operand layout.
+
 ## [0.43.4] - 2026-12-08
 
 ### Added

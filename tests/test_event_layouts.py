@@ -42,3 +42,38 @@ def test_field_read_signed_and_bits():
     f = OperandField("Value", 1, 2, signed=True)
     assert f.read(b"\x00\xff\xfe") == -2
     assert OperandField("High", 1, 1, bit_mask=0xF0).read(b"\x00\xa5") == 0xA
+
+
+def test_tier_b_indirect_forms_are_described():
+    assert described(bytes.fromhex("0402000300 0c0001".replace(" ", "")))
+    assert described(bytes.fromhex("070100000000"))
+    assert described(bytes.fromhex("080300000001"))
+    assert described(bytes.fromhex("35010004"))
+    assert described(bytes.fromhex("66000300000001"))
+    assert layout_for(bytes.fromhex("0402000300")) is None          # wrong length
+    variant = layout_for(bytes.fromhex("080300000001"))
+    fields = {f.name: f for f in variant.fields}
+    assert fields["Item indirect"].read(b"\x08\x03") == 1
+    assert fields["Count indirect"].read(b"\x08\x03") == 1
+    assert fields["Item indirect"].controls == "Item"
+
+
+def test_repeated_items_expand_and_must_fit_the_count():
+    assert described(bytes.fromhex("6806040000"))                   # no commands
+    packet = bytes.fromhex("680c04040186")
+    variant = layout_for(packet)
+    names = [f.name for f in variant.fields_for(packet)]
+    assert names[-1] == "Command 1" and variant.fields_for(packet)[-1].offset == 5
+    assert layout_for(bytes.fromhex("680c0404028687")) is not None
+    assert layout_for(bytes.fromhex("680c04040286")) is None        # count says 2, one byte follows
+    assert layout_for(bytes.fromhex("680c04")) is None               # no count byte
+
+
+def test_repeat_needs_a_count_field():
+    from ffd.events.layouts import Repeat
+    with pytest.raises(ValueError, match="count field"):
+        check_variant(Variant(2, (OperandField("N", 1, 1),), repeat=Repeat(1, 1, (OperandField("X", 0, 1),))))
+    with pytest.raises(ValueError, match="without repeated"):
+        check_variant(Variant(2, (OperandField("N", 1, 1, "count"),)))
+    with pytest.raises(ValueError, match="bits unnamed"):
+        check_variant(Variant(2, (OperandField("Low", 1, 1, bit_mask=0x0F),)))
