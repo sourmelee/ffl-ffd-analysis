@@ -110,3 +110,17 @@ def test_map_and_screen_layouts():
     assert layout_for(bytes.fromhex("02010012")).fields[1].name == "Name ID"
     for hexstr in ("2f0101000000010000000a0003", "270680808000060101010100", "4328001e01", "6400200100"):
         assert described(bytes.fromhex(hexstr)), hexstr
+
+
+def test_advisory_fmt_agrees_with_the_layout_length():
+    """The pretty-printing fmt covers exactly a fixed variant, or a prefix ending in '*'."""
+    size = {"B": 1, "b": 1, ".": 1, "W": 2, "w": 2, "L": 4, "l": 4}
+    for opcode, layout in LAYOUTS.items():
+        fmt = EVENT_SCRIPT_OPCODES[opcode]["fmt"]
+        lengths = {v.length - 1 for v in layout.variants}
+        variable = any(v.repeat is not None or v.optional is not None for v in layout.variants)
+        prefix = sum(size[c] for c in fmt.replace("*", ""))
+        if "*" in fmt:
+            assert prefix <= min(lengths), hex(opcode)
+        else:
+            assert not variable and prefix in lengths, (hex(opcode), fmt, sorted(lengths))

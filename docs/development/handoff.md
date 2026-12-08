@@ -109,6 +109,8 @@ Story bank (docs only, 2026-12-08, from FFArchitect): the `form.bin` bank is var
 ("MoveScenario"), so it follows progression rather than the map; corpus fit and the
 dormant-area rule are in `formats/battles.md` § Formations. No code change.
 
+0.43.14 (2026-12-08): advisory fmts agree with the layouts (test).
+
 0.43.13 (2026-12-08): `tools/layout_oracle.py` — ARM check of every layout variant (98/98 on 1.1.9
 and 1.2.0): `python tools/layout_oracle.py --all --so <libjniproxy.so> --n 30`. Role `ignored` added.
 

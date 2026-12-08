@@ -18,6 +18,12 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.14] - 2026-12-08
+
+### Fixed
+
+- Opcode table: advisory formats now agree with the operand layouts — 0x16 `B` (was empty), 0x27 `BBBBwBBBBB`, 0x2F `BBBBwwww`, 0x42 empty (was `B*`), 0x55 `Bwwwww` (was `BBBB`), 0x61 `BB`, 0x79 `Bw`; descriptions of 0x27, 0x2F, 0x42, 0x55, 0x61 and 0x79 updated. A test keeps every fmt consistent with its layout's length.
+
 ## [0.43.13] - 2026-12-08
 
 ### Added
