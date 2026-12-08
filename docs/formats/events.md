@@ -4,6 +4,19 @@
 
 *Audit 2026-06-10 (rev. 2026-09-21: job/ability/JP opcodes). Parsers: `ffd/events/{opcodes,android,mobile}.py`. Execution semantics: `Engine/docs/systems/event_vm.md` + `scripting.md`. Sources: `FieldClass::MoveScript` (c:125488/139119), `MoveEventScript` (c:138937), `ScriptIf` (c:134322); Mobile: the jar's dispatcher `i.b([B[I)V` = `class_10.method_482` (2026-10-05; the earlier citation `class_16.method_785` is the battle-script VM — contradictions #56). Mobile opcode table: `ffd/mobile/events.py`, deltas `mobile_runtime.md` §5.*
 
+## Operand layout spec — machine-readable (started 2026-12-08)
+
+`ffd/events/layouts.py` is the byte-exact operand description editors and
+runtimes consume; the `fmt` strings in `opcodes.py` stay advisory. A layout
+is chosen by opcode, packet length and optional mode-byte conditions, and
+every operand byte must belong to a named field (`check_variant`). Roles:
+`value`, `mode`, `indirect` (flag making another field a bank-2 variable
+index), `block` (jump target inside the event) and `unread` (never read by
+`MoveScript`). Evidence per variant: `corpus`, `decompile`, `arm`.
+Coverage is tracked by FFArchitect's decode census; tier A (operand-less
+commands, 16,309 of 166,863 retail packets) is in. Correction found on the
+way: 0x69 WaitEntityAction has no operand (advisory fmt said `B`).
+
 ## Shared command encoding — HIGH
 
 Both platforms store each command as a **length-prefixed packet**: `u8 len; script[0]=opcode; script[1..len-1]=operands`. Operands are **big-endian** (`GetBuffToWord/GetBuffToLong`). Opcode space 0x00..0xAB with gaps; **96 opcodes catalogued** in `EVENT_SCRIPT_OPCODES` (name, advisory fmt, desc with `[Mobile]`/`[Android]` tags). The fmt string is for pretty-printing only — `len` is the source of truth.

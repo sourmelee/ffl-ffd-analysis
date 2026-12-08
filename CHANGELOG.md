@@ -18,6 +18,16 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.4] - 2026-12-08
+
+### Added
+
+- `ffd/events/layouts.py`: machine-readable, byte-exact operand layouts for Android event commands (variants by packet length and mode bytes; field roles value/mode/indirect/block/unread; `check_variant` requires every operand byte to be named). First entries: the ten operand-less commands (0x57, 0x69, 0x31, 0x38, 0x37, 0x42, 0xAA, 0x54, 0x51, 0x6F). Consumed by FFArchitect.
+
+### Fixed
+
+- Opcode table: 0x69 WaitEntityAction has no operands (advisory fmt was 'B'; all retail packets are 1 byte and the handler reads none).
+
 ## [0.43.3] - 2026-12-08
 
 ### Fixed

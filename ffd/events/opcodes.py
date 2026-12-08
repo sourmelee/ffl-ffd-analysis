@@ -103,7 +103,7 @@ EVENT_SCRIPT_OPCODES = {
     0x66: {"name": "CallEvent",           "fmt": "BBww",   "desc": "[_, mask, event s16, script s16] (mask bits 0/1 → bank-2 var): frame words 7..10 = (1, EventIDToIndex(event), script, 0). Common pool = map 10000: 0x101 battle launcher, 0x103 spawn, 0x104 warp (ARM)"},
     0x67: {"name": "WaitKey",             "fmt": "l",      "desc": "Wait (kind 2) for a key: value = bank<<24 | var<<8 | key mask; pressed & mask is stored in the variable, the wait ends when non-zero (ARM, scheduler)"},
     0x68: {"name": "StartEntityAction",   "fmt": "BBBB*",  "desc": "Start NPC action sequence"},
-    0x69: {"name": "WaitEntityAction",    "fmt": "B",      "desc": "Wait for NPC action to finish"},
+    0x69: {"name": "WaitEntityAction",    "fmt": "",       "desc": "Wait for the event's actor action to finish (no operands; layouts.py)"},
     0x6b: {"name": "BulkSetVars",         "fmt": "bB*",    "desc": "SetVariable for n (s16 idx, s32 value) pairs of bank b1 (0..5, bank-5 specials; other banks: nothing); warp idiom sets var0=map,2=x,3=y,4=dir (ARM)"},
     0x6c: {"name": "NameInput",           "fmt": "wwBB",   "desc": "SetMenuNameInput(a, b, c, d); wait kind 0x14, next mode 0x30003 (ARM)"},
     0x6d: {"name": "LearnForgetJob",      "fmt": "BBB",    "desc": "[_, job, flags]: bit0 LearnJob (jobs 0..19) / ForgetJob (unchecked) on GameClass+0x21524 (ARM)"},

@@ -109,6 +109,13 @@ Story bank (docs only, 2026-12-08, from FFArchitect): the `form.bin` bank is var
 ("MoveScenario"), so it follows progression rather than the map; corpus fit and the
 dormant-area rule are in `formats/battles.md` § Formations. No code change.
 
+0.43.4 (2026-12-08): `ffd/events/layouts.py`, the byte-exact event operand layout spec
+(owner decision: FFOracle hosts it; FFArchitect consumes it). Tier A of FFArchitect's
+event-coverage plan (operand-less commands) is in; later tiers add variants with mode/indirect/
+block/unread roles. Validation: `tests/test_event_layouts.py`; full suite failure set unchanged
+versus the previous commit under xvfb (26 environment-dependent GUI/tool failures in this
+container).
+
 ### FFSmith opening and message banks (2026-12-02)
 
 The current objective is to replace FFSmith approximations per system with
