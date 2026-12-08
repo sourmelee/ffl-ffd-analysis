@@ -86,3 +86,20 @@ def test_tier_c_branches():
     fields = layout_for(packet).fields_for(packet)
     assert [(f.name, f.offset, f.read(packet)) for f in fields[1:]] == [("Block 1", 2, 10), ("Block 2", 4, 3)]
     assert layout_for(bytes.fromhex("4002000a")) is None
+
+
+def test_optional_bytes_follow_the_presence_bits():
+    packet = bytes.fromhex("7a0002221801" "80" "05")      # alpha only
+    variant = layout_for(packet)
+    assert [f.name for f in variant.fields_for(packet)][-1] == "Alpha"
+    assert variant.fields_for(packet)[-1].offset == 7
+    two = bytes.fromhex("7a000222180009" "03" "07")       # pattern + look direction
+    assert [(f.name, f.offset) for f in layout_for(two).fields_for(two)[-2:]] == [("Pattern", 7), ("Look direction", 8)]
+    assert layout_for(bytes.fromhex("7a0002221800" "09" "03")) is None   # one byte missing
+    assert described(bytes.fromhex("7a00022218" "0000"))
+
+
+def test_actor_teleport_and_sprite_layouts():
+    assert described(bytes.fromhex("200f0005010a0b0200"))
+    assert described(bytes.fromhex("5a0008000301130000"))
+    assert layout_for(bytes.fromhex("200f0005010a0b02")) is None

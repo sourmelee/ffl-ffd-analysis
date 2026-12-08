@@ -36,6 +36,16 @@ retail backward Jump loops over at least one waiting, calling, ending or
 conditional command (803 of 803), consistent with the scheduler running a
 script until it yields.
 
+0.43.7 adds optional bytes (`Optional`: bytes present in the bit order of a
+selector byte) and the actor layouts 0x20, 0x5a and 0x7a (decompile +
+census, MEDIUM where noted). Findings: 0x20 and 0x5a do not null-check the
+actor `GetCharaOfEventID` returns (a missing actor dereferences null; 0x7a
+checks and prints `chara_param_change`); 0x20's height operand only reaches
+the script work area, because `SetCharaPosition(chara, layer, x, y, facing)`
+takes four values and zeroes the height. Corrected advisory formats: 0x20 has
+8 operand bytes (was 9), 0x7a is `BBL*` (byte, byte, descriptor u32, optional
+bytes).
+
 ## Shared command encoding — HIGH
 
 Both platforms store each command as a **length-prefixed packet**: `u8 len; script[0]=opcode; script[1..len-1]=operands`. Operands are **big-endian** (`GetBuffToWord/GetBuffToLong`). Opcode space 0x00..0xAB with gaps; **96 opcodes catalogued** in `EVENT_SCRIPT_OPCODES` (name, advisory fmt, desc with `[Mobile]`/`[Android]` tags). The fmt string is for pretty-printing only — `len` is the source of truth.

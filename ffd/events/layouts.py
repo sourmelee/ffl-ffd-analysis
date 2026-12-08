@@ -72,6 +72,16 @@ class Repeat:
 
 
 @dataclass(frozen=True)
+class Optional:
+    """Bytes after the head, present in bit order when their bit of ``selector`` is set.
+
+    ``fields`` = ((bit, OperandField at offset 0), ...) in ascending bit order.
+    """
+    selector: int                    # packet offset of the presence byte
+    fields: tuple
+
+
+@dataclass(frozen=True)
 class Variant:
     length: int                     # whole packet, or the head before repeated items
     fields: tuple = ()
@@ -80,9 +90,17 @@ class Variant:
     citation: str = ""
     note: str = ""
     repeat: Repeat | None = None
+    optional: Optional | None = None
+
+    def _present(self, packet: bytes):
+        return [f for bit, f in self.optional.fields if packet[self.optional.selector] >> bit & 1]
 
     def matches(self, packet: bytes) -> bool:
-        if self.repeat is None:
+        if self.optional is not None:
+            if len(packet) <= self.optional.selector:
+                return False
+            size = self.length + sum(f.size for f in self._present(packet))
+        elif self.repeat is None:
             size = self.length
         else:
             if len(packet) <= self.repeat.count_offset:
@@ -91,7 +109,13 @@ class Variant:
         return len(packet) == size and all(packet[o] == v for o, v in self.when)
 
     def fields_for(self, packet: bytes) -> tuple:
-        """Head fields plus repeated item fields at absolute offsets."""
+        """Head fields plus repeated or optional item fields at absolute offsets."""
+        if self.optional is not None:
+            items, at = [], self.length
+            for f in self._present(packet):
+                items.append(replace(f, offset=at))
+                at += f.size
+            return self.fields + tuple(items)
         if self.repeat is None:
             return self.fields
         items = []
@@ -203,6 +227,80 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
              "counts above 32 overrun it (retail maximum 32). Count 0 still starts the action. "
              "An unknown actor does nothing.",
         repeat=Repeat(4, 1, (OperandField("Command", 0, 1, reference="actor_command"),), maximum=32)),)),
+    # ---- Tier D: actor commands (decompile + retail census, 2026-12-08) ----
+    OpcodeLayout(0x20, "TeleportNPC", (Variant(9, (
+        OperandField("Set layer", 1, 1, "mode", bit_mask=0x01),
+        OperandField("Set X", 1, 1, "mode", bit_mask=0x02),
+        OperandField("Set Y", 1, 1, "mode", bit_mask=0x04),
+        OperandField("Set facing", 1, 1, "mode", bit_mask=0x08),
+        OperandField("Set height", 1, 1, "mode", bit_mask=0x10),
+        OperandField("Unused set bits", 1, 1, "unread", bit_mask=0xE0),
+        OperandField("Actor indirect", 2, 1, "indirect", bit_mask=0x01, controls="Actor"),
+        OperandField("Layer indirect", 2, 1, "indirect", bit_mask=0x02, controls="Layer"),
+        OperandField("X indirect", 2, 1, "indirect", bit_mask=0x04, controls="X"),
+        OperandField("Y indirect", 2, 1, "indirect", bit_mask=0x08, controls="Y"),
+        OperandField("Facing indirect", 2, 1, "indirect", bit_mask=0x10, controls="Facing"),
+        OperandField("Height indirect", 2, 1, "indirect", bit_mask=0x20, controls="Height"),
+        OperandField("Unused indirect bits", 2, 1, "unread", bit_mask=0xC0),
+        OperandField("Actor", 3, 1, reference="event"),
+        OperandField("Layer", 4, 1),
+        OperandField("X", 5, 1),
+        OperandField("Y", 6, 1),
+        OperandField("Facing", 7, 1, maximum=3),
+        OperandField("Height", 8, 1)),
+        evidence=("corpus", "decompile"),
+        citation="MoveScript case 0x20 → GetCharaOfEventID, SetCharaPosition(chara, layer, x, y, facing)",
+        note="A clear set bit keeps the actor's current value. X and Y are clamped to the map. "
+             "Height only reaches the script work area: SetCharaPosition takes four values and "
+             "resets the height to 0. An unknown actor is not checked (null dereference)."),)),
+    OpcodeLayout(0x5A, "ChangeNPCSprite", (Variant(9, (
+        OperandField("Source", 1, 1, "mode", choices=((0, "Operands"), (1, "Character record"),
+                                                     (2, "Party slot"), (3, "Another actor"))),
+        OperandField("Apply image word 0", 2, 1, "mode", bit_mask=0x01),
+        OperandField("Apply image ID", 2, 1, "mode", bit_mask=0x02),
+        OperandField("Apply image variant", 2, 1, "mode", bit_mask=0x04),
+        OperandField("Apply animation type", 2, 1, "mode", bit_mask=0x08),
+        OperandField("Unused apply bits", 2, 1, "unread", bit_mask=0xF0),
+        OperandField("Actor indirect", 3, 1, "indirect", bit_mask=0x01, controls="Actor"),
+        OperandField("Source value indirect", 3, 1, "indirect", bit_mask=0x02, controls="Source value"),
+        OperandField("Image ID indirect", 3, 1, "indirect", bit_mask=0x04, controls="Image ID"),
+        OperandField("Image variant indirect", 3, 1, "indirect", bit_mask=0x08, controls="Image variant"),
+        OperandField("Animation type indirect", 3, 1, "indirect", bit_mask=0x10, controls="Animation type"),
+        OperandField("Unused indirect bits", 3, 1, "unread", bit_mask=0xE0),
+        OperandField("Actor", 4, 1, reference="event"),
+        OperandField("Source value", 5, 1),
+        OperandField("Image ID", 6, 1),
+        OperandField("Image variant", 7, 1),
+        OperandField("Animation type", 8, 1)),
+        evidence=("corpus", "decompile"),
+        citation="MoveScript case 0x5a → LoadCharaImage, SetCharaCommand(0x90), CharaAnimeTypeToTop/ToDir",
+        note="Source value: mode 0 image word 0 (chara +0xac); mode 1 a character id (GameClass "
+             "member record image bytes); mode 2 a party slot; mode 3 another actor's event id. "
+             "Image ID, variant and animation type are used in mode 0 only; other modes take them "
+             "from the source. Other source modes give zeros. A clear apply bit keeps the "
+             "actor's current value. Actors (and the mode-3 source) are not null-checked."),)),
+    OpcodeLayout(0x7A, "SetCharaFlags", (Variant(7, (
+        OperandField("Actor indirect", 1, 1, "indirect", bit_mask=0x01, controls="Actor"),
+        OperandField("Unused indirect bits", 1, 1, "unread", bit_mask=0xFE),
+        OperandField("Actor", 2, 1, reference="event"),
+        OperandField("Flag values 5-10", 3, 1, bit_mask=0x3F),
+        OperandField("Unused descriptor bits", 3, 1, "unread", bit_mask=0xC0),
+        OperandField("Flag select 8-10", 4, 1, "mode", bit_mask=0x07),
+        OperandField("Flag values 0-4", 4, 1, bit_mask=0xF8),
+        OperandField("Flag select 0-7", 5, 1, "mode"),
+        OperandField("Fields present", 6, 1, "mode")),
+        evidence=("corpus", "decompile"),
+        citation="MoveScript case 0x7a (chara_param_change): descriptor = GetBuffToLong(p, 3); "
+                 "SetCharaFlags per selected flag; optional bytes in bit order",
+        note="Descriptor (big-endian u32 at bytes 3-6): bits 0-7 which optional bytes follow, bits "
+             "8-18 which chara flags (1 << i, i = 0..10) change, bits 19-29 their new values. Bit "
+             "16 is also passed to SetCharaLookDir. Field names after the look direction follow "
+             "FFSeraph's labels (MEDIUM). An unknown actor prints a message and changes nothing.",
+        optional=Optional(6, (
+            (0, OperandField("Pattern", 0, 1)), (1, OperandField("Speed", 0, 1)),
+            (2, OperandField("Frequency", 0, 1)), (3, OperandField("Look direction", 0, 1)),
+            (4, OperandField("Animation speed", 0, 1)), (5, OperandField("Draw bias", 0, 1)),
+            (6, OperandField("Animation type", 0, 1)), (7, OperandField("Alpha", 0, 1))))),)),
     # ---- Tier C: local branches (FFArchitect edits them with validation) ----
     OpcodeLayout(0x3F, "Jump", (Variant(3, (
         OperandField("Block", 1, 2, "block", signed=True, minimum=0),),
@@ -261,6 +359,16 @@ def check_variant(variant: Variant) -> None:
         _check_bytes(r.fields, 0, r.size)
     elif any(f.role == "count" for f in variant.fields):
         raise ValueError("Count field without repeated items")
+    if variant.optional is not None:
+        if variant.repeat is not None:
+            raise ValueError("A variant has repeated or optional items, not both")
+        if not 1 <= variant.optional.selector < variant.length:
+            raise ValueError("Optional selector outside the head")
+        bits = [bit for bit, _ in variant.optional.fields]
+        if bits != sorted(set(bits)) or not all(0 <= b < 8 for b in bits):
+            raise ValueError("Optional bits must be distinct, ascending and within one byte")
+        for _, f in variant.optional.fields:
+            _check_bytes((f,), 0, f.size)
     for f in variant.fields:
         if f.role == "indirect" and f.controls not in {g.name for g in variant.fields}:
             raise ValueError(f"{f.name}: controls an unknown field")

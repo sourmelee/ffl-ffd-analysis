@@ -18,6 +18,16 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.7] - 2026-12-08
+
+### Added
+
+- `ffd/events/layouts.py`: optional operand bytes (`Optional`: bytes present in bit order of a selector byte) and tier D actor layouts for 0x20 TeleportNPC, 0x5A ChangeNPCSprite and 0x7A SetCharaFlags (decompile + retail census).
+
+### Changed
+
+- Opcode table: 0x20, 0x5A and 0x7A descriptions give their operand layouts.
+
 ## [0.43.6] - 2026-12-08
 
 ### Added
