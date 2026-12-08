@@ -137,6 +137,8 @@ def _no_operands(opcode, name, citation, note=""):
     return OpcodeLayout(opcode, name, (Variant(1, (), (), ("corpus", "decompile"), citation, note),))
 
 
+_ARM = ("corpus", "decompile", "arm")
+
 # ---- Tier A: commands with no operand bytes (every retail packet is 1 byte) ----
 LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
     _no_operands(0x57, "ScriptEnd", "MoveScript case 0x57; FFSeraph field_runtime case 0x57",
@@ -369,6 +371,75 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
                  "(contract_ffseraph_event_vm.md)",
         note="Value bits are the flags themselves, not the selector bits. 0x100 is the camera clamp "
              "(FC+0xdc30); 4, 0x10, 0x20 and 0x40 also rewrite layer records."),)),
+    # ---- Tier D: dialog, menu, flow and state commands with ARM models (2026-12-08) ----
+    OpcodeLayout(0x16, "OpenPartyMenu", (Variant(2, (OperandField("Byte 1", 1, 1, "unread"),),
+        evidence=_ARM, citation="MoveScript case 0x16 (wait kind 0x14, mode 0x30001); ARM field_oracle dialog",
+        note="Retail sets byte 1 to 1 (34 of 34) but the handler never reads it."),)),
+    OpcodeLayout(0x26, "RemoveEffect", (Variant(2, (OperandField("Observe ID", 1, 1, reference="effect"),),
+        evidence=("corpus", "decompile"), citation="MoveScript case 0x26 → GetEffectInfoOfObserveID, RemoveEffect",
+        note="An unknown observe ID does nothing."),)),
+    OpcodeLayout(0x30, "SetSkipMode", (
+        Variant(3, (OperandField("Skip", 1, 1), OperandField("Byte 2", 2, 1, "unread")), evidence=_ARM,
+                citation="MoveScript case 0x30: FC byte 0x5b0 = byte 1 ≠ 0; ARM field_oracle dialog",
+                note="Every retail packet is 3 bytes (94 in 1.2.0); byte 2 is never read."),
+        Variant(2, (OperandField("Skip", 1, 1),), evidence=("decompile", "arm"),
+                citation="MoveScript case 0x30"),)),
+    OpcodeLayout(0x39, "SetMapData8", (Variant(2, (OperandField("Value", 1, 1),), evidence=("decompile", "arm"),
+        citation="MoveScript case 0x39: FC+0xae8 = byte (GetMapData(8)); ARM field_oracle flow"),
+        Variant(3, (OperandField("Value", 1, 1), OperandField("Byte 2", 2, 1, "unread")), evidence=("decompile",),
+                citation="MoveScript case 0x39"),)),
+    OpcodeLayout(0x3A, "SetMapData1", (Variant(3, (OperandField("Value", 1, 1), OperandField("Byte 2", 2, 1, "unread")),
+        evidence=_ARM, citation="MoveScript case 0x3a: FC+0xad0 = byte (GetMapData(1)); ARM field_oracle flow",
+        note="Every retail packet is 3 bytes (121 in 1.2.0); byte 2 is never read."),
+        Variant(2, (OperandField("Value", 1, 1),), evidence=("decompile", "arm"), citation="MoveScript case 0x3a"),)),
+    OpcodeLayout(0x5E, "DungeonReset", (Variant(10, (
+        OperandField("Word 1 indirect", 1, 1, "indirect", bit_mask=0x01, controls="Value A"),
+        OperandField("Word 2 indirect", 1, 1, "indirect", bit_mask=0x02, controls="Value D"),
+        OperandField("Word 3 indirect", 1, 1, "indirect", bit_mask=0x04, controls="Value B"),
+        OperandField("Word 4 indirect", 1, 1, "indirect", bit_mask=0x08, controls="Value C"),
+        OperandField("Unused indirect bits", 1, 1, "unread", bit_mask=0xF0),
+        OperandField("Value A", 2, 2, signed=True), OperandField("Value D", 4, 2, signed=True),
+        OperandField("Value B", 6, 2, signed=True), OperandField("Value C", 8, 2, signed=True)),
+        evidence=_ARM, citation="MoveScript case 0x5e → GameClass::DegeonReset(a, b, c, d) = GameClass+0x25348.."
+                                "+0x25354 (saved at record 0x3ad4); ARM field_oracle vmop"),)),
+    OpcodeLayout(0x6C, "NameInput", (Variant(7, (
+        OperandField("Parameter A", 1, 2, signed=True), OperandField("Parameter B", 3, 2, signed=True),
+        OperandField("Parameter C", 5, 1), OperandField("Parameter D", 6, 1)),
+        evidence=_ARM, citation="MoveScript case 0x6c → SetMenuNameInput(a, b, c, d); wait kind 0x14, "
+                                "mode 0x30003; ARM field_oracle dialog"),)),
+    OpcodeLayout(0x6E, "SetFogColor", (Variant(5, (
+        OperandField("High byte", 1, 1), OperandField("Red", 2, 1), OperandField("Green", 3, 1),
+        OperandField("Blue", 4, 1)),
+        evidence=_ARM, citation="MoveScript case 0x6e: FC+0xf9d0 = the u32 (Set3DFog colour); ARM field_oracle vmop",
+        note="The whole word is stored; retail high bytes are 0xff."),)),
+    OpcodeLayout(0x70, "SetAppFlags", (Variant(5, (
+        OperandField("Values", 1, 2, signed=True), OperandField("Mask", 3, 2, signed=True)),
+        evidence=_ARM, citation="MoveScript case 0x70: GameClass+0x3447c bits 0..10 take the value bit where "
+                                "the mask bit is set; ARM field_oracle vmop"),)),
+    OpcodeLayout(0x74, "SetEncountEffect", (Variant(4, (
+        OperandField("Effect", 1, 1, maximum=3), OperandField("Ignored word", 2, 2, "unread")),
+        evidence=_ARM, citation="MoveScript case 0x74 → SetEncountEffect(effect); the word is read and "
+                                "discarded; ARM field_oracle pdata"),)),
+    OpcodeLayout(0x76, "ShowHelpDialog", (Variant(4, (
+        OperandField("Flag", 1, 1), OperandField("Parameter A", 2, 1), OperandField("Parameter B", 3, 1)),
+        evidence=_ARM, citation="MoveScript case 0x76 → MenuClass::SetHelpDialog(a, b, flag ≠ 0); "
+                                "wait kind 0x14, mode 0x30004; ARM field_oracle dialog"),)),
+    OpcodeLayout(0x77, "OpenTextBox", (Variant(2, (OperandField("Mode", 1, 1),),
+        evidence=_ARM, citation="MoveScript case 0x77: wait kind 0x16 (mode 0x20100), or 0x17 (0x60000) "
+                                "when byte 1 ≠ 0; ARM field_oracle dialog"),)),
+    OpcodeLayout(0x78, "WaitMessage", (Variant(2, (OperandField("Mode", 1, 1),),
+        evidence=_ARM, citation="MoveScript case 0x78: while a message is active, wait kind 8 (0x20100) or "
+                                "0x17 (0x60001) when byte 1 ≠ 0; ARM field_oracle dialog"),)),
+    OpcodeLayout(0xA0, "AddButton", (Variant(15, (
+        OperandField("Button ID", 1, 1), OperandField("Message bank", 2, 1),
+        OperandField("Message", 3, 2, signed=True, reference="message"),
+        OperandField("X", 5, 2, signed=True), OperandField("Y", 7, 2, signed=True),
+        OperandField("Width", 9, 2, signed=True), OperandField("Height", 11, 2, signed=True),
+        OperandField("Flag A", 13, 1), OperandField("Flag B", 14, 1)),
+        evidence=_ARM, citation="MoveScript case 0xa0 → AddScriptButton(id, GetMessageData(bank, msg), x, y, "
+                                "w, h, a ≠ 0, b ≠ 0); ARM field_oracle dialog"),)),
+    OpcodeLayout(0xA1, "RemoveButton", (Variant(2, (OperandField("Button ID", 1, 1),),
+        evidence=_ARM, citation="MoveScript case 0xa1 → RemoveScriptButton(id); ARM field_oracle dialog"),)),
     # ---- Tier C: local branches (FFArchitect edits them with validation) ----
     OpcodeLayout(0x3F, "Jump", (Variant(3, (
         OperandField("Block", 1, 2, "block", signed=True, minimum=0),),

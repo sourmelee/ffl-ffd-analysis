@@ -54,6 +54,14 @@ the 7-entry `s_PalatteModes` table, and its last byte is `SetPaletteChange`'s
 seventh (bool) parameter (MEDIUM: the decompile shows six arguments); every
 retail 0x02 (583 in 1.2.0) has byte 1 = 0, so none sets a map name.
 
+0.43.9 adds fifteen dialog, menu, flow and state commands whose semantics the
+ARM families already verified (0x16, 0x26, 0x30, 0x39, 0x3a, 0x5e, 0x6c,
+0x6e, 0x70, 0x74, 0x76, 0x77, 0x78, 0xa0, 0xa1). New from the census: retail
+0x30 and 0x3a packets are 3 bytes (a trailing byte never read), 0x16's byte
+is always 1 and never read, and 0x74's word is read and discarded. The only
+indirect 0x5e in retail is common-event code reading bank-2 variables 10–13
+(15 packets in 1.2.0).
+
 ## Shared command encoding — HIGH
 
 Both platforms store each command as a **length-prefixed packet**: `u8 len; script[0]=opcode; script[1..len-1]=operands`. Operands are **big-endian** (`GetBuffToWord/GetBuffToLong`). Opcode space 0x00..0xAB with gaps; **96 opcodes catalogued** in `EVENT_SCRIPT_OPCODES` (name, advisory fmt, desc with `[Mobile]`/`[Android]` tags). The fmt string is for pretty-printing only — `len` is the source of truth.

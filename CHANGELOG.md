@@ -18,6 +18,16 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.9] - 2026-12-08
+
+### Added
+
+- `ffd/events/layouts.py`: layouts for 0x16, 0x26, 0x30, 0x39, 0x3A, 0x5E, 0x6C, 0x6E, 0x70, 0x74, 0x76, 0x77, 0x78, 0xA0 and 0xA1, mostly from the existing ARM models (field_oracle dialog, flow, vmop, pdata).
+
+### Fixed
+
+- Opcode table: 0x30 and 0x3A retail packets are 3 bytes (a trailing byte the handler never reads); 0x16's single operand byte is never read.
+
 ## [0.43.8] - 2026-12-08
 
 ### Added
