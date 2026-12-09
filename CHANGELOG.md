@@ -18,6 +18,18 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.15] - 2026-12-09
+
+### Added
+
+- `ffd/menus/world_map.py`: op 0xaa's World Map screen from the decompile — `SetWorldMapParam` place records, `CreateWorldMapPlaceList` order (`order << 8 | record`), `ExecWorldMap` centring, `MoveValue` easing (with the vertical-step quirk) and zoom clamp, `DrawWorldMap` cell positions and vehicle icons. Tests in `tests/test_world_map.py`. Docs: `docs/formats/world_map.md`.
+- `docs/formats/saves.md` "Clear save": op 0x55's `StartSaveScene(5)` states 0x32 / 1 / 0x34 and messages 0x1a3 / 0x1a4.
+- `docs/formats/events.md`: the field end (ModeEnd → 0x101000 → `SetWipe(1)`, TitleScene) and the six MoveScript ops no retail script uses.
+
+### Changed
+
+- Opcode names: 0x16 `OpenPartyMenu` → `OpenFormation` (`MenuInit(7)`), 0x54 `WaitBattle` → `EndField`, 0xaa `OpenSpecialMenu` → `OpenWorldMap`. Descriptions of 0x1a, 0x29, 0x52, 0x53 (`SetConnect(1, −1)`, not a network check) and 0x55 updated. The Mobile table keeps its names.
+
 ## [0.43.14] - 2026-12-08
 
 ### Fixed

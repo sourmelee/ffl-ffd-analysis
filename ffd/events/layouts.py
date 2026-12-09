@@ -203,8 +203,8 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
     _no_operands(0x38, "PlaySEDefault", "MoveScript case 0x38; FFSeraph requests SE 0"),
     _no_operands(0x37, "StopBGM", "MoveScript case 0x37"),
     _no_operands(0x42, "ChangeViewMode", "MoveScript case 0x42"),
-    _no_operands(0xAA, "OpenSpecialMenu", "MoveScript case 0xaa"),
-    _no_operands(0x54, "WaitBattle", "MoveScript case 0x54"),
+    _no_operands(0xAA, "OpenWorldMap", "MoveScript case 0xaa (mode 0x30007 → MenuInit(0x10), the World Map)"),
+    _no_operands(0x54, "EndField", "MoveScript case 0x54 (mode 0x100000 → ModeEnd → SetWipe(1): TitleScene)"),
     _no_operands(0x51, "OpenItemBag", "MoveScript case 0x51; FFOracle modes.py 0x30005 StartSaveScene"),
     _no_operands(0x6F, "MergePartyData", "MoveScript case 0x6f"),
     # ---- Tier B: opcodes whose indirect forms FFArchitect refused (2026-12-08) ----
@@ -426,8 +426,9 @@ LAYOUTS: dict[int, OpcodeLayout] = {layout.opcode: layout for layout in (
         note="Value bits are the flags themselves, not the selector bits. 0x100 is the camera clamp "
              "(FC+0xdc30); 4, 0x10, 0x20 and 0x40 also rewrite layer records."),)),
     # ---- Tier D: dialog, menu, flow and state commands with ARM models (2026-12-08) ----
-    OpcodeLayout(0x16, "OpenPartyMenu", (Variant(2, (OperandField("Byte 1", 1, 1, "unread"),),
-        evidence=_ARM, citation="MoveScript case 0x16 (wait kind 0x14, mode 0x30001); ARM field_oracle dialog",
+    OpcodeLayout(0x16, "OpenFormation", (Variant(2, (OperandField("Byte 1", 1, 1, "unread"),),
+        evidence=_ARM, citation="MoveScript case 0x16 (wait kind 0x14, mode 0x30001 → MenuInit(7), Formation); "
+                                "ARM field_oracle dialog",
         note="Retail sets byte 1 to 1 (34 of 34) but the handler never reads it."),)),
     OpcodeLayout(0x26, "RemoveEffect", (Variant(2, (OperandField("Observe ID", 1, 1, reference="effect"),),
         evidence=("corpus", "decompile"), citation="MoveScript case 0x26 → GetEffectInfoOfObserveID, RemoveEffect",

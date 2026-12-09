@@ -2,7 +2,7 @@
 
 [Documentation home](../README.md) · [Section index](README.md)
 
-*Audit 2026-06-10 (rev. 2026-09-21: job/ability/JP opcodes). Parsers: `ffd/events/{opcodes,android,mobile}.py`. Execution semantics: `Engine/docs/systems/event_vm.md` + `scripting.md`. Sources: `FieldClass::MoveScript` (c:125488/139119), `MoveEventScript` (c:138937), `ScriptIf` (c:134322); Mobile: the jar's dispatcher `i.b([B[I)V` = `class_10.method_482` (2026-10-05; the earlier citation `class_16.method_785` is the battle-script VM — contradictions #56). Mobile opcode table: `ffd/mobile/events.py`, deltas `mobile_runtime.md` §5.*
+*Audit 2026-06-10 (rev. 2026-09-21: job/ability/JP opcodes; rev. 2026-12-09: field end, menu owners, the unused ops). Parsers: `ffd/events/{opcodes,android,mobile}.py`. Execution semantics: `Engine/docs/systems/event_vm.md` + `scripting.md`. Sources: `FieldClass::MoveScript` (c:125488/139119), `MoveEventScript` (c:138937), `ScriptIf` (c:134322); Mobile: the jar's dispatcher `i.b([B[I)V` = `class_10.method_482` (2026-10-05; the earlier citation `class_16.method_785` is the battle-script VM — contradictions #56). Mobile opcode table: `ffd/mobile/events.py`, deltas `mobile_runtime.md` §5.*
 
 ## Operand layout spec — machine-readable (started 2026-12-08)
 
@@ -514,10 +514,10 @@ Waits use the script frame's words 11..16 ("Flow, wait and audio ops"). Unlike t
 | 0x31 ResetMessageMode | — | FC bytes 0x5b0 and 0x5b1 = 0; `SetMessageNextMode(0)` |
 | 0x3b YesNoDialog | `msg s16, flags, no s16` | `SetMessageYesNo(f & 1, msg, f>>2 & 1)`, `SetDivergeInfo(0, f>>1 & 1, 2, f>>3 & 1)`, `SetDivergeParam` (0, 0, next block), (1, 0, *no*), (2, 0, *no*), `StartMessageSelect`, `DelTrigger(−1)`; wait kind 4, **mode 0x20101** |
 | 0x3c MultiChoiceDialog | `flags, n, n × (value s16, block s16)` | `SetMessageDiverge(f & 1)`, `SetDivergeInfo(1, 0, n, f>>1 & 1)`, one `SetDivergeParam(i, value, block)` per choice, then (n, −1, next block) as the cancel entry, `StartMessageSelect`, `DelTrigger(−1)`; wait kind 5, mode 0x20101 |
-| 0x16 / 0x51 / 0xaa | — | party menu / item bag / special menu: wait kind 0x14 with mode 0x30001 / 0x30005 / 0x30007 |
+| 0x16 / 0x51 / 0xaa | — | Formation / item bag / World Map: wait kind 0x14 with mode 0x30001 / 0x30005 / 0x30007. 0x30001 opens `MenuInit(7)`: the menu starts on the Formation screen, leaving it shows the main menu and cancelling there closes it (DEC, MEDIUM-HIGH). 0x30007 opens `MenuInit(0x10)`, the World Map ([world_map.md](world_map.md), DEC) |
 | 0x6c NameInput | `a s16, b s16, c, d` | `SetMenuNameInput(a, b, c, d)`; wait kind 0x14, mode 0x30003 |
 | 0x76 ShowHelpDialog | `flag, a, b` | `MenuClass::SetHelpDialog(a, b, flag ≠ 0)`; wait kind 0x14, mode 0x30004 (`MenuInit(11)`, the Help screen: `help.md` — flag ≠ 0 opens the column list from column 0, flag 0 the page of column *a*; *b*, the page, is stored but never drawn) |
-| 0x54 WaitBattle | — | frame words 14..16 = (1, 0x100000, 1): mode 0x100000, **no wait kind** |
+| 0x54 EndField | — | frame words 14..16 = (1, 0x100000, 1): mode 0x100000, **no wait kind**. The field ends in TitleScene ("Field end" under Pause modes). Formerly named "WaitBattle": it starts no battle |
 | 0x77 OpenTextBox | `alt` | FC+0xfca8 = 0; wait kind 0x16 (mode 0x20100), or kind 0x17 (mode 0x60000) when *alt* ≠ 0 |
 | 0x78 WaitMessage | `alt` | only while `IsMessageActive`: wait kind 8 (mode 0x20100), or 0x17 (mode 0x60001) when *alt* ≠ 0 |
 | 0xa0 AddButton | `id, bank, msg s16, x, y, w, h s16, b13, b14` | `AddScriptButton(id, GetMessageData(bank, msg), x, y, w, h, b13 ≠ 0, b14 ≠ 0)` — *select*, *follow* (the buttons: `maps.md` "The field HUD", 0.38.0) |
@@ -1122,12 +1122,32 @@ variable 0:[const 0x28] (retail var 8) = the menu sub-mode (mode & 0xffff); ente
   message closes; after 0x60000 it waits while the BGM plays, **at most 150 frames** (+0xfca8
   counts); then 0x61000: trigger **0x22**, next main_main.
 
+* **Field end** (DEC, HIGH for the path): modes 0x100000, 0x100002 and 0x100003 move to
+  0x101000. That mode calls `SetWipe(scene[prev & 0xffff], 0, 0)` with the table {1, 1, 1, 2}
+  (DAT 0x6f3c8), so every retail path (op 0x54, a connect that ends without 0xb) wipes to main
+  function 1, TitleScene. Op 0x55's clear save (`StartSaveScene(5)`, [saves.md](saves.md)
+  "Clear save") runs before the op 0x54 that follows it in retail scripts.
+
 A pause-end trigger is queued while the field is paused and nothing empties the queue before
 the next main frame, so **that frame's `MoveEvent` sees it** — this is how a script waiting on
 wait kind 0x14 (menu), 0xa (connect) or 0x17 (scene) resumes. Model `ffd/field/modes.py`; oracle
 family `scene` (SceneMain with the pause routines native, menus / sound / message / connect
 stubbed with per-frame answers): 0 mismatches, 8 / 8 mutants caught;
 `tests/fixtures/field_scene_vectors.json`.
+
+## The MoveScript ops no retail script uses (DEC 2026-12-09)
+
+| op | behaviour | confidence |
+|---|---|---|
+| 0x06 ScriptTimer | "Script timer" under VM data ops (ARM) | HIGH |
+| 0x1a SetCharaAppearance | mask byte 1 (indirect bits); words at 2 / 4 / 6 = member, *a*, *b* → member byte +0xb9 = *a*, s16 +0xb6 = *b*'s low byte sign-extended; then `InitControlMember` when `GetMemberNo(member)` is the member in control | MEDIUM-HIGH |
+| 0x29 StopPaletteChange | `UpdatePaletteChange(1, kind, selection)`: selects the slots; the restore it would do, `ChangeOriginalPalette`, is an empty function on Android | HIGH |
+| 0x52 ReadString | byte 1 = *n*; *n* bytes are skipped; nothing else | HIGH |
+| 0x53 SetConnectCertify | `SetConnect(1, −1)`: the connect pause with type 1 and scenario −1 (mode 0x50000). Not a network certificate check; offline it ends like any connect pause | HIGH for the request |
+| 0xab SetMemberField58 | member +0x58 = s16 (pdata, ARM) | HIGH |
+
+Formerly "Online network cert check" (0x53) and "Read string from script buffer" (0x52)
+in the opcode table: see the discoveries log, Negative results.
 
 ## Hypotheses / open
 

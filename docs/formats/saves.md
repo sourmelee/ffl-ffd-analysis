@@ -2,7 +2,7 @@
 
 [Documentation home](../README.md) · [Section index](README.md)
 
-*Audit snapshot 2026-12-02; member job fields 2026-09-21; original record fully decoded, ARM-verified 2026-09-30. FFSmith's private FSAV table refreshed through v10.*
+*Audit snapshot 2026-12-09 (clear save); earlier 2026-12-02; member job fields 2026-09-21; original record fully decoded, ARM-verified 2026-09-30. FFSmith's private FSAV table refreshed through v10.*
 
 ## Original game save (`save.bin`): HIGH (ARM, 2026-09-30)
 
@@ -152,6 +152,22 @@ Summary at GC+0x4e104 + slot·0x28:
   2. `ReadMemberData` fills it from the record's member *id*.
 
 Both the bag index and the side byte are signed. A negative one reads before the record.
+
+### Clear save (`StartSaveScene(5)`): MEDIUM-HIGH (decompile, 2026-12-09)
+
+Op 0x55 MovePlayer stores the next map (FC+0xdc10) and places the player
+(`SetCharaPosition`: z = 0, no clamp). It then waits with kind 0x14 and mode 0x30006, which
+the menu pause turns into `StartSaveScene(5)`. `SaveSceneExec` then runs:
+
+| state | shows | Yes | No / Back |
+|---|---|---|---|
+| 0x32 | system message 0x1a3 ("Cleared … save?"), `<usm0>` = system message 0x219 + story bank | the slot list (state 1) | state 0x34 |
+| 1 | the slot list | a save shows "Save complete." and ends the scene: the field resumes at mode 0x31000 | state 0x34 |
+| 0x34 | system message 0x1a4 ("Return to the title screen without saving?") | wipe to TitleScene (GameClass+0x17630 = 1) | state 0x32 |
+
+Each Yes / No plays SE 1. The record saved here already holds MovePlayer's location. In retail
+scripts the op after 0x55 is 0x54 (EndField), which ends the field in TitleScene
+([events.md](events.md) "Pause modes"). FFSeraph 0.1.309 implements this flow; no ARM vector yet.
 
 ### Suspend record (slot 15, 0x5a9d bytes): HIGH (ARM, 2026-09-30)
 

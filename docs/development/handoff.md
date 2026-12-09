@@ -109,6 +109,13 @@ Story bank (docs only, 2026-12-08, from FFArchitect): the `form.bin` bank is var
 ("MoveScenario"), so it follows progression rather than the map; corpus fit and the
 dormant-area rule are in `formats/battles.md` § Formations. No code change.
 
+0.43.15 (2026-12-09): the last event-VM menu owners, documented with FFSeraph 0.1.309.
+`ffd/menus/world_map.py` models op 0xaa's World Map from the decompile (records, list order,
+centring, easing); `formats/world_map.md`. Ops renamed: 0x16 OpenFormation, 0x54 EndField
+(field end → TitleScene), 0xaa OpenWorldMap. `formats/saves.md` "Clear save" (op 0x55's
+`StartSaveScene(5)`); `formats/events.md` field end and the six unused ops. Next: an ARM run of
+`ExecWorldMap` (unresolved 8b).
+
 0.43.14 (2026-12-08): advisory fmts agree with the layouts (test).
 
 0.43.13 (2026-12-08): `tools/layout_oracle.py` — ARM check of every layout variant (98/98 on 1.1.9
