@@ -290,8 +290,11 @@ def _retail(name):
 
 
 def read_fabj(b):
-    """Parse a data/ability.bin ("FABJ" v1) -- the layout FFSmith's load_ability reads."""
-    assert b[:4] == b'FABJ' and struct.unpack_from('<I', b, 4)[0] == 1
+    """Parse a data/ability.bin ("FABJ" v1 or v2) -- the layout FFSmith's load_ability reads.
+    v2 (2026-12-02) appends both modifier type/value pairs to each ability record."""
+    assert b[:4] == b'FABJ'
+    version = struct.unpack_from('<I', b, 4)[0]
+    assert version in (1, 2)
     o = 8
 
     def u(fmt):
@@ -320,7 +323,7 @@ def read_fabj(b):
         jobs.append({'id': jid, 'side': side, 'types': types, 'cls': cls, 'growth': growth, 'slots': slots,
                      'innate': innate, 'learn': learn, 'order': order, 'flags': flags, 'name': name()})
     (n,) = u('<H')
-    abil = [(u('<HBbBBIHBBB'), name()) for _ in range(n)]
+    abil = [(u('<HBbBBIHBBB') + (u('<4B') if version >= 2 else ()), name()) for _ in range(n)]
     return {'levels': levels, 'jobs': jobs, 'abilities': abil, 'end': o}
 
 

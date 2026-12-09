@@ -431,8 +431,11 @@ def _retail(name, env=None):
 
 
 def read_fuse(b):
-    """Parse a data/use.bin ("FUSE" v1) -- the layout FFSmith's load_use reads."""
-    assert b[:4] == b'FUSE' and struct.unpack_from('<I', b, 4)[0] == 1
+    """Parse a data/use.bin ("FUSE" v1 or v2) -- the layout FFSmith's load_use reads.
+    v2 (2026-12-02) appends a u32 price to each item record and before each spell's name."""
+    assert b[:4] == b'FUSE'
+    version = struct.unpack_from('<I', b, 4)[0]
+    assert version in (1, 2)
     o = 8
     out = {}
 
@@ -449,10 +452,10 @@ def read_fuse(b):
         o += n
         return b[o - n:o].decode('utf-8')
     (n,) = u('<H')
-    out['items'] = [u('<HBBHHHHhh') for _ in range(n)]
+    out['items'] = [u('<HBBHHHHhhI' if version >= 2 else '<HBBHHHHhh') for _ in range(n)]
     size, n = u('<HH')
     out['magic_size'] = size
-    out['magic'] = [(u('<HBBBBHhhhhhhBBHHB'), name()) for _ in range(n)]
+    out['magic'] = [(u('<HBBBBHhhhhhhBBHHB') + (u('<I') if version >= 2 else ()), name()) for _ in range(n)]
     (n,) = u('<H')
     out['commands'] = [(u('<HHIBBB'), name()) for _ in range(n)]
     (n,) = u('<H')

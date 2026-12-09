@@ -109,6 +109,12 @@ Story bank (docs only, 2026-12-08, from FFArchitect): the `form.bin` bank is var
 ("MoveScenario"), so it follows progression rather than the map; corpus fit and the
 dormant-area rule are in `formats/battles.md` § Formations. No code change.
 
+0.43.19 (2026-12-09): owner Windows run (Python 3.11.9): 1,450 passed, 4 failed, 12 skipped;
+ARM `worldmap_oracle diff --n 3000` and `event_oracle diff --family end --n 400` 0 mismatches. The four
+failures are fixed (Tools-view UTF-8 child output; FABJ / FUSE v2 test readers; genealogy listener).
+`formats/saves.md` lists the 11 retail save-scene sites. pytest's faulthandler prints handled
+"Windows fatal exception: access violation" tracebacks from unicorn `mem_map`; they are not failures.
+
 0.43.18 (2026-12-09): World Map arithmetic ARM-verified (`tools/worldmap_oracle.py diff`;
 the centring is two fused multiply-adds) and the field end (`event_oracle.py diff --family end`).
 Clear save (`SaveSceneExec`) is still decompile-only.

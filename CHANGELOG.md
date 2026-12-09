@@ -18,6 +18,24 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.19] - 2026-12-09
+
+### Fixed
+
+- Tool runs from the Tools view decode non-ASCII output on Windows: `ffd/tools_view/runner.py`
+  starts children with `PYTHONIOENCODING=utf-8` (an explicit value still wins). Before, a Python
+  child wrote its pipes in the ANSI code page and text such as "ü" arrived as U+FFFD
+  (`test_streams_merged_output`, owner Windows run).
+- `test_fabj_layout` / `test_fuse_layout` read FABJ v2 and FUSE v2, the versions the baker has
+  written since 2026-12-02 (ability modifier pairs; item and spell prices); v1 is still accepted.
+- `test_destroy_stops_running_process_and_removes_listener` checks the listener `TabBase`
+  registers (`request_refresh`) instead of the old `on_data_change`.
+
+### Added
+
+- `formats/saves.md` "Scripted save scenes": the 11 retail op `0x51` sites, the seven
+  chapter-end events FFSeraph 0.1.311 saves and reloads, and the four still unexplained.
+
 ## [0.43.18] - 2026-12-09
 
 ### Added
