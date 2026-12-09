@@ -18,6 +18,17 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.18] - 2026-12-09
+
+### Added
+
+- `tools/worldmap_oracle.py`: `MenuClass::ExecWorldMap` on the original ARM code (list centring, easing, Back, tab buttons) against `ffd.menus.world_map`; 240 vectors in `tests/fixtures/worldmap_vectors.json`, replayed by `tests/test_world_map.py`.
+- `tools/event_oracle.py --family end`: the field end (`FieldClass::ModeEnd` through `SceneMain`); model `ffd.field.modes.mode_end`; 200 vectors in `tests/fixtures/field_end_vectors.json`. The frozen `scene` vectors are unchanged (they recorded `ModeEnd` stubbed).
+
+### Fixed
+
+- `ffd.menus.world_map`: centring and cell positions use fused multiply-adds (`fmaf`), as the ARM code does; separate roundings were one ulp off in about 1 case in 10.
+
 ## [0.43.17] - 2026-12-09
 
 ### Changed

@@ -1,6 +1,6 @@
 # FFOracle
 
-[![version](https://img.shields.io/badge/version-0.43.17-blue.svg)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.43.18-blue.svg)](CHANGELOG.md)
 
 **FFOracle** is a research toolkit and documentation archive for **Final Fantasy
 Legends** (DoCoMo FOMA Mobile) and **Final Fantasy Dimensions** (Android). Browse

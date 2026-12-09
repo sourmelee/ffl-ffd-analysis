@@ -624,13 +624,14 @@ def main(argv=None):
     x = sub.add_parser('export-vectors'); x.add_argument('--n', type=int, default=300)
     x.add_argument('--seed', type=int, default=20261101); x.add_argument('--out', required=True)
     for q in (d, x):
-        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'calls', 'frame', 'ftouch', 'hits', 'screen', 'producers', 'message', 'sentence'))
+        q.add_argument('--family', default='sched', choices=('sched', 'evref', 'reload', 'mapinfo', 'select', 'scene', 'end', 'calls', 'frame', 'ftouch', 'hits', 'screen', 'producers', 'message', 'sentence'))
     a = ap.parse_args(argv)
     fam = {'sched': (gen, arm, model), 'evref': (gen_ref, arm_ref, model_ref),
            'reload': (gen_reload, arm_reload, model_reload),
            'mapinfo': (gen_mapinfo, arm_mapinfo, model_mapinfo),
            'select': (gen_select, arm_select, model_select),
            'scene': (gen_scene, arm_scene, model_scene),
+           'end': (gen_end, arm_end, model_end),
            'calls': (gen_calls, arm_calls, model_calls),
            'frame': (gen_frame, arm_frame, model_frame),
            'ftouch': (gen_ftouch, arm_frame, model_frame),
@@ -2063,7 +2064,32 @@ def gen_scene(r):
     return st
 
 
-def arm_scene(o, st):
+def gen_end(r):
+    """The field end (family 15) through SceneMain with ``FieldClass::ModeEnd`` native."""
+    st = gen_scene(r)
+    st['family'] = 'end'
+    start = r.choice((0x100000, 0x100002, 0x100003, 0x101000))
+    st['mode'], st['next'] = 0x20000, start
+    st['prev'] = 0
+    if r.random() < 0.5 or start == 0x101000:             # already inside the end mode
+        st['mode'] = start
+        st['prev'] = r.choice((0x100000, 0x100001, 0x100002, 0x100003))   # the wipe table has 4
+    return st
+
+
+END_NATIVE = (FN + '7ModeEndEv',)
+END_HOOKS = {'_ZN9GameClass7SetWipeEiii': ('GameClass::SetWipe', 3)}
+
+
+def arm_end(o, st):
+    return arm_scene(o, st, end=True)
+
+
+def model_end(st):
+    return model_scene(st, end=True)
+
+
+def arm_scene(o, st, end=False):
     o.setup()
     F, A = o.F, o.A
     for k, v in st['fc'].items():
@@ -2079,7 +2105,8 @@ def arm_scene(o, st):
         o.w32(MENU_TABLE + 4 * k, v)
     o.w64(F + 0xfbd8, 0)
     o.retval['_ZN9GameClass19GetControlMemberPosEv'] = st['control']
-    o.native = SCENE_NATIVE
+    o.native = SCENE_NATIVE + (END_NATIVE if end else ())
+    table = dict(SCENE_HOOKS, **(END_HOOKS if end else {}))
     frames, hooks, prints = [], [], 0
     try:
         for fr in st['frames']:
@@ -2089,8 +2116,8 @@ def arm_scene(o, st):
             o.retval[FN + '11MoveConnectEv'] = int(fr['connect_busy'])
             o.call(FN + '9SceneMainEv', F, max_ins=MAX_INS)
             for nm, a in o.calls:
-                if nm in SCENE_HOOKS:
-                    label, k = SCENE_HOOKS[nm]
+                if nm in table:
+                    label, k = table[nm]
                     hooks.append([label] + [o.s32(x) for x in a[1:1 + k]])
             prints += sum(1 for nm, _ in o.calls if '_sprintf' in nm)
             frames.append(_scene_snap(lambda off: o.r32(F + off), lambda off: o.r8(F + off)))
@@ -2111,7 +2138,7 @@ def _scene_snap(r32, r8):
             'trig': [[S._s32(r32(S.TRIG_BASE + 8 * k)), S._s32(r32(S.TRIG_BASE + 8 * k + 4))] for k in range(min(n, 32))]}
 
 
-def model_scene(st):
+def model_scene(st, end=False):
     m = VM.FieldMem()
     for k, v in st['fc'].items():
         m.w32(int(k, 16), v)
@@ -2128,7 +2155,8 @@ def model_scene(st):
         env = MD.Env(control_pos=st['control'], menu_table=st['menu_table'], **fr)
         sched.hooks = hooks
         sched.world.message_select = False
-        MD.scene_main(sched, const, env, hooks, main=lambda: mode_main(sched))
+        MD.scene_main(sched, const, env, hooks, main=lambda: mode_main(sched),
+                      end=(lambda: MD.mode_end(m, hooks)) if end else None)
         frames.append(_scene_snap(lambda off: m.r32(off), lambda off: m.fc[off]))
     return {'frames': frames, 'hooks': [list(h) for h in hooks], 'prints': m.prints, 'null': 0}
 

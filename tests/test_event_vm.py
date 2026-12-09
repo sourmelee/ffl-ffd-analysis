@@ -225,6 +225,18 @@ class TestPauseModes(unittest.TestCase):
         for v in doc['vectors']:
             self.assertEqual(EO._diff(v['expect'], EO.model_scene(v['state'])), [])
 
+    def test_field_end_vectors(self):
+        """FieldClass::ModeEnd through SceneMain on the ARM code: 0x100000 / 0x100002 / 0x100003
+        request 0x101000, which wipes to END_WIPE[prev & 0xffff] (1 = TitleScene)."""
+        import event_oracle as EO
+        doc = _load('field_end_vectors.json')
+        self.assertGreaterEqual(len(doc['vectors']), 200)
+        wipes = set()
+        for v in doc['vectors']:
+            self.assertEqual(EO._diff(v['expect'], EO.model_end(v['state'])), [])
+            wipes.update(h[1] for h in v['expect']['hooks'] if h[0] == 'GameClass::SetWipe')
+        self.assertEqual(wipes, {1, 2})
+
 
 class TestEngineCommons(unittest.TestCase):
     """Engine-called commons: CallCommonEvent + an immediate MoveEvent(i, sync=true)."""

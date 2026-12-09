@@ -109,6 +109,10 @@ Story bank (docs only, 2026-12-08, from FFArchitect): the `form.bin` bank is var
 ("MoveScenario"), so it follows progression rather than the map; corpus fit and the
 dormant-area rule are in `formats/battles.md` § Formations. No code change.
 
+0.43.18 (2026-12-09): World Map arithmetic ARM-verified (`tools/worldmap_oracle.py diff`;
+the centring is two fused multiply-adds) and the field end (`event_oracle.py diff --family end`).
+Clear save (`SaveSceneExec`) is still decompile-only.
+
 0.43.17 (2026-12-09): magic body[37–53] and monster body[33–45] / [60–63] documented; only
 monster body[1] stays open. Docs only.
 

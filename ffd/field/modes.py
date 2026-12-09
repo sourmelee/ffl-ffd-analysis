@@ -156,7 +156,27 @@ def scene_pause(sched, env, hooks):
     _next(m, 0x61000)
 
 
-def scene_main(sched, const, env, hooks, main=None):
+#: FieldClass::ModeEnd's wipe table (DAT 0x6f3c8): the main function per previous mode & 0xffff.
+END_WIPE = (1, 1, 1, 2)
+
+
+def mode_end(m, hooks):
+    """``FieldClass::ModeEnd``: end / end_wait (0x100000 / 0x100002 / 0x100003) print the mode
+    change and request 0x101000 with next-param 0; 0x101000 calls ``SetWipe(END_WIPE[prev],
+    0, 0)`` (1 = TitleScene). A previous mode past the table reads unrelated .so data."""
+    mode = m.r32(S.MODE)
+    if mode in (0x100000, 0x100002, 0x100003):
+        m.prints += 3
+        m.w32(S.NEXT_PARAM, 0)
+        m.w32(S.NEXT_MODE, 0x101000)
+    elif mode == 0x101000:
+        prev = m.r32(S.PREV_MODE) & 0xffff
+        if prev >= len(END_WIPE):
+            raise NotImplementedError('ModeEnd wipe index past the four-entry table')
+        hooks.append(('GameClass::SetWipe', END_WIPE[prev], 0, 0))
+
+
+def scene_main(sched, const, env, hooks, main=None, end=None):
     """One SceneMain call for the pause families (main / init / battle / end are the
     caller's: ``main()`` is invoked for family 2)."""
     m = sched.m
@@ -172,6 +192,8 @@ def scene_main(sched, const, env, hooks, main=None):
         connect_pause(sched, env, hooks)
     elif fam == 5:
         scene_pause(sched, env, hooks)
+    elif fam == 15 and end is not None:
+        end()           # FieldClass::ModeEnd; the frozen 'scene' vectors recorded it stubbed
     a4 = m.r32(0xaf4)
     if m.r32(0xaf0) != a4:
         m.w32(0xaf0, a4)

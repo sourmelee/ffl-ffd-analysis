@@ -1,7 +1,7 @@
 """World Map screen (op 0xaa, MenuInit 0x10) reference model: ffd.menus.world_map."""
 
 from ffd.effects.keyframe import f32
-from ffd.menus.world_map import WorldMap, move_value, place_list, places, vehicles
+from ffd.menus.world_map import WorldMap, fmaf, move_value, place_list, places, vehicles
 
 
 def _header(kind, message, order, area, x, y, ident=0):
@@ -37,7 +37,8 @@ def test_lists_sort_by_order_then_record():
 
 def test_point_uses_texture_scale_and_border():
     m = WorldMap(_records(), (64, 64))
-    assert m.point(10, 20) == (f32(0.75 * f32(f32(f32(476 / 64) * 10) + 18)), f32(0.75 * f32(f32(f32(476 / 64) * 20) + 18)))
+    fw = f32(476 / 64)
+    assert m.point(10, 20) == (fmaf(0.75, fmaf(fw, 10.0, 18.0), 0.0), fmaf(0.75, fmaf(fw, 20.0, 18.0), 0.0))
 
 
 def test_centre_and_ease():
@@ -49,8 +50,8 @@ def test_centre_and_ease():
     m.target = list(m.view)
     m.center(0)
     sx = f32(f32(384 / 512) * 2)
-    at = f32(f32(f32(f32(476 / 64) * 10) + 18) * sx)
-    assert m.target[0] == min(0.0, max(f32(f32(192 - f32(-192 + at)) - 192), -384.0))
+    at = fmaf(fmaf(f32(476 / 64), 10.0, 18.0), sx, -192.0)
+    assert m.target[0] == min(0.0, max(f32(f32(192 - at) - 192), -384.0))
     before = m.view[0]
     m.ease()
     d = abs(m.target[0] - before)
@@ -74,6 +75,13 @@ def test_zoom_clamps():
     assert m.zoom == [1.0, 3.5]
 
 
+def test_fmaf_rounds_once():
+    # 1 + 2^-24 is not a binary32 value: a·b + c is rounded once, unlike f32(f32(a·b) + c).
+    a = 1.0 + 2.0 ** -12
+    assert fmaf(a, a, -1.0) == f32(2.0 ** -11 + 2.0 ** -24)
+    assert f32(f32(a * a) - 1.0) != fmaf(a, a, -1.0)
+
+
 def test_move_value():
     assert move_value(0.0, 5.0, 8.0) == 5.0
     assert move_value(0.0, -20.0, 8.0) == -8.0
@@ -89,3 +97,36 @@ def test_vehicles_one_and_two_only():
     shown = {101: (3, 4), 102: (5, 6), 103: (7, 8)}
     assert vehicles(const, lambda f: f in (41, 42, 43), shown.get) == [(167, 3, 4), (166, 5, 6)]
     assert vehicles(const, lambda f: f == 42, shown.get) == [(166, 5, 6)]
+
+
+def test_arm_vectors():
+    """ExecWorldMap on the original ARM code (tools/worldmap_oracle.py): centring, easing,
+    Back and tab requests, float for float."""
+    import json
+    import os
+    import struct
+    from ffd.menus.world_map import Place
+    path = os.path.join(os.path.dirname(__file__), 'fixtures', 'worldmap_vectors.json')
+    data = json.load(open(path, encoding='utf-8'))
+    assert data['schema'] == 'fforacle.worldmap/1'
+    tex = tuple(data['texture'])
+    f = lambda xs: [struct.unpack('<f', struct.pack('<I', b))[0] for b in xs]
+    kinds = set()
+    for v in data['vectors']:
+        kinds.add(v['kind'])
+        m = WorldMap([Place(k, msg, x, y, 1, 1, o) for k, msg, x, y, o in v['places']], tuple(v['map']), tex,
+                     v['tab'], f(v['view']), f(v['zoom']), f(v['target']))
+        ret, se, create = 0, [], []
+        if v['kind'] == 'tab':
+            tab = 0 if v['button'] == 1 else 1
+            create = [tab] if tab != v['tab'] else []
+        elif v['kind'] == 'back':
+            ret, se = 1, [1]
+        elif v['kind'] == 'center':
+            m.center(v['item'])
+        else:
+            m.ease()
+        out = v['out']
+        assert (ret, se, create) == (out['ret'], out['se'], out['create'])
+        assert (m.view, m.zoom, m.target) == (f(out['view']), f(out['zoom']), f(out['target']))
+    assert kinds == {'ease', 'center', 'back', 'tab'}

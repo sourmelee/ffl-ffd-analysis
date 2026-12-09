@@ -6,7 +6,10 @@
 `CreateWorldMapPlaceList` (c:195306), `ExecWorldMap` (c:182475), `DrawWorldMap` (c:193701),
 `InitWorldMap`, `MoveValue`; `c:` = `Decomp/FFV_FFD_compare/libjniproxy.so_new.c`. Model:
 `ffd/menus/world_map.py` (tests `tests/test_world_map.py`). Implemented in FFSeraph 0.1.309
-(`src/field_world_map.*`). No ARM vector yet: confidence comes from the decompile.*
+(`src/field_world_map.*`). **ARM (2026-12-09):** `tools/worldmap_oracle.py` runs `ExecWorldMap`
+natively for list centring, easing, Back and the tab buttons — 9,600 random cases, 0 mismatches;
+two model mutants caught; 240 vectors in `tests/fixtures/worldmap_vectors.json`. Touch pan /
+pinch, marker taps and `DrawWorldMap` / `CreateWorldMapPlaceList` remain decompile reads.*
 
 ## Entry and exit — HIGH
 
@@ -54,7 +57,7 @@ sort word, then by record. A rebuilt list (a tab change) keeps the previous list
 highlighted item. The model clamps it to the new list; the exact `SetFirstSelectID` rule is not
 yet checked.
 
-## Input and the view — HIGH
+## Input and the view — HIGH (ARM for steps 1, 2, 5 and 6)
 
 `InitWorldMap` sets view (+0xc58) = (0, 0) and zoom (+0xc60) = (1.0, 1.0). One `ExecWorldMap`
 frame:
@@ -66,8 +69,9 @@ frame:
    (`SetViewEnableItemID`) and plays SE 1.
 5. List event 1 returns 1. List event 2 (an item chosen) sets the target to centre that
    place, and the frame ends:
-   `target = clamp(view + (192 − (view + (fw·cell + 18)·scale)), 384 − 384·zoom, 0)` with
-   `fw = (texture − 36) / map size` and `scale = 384 / texture · zoom`.
+   `target = clamp((192 − fma(fma(fw, cell, 18), scale, view)) + view, 384 − 384·zoom, 0)` with
+   `fw = (texture − 36) / map size` and `scale = 384 / texture · zoom`. Both multiply-adds are
+   fused (ARM64 `fmadd`, one rounding each); separate roundings differ in about 1 case in 10.
 6. Zoom is clamped to 1.0..3.5 and the target to [384 − 384·zoom, 0]. When target ≠ view, the
    view moves by `MoveValue(view, target, clamp(|Δ|·0.25, 8, 32) · zoom)`. **The vertical Δ
    is measured from the horizontal target** (+0xc68 − +0xc5c), a quirk the model keeps. The

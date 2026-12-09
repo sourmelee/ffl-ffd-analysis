@@ -1122,8 +1122,10 @@ variable 0:[const 0x28] (retail var 8) = the menu sub-mode (mode & 0xffff); ente
   message closes; after 0x60000 it waits while the BGM plays, **at most 150 frames** (+0xfca8
   counts); then 0x61000: trigger **0x22**, next main_main.
 
-* **Field end** (DEC, HIGH for the path): modes 0x100000, 0x100002 and 0x100003 move to
-  0x101000. That mode calls `SetWipe(scene[prev & 0xffff], 0, 0)` with the table {1, 1, 1, 2}
+* **Field end** (**ARM 2026-12-09**, `event_oracle.py --family end`: SceneMain with `ModeEnd`
+  native, 550 cases, 0 mismatches; vectors `tests/fixtures/field_end_vectors.json`;
+  model `ffd.field.modes.mode_end`): modes 0x100000, 0x100002 and 0x100003 print the change
+  and move to 0x101000 with next-param 0. That mode calls `SetWipe(scene[prev & 0xffff], 0, 0)` with the table {1, 1, 1, 2}
   (DAT 0x6f3c8), so every retail path (op 0x54, a connect that ends without 0xb) wipes to main
   function 1, TitleScene. Op 0x55's clear save (`StartSaveScene(5)`, [saves.md](saves.md)
   "Clear save") runs before the op 0x54 that follows it in retail scripts.

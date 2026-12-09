@@ -15,7 +15,10 @@ Floats are binary32 (:func:`ffd.effects.keyframe.f32`), as on the device.
 
 from __future__ import annotations
 
+import math
+import struct
 from dataclasses import dataclass, field
+from fractions import Fraction
 from typing import Callable, List, Optional, Sequence, Tuple
 
 from ffd.effects.keyframe import f32
@@ -40,6 +43,31 @@ class Place:
     width: int = 1     # +0x14 header byte 4 for an area event, else 1
     height: int = 1    # +0x18 header byte 5 for an area event, else 1
     order: int = 0     # +0x1c header word 0x32 & 0xffff
+
+
+def _f32_neighbours(v: float) -> Tuple[float, float]:
+    bits = struct.unpack('<I', struct.pack('<f', v))[0]
+    def at(b):
+        return struct.unpack('<f', struct.pack('<I', b & 0xFFFFFFFF))[0]
+    step = 1 if v >= 0 else -1
+    return at(bits - step), at(bits + step)
+
+
+def fmaf(a: float, b: float, c: float) -> float:
+    """ARM64 ``fmadd`` in binary32: a·b + c rounded once (ties to even)."""
+    exact = Fraction(a) * Fraction(b) + Fraction(c)
+    guess = f32(float(exact))
+    if math.isinf(guess):
+        return guess
+    best = guess
+    for cand in _f32_neighbours(guess):
+        if math.isinf(cand):
+            continue
+        d_best, d_cand = abs(Fraction(best) - exact), abs(Fraction(cand) - exact)
+        if d_cand < d_best or (d_cand == d_best and
+                               struct.unpack('<I', struct.pack('<f', cand))[0] % 2 == 0):
+            best = cand
+    return best
 
 
 def _word(header: Sequence[int], at: int) -> int:
@@ -105,8 +133,9 @@ class WorldMap:
         return f32(float(self.texture[axis] - 0x24) / float(self.map_size[axis]))
 
     def point(self, x: int, y: int) -> Tuple[float, float]:
-        """DrawWorldMap's position of a cell in the 384 x 384 view (the marks' top left)."""
-        return tuple(f32(self.view[a] + f32(self.scale(a) * f32(f32(self.step_cells(a) * float(c)) + 18.0)))
+        """DrawWorldMap's position of a cell in the 384 x 384 view (the marks' top left).
+        Fused multiply-adds as in ExecWorldMap (not yet checked against DrawWorldMap)."""
+        return tuple(fmaf(self.scale(a), fmaf(self.step_cells(a), float(c), 18.0), self.view[a])
                      for a, c in ((0, x), (1, y)))
 
     def low(self, axis: int) -> float:
@@ -116,8 +145,9 @@ class WorldMap:
         """List event 2: the target that puts the place at the view's centre (192, 192)."""
         p = self.records[record]
         for a, c in ((0, p.x), (1, p.y)):
-            at = f32(f32(f32(self.step_cells(a) * float(c)) + 18.0) * self.scale(a))
-            t = f32(f32(192.0 - f32(self.view[a] + at)) + self.view[a])
+            # ARM: fmadd(fw, cell, 18), then fmadd(that, scale, view) (worldmap_oracle).
+            at = fmaf(fmaf(self.step_cells(a), float(c), 18.0), self.scale(a), self.view[a])
+            t = f32(f32(192.0 - at) + self.view[a])
             self.target[a] = min(0.0, max(t, self.low(a)))
 
     def ease(self) -> None:
