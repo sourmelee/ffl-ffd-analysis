@@ -2,7 +2,7 @@
 
 [Documentation home](../README.md) · [Section index](README.md)
 
-*Audit snapshot 2026-12-09 (clear save); earlier 2026-12-02; member job fields 2026-09-21; original record fully decoded, ARM-verified 2026-09-30. FFSmith's private FSAV table refreshed through v10.*
+*Audit snapshot 2026-12-09 (scripted save scenes, clear save); earlier 2026-12-02; member job fields 2026-09-21; original record fully decoded, ARM-verified 2026-09-30. FFSmith's private FSAV table refreshed through v10.*
 
 ## Original game save (`save.bin`): HIGH (ARM, 2026-09-30)
 
@@ -168,6 +168,25 @@ the menu pause turns into `StartSaveScene(5)`. `SaveSceneExec` then runs:
 Each Yes / No plays SE 1. The record saved here already holds MovePlayer's location. In retail
 scripts the op after 0x55 is 0x54 (EndField), which ends the field in TitleScene
 ([events.md](events.md) "Pause modes"). FFSeraph 0.1.309 implements this flow; no ARM vector yet.
+
+### Scripted save scenes (op `0x51`, `StartSaveScene(0)`): HIGH (retail census + FFSeraph replay, 2026-12-09)
+
+Retail 1.2.0 opens the numbered save page from event scripts at 11 sites
+(story bank / layer / map, event):
+
+| Sites | Script shape | Resume on load |
+| --- | --- | --- |
+| 2/2/1201, 3/4/1401, 4/3/1201, 6/2/1301, 7/4/805, 8/3/1501, 10/3/1050 (event 0) | the chapter-end event: yes/no, full heal, set flag 2:1, `0x51`, then clear 2:1 and change chapter | its first branch tests flag 2:1 and jumps past the prompt (block 16; block 17 in bank 4) |
+| 11/5/2760, 12/4/9999 (event 1) | set flag 2:1, `0x51`, then the chapter change | a branch on flag 2:1 skips the prompt |
+| 14/1/1401 (event 1) | `0x51`, then op `0x54` (back to the title) | no flag skip |
+| 14/2/1490 (event 1) | `0x51` right after a flag 1:0 test | no flag skip |
+
+The seven chapter-end sites are one script apart from message ids, chapter
+variables and the party bag. HIGH: FFSeraph 0.1.311's `native_save_contracts`
+drives each with retail data from map entry through save, cold load and the
+next story bank, on Linux and Windows. MEDIUM (script reading only): the
+2760 / 9999 resumes; the bank-14 sites are unexplained. Census: the
+FFArchitect event decoder over every effective map event.
 
 ### Suspend record (slot 15, 0x5a9d bytes): HIGH (ARM, 2026-09-30)
 
