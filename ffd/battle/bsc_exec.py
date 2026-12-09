@@ -771,10 +771,10 @@ def battle_script_exec(bt: Battle) -> int:
                 ret = 1
                 bt.frames[bt.script_top]['pc'] = nxt
                 return ret
-        elif op == 0x66:                                        # EVENT_PARAM
+        elif op == 0x66:                                        # ATTACK_EFFECT
             bt.evp_on, bt.evp_a, bt.evp_b, bt.evp_c = 1, code[pc + 1] + 1, _w(code, pc + 2), code[pc + 4]
             nxt = pc + 5
-        elif op == 0x67:                                        # EVENT_PARAM_CLEAR
+        elif op == 0x67:                                        # ATTACK_EFFECT_CLEAR
             bt.evp_on = 0
         elif op == 0x68:                                        # COMMAND
             if a is None:

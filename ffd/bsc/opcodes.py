@@ -112,9 +112,12 @@ OPCODES: Dict[int, OpSpec] = {o.op: o for o in [
             "hit_only: skip targets whose BTLACT+0xbc & 0x3f0 == 0. kind 1 + effect "
             "0x1000 = thrown-item effect. p7 < 0 -> 7.", confidence="MEDIUM"),
     _op(0x1C, "EFFECT_WAIT", flow="yield", doc="Wait for effects (bit 0x008)."),
-    _op(0x1D, "ACTOR_EVENT", [("p1", U8), ("value", S16), ("p4", U8)],
-        doc="Selected actor: BTLACT+0x190 = p1+1, +0x194 = value, +0x198 = p4 "
-            "(per-actor twin of 0x66; consumer not yet traced).", confidence="LOW"),
+    _op(0x1D, "WAIT_EFFECT", [("p1", U8), ("value", S16), ("p4", U8)],
+        doc="Selected actor's waiting effect: BTLACT+0x190 = p1+1 (bank), +0x194 = value "
+            "(entry), +0x198 = p4 (variant). SetChrWaitMotion / SetChrWaitAnim play "
+            "EffectPlay(bank, entry, actor, none, variant, 7, weapon) into +0x188 while it is "
+            "empty and the bank > 0; ClsWaitEffect stops it and zeroes +0x190..+0x198. "
+            "No retail use. (Was ACTOR_EVENT.)", confidence="MEDIUM"),
     _op(0x1E, "SET_ROLE", [("which", U8), ("kind", U8), ("indirect", U8), ("id", S16)],
         doc="frame.attacker (which 0) / frame.target (which !=0) = index of "
             "BSC_SearchCharacter(kind, id); unchanged if not found. Used by EFFECT."),
@@ -153,10 +156,13 @@ OPCODES: Dict[int, OpSpec] = {o.op: o for o in [
         "BSC_SetAction(type, id): type 0 command ability, 1 magic, 2 item, 3 none. "
         "Targets come from the list built by TARGET, else from the data's target class."),
     # 0x65 ACTION_RANDOM is variable
-    _op(0x66, "EVENT_PARAM", [("p1", U8), ("value", S16), ("p4", U8)],
-        doc="BattleClass+0x81a8=1, +0x81ac=p1+1, +0x81b0=value, +0x81b4=p4.",
-        confidence="LOW"),
-    _op(0x67, "EVENT_PARAM_CLEAR", doc="BattleClass+0x81a8 = 0.", confidence="LOW"),
+    _op(0x66, "ATTACK_EFFECT", [("p1", U8), ("value", S16), ("p4", U8)],
+        doc="Attack-effect override: BattleClass+0x81a8 = 1, +0x81ac = p1+1 (bank), "
+            "+0x81b0 = value (entry), +0x81b4 = p4 (variant). While +0x81a8 is set, "
+            "PlayAttackEffect plays this instead of bank 4 / weapon item+0x58 - 1 / item+0x5a. "
+            "(Was EVENT_PARAM.)"),
+    _op(0x67, "ATTACK_EFFECT_CLEAR", doc="BattleClass+0x81a8 = 0: weapon attack effects again. "
+        "(Was EVENT_PARAM_CLEAR.)"),
     _op(0x68, "COMMAND", [("command", U8)], "end",
         "Selected actor: flush queued actions, SetCommand(command), then END the frame."),
     _op(0x69, "CLEAR_COMMAND", doc="Selected actor: ClearCommand, ClsChrGuard, clear "
@@ -187,7 +193,8 @@ OPCODES: Dict[int, OpSpec] = {o.op: o for o in [
     _op(0xF1, "SCENE_4", flow="return", doc="BattleClass+0x6dec = 4 (scene 4 = EndBattle) immediately."),
     _op(0xF2, "BATTLE_PHASE_5", flow="return",
         doc="Request phase 5 (BattleScadule case 5).", confidence="MEDIUM"),
-    _op(0xF3, "F3", doc="Clears a menu-state byte (menu+0x12 = 0).", confidence="LOW"),
+    _op(0xF3, "AUTO_OFF", doc="Auto-battle off: clears the battle UI's Auto toggle "
+        "(menu+0x12 = 0), which BattleMain copies into BC+0x6e35 each frame. (Was F3.)"),
     _op(0xF5, "DAMAGE_PHASE", flow="yield",
         doc="Request the commit step: the resolved list BC+0x7e9c is rebuilt from the "
             "target list (a reflected target's alternate replaces it), BC+0x7db1 = "
@@ -201,7 +208,10 @@ OPCODES: Dict[int, OpSpec] = {o.op: o for o in [
             "scripts kill other monsters with param[hp] = 0, actor bits 0x2000 (hit) / "
             "0x200a (apply) / 0x200b (no number), DAMAGE_PHASE, APPLY; yield.  (Was F6.)",
         confidence="HIGH"),
-    _op(0xF7, "F7", doc="BattleClass+0x7db2 = 1.", confidence="LOW"),
+    _op(0xF7, "RESERVE_DAMAGE", doc="ReservDamageAction: BattleClass+0x7db2 = 1. IsChrAction "
+        "reports an action running until DamageActionExec clears it; its consumer "
+        "StartReservDamageAction has no caller in the binary. No retail use. (Was F7.)",
+        confidence="MEDIUM"),
     _op(0xFA, "EVENT_START_ON", [("who", U8)],
         doc="BSC_SetEventStartParam(who, true, false): BTLACT+0xc0 |= 0x1000000."),
     _op(0xFB, "EVENT_START_REVIVE", [("who", U8)],

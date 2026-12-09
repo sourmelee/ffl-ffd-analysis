@@ -18,6 +18,16 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.16] - 2026-12-09
+
+### Changed
+
+- Battle-script opcode names (`ffd/bsc/opcodes.py`, `docs/formats/battle_scripts.md`): 0x1D `ACTOR_EVENT` → `WAIT_EFFECT` (an actor's waiting effect), 0x66 / 0x67 `EVENT_PARAM` / `_CLEAR` → `ATTACK_EFFECT` / `_CLEAR` (the attack-effect override), 0xF3 `F3` → `AUTO_OFF`, 0xF7 `F7` → `RESERVE_DAMAGE` (`ReservDamageAction`). Consumers traced in the decompile; the modelled state effects are unchanged.
+
+### Fixed
+
+- Stale open entries: the forced-initiative table {1, 2, 4} and the weapon effect fields item +0x58 / +0x5a were already decoded (unresolved questions 1 and 6a).
+
 ## [0.43.15] - 2026-12-09
 
 ### Added

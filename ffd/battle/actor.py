@@ -769,7 +769,7 @@ class Battle:
         self.tsave = [0] * TSAVE_WORDS
         self.tsave_pad = bytearray(6)                        # BC+0x8b9a..+0x8b9f (unnamed)
         self.saved_targets = []                              # BC+0x6d78 count / +0x6d80: TARGET 0xfe source
-        self.evp_on = self.evp_a = self.evp_b = self.evp_c = 0   # BC+0x81a8 u8, +0x81ac, +0x81b0, +0x81b4 (EVENT_PARAM)
+        self.evp_on = self.evp_a = self.evp_b = self.evp_c = 0   # BC+0x81a8 u8, +0x81ac, +0x81b0, +0x81b4 (BSC ATTACK_EFFECT override)
         self.shake_e4 = self.shake_e8 = self.shake_ec = self.shake_f0 = 0   # BC+0xe4..+0xfc (SHAKE)
         self.shake_f4 = self.shake_f8 = self.shake_fc = 0
         self.fx1_54 = self.fx1_58 = self.fx1_5c = 0          # BC+0x54..+0x68: screen effect A parameters

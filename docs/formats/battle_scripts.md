@@ -2,7 +2,7 @@
 
 [Documentation home](../README.md) · [Section index](README.md)
 
-*Decoded 2026-09-21; audit snapshot 2026-11-19. FFOracle: `ffd/bsc/` (container, opcode table, disassembler,
+*Decoded 2026-09-21; audit snapshot 2026-12-09 (0x1D, 0x66 / 0x67, F3 and F7 named). FFOracle: `ffd/bsc/` (container, opcode table, disassembler,
 reference VM), `tools/bsc_disasm.py` (CLI), `tools/bsc_oracle.py` (runs the
 original ARM64 routine under Unicorn), `tests/test_bsc.py`. Updated 2026-09-22 (0.10.0): death / confused hooks, END_ACTION, DAMAGE_PHASE / APPLY, target modes — the lifecycle itself is `battle_resolution.md` §8.6–§8.8.*
 
@@ -251,7 +251,7 @@ Semantics confidence in the last column.
 | 1A | FADE_WAIT | u8 layer | bit 0x10/0x20/0x400, yield | HIGH |
 | 1B | EFFECT | u8 spread, u8 hit_only, u8 kind, s16 effect, u8, u8 | `EffectPlay(kind+1, effect)` attacker→target(s) | MEDIUM |
 | 1C | EFFECT_WAIT | — | bit 0x008, yield | HIGH |
-| 1D | ACTOR_EVENT | u8, s16, u8 | `BTLACT+0x190/+0x194/+0x198` | LOW |
+| 1D | WAIT_EFFECT | u8 bank−1, s16 entry, u8 variant | selected actor's waiting effect: `BTLACT+0x190/+0x194/+0x198`; `SetChrWaitMotion` / `SetChrWaitAnim` (c:96288 / 69545) play it into `+0x188`, `ClsWaitEffect` (c:89275) stops and clears it. No retail use (was ACTOR_EVENT) | MEDIUM |
 | 1E | SET_ROLE | u8 which, u8 kind, u8 ind, s16 id | frame attacker (0) / target (≠0) = search() | HIGH |
 | 32 | SHAKE | u8 ×3 | screen shake | MEDIUM |
 | 33 | SHAKE_STOP | — | | MEDIUM |
@@ -269,7 +269,7 @@ Semantics confidence in the last column.
 | 53 | SET_POS | u8 mode, s16 x, s16 y | base position | MEDIUM |
 | 64 | ACTION | u8 type, s16 id | `BSC_SetAction`: 0 command ability, 1 **magic**, 2 item, 3 none; yields iff queued | HIGH |
 | 65 | ACTION_RANDOM | u8 n, n×(u8 weight, u8 type, s16 id) | weighted pick (bias below) then as 64 | HIGH |
-| 66 / 67 | EVENT_PARAM / CLEAR | u8, s16, u8 / — | `BattleClass+0x81a8..0x81b4` | LOW |
+| 66 / 67 | ATTACK_EFFECT / CLEAR | u8 bank−1, s16 entry, u8 variant / — | attack-effect override `BattleClass+0x81a8..0x81b4`: while set, `PlayAttackEffect` (c:96442) plays it instead of bank 4 / weapon `item+0x58 − 1` / `item+0x5a` ([battle_presentation.md](battle_presentation.md)); CLEAR returns to the weapon's effect. Retail: 27 / 30 sites, 23 / 26 in bank 1 (was EVENT_PARAM) | HIGH |
 | 68 | COMMAND | u8 cmd | flush actions, `SetCommand`, **end frame** | HIGH |
 | 69 | CLEAR_COMMAND | — | clear command/guard, re-init ATB wait | MEDIUM |
 | 6E | ATTACK | u8 sub, u8 flag, u8 p3, u8 ind, s16 power … | §6.2 | **HIGH (ARM end-to-end, 2026-09-22)** |
@@ -281,7 +281,8 @@ Semantics confidence in the last column.
 | F0 | BATTLE_END | — | phase 6 (`BattleScaduleEnd`: fade, EndBattle); return | HIGH |
 | F1 | SCENE_4 | — | EndBattle immediately; return | MEDIUM |
 | F2 | BATTLE_PHASE_5 | — | phase 5; return | MEDIUM |
-| F3 / F7 | — | — | **F3 = Auto-battle off** (ARM `ai`: exactly this byte, via a synthetic UI chain) (clears the Auto toggle byte of the battle UI, `*(*(*(BC+0x6e40)+0xb0)+8)+0x12`, which `BattleMain` copies into BC+0x6e35 every frame — retail: one debug monster) / F7 = BC+0x7db2 = 1 (cleared by DamageActionExec) | F3 MEDIUM-HIGH, F7 LOW |
+| F3 | AUTO_OFF | — | **F3 = Auto-battle off** (ARM `ai`: exactly this byte, via a synthetic UI chain) (clears the Auto toggle byte of the battle UI, `*(*(*(BC+0x6e40)+0xb0)+8)+0x12`, which `BattleMain` copies into BC+0x6e35 every frame — retail: one debug monster) / F7 = BC+0x7db2 = 1 (cleared by DamageActionExec) | F3 MEDIUM-HIGH, F7 LOW |
+| F7 | RESERVE_DAMAGE | — | `ReservDamageAction` (c:94790): BC+0x7db2 = 1. `IsChrAction` reports an action running until `DamageActionExec` clears it; `StartReservDamageAction` (c:94801), which would consume it, has no caller in the binary. No retail use | MEDIUM |
 | F5 | DAMAGE_PHASE | — | request the commit step: resolved list rebuilt from the target list, BC+0x7db1 = BC+0x6e7d, BC+0x7db0 = 1 → DamageActionExec next frame; yield (was RESTORE_TARGETS) | HIGH |
 | F6 | APPLY | — | request the apply step: BC+0x7db4 = 1 unless BC+0x6e7c → ReflectionDamage next frame (deaths happen here); yield | HIGH |
 | FA / FB / FC | EVENT_START_ON / _REVIVE / _OFF | u8 selector | `+0xc0` bit 24 on/off; FB also revives KO'd players to 1 HP | MEDIUM |
@@ -498,8 +499,11 @@ stance bits, so an engine that implements the bits gets the abilities for free:
 
 ## 10. Open questions
 
-* Exact meanings of `EVENT_PARAM` (0x66), `ACTOR_EVENT` (0x1d), `ACTOR_ORDER`
-  (0xe6), F7. ~~F3~~ resolved 2026-09-28: Auto-battle off. ~~F5/F6~~ resolved 0.10.0 (DAMAGE_PHASE / APPLY). ~~`ATTACK_MODS` bytes `+0xac`/`+0xb0`~~ resolved
+* ~~Exact meanings of `EVENT_PARAM` (0x66), `ACTOR_EVENT` (0x1d), F7~~ **resolved
+  2026-12-09** (decompile; state effects were already ARM-verified): 0x66 / 0x67 the
+  attack-effect override, 0x1d the actor's waiting effect, F7 `ReservDamageAction`.
+  Still open: what the model object's +0x160 does (`ACTOR_ORDER`, 0xe6; 4 retail sites).
+  ~~F3~~ resolved 2026-09-28: Auto-battle off. ~~F5/F6~~ resolved 0.10.0 (DAMAGE_PHASE / APPLY). ~~`ATTACK_MODS` bytes `+0xac`/`+0xb0`~~ resolved
   2026-09-21: element / race-killer overrides.
 * ~~Status-word bit names~~ **resolved 2026-09-21** (HIGH): 0x1 Poison, 0x2 Venom,
   0x4 Blind, 0x8 Silence, 0x10 Mini, 0x20 Toad, **0x40 Stone, 0x80 KO**, 0x100

@@ -109,6 +109,9 @@ Story bank (docs only, 2026-12-08, from FFArchitect): the `form.bin` bank is var
 ("MoveScenario"), so it follows progression rather than the map; corpus fit and the
 dormant-area rule are in `formats/battles.md` § Formations. No code change.
 
+0.43.16 (2026-12-09): battle-script ops 0x1D, 0x66 / 0x67, F3 and F7 named from their native
+consumers; only 0xE6's model +0x160 stays open. Stale unresolved entries closed.
+
 0.43.15 (2026-12-09): the last event-VM menu owners, documented with FFSeraph 0.1.309.
 `ffd/menus/world_map.py` models op 0xaa's World Map from the decompile (records, list order,
 centring, easing); `formats/world_map.md`. Ops renamed: 0x16 OpenFormation, 0x54 EndField

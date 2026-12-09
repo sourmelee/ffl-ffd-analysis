@@ -201,6 +201,7 @@ the first. The position is screen-absolute (the anchors carry the object's refer
 |---|---|---|---|
 | `PlayAttackMotion` (c:86908) | **2** / `hand + 2 + 2·item+0x56` (no item in that hand: `hand + 2`; status bit 4 → 1; bit 5 → 0) | attacker → first target | variant `item+0x5a`; draw order `slot + 2` (enemies 1); only animated actors (`+0x628`) |
 | `PlayAttackEffect` (c:86983) | **4** / `item+0x58 − 1` (weapon id `+0x17c`; none or status & 0x30 → 0) | attacker → each hit target | `item+0x58 < 1` → none; a script can override bank / entry / variant (BC+0x81a8..) |
+| `SetChrWaitMotion` / `SetChrWaitAnim` (DEC, `libjniproxy.so_new.c`:96288 / 69545) | `BTLACT+0x190` / `+0x194` | actor → none | the waiting effect: played into `+0x188` while that is empty and the bank > 0, variant `+0x198`; set only by BSC 0x1D WAIT_EFFECT (no retail use); `ClsWaitEffect` stops and clears it (added 2026-12-09) |
 | `DamageActionExec` (c:70812) | **1** / `side ≠ 0` (party 0, monsters 1) | victim → attacker | the hit reaction; sets BC+0x7db6 |
 | `PlayDamageEfc` / `PlayMissEfc` / `PlayStanEfc` | **0** / 0 (3 with BC+0x7db3) / 1 / 2 | victim | digits, "Miss", stun |
 | `PlayMagicStartEffect` (c:87277) | **3** / `magic+0x10 − 1` (< 16) | caster | with `+0x62c` and `+0x628` only; waits (0x7df4 bit 3) |
