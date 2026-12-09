@@ -109,6 +109,9 @@ Story bank (docs only, 2026-12-08, from FFArchitect): the `form.bin` bank is var
 ("MoveScenario"), so it follows progression rather than the map; corpus fit and the
 dormant-area rule are in `formats/battles.md` § Formations. No code change.
 
+0.43.17 (2026-12-09): magic body[37–53] and monster body[33–45] / [60–63] documented; only
+monster body[1] stays open. Docs only.
+
 0.43.16 (2026-12-09): battle-script ops 0x1D, 0x66 / 0x67, F3 and F7 named from their native
 consumers; only 0xE6's model +0x160 stays open. Stale unresolved entries closed.
 

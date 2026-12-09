@@ -510,7 +510,7 @@ stance bits, so an engine that implements the bits gets the abilities for free:
   Petrifying, 0x200 Berserk, 0x400 Confuse, 0x800 Sleep, 0x1000 Paralyze,
   0x2000 Float, 0x4000 Curse — `battle_resolution.md` §2.4 (state/act/result
   words in §2.6–2.8).
-* Effect ids (0x1B) ↔ `btlefc_sp.dat` entries.
+* ~~Effect ids (0x1B) ↔ `btlefc_sp.dat` entries~~ **resolved** (noted 2026-12-09): `EffectPlay(kind + 1, effect)` indexes `btlefc_sp.dat` directly — bank `kind + 1`, entry `effect` ([effects.md](effects.md) §1.1).
 * Player auto-scripts: what `BTLACT+0x18` holds for players
   (`CheckPlayerAutoCommand`).
 * ~~`BSC_SetAttackStatus` bit meanings~~ **resolved 2026-09-21**: bit0 sure hit,

@@ -244,6 +244,12 @@ bit0 hit / bit1 miss / bit2 reflected (HIGH) · bit3 HP down, bit4 HP change, bi
 | 31 | +0x3d | element |
 | 32 / 33–34 BE | +0x3e / +0x40 | status mode (1 add, 2 remove, 3 add one at random) / mask |
 | 35–36 BE | +0x42 | flags: bit0 reflectable, bit1 drain, bit2 sure hit, bit3 misses Float, bit4 ignore magic defence, bit5 no spread, bit6 break damage limit, bit7 hits off-field, bit8 no multi-target split, bit9 absorbable by Runic, bit10 no row penalty (formula 8) |
+| 37–38 BE / 39 | +0x46 / +0x4e | target effect: bank 4 entry `+0x46 − 1` (0 = none), variant (`PlayTargetMagicEffect`) |
+| 40–41 BE / 42, 43–44 BE / 45 | +0x48 / +0x4f, +0x4a / +0x50 | the target effect's further entry / variant pairs (the "groups" of `PlayTargetMagicEffect`) |
+| 46 / 47 | +0x4c / +0x51 | caster waiting effect: when `+0x4c > 0`, `ChrActionMagic` sets the caster's BTLACT +0x190 = 1, +0x194 = `+0x4c − 1`, +0x198 = `+0x51`, which `SetChrWaitMotion` plays (`libjniproxy.so_new.c`:98745) |
+| 48 | +0x52 | ≠ 0: after the effect, `SetStatusPal` on every hit target (`ChrActionPlayMagicEffect`, `libjniproxy.so_new.c`:99438) |
+| 49 / 50 / 51 | +0x53 / +0x54 / +0x55 | coloured flash: `_color_tbl[+0x53 − 1]`, shown when +0x53 and +0x54 ≠ 0, +0x55 frames (§8, "Screen-flash and shake scalars") |
+| 52–53 BE | +0x56 | presentation flags: bit0 dark flash at the start, bit1 target effect draw order 0, bit2 no mirroring on a party target, bit9 screen shake, bit10 `SetMagicDamage` sets the target's +0xbc bit 0x200 |
 
 (Fields +0x22..+0x34 are stored as u16.) Retail: Potion 298 = formula 6, power 2, factor 50, mode 2, flags 0x134.
 

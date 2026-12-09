@@ -18,6 +18,12 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.17] - 2026-12-09
+
+### Changed
+
+- Docs: the magic record tail (body[37–53] → MGC_DATA +0x46…+0x57) is listed in `battle_resolution.md` §3.2 with its native readers — target effects, the caster waiting effect, status palette, coloured flash and presentation flags. Monster body[33–45] and [60–63] are named in `battles.md` (already modelled in `ffd/battle/actor.py`); only body[1] stays open. BSC 0x1B effect ids map to `btlefc_sp.dat` bank kind + 1. Unresolved questions 6, 6a and the battle-script effect-id question are closed.
+
 ## [0.43.16] - 2026-12-09
 
 ### Changed
