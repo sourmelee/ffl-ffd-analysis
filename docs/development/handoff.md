@@ -109,6 +109,10 @@ Story bank (docs only, 2026-12-08, from FFArchitect): the `form.bin` bank is var
 ("MoveScenario"), so it follows progression rather than the map; corpus fit and the
 dormant-area rule are in `formats/battles.md` § Formations. No code change.
 
+0.43.20 (2026-12-10): monster action census (`ffd.bsc.census.action_census`, `bsc_disasm.py
+--actions`, synthetic test in `tests/test_bsc.py`); open question 8c (0xD2 with no selected actor).
+FFSeraph 0.1.315 consumed it (enemy-spell lab target modes, formation sweep).
+
 0.43.19 (2026-12-09): owner Windows run (Python 3.11.9): 1,450 passed, 4 failed, 12 skipped;
 ARM `worldmap_oracle diff --n 3000` and `event_oracle diff --family end --n 400` 0 mismatches. The four
 failures are fixed (Tools-view UTF-8 child output; FABJ / FUSE v2 test readers; genealogy listener).

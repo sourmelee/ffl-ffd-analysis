@@ -75,6 +75,16 @@ class TestContainerSynthetic(unittest.TestCase):
         self.data = make_bsc([[r0, b'', r2], [record((-1,) * 4, b'\xff')]])
         self.bsc = parse_bsc(self.data)
 
+    def test_action_census(self):
+        from ffd.bsc.census import action_census, actions_by_id
+        # slot 0 main: TARGET 2; ACTION command 1; END. ACTION_RANDOM in a second bsc below.
+        uses = action_census(self.bsc)
+        self.assertEqual([(u.type, u.id, u.target_mode, u.weight, u.slots) for u in uses], [(0, 1, 2, None, [0])])
+        r = record((-1,) * 4, b'\x0a\xfa\x65\x02\x5a\x00\x00\x01\x0a\x01\x01\xc3\xff')
+        uses = action_census(parse_bsc(make_bsc([[r], [record((-1,) * 4, b'\xff')]])))
+        self.assertEqual([(u.type, u.id, u.target_mode, u.weight) for u in uses], [(0, 1, 250, 90), (1, 451, 250, 10)])
+        self.assertEqual(actions_by_id(uses), {451: [0]})
+
     def test_layout(self):
         self.assertEqual(len(self.bsc.records), 2)
         self.assertEqual(self.bsc.end_offset, len(self.data))

@@ -18,6 +18,20 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.20] - 2026-12-10
+
+### Added
+
+- `ffd.bsc.census.action_census` / `actions_by_id` and `tools/bsc_disasm.py --actions`: every
+  action a monster AI or formation script can choose (ACTION and each ACTION_RANDOM choice),
+  with its TARGET mode and weight, as ids only. Retail: 621 scripts, 2,863 actions, 267
+  distinct spells, no items.
+- `formats/battle_scripts.md` §9 "Monster action census": which of those spells run their
+  own action script (75), another's (5) or none (187), and the target-mode counts
+  (mode 250 = 0xFA last attacker, 266 actions).
+- `unresolved_questions.md` 8c: PAL_FADE (0xD2) selector 0 with no selected actor, found by
+  FFSeraph 0.1.315's formation sweep (monster 506, bank 10 formation 176).
+
 ## [0.43.19] - 2026-12-09
 
 ### Fixed

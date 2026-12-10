@@ -120,3 +120,52 @@ def summarize(sites: List[Site], key=lambda s: s.args.get('sub')) -> Dict:
     return {k: {'sites': v['sites'], 'records': len(v['records']), 'slots': len(v['slots']),
                 'bank0_records': len(v['bank0']), 'bank1_records': len(v['bank1'])}
             for k, v in sorted(out.items(), key=lambda kv: (kv[0] is None, kv[0]))}
+
+
+ACTION_TYPES = {0: "command", 1: "magic", 2: "item", 3: "none"}
+
+
+@dataclass
+class ActionUse:
+    """One action a bank-0 script can choose (ACTION 0x64 or one ACTION_RANDOM 0x65 choice)."""
+    record: int                     # file offset of the bank-0 record
+    pc: int
+    type: int                       # 0 command ability, 1 magic, 2 item, 3 none
+    id: int
+    target_mode: Optional[int]      # mode of the nearest preceding TARGET (0x0A) in pc order, if any
+    weight: Optional[int] = None    # ACTION_RANDOM percentage, None for ACTION
+    slots: List[int] = field(default_factory=list)       # monster / formation script ids
+
+
+def action_census(bsc: BscFile) -> List[ActionUse]:
+    """Every action a monster AI or formation script can select, with its TARGET mode.
+
+    The target mode is the mode of the closest TARGET instruction before the action
+    in address order within the record (the retail pattern is ``TARGET m; ACTION t id;
+    END_ACTION``). Mode 250 (0xFA, last attacker) is a real retail choice: with no
+    attacker the original crashes, so a harness must not force it outside a counter.
+    """
+    out: List[ActionUse] = []
+    slots = slot_map(bsc, 0)
+    for rec in bsc.distinct_records(0):
+        ins = iter_reachable(bsc.data, rec.entries().values(), rec.offset + 8, rec.end)
+        mode = None
+        for pc in sorted(ins):
+            i = ins[pc]
+            if i.op == 0x0A:
+                mode = i.args.get("mode")
+            elif i.op == 0x64:
+                out.append(ActionUse(rec.offset, pc, i.args["type"], i.args["id"], mode, None, sorted(slots[rec.offset])))
+            elif i.op == 0x65:
+                for weight, kind, ident in i.args["choices"]:
+                    out.append(ActionUse(rec.offset, pc, kind, ident, mode, weight, sorted(slots[rec.offset])))
+    return out
+
+
+def actions_by_id(uses: List[ActionUse], kind: int = 1) -> Dict[int, List[int]]:
+    """action id -> sorted bank-0 script ids that can select it (default: spells)."""
+    out: Dict[int, set] = defaultdict(set)
+    for u in uses:
+        if u.type == kind:
+            out[u.id].update(u.slots)
+    return {k: sorted(v) for k, v in sorted(out.items())}

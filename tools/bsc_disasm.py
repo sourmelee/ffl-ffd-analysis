@@ -10,6 +10,7 @@ Examples::
     python tools/bsc_disasm.py --validate              # corpus invariants (exit 1 on failure)
     python tools/bsc_disasm.py --id 48 --json          # machine-readable
     python tools/bsc_disasm.py --census 0x6e --form form.bin   # who uses ATTACK, per sub-op
+    python tools/bsc_disasm.py --actions > actions.json       # every action monster AI can choose (ids only)
 
 Names (monsters/abilities/magic/items/characters) come from
 ``system_message.msd`` when found (``--msd``); the listing works without it.
@@ -155,6 +156,7 @@ def main(argv=None):
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--validate', action='store_true')
     ap.add_argument('--census', metavar='OP', help='who uses opcode OP (e.g. 0x6e), grouped by sub-op')
+    ap.add_argument('--actions', action='store_true', help='JSON: every ACTION / ACTION_RANDOM choice in bank 0 with its TARGET mode (ids only)')
     ap.add_argument('--boot', default=_first(DEFAULT_BOOT), help='boot_data.dat (spell/command links)')
     ap.add_argument('--form', help='form.bin (formation placement)')
     a = ap.parse_args(argv)
@@ -169,6 +171,16 @@ def main(argv=None):
         for name, ok, detail in res:
             print(f"{'PASS' if ok else 'FAIL'}  {name}: {detail}")
         return 0 if all(ok for _, ok, _ in res) else 1
+
+    if a.actions:
+        import json
+        from ffd.bsc.census import action_census, ACTION_TYPES
+        uses = action_census(bsc)
+        json.dump({'schema': 'fforacle.bsc-actions/1', 'actions': [
+            {'scripts': u.slots, 'pc': u.pc, 'type': ACTION_TYPES.get(u.type, u.type), 'id': u.id,
+             'target_mode': u.target_mode, 'weight': u.weight} for u in uses]}, sys.stdout, indent=1)
+        print()
+        return 0
 
     if a.census:
         return census(bsc, int(a.census, 0), namer, a.boot, a.form)

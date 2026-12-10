@@ -2,7 +2,7 @@
 
 [Documentation home](../README.md) · [Section index](README.md)
 
-*Decoded 2026-09-21; audit snapshot 2026-12-09 (0x1D, 0x66 / 0x67, F3 and F7 named). FFOracle: `ffd/bsc/` (container, opcode table, disassembler,
+*Decoded 2026-09-21; audit snapshot 2026-12-10 (monster action census; 0x1D, 0x66 / 0x67, F3 and F7 named 2026-12-09). FFOracle: `ffd/bsc/` (container, opcode table, disassembler,
 reference VM), `tools/bsc_disasm.py` (CLI), `tools/bsc_oracle.py` (runs the
 original ARM64 routine under Unicorn), `tests/test_bsc.py`. Updated 2026-09-22 (0.10.0): death / confused hooks, END_ACTION, DAMAGE_PHASE / APPLY, target modes — the lifecycle itself is `battle_resolution.md` §8.6–§8.8.*
 
@@ -497,6 +497,17 @@ stance bits, so an engine that implements the bits gets the abilities for free:
   (c:93076, fx:83967) confirms `power × factor`; the element / `×0x40 … >>6`
   scaling tail after the switch is not yet traced.
 
+* **Monster action census (2026-12-10)** — HIGH (retail `bsc.dat`, `ffd.bsc.census.action_census`,
+  `tools/bsc_disasm.py --actions`). 621 bank-0 scripts can choose 2,863 actions: 2,086 spell
+  choices (ACTION type 1, or an ACTION_RANDOM choice) and 777 command abilities; **no monster AI
+  selects an item** (type 2). Monster AI can cast **267 distinct spells**: 75 have their *own*
+  bank-1 action script (magic body[28..29] = the spell's own id), 5 use another spell's script,
+  and 187 have none (their effect is the record's data alone). Target modes preceding the
+  actions: 2 (1,783), 1 (697), **250 = 0xFA last attacker (266, counter hooks)**, 252 = 0xFC
+  self (42), 255 = self (24), 5, 6, 7, 8 and 8 actions with no TARGET (the data's target class).
+  Mode 250 outside a counter has a NULL attacker, which crashes the original (above), so a
+  harness that forces an action must not use it.
+
 ## 10. Open questions
 
 * ~~Exact meanings of `EVENT_PARAM` (0x66), `ACTOR_EVENT` (0x1d), F7~~ **resolved
@@ -575,6 +586,7 @@ but should become the engine behaviour above).
 ```
 python tools/bsc_disasm.py --validate            # corpus invariants
 python tools/bsc_disasm.py --census 0x6e --form form.bin   # who uses ATTACK (any opcode works)
+python tools/bsc_disasm.py --actions > actions.json       # every monster/formation action choice (ids only)
 python tools/battle_oracle.py corpus-attack --bsc bsc.dat --boot boot_data.dat  # every retail ATTACK vs ARM
 python tools/bsc_oracle.py lengths               # needs unicorn + pyelftools + your .so
 python tools/bsc_oracle.py diff                  # reference VM vs original ARM64
