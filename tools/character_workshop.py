@@ -11,6 +11,7 @@ from ffd.character_workshop.inventory import collect
 from ffd.character_workshop.core import review_candidate
 from ffd.character_workshop.mask_review import write_review
 from ffd.character_workshop.reconstruction import rank_composites, review_composite
+from ffd.character_workshop.review_queue import DEFAULT_REVIEWS, read_decisions
 
 
 def main(argv=None):
@@ -24,7 +25,7 @@ def main(argv=None):
     rank = sub.add_parser("rank", help="Rank composites from accepted mask decisions")
     rank.add_argument("--report", type=Path, required=True)
     rank.add_argument("--review", type=Path, action="append", default=[], help="Saved mask decision, repeatable")
-    rank.add_argument("--review-dir", type=Path, help="Directory containing only Workshop mask decisions")
+    rank.add_argument("--review-dir", type=Path, help="Mask decision directory (default: local/mask_reviews)")
     rank.add_argument("--catalog", type=Path, default=ROOT / "data" / "approved_ports.json")
     composite = sub.add_parser("review-composite", help="Record a human decision on a ranked composite")
     for command in (review, composite):
@@ -44,10 +45,14 @@ def main(argv=None):
                *([args.layouts] if args.layouts else [])] if args.command == "census" else [args.report])
     if args.command == "rank":
         inputs.extend([args.catalog, *args.review])
-        if args.review_dir:
-            if not args.review_dir.is_dir():
-                p.error("Review directory does not exist")
-            inputs.append(args.review_dir)
+        if args.review_dir and not args.review_dir.is_dir():
+            p.error("Review directory does not exist")
+        # An explicit list stays isolated unless the caller also passes a directory.
+        review_dir = args.review_dir or (None if args.review else DEFAULT_REVIEWS)
+        if review_dir:
+            inputs.append(review_dir)
+            if output.is_relative_to(review_dir.resolve()):
+                p.error("Ranking output must be outside the mask decisions folder")
     for value in [*protected, *inputs]:
         value = value.resolve()
         if output == value or (value.is_dir() and output.is_relative_to(value)):
@@ -63,9 +68,11 @@ def main(argv=None):
         with args.report.open(encoding="utf-8") as stream:
             report = json.load(stream)
         if args.command == "rank":
-            paths = [*args.review, *(sorted(args.review_dir.glob("*.json")) if args.review_dir else [])]
-            result = rank_composites(report, [json.loads(path.read_text(encoding="utf-8")) for path in paths],
-                                     catalog=args.catalog)
+            reviews, errors = read_decisions(review_dir) if review_dir else ([], [])
+            reviews.extend(json.loads(path.read_text(encoding="utf-8")) for path in args.review)
+            result = rank_composites(report, reviews, catalog=args.catalog)
+            result["review_file_errors"] = errors
+            result["review_inputs"] = len(reviews)
             summary = {"targets": len(result["targets"]), "usable_android_donors": result["usable_android_donors"],
                        "composites": sum(len(row["candidates"]) for row in result["targets"]), **result["counts"]}
         else:

@@ -139,17 +139,38 @@ recipe catalogs are separate contracts and are untouched.
 
 ## Rank Mobile reconstruction candidates
 
-Save accepted Mobile target masks and Android donor masks from the same census
-into `local/mask_reviews/`. Use the candidate ID in the ranking to record a
-separate composite decision after comparing the listed target and donor masks:
+Choose **Mobile targets** or **Android donors** in the Workshop view. The Mobile
+queue shows original sheets with candidate masks that lack both an exact Android
+sheet match and a reference in the approved catalog. The Android queue shows
+original donor masks. The decision filter starts at **Pending**. Select a row to
+see the crop, its mask overlay, and the isolated pixels. Enter your reviewer name,
+decision, and rationale, then choose **Save and advance**. The queue retains your
+reviewer name while you work and reads saved decisions when reopened or reloaded.
+
+The queues prioritize masks with the same binary outline across platforms,
+including an Android outline twice the size of its Mobile counterpart.
+**Find counterpart** jumps to a candidate in the other queue, preferring a
+pending decision. This hint compares pixel locations only. Ranking checks the
+accepted pixels and alpha before offering a composite.
+
+Decisions save by default under `local/mask_reviews/`. **Review folder…** can open
+another folder. **Reload decisions** refreshes the selected folder after edits
+or imports. Conflicting decisions appear in the **Conflicts** filter and stay
+out of ranking. Use one current decision per mask in the review folder. Each
+record remains bound to its original census.
+
+Choose **Rank reviewed masks…** to run against the saved decisions in the current
+folder and write a new result JSON. The CLI uses the same default decision folder.
+Use the candidate ID in the ranking to record a separate composite decision
+after comparing the listed target and donor masks:
 
 ```sh
-python tools/character_workshop.py rank --report local/character_workshop_native_census_2026-12-11.json --review-dir local/mask_reviews --out local/reconstruction.json
+python tools/character_workshop.py rank --report local/character_workshop_native_census_2026-12-11.json --out local/reconstruction.json
 python tools/character_workshop.py review-composite --report local/reconstruction.json --candidate ID --decision needs_changes --reviewer "Your name" --note "Review placement across poses" --out local/composite_decision.json
 ```
 
-Omit the review directory for a baseline coverage run or pass individual
-decisions using repeatable `--review`. The ranker checks census and mask hashes.
+Use `--review-dir` to select another directory or pass individual decisions using
+repeatable `--review`. The ranker checks census and mask hashes.
 An accepted mask with a conflicting current decision is excluded. It reloads
 source sheets to verify the accepted pixels before comparing them. The default
 catalog is `data/approved_ports.json`. Catalog coverage checks the source
@@ -175,6 +196,23 @@ Every composite is pending, including those whose parts cover the complete
 visible sheet exactly. Composite review writes a new record bound to the
 ranking and proposal. It leaves the original ranking and Ports recipe
 catalogs intact.
+
+### Milestone 4 local queue and ranking
+
+The local census populated both queues and rendered source, overlay and
+isolated previews for each platform. The Mobile queue has 15,491 masks across
+1,158 unmatched occurrences. The Android queue has 7,021 masks. Outline hints
+appear on 380 Mobile masks and 562 Android masks. These counts describe the
+queue, with no pixel match or human decision implied by the hint.
+
+The rerun read zero saved human decisions from the default review folder. Of
+1,954 Mobile occurrences, 343 have active catalog references and zero have
+an exact native-size Android whole-sheet match. Among the 1,611 remaining
+occurrences, 1,158 await a first accepted mask and 453 have no extracted
+mask. With zero accepted Android donors the ranker produced zero composites.
+The result is in ignored `local/character_workshop_milestone4_ranking_2026-12-11.json`.
+The end-to-end synthetic test saves both target and donor decisions in the
+workbench, ranks them, and checks that an exact proposal still awaits review.
 
 ### Milestone 3 local coverage
 

@@ -92,7 +92,13 @@ class ReviewTests(unittest.TestCase):
             app = FFDApp()
         except tk.TclError as exc:
             self.skipTest(str(exc))
-        self.addCleanup(app.destroy)
+        def close_app():
+            app.update_idletasks()
+            for job in app.tk.splitlist(app.tk.call("after", "info")):
+                app.after_cancel(job)
+            app.destroy()
+
+        self.addCleanup(close_app)
         app.withdraw()
         tab = app.open_view(CharacterWorkshopTab)
         self.assertIsNotNone(tab)

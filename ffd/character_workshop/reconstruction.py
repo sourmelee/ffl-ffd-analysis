@@ -47,7 +47,7 @@ def catalog_coverage(report, catalog):
     return evidence, digest(blob)
 
 
-def accepted_masks(report, report_hash, reviews):
+def mask_review_index(report, report_hash, reviews):
     candidates = {c["id"]: c for a in report["assets"] for c in a["candidates"]}
     decisions, events, rejected = defaultdict(set), defaultdict(set), Counter()
     for review in reviews:
@@ -69,7 +69,21 @@ def accepted_masks(report, report_hash, reviews):
         decisions[key].add(decision)
         events[key].add(identity(review))
     rejected["conflicting_masks"] = sum(len(values) > 1 for values in decisions.values())
-    return {key: sorted(events[key]) for key, values in decisions.items() if values == {"accept"}}, dict(rejected)
+    states = {key: next(iter(values)) if len(values) == 1 else "conflict"
+              for key, values in decisions.items()}
+    return states, {key: sorted(events[key]) for key in states if states[key] == "accept"}, dict(rejected)
+
+
+def original_sheets(report, platform):
+    return [asset for asset in report["assets"] if asset["provenance"]["namespace"] == "original"
+            and asset["provenance"]["platform"] == platform]
+
+
+def exact_sheet_index(android):
+    index = defaultdict(list)
+    for asset in android:
+        index[asset["fingerprints"]["exact"]].append(asset["id"])
+    return index
 
 
 def _placement(mask):
@@ -150,17 +164,15 @@ def rank_composites(report, reviews=(), *, catalog=None, read_source=load_source
     if report.get("schema") != SCHEMA:
         raise ValueError("Choose a Character Workshop census")
     report_hash = identity(report)
-    accepted, review_gaps = accepted_masks(report, report_hash, reviews)
+    _, accepted, review_gaps = mask_review_index(report, report_hash, reviews)
     source = lru_cache(maxsize=1)(read_source)
     coverage, catalog_hash = catalog_coverage(report, catalog)
-    originals = [a for a in report["assets"] if a["provenance"]["namespace"] == "original"]
-    android = [a for a in originals if a["provenance"]["platform"] == "android"]
-    mobile = [a for a in originals if a["provenance"]["platform"] == "mobile"]
-    exact_sheets, donors = defaultdict(list), defaultdict(list)
+    android = original_sheets(report, "android")
+    mobile = original_sheets(report, "mobile")
+    exact_sheets, donors = exact_sheet_index(android), defaultdict(list)
     warnings = []
     usable_donors = 0
     for asset in android:
-        exact_sheets[asset["fingerprints"]["exact"]].append(asset["id"])
         masks = [c for c in asset["candidates"] if c["id"] in accepted]
         if not masks:
             continue

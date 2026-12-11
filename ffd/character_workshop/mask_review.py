@@ -44,7 +44,7 @@ def previews(sheet, candidate):
     return frame, Image.alpha_composite(frame, tint), isolated
 
 
-def write_review(path, report_path, report, review):
+def write_review(path, report_path, report, review, *, create_parent=False):
     path = Path(path).resolve()
     root = Path(__file__).resolve().parents[2]
     protected = [root / name for name in ("ffd", "tools", "data", "baked", "tests", "docs")]
@@ -53,6 +53,8 @@ def write_review(path, report_path, report, review):
     if (path.suffix.lower() != ".json" or
             any(path == p or (p.is_dir() and path.is_relative_to(p)) for p in protected)):
         raise ValueError("Save the review as a new JSON file outside the source and recipe folders.")
+    if create_parent:
+        path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x", encoding="utf-8") as stream:
         json.dump(review, stream, indent=2, sort_keys=True)
         stream.write("\n")

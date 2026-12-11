@@ -158,13 +158,17 @@ def review_candidate(report, candidate_id, decision, reviewer, note):
     """Return a separate, report-bound human review event, never a recipe promotion."""
     if report.get("schema") != SCHEMA:
         raise ValueError("Unsupported report schema")
-    if decision not in ("accept", "reject", "needs_changes") or not reviewer.strip() or not note.strip():
-        raise ValueError("Explicit decision, reviewer and rationale required")
     candidates = [c for a in report["assets"] for c in a["candidates"] if c["id"] == candidate_id]
     if len(candidates) != 1:
         raise ValueError("Candidate absent or ambiguous")
-    return {"schema": "fforacle.character_workshop.review/1", "report_sha256": identity(report),
-            "candidate_id": candidate_id, "candidate_sha256": identity(candidates[0]),
+    return mask_decision(identity(report), candidates[0], decision, reviewer, note)
+
+
+def mask_decision(report_hash, candidate, decision, reviewer, note):
+    if decision not in ("accept", "reject", "needs_changes") or not reviewer.strip() or not note.strip():
+        raise ValueError("Explicit decision, reviewer and rationale required")
+    return {"schema": "fforacle.character_workshop.review/1", "report_sha256": report_hash,
+            "candidate_id": candidate["id"], "candidate_sha256": identity(candidate),
             "decision": decision, "reviewer": reviewer.strip(), "note": note.strip(),
             "promotes_recipe": False}
 

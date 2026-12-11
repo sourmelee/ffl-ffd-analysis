@@ -20,6 +20,9 @@ commit as the changelog entry.
 
 ### Added
 
+- Character Workshop adds visual Mobile target and Android donor mask queues,
+  saves human decisions as separate records, and reruns composite ranking
+  from the review folder.
 - Character Workshop opens the local census by default and ranks reconstruction
   evidence for unmatched Mobile sheets from explicitly accepted masks.
 - Character Workshop reads native Mobile and Android animation layouts and adds

@@ -10,6 +10,11 @@
 
 ## Shape
 
+**2026-12-11 — Character Workshop milestone 4:** the workbench has visual queues
+for unmatched Mobile target masks and Android donor masks. The queues display
+saved decisions and outline hints, and can rank composites from the current
+review folder.
+
 **2026-12-11 — Character Workshop milestone 3:** the view opens the local
 census by default. The reconstruction command checks exact sheet matches and
 enabled recipe references, then ranks placements supported by accepted Mobile
