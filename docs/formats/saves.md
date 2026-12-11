@@ -122,6 +122,14 @@ a copy. **Revert unsaved edits** restores the last opened or saved version in th
 **Save with backup** keeps the previous bytes in `.bak`, `.bak.2`, and so on. If a game
 or another editor changes the file while it is open, save to a different file or reopen it.
 
+For ordinary FFSeraph saves, choose **Party → Move member** to move an
+existing character to another party. The destination can hold five members,
+and the active party must keep a leader. In **Jobs**, double-click an
+unlocked job and enter how many cap levels to buy. The editor uses the
+loaded game data to check eligibility and spends one of the character's
+JP per level, up to cap 20. Job level, AP, equipment and learned abilities
+retain their saved values. These operations apply to ordinary game files.
+
 ### Slot summaries (the load / save menu): HIGH (ARM, 2026-09-30)
 
 At boot (system-header byte 5 = 3) and after each save, `GameClass::LoadSaveSlotInfo(slot, record)` (fx:149356) summarises a slot. Model: `android_save.load_save_slot_info`. It is verified by `tools/save_oracle.py` family `slotinfo` (300 cases, 7 mutants caught). Vectors: `tests/fixtures/save_slotinfo_vectors.json` (`fforacle.save.slotinfo/1`).

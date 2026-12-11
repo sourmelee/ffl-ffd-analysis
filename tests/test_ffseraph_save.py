@@ -11,10 +11,11 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from ffd.formats import ffseraph_save as F
 from ffd.saves_view.catalog import MapRecord
-from ffd.saves_view.model import edit_native, story_entries
+from ffd.saves_view.model import edit_native, story_entries, transfer_member
 from ffd.services.tables import Row
 from tools import ffsave_edit as CLI
 
@@ -77,6 +78,55 @@ class TestFormat(unittest.TestCase):
         d = F.decode(self.raw)
         self.assertEqual(F.encode(d, self.raw), self.raw)
         self.assertEqual(F.encode(d), self.raw)
+
+    def test_move_member_between_parties_is_atomic_and_updates_leader(self):
+        save = F.NativeSaveFile(self.raw)
+        edit_native(save, 'transfer_party_member', 0, 1, 0)
+        result = F.decode(save.data)
+        self.assertEqual(result['party']['groups'][0][:2], [-1, 1])
+        self.assertEqual(result['party']['groups'][1][0], 0)
+        self.assertEqual(result['meta']['leader'], 'Beta')
+        self.assertEqual(result['random'], F.decode(self.raw)['random'])
+        before = save.data
+        with self.assertRaisesRegex(F.SaveEditError, 'at least one'):
+            edit_native(save, 'transfer_party_member', 0, 1, 1)
+        self.assertEqual(save.data, before)
+
+    def test_move_member_refuses_a_full_destination(self):
+        party = {'active': 0, 'groups': [[0, 1, -1, -1, -1, -1, -1, -1],
+                                        [2, 3, 4, 5, 6, -1, -1, -1], [-1] * 8]}
+        before = copy.deepcopy(party)
+        with self.assertRaisesRegex(F.SaveEditError, 'five'):
+            transfer_member(party, 0, 1, 0)
+        self.assertEqual(party, before)
+
+    def test_raise_job_cap_only_changes_cap_and_original_jp_cost(self):
+        data = F.decode(self.raw)
+        data['pers']['learned_jobs'] |= 1 << 2
+        image = bytearray.fromhex(data['members'][0]['image'])
+        image[0x32] = 1  # Light
+        image[0xbc] = 1  # Job system enabled
+        image[0xc0] = 2  # JP
+        image[0xc4 + 2] = 3
+        image[0xd8 + 2] = 18
+        data['members'][0]['image'] = image.hex()
+        save = F.NativeSaveFile(F.encode(data))
+        catalog = SimpleNamespace(job_progression={2: SimpleNamespace(id=2, ap_enabled=True, side_mask=3)})
+        with self.assertRaises(F.SaveEditError):
+            edit_native(save, 'raise_job_cap', 0, 2, 3, catalog)
+        self.assertEqual(save.data, F.encode(data))
+        edit_native(save, 'raise_job_cap', 0, 2, 2, catalog)
+        image[0xc0] = 0
+        image[0xd8 + 2] = 20
+        data['members'][0]['image'] = image.hex()
+        self.assertEqual(save.data, F.encode(data))
+        with self.assertRaisesRegex(F.SaveEditError, 'cannot raise'):
+            edit_native(save, 'raise_job_cap', 0, 2, 1, catalog)
+
+    def test_new_party_edits_reject_recovery(self):
+        save = F.NativeSaveFile(F.encode(recovery()))
+        with self.assertRaisesRegex(F.SaveEditError, 'ordinary save'):
+            edit_native(save, 'transfer_party_member', 0, 1, 0)
 
     def test_rejects_damage(self):
         for bad in (self.raw[:len(self.raw) // 2], self.raw[:20], self.raw + b'\0',

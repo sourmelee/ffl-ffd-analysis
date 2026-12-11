@@ -18,6 +18,13 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.21] - 2026-12-11
+
+### Added
+
+- The named Save Editor can transfer members between parties in ordinary
+  FFSeraph saves and raise a character's unlocked job cap using their JP.
+
 ## [0.43.20] - 2026-12-10
 
 ### Added

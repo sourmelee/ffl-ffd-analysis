@@ -274,6 +274,13 @@ or release-version bump is part of this batch.
 
 ## Save Editor maintenance
 
+FFOracle 0.43.21 adds party transfers and JP-paid job cap increases for
+ordinary FFSeraph saves. The cap operation calls the existing progression
+model and checks the job's learned bit and side. The Windows UI smoke
+exercised both dialogs. A copied campaign file transferred one member
+and raised cap 3 to 4 at the cost of 1 JP, then reloaded and rendered in
+FFSeraph 0.1.323. The original source file matched byte for byte.
+
 FFOracle 0.42.0 adds a read-only game data check, party HP/MP restoration and
 draft revert. In-place writes keep numbered backups. `SUSP` accepts field dash
 input and its anchor stays read-only. See the [save format and editor guide](../formats/saves.md).

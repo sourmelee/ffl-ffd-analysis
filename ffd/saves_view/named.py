@@ -7,8 +7,9 @@ from datetime import datetime
 from ..battle.actor import STATUS_BITS
 from ..formats.save_edit import SaveEditError
 from ..gui_stub import messagebox, tk, ttk
+from ..jobs.progression import member_progress_from_bytes
 from ..text.system_message import LANGUAGES
-from .model import (CONFIG_BOUNDS, STORY_BANKS, Control, DIRECTIONS, EQUIPMENT, assign_member, bits,
+from .model import (CONFIG_BOUNDS, STORY_BANKS, Control, DIRECTIONS, EQUIPMENT, assign_member, bits, cap_raise_limit,
                     edit_native, get_value, member_name, members, put_value, story_entries)
 
 SECTIONS = ('Party', 'Characters', 'Jobs', 'Abilities', 'Spells', 'Items',
@@ -243,6 +244,8 @@ class NamedSaveView(ttk.Frame):
             self._button('Make active party', lambda: self._run(lambda: self._write('active_party', self.party_side)))
         if self.native and active == self.party_side and any(i in roster for i in group):
             self._button('Restore party HP / MP', lambda: self._run(self._restore_party))
+        if self.native and 'map_entry' not in self.data and any(i in roster for i in group):
+            self._button('Move member…', self._transfer_member)
         for index, member in enumerate(group):
             label = f'Position {index + 1}'
             control = choose(label, member, choices)
@@ -257,6 +260,19 @@ class NamedSaveView(ttk.Frame):
     def _restore_party(self):
         self.editor.file.restore_active_party()
         self.editor._named_saved()
+
+    def _transfer_member(self):
+        roster = members(self.data, True)
+        source = self.party_side
+        group = self.data['party']['groups'][source]
+        choices = [(i, member_name(i, roster)) for i in group if i in roster]
+        if not choices:
+            return
+        destinations = [(i, f'Party {i + 1}') for i in range(3) if i != source]
+        self._dialog('Move party member',
+                     (choose('Member to move', choices[0][0], choices),
+                      choose('Destination party', destinations[0][0], destinations)),
+                     lambda member, destination: self._write('transfer_party_member', source, destination, member))
 
     def _characters(self):
         member = members(self.data, self.native)[self.char_id]
@@ -292,7 +308,12 @@ class NamedSaveView(ttk.Frame):
     def _jobs(self):
         member = members(self.data, self.native)[self.char_id]
         learned = bits(self.data['pers']['learned_jobs'] if self.native else self.data['learned_jobs'])
-        self.description.set('Job levels, AP and caps are stored with the character. Unlocking a job makes it available in the game’s job menu.')
+        self.description.set('Double-click a job to unlock it or raise its level cap. Each cap increase costs 1 JP.'
+                             if self.native else 'Job levels, AP and caps are stored with the character.')
+        progress = None
+        if self.native and 'map_entry' not in self.data and member['job_system']:
+            image = next(row['image'] for row in self.data['members'] if row['id'] == self.char_id)
+            progress = member_progress_from_bytes(bytes.fromhex(image))
         self._row('Current job', self.catalog.label('jobs', member['job']))
         if self.native and member['job_system']:
             self._native_row('Job points', member['jp'], 'character', (self.char_id, 'jp'),
@@ -311,6 +332,12 @@ class NamedSaveView(ttk.Frame):
             if self.native and job not in learned and record and record.name:
                 action = lambda j=job, label=label: self._run(lambda: self._write('learn_job', j)) if messagebox.askyesno(
                     'Unlock job', f'Unlock {label}?', parent=self) else None
+            elif progress is not None:
+                limit = cap_raise_limit(self.catalog.job_progression.get(job), progress, self.data['pers']['learned_jobs'])
+                if limit:
+                    control = counted(f'{label} cap levels to buy (1 JP each)', 1, 1, limit)
+                    action = lambda j=job, c=control: self._value(c, lambda steps:
+                        self._write('raise_job_cap', self.char_id, j, steps, self.catalog))
             self._row(label, state, detail, action)
 
     def _knowledge(self, member, stem):

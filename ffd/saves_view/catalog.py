@@ -36,6 +36,11 @@ class SaveCatalog:
             self._records[kind] = {r.id: r for r in records}
         return self._records[kind]
 
+    @cached_property
+    def job_progression(self):
+        from ..jobs.progression import parse_job_records
+        return {job.id: job for job in parse_job_records(self.data.boot)} if self.data.available() else {}
+
     def label(self, kind, item_id):
         record = self.records(kind).get(item_id)
         return f'{record.name}  [#{item_id}]' if record and record.name else f'#{item_id}'

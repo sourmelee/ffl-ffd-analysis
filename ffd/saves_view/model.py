@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from ..formats import ffseraph_save as FS
 from ..formats.save_edit import SaveEditError
+from ..jobs.progression import JOB_LEVEL_MAX, member_progress_from_bytes, raise_job_cap, write_member_progress
 
 DIRECTIONS = ('North', 'South', 'West', 'East', 'Northwest', 'Southwest', 'Northeast', 'Southeast')
 EQUIPMENT = ('Right hand', 'Left hand', 'Head', 'Body', 'Accessory')
@@ -88,6 +89,31 @@ def assign_member(group, index, member_id):
     group[index] = member_id
 
 
+def transfer_member(party, source, destination, member_id):
+    source = integer(source, 0, 2)
+    destination = integer(destination, 0, 2)
+    group, target = party['groups'][source], party['groups'][destination]
+    if source == destination or member_id < 0 or member_id not in group:
+        raise SaveEditError('Select a member and a different party')
+    if member_id in target:
+        raise SaveEditError('That member is already in the destination party')
+    if sum(member >= 0 for member in target) >= 5:
+        raise SaveEditError('The destination party already has five members')
+    if source == party['active'] and sum(member >= 0 for member in group) == 1:
+        raise SaveEditError('Keep at least one member in the active party')
+    group[group.index(member_id)] = -1
+    target[target.index(-1)] = member_id
+
+
+def cap_raise_limit(job, member, learned_jobs):
+    if (job is None or not member.job_system or not job.ap_enabled or
+            not (job.side_mask & member.side_mask) or not (learned_jobs & (1 << job.id)) or
+            not 0 <= member.job_levels[job.id] <= member.job_caps[job.id] <= JOB_LEVEL_MAX or
+            not 0 <= member.jp <= 255):
+        return 0
+    return min(member.jp, JOB_LEVEL_MAX - member.job_caps[job.id])
+
+
 def set_inventory(data, bag, item_id, count, catalog):
     count = integer(count, 0, 99)
     counts = data['bags']['counts'][bag]
@@ -155,13 +181,24 @@ def edit_native(file, action, *args):
     data = FS.decode(file.data)
     if 'session' in data:
         raise SaveEditError('Suspended sessions are read-only; changing the anchor invalidates their verified continuation')
+    if action in ('transfer_party_member', 'raise_job_cap') and 'map_entry' in data:
+        raise SaveEditError('Open an ordinary save to edit the party or job caps')
     if action == 'party':
         group, index, selected = args
         if selected >= 0 and not any(m['id'] == selected for m in data['members']):
             raise SaveEditError('The character is missing from this save')
-        assign_member(data['party']['groups'][group], index, selected)
-        if group == data['party']['active'] and all(m < 0 for m in data['party']['groups'][group]):
+        roster = data['party']['groups'][group]
+        if selected >= 0 and selected not in roster and roster[index] < 0 and sum(m >= 0 for m in roster) >= 5:
+            raise SaveEditError('A party can have at most five members')
+        assign_member(roster, index, selected)
+        if group == data['party']['active'] and all(m < 0 for m in roster):
             raise SaveEditError('Keep at least one character in the active party')
+        update_leader(data)
+    elif action == 'transfer_party_member':
+        source, destination, member_id = args
+        if not any(member['id'] == member_id for member in data['members']):
+            raise SaveEditError('The character is missing from this save')
+        transfer_member(data['party'], source, destination, member_id)
         update_leader(data)
     elif action == 'active_party':
         selected, = args
@@ -194,6 +231,22 @@ def edit_native(file, action, *args):
     elif action == 'learn_job':
         job_id, = args
         data['pers']['learned_jobs'] |= 1 << integer(job_id, 0, 19)
+    elif action == 'raise_job_cap':
+        member_id, job_id, steps, catalog = args
+        job = catalog.job_progression.get(integer(job_id, 1, 19))
+        record = next((m for m in data['members'] if m['id'] == member_id), None)
+        if record is None:
+            raise SaveEditError('The character is missing from this save')
+        image = bytearray.fromhex(record['image'])
+        member = member_progress_from_bytes(image)
+        limit = cap_raise_limit(job, member, data['pers']['learned_jobs'])
+        if not limit:
+            raise SaveEditError('This character cannot raise that job cap')
+        steps = integer(steps, 1, limit)
+        for _ in range(steps):
+            raise_job_cap(job, member, job_id)
+        write_member_progress(image, member)
+        record['image'] = image.hex()
     elif action == 'item':
         set_inventory(data, *args)
     elif action == 'position':
