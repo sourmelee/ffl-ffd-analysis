@@ -59,6 +59,7 @@ class CharacterWorkshopTab(TabBase):
         bar.pack(fill="x")
         ttk.Button(bar, text="Open census…", command=self.open_report).pack(side="left")
         ttk.Button(bar, text="Component library…", command=self.open_components).pack(side="left", padx=(6, 0))
+        ttk.Button(bar, text="Party poses…", command=self.open_poses).pack(side="left", padx=(6, 0))
         self.mode = self._picker(bar, self.change_mode, width=17)
         self._set_choices(self.mode, ("Browse sheets", *QUEUE_MODES))
         self.mode.pack(side="left", padx=(8, 0))
@@ -149,6 +150,10 @@ class CharacterWorkshopTab(TabBase):
     def open_components(self):
         from .component_view import ComponentView
         ComponentView(self, self._display)
+
+    def open_poses(self):
+        from .pose_view import PoseView
+        PoseView(self, self._display)
 
     def destroy(self):
         for job in (self.open_census_job, self.rank_poll):

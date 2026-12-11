@@ -40,6 +40,7 @@ projects contain and how to keep research portable.
 | Census character sources and inspect component masks | `tools/character_workshop.py census`, then Graphics → Character Workshop | [Character Workshop](docs/development/character_workshop.md) |
 | Review and rank unmatched Mobile sheets | Graphics → Character Workshop → Mobile targets / Android donors | [Mobile reconstruction evidence](docs/development/character_workshop.md#rank-mobile-reconstruction-candidates) |
 | Find and label semantic components | Graphics → Character Workshop → Component library | [Semantic component library](docs/development/character_components.md) |
+| Align and review unresolved party poses | Graphics → Character Workshop → Party poses | [Party pose alignment](docs/development/character_party_poses.md) |
 | Browse images, palettes and monster records | Graphics → Characters; World → Tilesets / Backgrounds; Game data → Monsters | [Graphics browsing and exports](docs/user_guide/graphics.md) |
 | Inspect animation keys or effects | Graphics → Animation / Effect Player | [Animation and playback](docs/user_guide/graphics.md#animations-and-effects) |
 | Recolor a character or try another character's palette | Ports → Character Lab (experimental) | [Character Lab](docs/development/character_lab.md) |

@@ -10,6 +10,12 @@
 
 ## Shape
 
+**2026-12-11 — Character Workshop party pose alignment:** the Workshop compares
+source-backed Mobile and Android field and battle keys for unresolved party
+looks. The view shows aligned previews and differences, and pose decisions
+are separate from mask reviews and Ports recipes.
+See [local pose coverage](../development/character_party_poses.md).
+
 **2026-12-11 — Character Workshop 0.43.22:** native pose comparisons support a
 local semantic component library with append-only review revisions. An
 exploratory ranking reports partial Mobile evidence from the local sources.

@@ -14,6 +14,8 @@ of current engine completion.
   mask review and future integration contracts.
 - [Semantic component library](character_components.md): source audit, comparative
   extraction, component decisions, exploratory ranking and custom PNG recipes.
+- [Party pose alignment](character_party_poses.md): source pose comparison,
+  manual offsets, decisions and per-key coverage.
 - [Ports](ports.md): port sets, conversion options and output writers.
 - [Graphics performance audit](graphics_workbench_performance.md): measured
   improvements, cache bounds, validation and proposed tab consolidations.

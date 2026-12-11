@@ -18,6 +18,12 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+### Added
+
+- Character Workshop compares unresolved Mobile party poses with native Android
+  keys, ranks alignment offsets, and records pose decisions with per-key pixel
+  coverage in a separate local report.
+
 ## [0.43.22] - 2026-12-11
 
 ### Added

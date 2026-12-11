@@ -177,3 +177,6 @@ coverage by pose before extending reconstruction search. Component consumers
 should start from stable component and source references and make runtime
 validation explicit. FFSeraph, FFArchitect and FFTrainman need no changes
 for this analysis.
+
+The [party pose alignment workbench](character_party_poses.md) now measures
+that coverage and provides the visual review path.
