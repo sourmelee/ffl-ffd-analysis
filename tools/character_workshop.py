@@ -12,6 +12,7 @@ from ffd.character_workshop.core import review_candidate
 from ffd.character_workshop.mask_review import write_review
 from ffd.character_workshop.reconstruction import rank_composites, review_composite
 from ffd.character_workshop.review_queue import DEFAULT_REVIEWS, read_decisions
+from ffd.character_workshop.source_references import REVIEWS as REFERENCE_REVIEWS, ReferenceIndex
 
 
 def main(argv=None):
@@ -31,13 +32,16 @@ def main(argv=None):
     rank.add_argument("--reassess", action="store_true", help="Include sheets with an existing match or catalog reference")
     rank.add_argument("--limit", type=int, default=5, help="Maximum proposals per target (1–25)")
     composite = sub.add_parser("review-composite", help="Record a human decision on a ranked composite")
+    coverage = sub.add_parser("source-coverage", help="Measure the Creator's source-reference review coverage")
+    coverage.add_argument("--report", type=Path, required=True, help="Workshop native census")
+    coverage.add_argument("--review-dir", type=Path, default=REFERENCE_REVIEWS)
     for command in (review, composite):
         command.add_argument("--report", type=Path, required=True)
         command.add_argument("--candidate", required=True)
         command.add_argument("--decision", choices=("accept", "reject", "needs_changes"), required=True)
         command.add_argument("--reviewer", required=True)
         command.add_argument("--note", required=True)
-    for command in (census, review, rank, composite):
+    for command in (census, review, rank, composite, coverage):
         command.add_argument("--out", type=Path, required=True, help="New JSON file; overwrite refused")
     args = p.parse_args(argv)
     # Keep outputs outside sources and authoritative catalogs/code. Existing files
@@ -56,6 +60,8 @@ def main(argv=None):
             inputs.append(review_dir)
             if output.is_relative_to(review_dir.resolve()):
                 p.error("Ranking output must be outside the mask decisions folder")
+    if args.command == "source-coverage" and output.is_relative_to(args.review_dir.resolve()):
+        p.error("Coverage output must be outside the source reference decisions folder")
     for value in [*protected, *inputs]:
         value = value.resolve()
         if output == value or (value.is_dir() and output.is_relative_to(value)):
@@ -70,7 +76,11 @@ def main(argv=None):
     else:
         with args.report.open(encoding="utf-8") as stream:
             report = json.load(stream)
-        if args.command == "rank":
+        if args.command == "source-coverage":
+            result = ReferenceIndex(report, args.report, args.review_dir).coverage()
+            summary = {k: result[k] for k in ("unclassified", "invalid_decisions", "review_file_errors")}
+            summary["sources"] = len(result["sources"])
+        elif args.command == "rank":
             reviews, errors = read_decisions(review_dir) if review_dir else ([], [])
             reviews.extend(json.loads(path.read_text(encoding="utf-8")) for path in args.review)
             result = rank_composites(report, reviews, catalog=args.catalog, explore=args.explore,

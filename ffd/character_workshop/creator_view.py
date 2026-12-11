@@ -17,7 +17,7 @@ from .starter_wardrobe import COLORS, INVENTORY, ITEMS, PRESETS, SKINS, SOURCE, 
 
 
 class CreatorView(tk.Toplevel):
-    def __init__(self, parent, *, pack=None, output_dir=CHARACTERS):
+    def __init__(self, parent, *, pack=None, output_dir=CHARACTERS, reference_context=None):
         if pack is None and (DEFAULT_TEMPLATES / "Anchors.json").is_file():
             pack = DEFAULT_TEMPLATES
         self.templates = load_templates(pack) if pack is not None else starter_templates()
@@ -27,6 +27,7 @@ class CreatorView(tk.Toplevel):
         self.minsize(890, 600)
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.output_dir = output_dir
+        self.reference_context = reference_context
         self.character = self.new_character()
         self.path = self.checksum = self.play_job = None
         self.kind, self.pose, self.selection = "field", 0, None
@@ -59,9 +60,20 @@ class CreatorView(tk.Toplevel):
         toolbar.pack(fill="x")
         for title, action in (("New", self.new), ("Open…", self.open), ("Load body pack…", self.load_pack),
                               ("Save", self.save), ("Save As…", lambda: self.save(as_new=True)),
-                              ("Export PNG…", self.export), ("Undo", self.undo), ("Redo", self.redo)):
+                              ("Export PNG…", self.export), ("Undo", self.undo), ("Redo", self.redo),
+                              ("Source references…", self.open_references)):
             ttk.Button(toolbar, text=title, command=action).pack(side="left", padx=(0, 5))
 
+        self._main_panel()
+
+    def open_references(self):
+        from .source_reference_view import SourceReferenceView
+        from .tab import CharacterWorkshopTab
+
+        report, path = self.reference_context() if self.reference_context else (None, None)
+        SourceReferenceView(self, CharacterWorkshopTab._display, report=report, path=path)
+
+    def _main_panel(self):
         main = ttk.Frame(self, padding=(12, 0, 12, 0))
         main.pack(fill="both", expand=True)
         main.rowconfigure(0, weight=1)

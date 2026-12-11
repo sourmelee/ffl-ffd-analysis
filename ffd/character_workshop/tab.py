@@ -166,7 +166,7 @@ class CharacterWorkshopTab(TabBase):
         from .creator_view import CreatorView
 
         try:
-            CreatorView(self)
+            CreatorView(self, reference_context=lambda: (self.report, self.report_path))
         except FILE_ERRORS as exc:
             self.status.set(f"Cannot open the Character Creator. {exc}")
 

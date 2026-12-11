@@ -107,3 +107,16 @@ existing `.ffbody` and carry over its custom layers. The original file stays
 available in the [Custom body editor](../development/character_body_editor.md).
 See the [Creator implementation and coverage](../development/character_creator.md)
 for file formats and supported poses.
+
+### Source reference review
+
+Open **Source references…** from the Character Creator. The window uses the
+Workshop's open native census. Choose **Open native census…** to select a
+different one. Filter by platform, binding type or decision. Search can
+find a party member, model, map or event. Select an appearance, then a frame
+and mask to see the outline over the source frame.
+
+Enter a reviewer and rationale and choose a decision before saving. The
+decision records your assessment of that source mask. Android map actors
+include object events and have their own filter. The clothing inventory
+and sprite-sheet exports use custom artwork.

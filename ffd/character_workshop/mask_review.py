@@ -23,8 +23,8 @@ def load_sheet(asset, get_source=load_source, *, check_source=True):
     return image
 
 
-def previews(sheet, candidate):
-    """Source crop, tinted mask overlay, and isolated original pixels."""
+def frame_and_mask(sheet, candidate):
+    """Validate the mask and return a source crop and its binary mask."""
     rect = candidate["frame_rect"]
     if (len(rect) != 4 or any(type(v) is not int for v in rect)
             or not 0 <= rect[0] < rect[2] <= sheet.width
@@ -38,6 +38,12 @@ def previews(sheet, candidate):
                 or not 0 <= y < frame.height or not 0 <= x < x+length <= frame.width):
             raise ValueError("Review mask lies outside the frame")
         pen.line((x, y, x+length-1, y), fill=255)
+    return frame, mask
+
+
+def previews(sheet, candidate):
+    """Source crop, tinted mask overlay, and isolated original pixels."""
+    frame, mask = frame_and_mask(sheet, candidate)
     isolated = Image.composite(frame, Image.new("RGBA", frame.size), mask)
     tint = Image.new("RGBA", frame.size, (25, 220, 180))
     tint.putalpha(mask.point(lambda a: a // 2))

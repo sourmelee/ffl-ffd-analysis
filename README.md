@@ -42,6 +42,7 @@ projects contain and how to keep research portable.
 | Find and label semantic components | Graphics → Character Workshop → Component library | [Semantic component library](docs/development/character_components.md) |
 | Align and review unresolved party poses | Graphics → Character Workshop → Party poses | [Party pose alignment](docs/development/character_party_poses.md) |
 | Create a character from a custom wardrobe | Graphics → Character Workshop → Character Creator | [Character Creator](docs/user_guide/graphics.md#character-creator) |
+| Review source character and NPC references | Character Creator → Source references | [Source reference review](docs/user_guide/graphics.md#source-reference-review) |
 | Add hair, clothing and accessories to a custom body | Graphics → Character Workshop → Custom bodies | [Custom body editor](docs/development/character_body_editor.md) |
 | Browse images, palettes and monster records | Graphics → Characters; World → Tilesets / Backgrounds; Game data → Monsters | [Graphics browsing and exports](docs/user_guide/graphics.md) |
 | Inspect animation keys or effects | Graphics → Animation / Effect Player | [Animation and playback](docs/user_guide/graphics.md#animations-and-effects) |

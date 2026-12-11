@@ -18,6 +18,12 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+### Added
+
+- Character Creator can browse native party, Mobile NPC and Android map-actor
+  references, inspect source-frame mask outlines, and record separate human
+  decisions. The Workshop CLI reports source and review coverage.
+
 ## [0.43.23] - 2026-12-11
 
 ### Added
