@@ -20,6 +20,9 @@ commit as the changelog entry.
 
 ### Added
 
+- Character Workshop opens the local custom blank-body pack in a layered pixel
+  editor with field and battle previews, PNG artwork import, and portable custom
+  body projects and sheet exports.
 - Character Workshop compares unresolved Mobile party poses with native Android
   keys, ranks alignment offsets, and records pose decisions with per-key pixel
   coverage in a separate local report.

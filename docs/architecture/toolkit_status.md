@@ -10,6 +10,11 @@
 
 ## Shape
 
+**2026-12-11 — Character Workshop custom body editor:** the Workshop loads the
+local blank-body pack and edits custom PNG layers on field and battle pose
+grids. Editable projects and sheet exports stay in the local custom directory.
+See the [body editor workflow](../development/character_body_editor.md).
+
 **2026-12-11 — Character Workshop party pose alignment:** the Workshop compares
 source-backed Mobile and Android field and battle keys for unresolved party
 looks. The view shows aligned previews and differences, and pose decisions
