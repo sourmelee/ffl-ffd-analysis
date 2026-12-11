@@ -2,6 +2,10 @@
 
 [Character Workshop](character_workshop.md) · [Component library](character_components.md)
 
+To equip existing custom wardrobe items, open the
+[Character Creator](../user_guide/graphics.md#character-creator). It can open
+a saved `.ffbody` with its existing artwork layers as a base.
+
 Open **Graphics → Character Workshop → Custom bodies**. The editor loads
 `local/FFOracle-Blank-Bodies/Anchors.json` or the matching
 `local/FFOracle-Blank-Bodies.zip` at startup when available. Choose

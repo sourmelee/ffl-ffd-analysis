@@ -160,14 +160,17 @@ class BodyProject:
         self.history = []
         self.dirty = False
 
-    def composite(self, kind, pose=None):
+    def composite(self, kind, pose=None, *, body=None, overlays=None):
         rect = self.sheets[kind].poses[pose].rect if pose is not None else (0, 0, *self.sheets[kind].size)
         result = Image.new("RGBA", (rect[2]-rect[0], rect[3]-rect[1]))
         for layer in LAYERS:
             if layer == "Body":
-                result.alpha_composite(self._bases[kind].crop(rect))
-            elif layer in self.visible:
-                result.alpha_composite(self.layers[kind, layer].crop(rect))
+                result.alpha_composite((self._bases[kind] if body is None else body).crop(rect))
+            else:
+                if overlays and layer in overlays:
+                    result.alpha_composite(overlays[layer].crop(rect))
+                if layer in self.visible:
+                    result.alpha_composite(self.layers[kind, layer].crop(rect))
         return result
 
     def set_visible(self, layer, visible):
@@ -250,6 +253,10 @@ def load_project(path):
     if path.stat().st_size > MAX_MEMBER:
         raise ValueError("Body project exceeds the size limit")
     blob = path.read_bytes()
+    return decode_project(blob), digest(blob)
+
+
+def decode_project(blob):
     with ZipFile(io.BytesIO(blob)) as archive:
         data = json.loads(_read_member(archive, "project.json"))
         if not isinstance(data, dict) or data.get("schema") != PROJECT_SCHEMA or data.get("namespace") != "custom":
@@ -273,12 +280,17 @@ def load_project(path):
     project = BodyProject(name, sheets)
     project.layers = layers
     project.visible = set(data["visible"])
-    return project, digest(blob)
+    return project
 
 
 def save_project(project, path, *, previous_hash=None):
+    checksum = save_project_bytes(project_bytes(project), path, previous_hash=previous_hash)
+    project.dirty = False
+    return checksum
+
+
+def save_project_bytes(blob, path, *, previous_hash=None):
     path = Path(path)
-    blob = project_bytes(project)
     if previous_hash is None:
         with path.open("xb") as file:
             file.write(blob)
@@ -297,5 +309,4 @@ def save_project(project, path, *, previous_hash=None):
         finally:
             if temp is not None:
                 temp.unlink(missing_ok=True)
-    project.dirty = False
     return digest(blob)

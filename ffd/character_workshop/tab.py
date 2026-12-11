@@ -57,6 +57,7 @@ class CharacterWorkshopTab(TabBase):
         self.source = lru_cache(maxsize=1)(load_source)
         bar = ttk.Frame(self, padding=8)
         bar.pack(fill="x")
+        ttk.Button(bar, text="Character Creator…", command=self.open_creator).pack(side="left", padx=(0, 6))
         ttk.Button(bar, text="Open census…", command=self.open_report).pack(side="left")
         ttk.Button(bar, text="Component library…", command=self.open_components).pack(side="left", padx=(6, 0))
         ttk.Button(bar, text="Party poses…", command=self.open_poses).pack(side="left", padx=(6, 0))
@@ -159,6 +160,15 @@ class CharacterWorkshopTab(TabBase):
     def open_bodies(self):
         from .body_editor import BodyEditor
         BodyEditor(self)
+
+    def open_creator(self):
+        from .body_editor import FILE_ERRORS
+        from .creator_view import CreatorView
+
+        try:
+            CreatorView(self)
+        except FILE_ERRORS as exc:
+            self.status.set(f"Cannot open the Character Creator. {exc}")
 
     def destroy(self):
         for job in (self.open_census_job, self.rank_poll):

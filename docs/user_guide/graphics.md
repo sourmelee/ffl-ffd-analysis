@@ -82,3 +82,28 @@ loaded sources and reviewed annotations. See the
 [performance audit](../development/graphics_workbench_performance.md) for measured
 changes, cache bounds, tested views and limitations. It also lists potential tab
 mergers for future review; none are applied by this update.
+
+## Character Creator
+
+Open **Graphics → Character Workshop → Character Creator**. Five blank bodies
+and 27 items from four original Workshop wardrobes are available on launch.
+Choose a body type and skin palette. Select an outfit preset or click
+individual inventory rows to equip them. Filter by category, wardrobe or
+name. Click an equipped item to recolor, rename, adjust its fit, mark it as a
+favorite or remove it. Favorites persist in FFOracle's local settings. Recent
+lists the items used in this window. Robes and long coats occupy both
+clothing slots.
+
+Switch between **Field** and **Battle** and use the pose list, **Play** or
+**Full sheet** to inspect your character. The preview counts poses with
+missing art and names the missing items for the current cell. Use **Edit
+pose…** to paint or erase pixels on the selected item in that cell. **Reset
+pose** restores the generated art for that palette and offset.
+
+**Save** stores an editable `.ffchar`. **Export PNG…** renders the selected
+field or battle sheet at its authoring resolution. Both default to
+`local/character_workshop/characters/`. Use **Open…** to start with an
+existing `.ffbody` and carry over its custom layers. The original file stays
+available in the [Custom body editor](../development/character_body_editor.md).
+See the [Creator implementation and coverage](../development/character_creator.md)
+for file formats and supported poses.

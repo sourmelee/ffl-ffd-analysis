@@ -18,8 +18,14 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.23] - 2026-12-11
+
 ### Added
 
+- Character Workshop adds a graphical Character Creator with 27 original
+  wardrobe items, five bundled blank bodies, equipment slots, palette
+  variants, per-pose editing, portable custom projects and field/battle PNG
+  export with pose coverage.
 - Character Workshop opens the local custom blank-body pack in a layered pixel
   editor with field and battle previews, PNG artwork import, and portable custom
   body projects and sheet exports.

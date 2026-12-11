@@ -42,6 +42,7 @@ ffd_toolkit_BACKUP.py
 # Projects retain source paths; bundles can embed original game files.
 *.ffdproj
 *.ffsave
+*.ffchar
 
 # Original game archives are supplied separately, not repository content.
 *.apk
