@@ -10,6 +10,22 @@
 
 ## Shape
 
+**2026-12-11 — Character Workshop milestone 3:** the view opens the local
+census by default. The reconstruction command checks exact sheet matches and
+enabled recipe references, then ranks placements supported by accepted Mobile
+and Android masks. Composite decisions stay in separate review records.
+
+**2026-12-11 — Character Workshop milestone 2:** native atlas rectangles from
+Mobile field and battle animation records and Android map, battle and menu
+bindings. Graphics → Character Workshop opens a census and displays original
+frame crops, mask overlays and isolated pixels for human review.
+
+**2026-12-11 — Character Workshop milestone 1:** headless provenance-aware chpk /
+fldchr census, exact/palette-partition/silhouette evidence groups, proposed field
+grids and connected-region candidates with separate hash-bound human reviews.
+No semantic body-part extraction, reconstruction, recipe promotion or engine
+integration is claimed. See [scope, local census and contracts](../development/character_workshop.md).
+
 This report combines dated capability checkpoints. Earlier test counts and gaps
 are historical; use the linked format specifications for the current interpretation.
 

@@ -18,6 +18,16 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+### Added
+
+- Character Workshop opens the local census by default and ranks reconstruction
+  evidence for unmatched Mobile sheets from explicitly accepted masks.
+- Character Workshop reads native Mobile and Android animation layouts and adds
+  a workbench view for source crops, mask overlays, and separate review decisions.
+- Character Workshop milestone 1: independent provenance-aware character census,
+  palette/shape evidence groups, frame-bound extraction candidates and separate
+  human review JSON; read-only CLI preserves original assets and conversion recipes.
+
 ## [0.43.21] - 2026-12-11
 
 ### Added

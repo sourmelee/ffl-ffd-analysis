@@ -37,6 +37,8 @@ projects contain and how to keep research portable.
 
 | I want to… | Start in FFOracle | Read next |
 | --- | --- | --- |
+| Census character sources and inspect component masks | `tools/character_workshop.py census`, then Graphics → Character Workshop | [Character Workshop](docs/development/character_workshop.md) |
+| Rank composites for unmatched Mobile sheets | `tools/character_workshop.py rank` with saved mask decisions | [Mobile reconstruction evidence](docs/development/character_workshop.md#rank-mobile-reconstruction-candidates) |
 | Browse images, palettes and monster records | Graphics → Characters; World → Tilesets / Backgrounds; Game data → Monsters | [Graphics browsing and exports](docs/user_guide/graphics.md) |
 | Inspect animation keys or effects | Graphics → Animation / Effect Player | [Animation and playback](docs/user_guide/graphics.md#animations-and-effects) |
 | Recolor a character or try another character's palette | Ports → Character Lab (experimental) | [Character Lab](docs/development/character_lab.md) |

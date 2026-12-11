@@ -56,6 +56,7 @@ from ..tools_view.tab import ToolRunnerTab
 from ..tools_view.pipeline_tabs import FFSmithBakeTab, ObbToolsTab
 from ..tools_view.analysis_tabs import BootDataTab, JobTablesTab, BscChecksTab, BattleCensusTab
 from ..tileset_genealogy.tab import TilesetGenealogyTab
+from ..character_workshop.tab import CharacterWorkshopTab
 
 
 class FFDApp(tk.Tk):
@@ -66,7 +67,7 @@ class FFDApp(tk.Tk):
         ("Project", [FilesTab, ExtractTab, SaveEditorTab]),
         ("Ports", [PortBuilderTab, EffectPortTab, WeaponPortTab, BattleUIPortTab, PartyPortTab, CharacterRecolorTab, PortOutputTab, SpriteConverterTab, AndroidExportTab]),
         ("World", [MapTab, MapAnnotationTab, ScriptToolsTab, EventScriptTab, TilesetTab, BackgroundTab]),
-        ("Graphics", [CharacterTab, AnimationTab, BattleEffectTab, EffectPlayerTab]),
+        ("Graphics", [CharacterTab, CharacterWorkshopTab, AnimationTab, BattleEffectTab, EffectPlayerTab]),
         ("Game data", [DataBrowserTab, ItemTab, AbilityTab, JobTab, MonsterTab]),
         ("Battle", [BattleSandboxTab]),
         ("Text & audio", [TextTab, MusicTab]),

@@ -10,6 +10,8 @@ of current engine completion.
 ## Workbench and conversion tools
 
 - [Character Lab](character_lab.md): experimental character palettes and conversion.
+- [Character Workshop](character_workshop.md): source census, native layouts,
+  mask review and future integration contracts.
 - [Ports](ports.md): port sets, conversion options and output writers.
 - [Graphics performance audit](graphics_workbench_performance.md): measured
   improvements, cache bounds, validation and proposed tab consolidations.
