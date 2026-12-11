@@ -10,6 +10,12 @@
 
 ## Shape
 
+**2026-12-11 — Character Workshop 0.43.22:** native pose comparisons support a
+local semantic component library with append-only review revisions. An
+exploratory ranking reports partial Mobile evidence from the local sources.
+The custom composition renderer provides a separate versioned PNG contract.
+See [coverage and limitations](../development/character_components.md).
+
 **2026-12-11 — Character Workshop milestone 4:** the workbench has visual queues
 for unmatched Mobile target masks and Android donor masks. The queues display
 saved decisions and outline hints, and can rank composites from the current

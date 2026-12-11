@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from .core import identity, mask_decision
-from .mask_review import write_review
+from .mask_review import footprint, write_review
 from .reconstruction import catalog_coverage, exact_sheet_index, mask_review_index, original_sheets
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,14 +22,6 @@ def read_decisions(directory):
         except (ValueError, OSError) as exc:
             errors.append(f"{path.name}: {exc}")
     return events, errors
-
-
-def footprint(mask, scale=1):
-    """A cropped binary outline. It deliberately omits color and alpha values."""
-    left, top, right, bottom = mask["bounds"]
-    runs = sorted(((y-top)*scale+i, (x-left)*scale, length*scale)
-                  for y, x, length in mask["mask_runs"] for i in range(scale))
-    return identity(((right-left)*scale, (bottom-top)*scale, runs))
 
 
 @dataclass(frozen=True)

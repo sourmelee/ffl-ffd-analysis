@@ -1,5 +1,10 @@
 # Character Workshop
 
+The [semantic component library](character_components.md) adds a separate
+workflow for comparing native poses, labeling component masks, and reviewing
+their corroborating appearances. The counts for milestones 1–4 below describe
+the connected-region baseline.
+
 The independent `ffd.character_workshop` backend indexes original source occurrences,
 compares visible pixels and palette partitions, and proposes visible connected-region
 masks for human review. Generate a census with `tools/character_workshop.py` and

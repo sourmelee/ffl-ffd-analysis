@@ -27,6 +27,9 @@ def main(argv=None):
     rank.add_argument("--review", type=Path, action="append", default=[], help="Saved mask decision, repeatable")
     rank.add_argument("--review-dir", type=Path, help="Mask decision directory (default: local/mask_reviews)")
     rank.add_argument("--catalog", type=Path, default=ROOT / "data" / "approved_ports.json")
+    rank.add_argument("--explore", action="store_true", help="Shortlist unreviewed shapes for pending analysis")
+    rank.add_argument("--reassess", action="store_true", help="Include sheets with an existing match or catalog reference")
+    rank.add_argument("--limit", type=int, default=5, help="Maximum proposals per target (1–25)")
     composite = sub.add_parser("review-composite", help="Record a human decision on a ranked composite")
     for command in (review, composite):
         command.add_argument("--report", type=Path, required=True)
@@ -70,7 +73,8 @@ def main(argv=None):
         if args.command == "rank":
             reviews, errors = read_decisions(review_dir) if review_dir else ([], [])
             reviews.extend(json.loads(path.read_text(encoding="utf-8")) for path in args.review)
-            result = rank_composites(report, reviews, catalog=args.catalog)
+            result = rank_composites(report, reviews, catalog=args.catalog, explore=args.explore,
+                                     reassess=args.reassess, limit=args.limit)
             result["review_file_errors"] = errors
             result["review_inputs"] = len(reviews)
             summary = {"targets": len(result["targets"]), "usable_android_donors": result["usable_android_donors"],

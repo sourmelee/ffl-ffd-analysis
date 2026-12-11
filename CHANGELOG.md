@@ -18,8 +18,14 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+## [0.43.22] - 2026-12-11
+
 ### Added
 
+- Character Workshop compares equivalent native battle frames to propose
+  identity and outfit details, with a searchable local library and explicit
+  review revisions. It also inventories available source containers, ranks
+  exploratory Mobile evidence, and replays custom PNG composition recipes.
 - Character Workshop adds visual Mobile target and Android donor mask queues,
   saves human decisions as separate records, and reruns composite ranking
   from the review folder.

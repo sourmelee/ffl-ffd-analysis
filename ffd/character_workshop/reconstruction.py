@@ -8,7 +8,7 @@ from PIL import Image
 
 from .core import SCHEMA, digest, fingerprints, identity
 from .inventory import load_source
-from .mask_review import load_sheet, previews
+from .mask_review import footprint, load_sheet, previews
 
 RANKING_SCHEMA = "fforacle.character_workshop.reconstruction/1"
 REVIEW_SCHEMA = "fforacle.character_workshop.review/1"
@@ -121,13 +121,16 @@ def _options(target, donor_index, reviews):
             match = "palette_partition"
         else:
             continue
-        yield {"target_mask": target["id"], "target_reviews": reviews[target["id"]],
-               "donor_asset": asset["id"], "donor_mask": mask["id"], "donor_reviews": reviews[mask["id"]],
+        yield {"target_mask": target["id"], "target_reviews": reviews.get(target["id"], []),
+               "donor_asset": asset["id"], "donor_mask": mask["id"], "donor_reviews": reviews.get(mask["id"], []),
                "donor_scale": scale, "target_position": [target["frame_rect"][i]+target["bounds"][i] for i in (0, 1)],
-               "pixels": target["pixel_count"], "match": match}
+               "pixels": target["pixel_count"], "match": match,
+               "palette_pairs_rgba": ([{"from": donor, "to": target}
+                   for donor, target in zip(donor_fp["canonical_palette_rgba"], fp["canonical_palette_rgba"])
+                   if donor != target] if match == "palette_partition" else [])}
 
 
-def _rank(asset, masks, donor_index, reviews, limit=5):
+def _rank(asset, masks, donor_index, reviews, limit=5, min_parts=2):
     # Each placement is in sheet coordinates. Duplicate or overlapping native
     # rectangles cannot double count coverage or prescribe conflicting writes.
     beam = [([], frozenset(), 0)]
@@ -155,25 +158,53 @@ def _rank(asset, masks, donor_index, reviews, limit=5):
             if len(bucket) < limit:
                 bucket.append(state)
         beam = [state for bucket in buckets.values() for state in bucket]
+    solutions = sorted((state for state in beam if len(state[0]) >= min_parts),
+                       key=lambda row: (-len(row[1]), -row[2], -len(row[0])))[:limit]
     return ([{"target_asset": asset["id"], "parts": parts, "covered_pixels": len(used),
               "exact_pixels": exact, "decision": "pending", "promotes_recipe": False}
-             for parts, used, exact in beam if len(parts) >= 2], eligible)
+             for parts, used, exact in solutions], eligible)
 
 
-def rank_composites(report, reviews=(), *, catalog=None, read_source=load_source):
+def _explore_masks(mobile, android):
+    targets, donors = defaultdict(set), defaultdict(set)
+    for asset in mobile:
+        for mask in asset["candidates"]:
+            for scale in (1, 2):
+                targets[footprint(mask, scale)].add(mask["id"])
+    for asset in android:
+        for mask in asset["candidates"]:
+            key = footprint(mask)
+            if key in targets:
+                donors[key].add(mask["id"])
+    return ({mask for key in donors for mask in targets[key]},
+            {mask for ids in donors.values() for mask in ids})
+
+
+def rank_composites(report, reviews=(), *, catalog=None, read_source=load_source,
+                    explore=False, reassess=False, limit=5):
     if report.get("schema") != SCHEMA:
         raise ValueError("Choose a Character Workshop census")
     report_hash = identity(report)
-    _, accepted, review_gaps = mask_review_index(report, report_hash, reviews)
+    states, accepted, review_gaps = mask_review_index(report, report_hash, reviews)
+    if not 1 <= limit <= 25:
+        raise ValueError("Search limit must be between 1 and 25")
     source = lru_cache(maxsize=1)(read_source)
     coverage, catalog_hash = catalog_coverage(report, catalog)
     android = original_sheets(report, "android")
-    mobile = original_sheets(report, "mobile")
+    mobile = sorted(original_sheets(report, "mobile"), key=lambda asset: asset["provenance"]["source"])
     exact_sheets, donors = exact_sheet_index(android), defaultdict(list)
+    android_by_id = {asset["id"]: asset for asset in android}
+    targets_allowed = donor_masks = accepted
+    if explore:
+        shortlist = [asset for asset in mobile if reassess or asset["id"] not in coverage]
+        targets_allowed, donor_masks = _explore_masks(shortlist, android)
+        excluded = {key for key, state in states.items() if state != "accept"}
+        targets_allowed -= excluded
+        donor_masks -= excluded
     warnings = []
     usable_donors = 0
     for asset in android:
-        masks = [c for c in asset["candidates"] if c["id"] in accepted]
+        masks = [c for c in asset["candidates"] if c["id"] in donor_masks]
         if not masks:
             continue
         try:
@@ -191,19 +222,29 @@ def rank_composites(report, reviews=(), *, catalog=None, read_source=load_source
         prov = asset["provenance"]
         row = {"asset_id": asset["id"], "source": prov["source"], "entry": prov["entry"],
                "palette": prov["palette"], "layout": asset["layout"]["status"], "candidates": []}
-        masks = [c for c in asset["candidates"] if c["id"] in accepted]
-        exact = exact_sheets.get(asset["fingerprints"]["exact"], [])
+        masks = [c for c in asset["candidates"] if c["id"] in targets_allowed]
+        exact = []
+        key = asset["fingerprints"]["exact"]
+        if key in exact_sheets:
+            try:
+                if fingerprints(load_sheet(asset, source))["exact"] == key:
+                    for target_id in exact_sheets[key]:
+                        donor = android_by_id[target_id]
+                        if fingerprints(load_sheet(donor, source))["exact"] == key:
+                            exact.append(target_id)
+            except (ValueError, KeyError, OSError, IndexError, TypeError) as exc:
+                warnings.append({"asset_id": asset["id"], "message": f"Whole-sheet verification: {exc}"})
         row["catalog_recipes"] = coverage.get(asset["id"], [])
         row["exact_android_sheets"] = exact
-        row["accepted_masks"] = len(masks)
-        if exact:
+        row["accepted_masks"] = sum(c["id"] in accepted for c in asset["candidates"])
+        if exact and not reassess:
             row["status"] = "exact_android_sheet"
-        elif row["catalog_recipes"]:
+        elif row["catalog_recipes"] and not reassess:
             row["status"] = "catalog_reference"
         elif not asset["candidates"]:
             row["status"] = "no_extracted_masks"
         elif not masks:
-            row["status"] = "no_accepted_target_masks"
+            row["status"] = "no_outline_shortlist" if explore else "no_accepted_target_masks"
         elif not donors:
             row["status"] = "no_usable_android_donors"
         else:
@@ -212,12 +253,14 @@ def rank_composites(report, reviews=(), *, catalog=None, read_source=load_source
                 for mask in masks:
                     _mask_pixels(sheet, mask)
                 total = sum(value != 0 for value in sheet.convert("RGBA").getchannel("A").tobytes())
-                proposals, row["matchable_masks"] = _rank(asset, masks, donors, accepted)
+                proposals, row["matchable_masks"] = _rank(asset, masks, donors, accepted, limit=limit,
+                                                         min_parts=1 if explore else 2)
                 for proposal in proposals:
                     proposal["visible_target_pixels"] = total
                     proposal["uncovered_pixels"] = total - proposal["covered_pixels"]
                     proposal["exact_visible_sheet"] = (total > 0 and proposal["exact_pixels"] == total
                                                        and proposal["uncovered_pixels"] == 0)
+                    proposal["exploratory"] = explore
                     proposal["id"] = identity(proposal)
                 row["candidates"] = proposals
                 row["status"] = "pending_candidate_review" if proposals else "insufficient_nonoverlapping_matches"
@@ -225,7 +268,10 @@ def rank_composites(report, reviews=(), *, catalog=None, read_source=load_source
                 row["status"] = "source_unavailable"
                 warnings.append({"asset_id": asset["id"], "message": str(exc)})
         rows.append(row)
+    rows.sort(key=lambda row: row["asset_id"])
     return {"schema": RANKING_SCHEMA, "census_sha256": report_hash, "catalog_sha256": catalog_hash,
+            "mode": "exploratory_original_pixels" if explore else "reviewed_original_pixels",
+            "reassess_existing": reassess, "search_limit": limit,
             "accepted_masks": len(accepted), "usable_android_donors": usable_donors,
             "review_gaps": review_gaps, "warnings": warnings, "targets": rows,
             "sources": report["sources"], "counts": dict(Counter(row["status"] for row in rows))}

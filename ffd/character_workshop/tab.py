@@ -58,6 +58,7 @@ class CharacterWorkshopTab(TabBase):
         bar = ttk.Frame(self, padding=8)
         bar.pack(fill="x")
         ttk.Button(bar, text="Open census…", command=self.open_report).pack(side="left")
+        ttk.Button(bar, text="Component library…", command=self.open_components).pack(side="left", padx=(6, 0))
         self.mode = self._picker(bar, self.change_mode, width=17)
         self._set_choices(self.mode, ("Browse sheets", *QUEUE_MODES))
         self.mode.pack(side="left", padx=(8, 0))
@@ -144,6 +145,10 @@ class CharacterWorkshopTab(TabBase):
         self.status = tk.StringVar(value="Open a Character Workshop census JSON to review masks.")
         ttk.Label(self, textvariable=self.status, wraplength=850).pack(anchor="w", padx=8, pady=(0, 6))
         self.open_census_job = self.after_idle(self.open_default_census)
+
+    def open_components(self):
+        from .component_view import ComponentView
+        ComponentView(self, self._display)
 
     def destroy(self):
         for job in (self.open_census_job, self.rank_poll):

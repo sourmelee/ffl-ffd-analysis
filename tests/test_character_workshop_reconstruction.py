@@ -167,9 +167,25 @@ class ReconstructionTests(unittest.TestCase):
         mobile = analyze_sheet(image, {**provenance, "platform": "mobile", "member": "chpk.dat",
                                        "entry": 0, "palette": 0})
         android = analyze_sheet(image, {**provenance, "platform": "android", "member": "fldchr1_0.png"})
-        result = rank_composites(build_report([mobile, android]))
+        with patch("ffd.character_workshop.reconstruction.load_sheet", return_value=image):
+            result = rank_composites(build_report([mobile, android]))
         self.assertEqual(result["targets"][0]["exact_android_sheets"], [android["id"]])
         self.assertEqual(result["counts"], {"exact_android_sheet": 1})
+        with patch("ffd.character_workshop.reconstruction.load_sheet", side_effect=ValueError("changed")):
+            result = rank_composites(build_report([mobile, android]))
+        self.assertEqual(result["targets"][0]["exact_android_sheets"], [])
+        self.assertTrue(result["warnings"])
+
+    def test_exploratory_ranking_keeps_reviews_empty_and_honors_rejection(self):
+        result = rank_composites(self.report, explore=True, limit=1)
+        candidate, = result["targets"][0]["candidates"]
+        self.assertTrue(candidate["exploratory"])
+        self.assertTrue(candidate["exact_visible_sheet"])
+        self.assertFalse(candidate["promotes_recipe"])
+        self.assertTrue(all(not p["target_reviews"] and not p["donor_reviews"] for p in candidate["parts"]))
+        rejection = {**self.reviews[0], "decision": "reject"}
+        shortened = rank_composites(self.report, [rejection], explore=True, limit=1)
+        self.assertEqual(len(shortened["targets"][0]["candidates"][0]["parts"]), 1)
 
     def test_default_census_prefers_explicit_filename_then_latest_native(self):
         old = self.root / "character_workshop_native_census_2026-11-02.json"

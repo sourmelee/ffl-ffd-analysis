@@ -4,7 +4,7 @@ import json
 
 from PIL import Image, ImageDraw
 
-from .core import digest
+from .core import digest, identity
 from .inventory import decode_member, load_source
 
 
@@ -44,7 +44,15 @@ def previews(sheet, candidate):
     return frame, Image.alpha_composite(frame, tint), isolated
 
 
-def write_review(path, report_path, report, review, *, create_parent=False):
+def footprint(mask, scale=1):
+    """Translation-invariant binary outline used to shortlist visual comparisons."""
+    left, top, right, bottom = mask["bounds"]
+    runs = sorted(((y-top)*scale+i, (x-left)*scale, length*scale)
+                  for y, x, length in mask["mask_runs"] for i in range(scale))
+    return identity(((right-left)*scale, (bottom-top)*scale, runs))
+
+
+def write_review(path, report_path, report, review, *, create_parent=False, compact=False):
     path = Path(path).resolve()
     root = Path(__file__).resolve().parents[2]
     protected = [root / name for name in ("ffd", "tools", "data", "baked", "tests", "docs")]
@@ -56,5 +64,6 @@ def write_review(path, report_path, report, review, *, create_parent=False):
     if create_parent:
         path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x", encoding="utf-8") as stream:
-        json.dump(review, stream, indent=2, sort_keys=True)
+        json.dump(review, stream, indent=None if compact else 2, sort_keys=True,
+                  separators=(",", ":") if compact else None)
         stream.write("\n")

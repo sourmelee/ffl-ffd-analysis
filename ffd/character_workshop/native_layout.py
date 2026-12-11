@@ -1,5 +1,5 @@
 """Join native sprite rectangles to source-local sheet owners."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 from functools import lru_cache
 import re
 import struct
@@ -176,7 +176,7 @@ class NativeLayouts:
                     and not any(member == "field_anm.dat" for member, _ in owners))
         if template:
             owners["field_anm.dat", 1] = {"documented 256x512 walk template"}
-        frames, selected, excluded, missing = defaultdict(list), [], 0, []
+        frames, selected, excluded, missing = defaultdict(list), [], Counter(), []
         direct = False
         for (member, number), labels in sorted(owners.items()):
             record = self.record(member, number)
@@ -188,8 +188,14 @@ class NativeLayouts:
             is_template = template and member == "field_anm.dat"
             accepted = 0
             for index, (x, y, w, h, slot) in enumerate(sprites):
-                if slot != 0 or not (0 <= x < x+w <= size[0] and 0 <= y < y+h <= size[1]):
-                    excluded += 1
+                if slot != 0:
+                    excluded["secondary_texture_slot"] += 1
+                    continue
+                if w <= 0 or h <= 0:
+                    excluded["empty_or_invalid_dimensions"] += 1
+                    continue
+                if not (0 <= x < x+w <= size[0] and 0 <= y < y+h <= size[1]):
+                    excluded["outside_sheet"] += 1
                     continue
                 frames[x, y, x+w, y+h].append({"member": member, "record": number, "sprite": index})
                 accepted += 1
@@ -200,6 +206,7 @@ class NativeLayouts:
             direct |= bool(accepted) and not is_template
         if not owners:
             return None
-        return {"records": selected, "missing_records": missing, "excluded_rectangles": excluded,
+        return {"records": selected, "missing_records": missing, "excluded_rectangles": sum(excluded.values()),
+                "excluded_reasons": dict(excluded),
                 "status": ("native" if direct else "native_template") if frames else "unknown",
                 "frames": frames}
