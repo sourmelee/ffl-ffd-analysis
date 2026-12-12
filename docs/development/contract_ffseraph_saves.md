@@ -60,6 +60,15 @@ checks the checksum**; chapter = the highest story bank with its flag bit 4 set.
 
 ## 6. FFSeraph's own saves
 
+FFOracle 0.44.0 reads the FFSeraph 0.1.328 native save extensions.
+Numbered saves with `ENTR` retain the party entry mask through edits.
+`BAG3` retains the third wallet and shared ability and magic bits.
+Quick saves and recovery with `ACTR` preserve the camera, control member
+and actor records byte for byte. The editor opens these resumes read-only
+because their actor state is coupled to the saved party and field.
+Bounded `SUSP` journals also open read-only. FFSeraph verifies their
+runtime endpoints when it replays them.
+
 FFSeraph 0.1.205 saves natively to `*.ffsave` (FFSeraph `docs/NATIVE_SAVES.md`), using the
 record above as the reference for what a save holds but not its byte layout or its quirks.
 FFOracle reads and edits those files with `ffd/formats/ffseraph_save.py`

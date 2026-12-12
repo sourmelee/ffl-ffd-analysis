@@ -24,6 +24,10 @@ commit as the changelog entry.
   references, inspect source-frame mask outlines, and record separate human
   decisions. The Workshop CLI reports source and review coverage.
 
+## [0.44.0] - 2026-12-12
+
+- Support current FFSeraph native saves, including party entry flags, direct field resumes, third-bag data and newer session inputs.
+
 ## [0.43.23] - 2026-12-11
 
 ### Added

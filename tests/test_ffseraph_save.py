@@ -185,6 +185,33 @@ class TestFormat(unittest.TestCase):
         self.assertEqual(decoded, data)
         self.assertEqual(F.encode(decoded, raw), raw)
 
+    def test_current_native_extensions_round_trip(self):
+        data = F.decode(self.raw)
+        data['entry_members'] = 129
+        data['third_bag'] = {'wallet': 700, 'abilities': '00' * 16, 'magic': '01' * 32}
+        data['gil']['side'] = 2
+        actor = bytearray(349)
+        struct.pack_into('<i', actor, 4, -1)
+        data['field_resume'] = {'look_actor_slot': 0, 'control_member': 0,
+                                'actors': [actor.hex()]}
+        raw = F.encode(data)
+        save = F.NativeSaveFile(raw)
+        exported = save.decode(0)
+        self.assertEqual(exported['entry_members'], 129)
+        self.assertIn('gil 700', save.summary(0))
+        save.encode(0, exported)
+        self.assertEqual(save.data, raw)
+        with self.assertRaisesRegex(F.FFSeraphSaveError, 'read-only'):
+            save.restore_active_party()
+        data['field_resume']['actors'] *= 2
+        with self.assertRaisesRegex(F.FFSeraphSaveError, 'actor slots'):
+            F.encode(data)
+
+    def test_current_session_keyboard_flags_and_clear_save(self):
+        payload = ('FFSERAPH_SESSION 1 0.1.328 10 25 9002 1 -1 0 2\n'
+                   '0 2 1006632960 0 0 ""\n29 1 0 0 1 ""\n')
+        self.assertEqual(F.decode_session(payload)['ticks'], 2)
+
     def test_dash_suspend_round_trips_through_editor(self):
         data = F.decode(self.raw)
         payload = 'FFSERAPH_SESSION 1 0.1.263 10 25 9002 1 -1 0 1\n0 2 35651584 0 0 ""\n'
@@ -196,7 +223,7 @@ class TestFormat(unittest.TestCase):
         self.assertEqual(save.data, raw)
         self.assertEqual(exported['session']['ticks'], 2)
         with self.assertRaisesRegex(F.FFSeraphSaveError, 'Invalid session keys'):
-            F.decode_session(payload.replace('35651584', str(0x04000000)))
+            F.decode_session(payload.replace('35651584', str(0x40000000)))
         with self.assertRaisesRegex(F.FFSeraphSaveError, 'read-only'):
             save.restore_active_party()
         exported['members'][0]['fields']['hp'] = 0

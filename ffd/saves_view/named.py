@@ -177,7 +177,9 @@ class NamedSaveView(ttk.Frame):
             'Equipment': self._equipment, 'Map position': self._position,
             'Story progression': self._story, 'Settings': self._settings,
         }[section]()
-        if 'session' in self.data:
+        if 'field_resume' in self.data:
+            self.description.set('Idle field resume (read-only).')
+        elif 'session' in self.data:
             self.description.set('Suspended session (read-only). Showing the saved anchor before session inputs.')
         self.table.yview_moveto(top)
 
@@ -185,7 +187,7 @@ class NamedSaveView(ttk.Frame):
         terms = self.search.get().casefold().split()
         if not all(term in f'{label} {value} {detail}'.casefold() for term in terms):
             return
-        if 'session' in self.data:
+        if 'session' in self.data or 'field_resume' in self.data:
             edit = None
         if edit:
             detail = f'{detail}  ·  Editable' if detail else 'Editable'
@@ -209,7 +211,7 @@ class NamedSaveView(ttk.Frame):
             self.row_detail.set('')
 
     def _button(self, label, action):
-        if 'session' not in self.data:
+        if 'session' not in self.data and 'field_resume' not in self.data:
             ttk.Button(self.buttons, text=label, command=action).pack(side='left', padx=(0, 6))
 
     def _value(self, control, action):
@@ -345,6 +347,8 @@ class NamedSaveView(ttk.Frame):
         if self.native:
             pers = self.data['pers']
             key = 'shared_abilities' if stem == 'ability' else 'shared_magic'
+            if pers['bag_side'] == 2:
+                return personal, bits(self.data['third_bag']['abilities' if stem == 'ability' else 'magic'])
             return personal, bits(pers[key][pers['bag_side']])
         bag = self.data['bag_in_use']
         shared = bits(self.data['bags'][bag][stem + '_learned']) if 0 <= bag < 3 else set()

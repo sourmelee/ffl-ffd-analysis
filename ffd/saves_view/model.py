@@ -179,6 +179,8 @@ def story_edit(data, kind, bank, page, index, value):
 def edit_native(file, action, *args):
     """Apply one named command and publish only after format validation."""
     data = FS.decode(file.data)
+    if 'field_resume' in data:
+        raise SaveEditError('Idle field resumes are read-only')
     if 'session' in data:
         raise SaveEditError('Suspended sessions are read-only; changing the anchor invalidates their verified continuation')
     if action in ('transfer_party_member', 'raise_job_cap') and 'map_entry' in data:

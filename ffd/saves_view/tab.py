@@ -185,7 +185,7 @@ class SaveEditorTab(TabBase):
         return isinstance(self.file, FS.NativeSaveFile)
 
     def _suspended(self):
-        return self._native() and self.view is not None and 'session' in self.view
+        return self._native() and self.view is not None and any(k in self.view for k in ('session', 'field_resume'))
 
     def _sync_file_controls(self):
         self.dirty = self.file.data != self._baseline

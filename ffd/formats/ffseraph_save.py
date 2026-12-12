@@ -37,7 +37,7 @@ MAX_FILE = 4 * 1024 * 1024
 MEMBER_SIZE = 0x4c4
 REQUIRED = 1
 CHUNKS = ('META', 'BANK', 'BAGS', 'GILS', 'PRTY', 'MEMB', 'NAME', 'PERS', 'WRLD', 'RAND', 'PROF')
-ADDITIONAL_CHUNKS = {'MPNM': 0, 'MOVE': REQUIRED, 'SUSP': REQUIRED}
+ADDITIONAL_CHUNKS = {'MPNM': 0, 'MOVE': REQUIRED, 'SUSP': REQUIRED, 'ENTR': REQUIRED, 'ACTR': REQUIRED, 'BAG3': REQUIRED}
 POSITION_FIELDS = ('map', 'layer', 'x', 'y', 'direction', 'facing')
 CONFIG_NAMES = ('active', 'battle_speed', 'message_speed', 'command_memory', 'bgm_volume', 'se_volume',
                 'movement', 'cursor', 'fixed_screen', 'soundtrack')
@@ -47,7 +47,7 @@ MEMBER_FIELDS = {'job': (0x34, '<B'), 'exp': (0x38, '<i'), 'bonus_hp': (0x3c, '<
                  'jp': (0xc0, '<B'), 'hp': (0x118, '<i'), 'mp': (0x11c, '<i'), 'status': (0x120, '<I'),
                  'max_hp': (0x1f0, '<i'), 'max_mp': (0x1f4, '<i'), 'ability_cells': (0x302, '<h')}
 MEMBER_EDITABLE = {'hp', 'mp'}
-SESSION_KEYS = 0x007f0e80 | 0x01000000 | 0x02000000  # retail controls, menu grid, field dash
+SESSION_KEYS = 0x007f0e80 | 0x3f000000  # retail controls and desktop menu/movement flags
 _ARTWORK_STEM = re.compile(r'(?:fldchr|mc|feimg|mon|btlbg|sysimg|efcimg)[0-9][0-9_]*_[0-9_]*')
 
 
@@ -204,12 +204,12 @@ def decode_session(payload: str) -> dict:
         _req(0 <= mid <= 9999 and -1 <= formation <= 32767 and 0 <= background <= 255, 'Invalid session location')
         _req(0 <= count <= 12000 and len(words) == 10 + 6 * count, 'Session input count is invalid')
         actions = ticks = 0
-        booleans = {12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 26}
+        booleans = {12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 26, 27, 28, 29}
         empty = {2, 4, 5, 6, 7, 8, 9, 10, 11}
         for at in range(10, len(words), 6):
             kind, repeat, keys, confirm, amount = map(int, words[at:at + 5])
             text = words[at + 5]
-            _req(0 <= kind <= 26 and 1 <= repeat <= 12000 - actions, 'Unknown or unbounded session input')
+            _req(0 <= kind <= 29 and 1 <= repeat <= 12000 - actions, 'Unknown or unbounded session input')
             _req(0 <= keys < 2**32 and not keys & ~SESSION_KEYS, 'Invalid session keys')
             _req(confirm in (0, 1) and -2**31 <= amount < 2**31, 'Invalid session input value')
             _req(len(text) <= 6 and all(33 <= ord(c) < 127 for c in text), 'Invalid session name')
@@ -306,6 +306,23 @@ def _dec_chunk(cid, data, d):
             'music_bank': i.i32(), 'music_id': i.i32(), 'music_started': i.u32(),
             'has_music_stop': i.u8(), 'music_stop_frame': i.u32(),
         }
+    elif cid == 'ENTR':
+        d['entry_members'] = i.u32()
+        _req(0 < d['entry_members'] < 1 << 24, 'Save party entry list is invalid')
+    elif cid == 'ACTR':
+        look, member, count = struct.unpack('<iiI', i.take(12))
+        _req(1 <= count <= 64 and -1 <= member < 24, 'Invalid field resume header')
+        actors = [i.take(349) for _ in range(count)]
+        slots = {struct.unpack_from('<i', actor, 80)[0] for actor in actors}
+        _req(len(slots) == count and min(slots) == 0 and max(slots) < 64 and look in slots,
+             'Invalid field resume actor slots')
+        _req(all(actor[-1] in (0, 1) for actor in actors), 'Invalid field resume animation marker')
+        d['field_resume'] = {'look_actor_slot': look, 'control_member': member,
+                             'actors': [actor.hex() for actor in actors]}
+    elif cid == 'BAG3':
+        wallet = i.i32()
+        _req(0 <= wallet <= 99999999, 'Save third wallet is impossible')
+        d['third_bag'] = {'wallet': wallet, 'abilities': i.take(16).hex(), 'magic': i.take(32).hex()}
     elif cid == 'SUSP':
         d['session'] = decode_session(i.take(len(i.d)).decode('latin-1'))
     elif cid == 'PROF':
@@ -378,6 +395,17 @@ def _enc_chunk(cid, d):
         o.u32(e['appearance_observers']); o.u32(e['battle_result_flags'])
         o.i32(e['music_bank']); o.i32(e['music_id']); o.u32(e['music_started'])
         o.u8(e['has_music_stop']); o.u32(e['music_stop_frame'])
+    elif cid == 'ENTR':
+        o.u32(d['entry_members'])
+    elif cid == 'ACTR':
+        resume = d['field_resume']
+        o.i32(resume['look_actor_slot']); o.i32(resume['control_member'])
+        o.u32(len(resume['actors']))
+        for actor in resume['actors']:
+            o.b += _fixed_hex(actor, 349)
+    elif cid == 'BAG3':
+        b = d['third_bag']
+        o.i32(b['wallet']); o.b += _fixed_hex(b['abilities'], 16) + _fixed_hex(b['magic'], 32)
     elif cid == 'SUSP':
         o.b += d['session']['payload'].encode('ascii')
     elif cid == 'PROF':
@@ -391,6 +419,7 @@ def _enc_chunk(cid, d):
 def _validate(d):
     if 'session' in d:
         _req(decode_session(d['session']['payload']) == d['session'], 'Session inspection fields are read-only')
+    _req(not ('field_resume' in d and 'map_entry' in d), 'Field resume cannot also request a map entry')
     m = d['meta']
     _req(m['kind'] in ('normal', 'quick'), 'Save type is unknown')
     _req(0 <= m['map'] <= 9999, 'Save map id is invalid')
@@ -424,7 +453,7 @@ def _validate(d):
     _req(g['active'] < 3, 'Save item bag is invalid')
     _req(all(0 <= n <= 99 for p in g['counts'] for n in p), 'Save item quantity is impossible')
     _req(all(-1 <= n < 640 for p in g['slots'] for n in p), 'Save bag slot is invalid')
-    _req(d['gil']['side'] < 2 and all(0 <= w <= 99999999 for w in d['gil']['wallets']), 'Save gil is impossible')
+    _req(d['gil']['side'] < (3 if 'third_bag' in d else 2) and all(0 <= w <= 99999999 for w in d['gil']['wallets']), 'Save gil is impossible')
     p = d['party']
     _req(p['active'] < 3, 'Save party side is invalid')
     for grp in p['groups']:
@@ -437,7 +466,7 @@ def _validate(d):
         seen.add(mm['id'])
     _req(len(d['names']) >= len(d['members']), 'Save names do not cover its members')
     _req(all('\0' not in n for n in d['names']), 'Save name is invalid')
-    _req(d['pers']['bag_side'] < 2 and all(0 <= v <= 100000 for v in d['pers']['rates'].values()),
+    _req(d['pers']['bag_side'] < (3 if 'third_bag' in d else 2) and all(0 <= v <= 100000 for v in d['pers']['rates'].values()),
          'Save rates are invalid')
     _req(d['random']['index'] <= 624, 'Save random state is invalid')
 
@@ -500,8 +529,8 @@ def decode(raw: bytes) -> dict:
         at += n
         d['_order'].append(cid)
         if cid in CHUNKS or cid in ADDITIONAL_CHUNKS:
-            if cid == 'SUSP':
-                _req(flags == REQUIRED, 'Session continuation must be required data')
+            if cid in ('SUSP', 'ENTR', 'ACTR', 'BAG3'):
+                _req(flags == REQUIRED, f'{cid} must be required data')
             if flags != ADDITIONAL_CHUNKS.get(cid, REQUIRED):
                 d.setdefault('_chunk_flags', {})[cid] = flags
             if cid == 'MPNM':
@@ -522,13 +551,19 @@ def decode(raw: bytes) -> dict:
 def _check_edits(d, base):
     """Refuse changes to values that are engine-owned or engine-derived."""
     old = decode(base)
+    if 'field_resume' in old:
+        for member in d['members']:
+            fields = member.pop('fields', None)
+            _req(fields is None or fields == member_fields(member), 'Field resume member fields are read-only')
+        _req(d == old, 'Idle field resumes are read-only')
+        return
     if 'session' in old:
         for member in d['members']:
             fields = member.pop('fields', None)
             _req(fields is None or fields == member_fields(member), 'Suspended session member fields are read-only')
         _req(d == old, 'Suspended sessions are read-only; changing the anchor invalidates their verified continuation')
         return
-    for k in ('format', '_reserved', '_order', '_chunk_flags', 'extensions', 'map_entry', 'session'):
+    for k in ('format', '_reserved', '_order', '_chunk_flags', 'extensions', 'map_entry', 'session', 'entry_members', 'field_resume', 'third_bag'):
         _req(d.get(k) == old.get(k), f'{k} is read-only')
     for k in ('kind', 'engine', 'game_data', 'artwork', 'frames', 'debug_profile', '_reserved', 'map_name_id'):
         _req(d['meta'].get(k) == old['meta'].get(k), f'meta.{k} is read-only')
@@ -605,6 +640,9 @@ def encode(d: dict, base: bytes | None = None) -> bytes:
         additions.append('MOVE')
     if 'session' in d:
         additions.append('SUSP')
+    for cid, key in (('BAG3', 'third_bag'), ('ENTR', 'entry_members'), ('ACTR', 'field_resume')):
+        if key in d:
+            additions.append(cid)
     ext = {e['id']: e for e in d['extensions']}
     _req(not (ext.keys() & (set(CHUNKS) | ADDITIONAL_CHUNKS.keys())), 'Extensions cannot replace known chunks')
     order = list(d.get('_order') or (*CHUNKS, *additions, *ext))
@@ -632,6 +670,9 @@ def persistent_fingerprint(d: dict) -> int:
                          m['frames'], m['debug_profile'])]
     for cid in CHUNKS[1:]:
         parts += [cid.encode('latin-1'), _enc_chunk(cid, d)]
+    for cid, key in (('BAG3', 'third_bag'), ('ENTR', 'entry_members')):
+        if key in d:
+            parts += [cid.encode('ascii'), _enc_chunk(cid, d)]
     return fnv64(*parts)
 
 
@@ -643,7 +684,7 @@ def summary(d: dict) -> str:
                 f"anchor Map {m['map']} / {s['actions']}/12000 inputs / read-only")
     kind = 'recovery' if 'map_entry' in d else m['kind']
     return (f"FFSeraph {kind} save  /  {m['leader'] or 'Party'}  /  Map {m['map']} ({m['x']},{m['y']})  /  "
-            f"{m['frames'] // 30 // 60} min  /  gil {d['gil']['wallets'][d['gil']['side']]}  /  engine {m['engine']}")
+            f"{m['frames'] // 30 // 60} min  /  gil {(d['gil']['wallets'] + [d.get('third_bag', {}).get('wallet', 0)])[d['gil']['side']]}  /  engine {m['engine']}")
 
 
 def dump_lines(d: dict) -> list:
@@ -710,7 +751,7 @@ class NativeSaveFile:
     def restore_active_party(self):
         """Refill the active party's HP and MP, clearing KO for revived members."""
         d = decode(self.data)
-        _req('session' not in d, 'Suspended sessions are read-only')
+        _req('session' not in d and 'field_resume' not in d, 'Suspended sessions and idle field resumes are read-only')
         group = d['party']['groups'][d['party']['active']]
         roster = {member['id']: member for member in d['members']}
         active = {member_id for member_id in group if member_id >= 0}
