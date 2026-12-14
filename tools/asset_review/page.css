@@ -70,3 +70,4 @@ figcaption{padding:4px 0;color:var(--muted);font-size:.83rem}
 .picture-box .overlay-top{position:absolute;inset:0;width:100%;height:100%;mix-blend-mode:plus-lighter}
 #overlay summary{cursor:pointer}
 #overlay img{cursor:default}
+.autosave{font-size:.8rem;opacity:.8;max-width:340px;overflow-wrap:anywhere}

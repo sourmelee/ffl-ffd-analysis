@@ -30,6 +30,15 @@ battle backgrounds, field textures, weapon pictures, battle UI and effects.
    draft. Select new pins on the current images, then choose **Add direction**.
 5. Select **Export feedback** to save a JSON file for the next recipe pass.
    **Import feedback** accepts this file and earlier FFOracle review exports.
+6. **Save to folder…** (Chrome or Edge) saves every decision automatically.
+   Choose `Python/local/asset_review/feedback/` once; the page then rewrites
+   one JSON file there after each change, named after the page
+   (`fforacle-unified-review-v2.json`, or the proposals page's own name). The
+   header shows the file and the last save time. The page remembers the folder;
+   after a browser restart, select **Resume auto-save** once to grant access
+   again. Connecting a folder that already holds the file merges its decisions
+   first, so you can switch browsers. Other browsers keep **Export feedback**,
+   which now names the download after the page and the date.
 
 The page stores feedback in the current browser when local storage is
 available. Export before switching browsers or moving the page. Feedback
@@ -37,6 +46,9 @@ records a review decision for the exact option. FFOracle's conversion
 catalog is updated separately after reviewing that feedback.
 
 ## Refresh the same page
+
+To update only the page controls after a template change, keep the data and
+run `python tools/asset_review.py --retemplate "baked/Unified graphics review/Review comparisons.html"`.
 
 From the repository root, supply the local Mobile and Android inputs:
 

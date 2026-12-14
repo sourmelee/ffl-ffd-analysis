@@ -20,6 +20,11 @@ commit as the changelog entry.
 
 ### Added
 
+- Review pages save decisions automatically: **Save to folder…** (Chrome,
+  Edge) writes the page's feedback JSON to a chosen folder after every change,
+  remembers the folder and merges an existing file on connect. Downloads are
+  named after the page and date. `tools/asset_review.py --retemplate` rebuilds
+  an existing page with the current controls, keeping its data.
 - Character Creator can browse native party, Mobile NPC and Android map-actor
   references, inspect source-frame mask outlines, and record separate human
   decisions. The Workshop CLI reports source and review coverage.

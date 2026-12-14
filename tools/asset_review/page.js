@@ -44,7 +44,110 @@ function save() {
     storageAvailable = false;
   }
   counters();
+  scheduleFolderSave();
 }
+
+// Folder auto-save: pick a folder once (Chromium browsers); every change then rewrites one JSON file there.
+const folderSupported = typeof window.showDirectoryPicker === "function";
+const autosaveName = storageKey + ".json";
+// var: save() can run during start-up, before this line executes.
+var folder = null, pendingHandle = null, autosaveTimer = null, lastSaved = null;
+
+function handleStore(mode, action) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("fforacle-review", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("handles");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction("handles", mode), request = action(tx.objectStore("handles"));
+      tx.oncomplete = () => resolve(request.result);
+      tx.onerror = () => reject(tx.error);
+    };
+  });
+}
+
+function exportData() {
+  return {format: "fforacle-asset-review", version: 2, page: document.title,
+          saved: new Date().toISOString(), assets: entries()};
+}
+
+function autosaveStatus(problem) {
+  const status = el("autosave-status"), button = el("autosave");
+  if (!folderSupported) {
+    button.hidden = true;
+    status.textContent = "Folder auto-save needs Chrome or Edge; use Export feedback.";
+    return;
+  }
+  if (problem) status.textContent = problem;
+  else if (folder) status.textContent = "Auto-saving to " + folder.name + "/" + autosaveName +
+    (lastSaved ? " · last saved " + lastSaved.toLocaleTimeString() : "");
+  else status.textContent = pendingHandle ? "Auto-save paused until you resume it." : "Not auto-saving.";
+  button.textContent = folder ? "Change folder…" : pendingHandle ? "Resume auto-save" : "Save to folder…";
+}
+
+async function writeFolder() {
+  if (!folder) return;
+  try {
+    const file = await folder.getFileHandle(autosaveName, {create: true});
+    const writer = await file.createWritable();
+    await writer.write(JSON.stringify(exportData(), null, 2) + "\n");
+    await writer.close();
+    lastSaved = new Date();
+    autosaveStatus();
+  } catch (error) {
+    pendingHandle = folder; folder = null;
+    autosaveStatus("Auto-save stopped (" + error.message + "). Choose Resume auto-save.");
+  }
+}
+
+function scheduleFolderSave() {
+  if (!folder) return;
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(writeFolder, 500);
+}
+
+async function connectFolder(handle) {
+  folder = handle; pendingHandle = null;
+  try {
+    const file = await (await handle.getFileHandle(autosaveName)).getFile();
+    const data = JSON.parse(await file.text());
+    if (data.format === "fforacle-asset-review" && Array.isArray(data.assets)) {
+      importRows(data.assets);
+      try { localStorage.setItem(storageKey, JSON.stringify(entries())); } catch {}
+      counters(); renderCards();
+    }
+  } catch {}
+  await writeFolder();
+}
+
+el("autosave").addEventListener("click", async () => {
+  try {
+    if (pendingHandle && !folder && await pendingHandle.requestPermission({mode: "readwrite"}) === "granted") {
+      await connectFolder(pendingHandle);
+      notice("Auto-save resumed.");
+      return;
+    }
+    const handle = await window.showDirectoryPicker({id: "fforacle-review", mode: "readwrite"});
+    await handleStore("readwrite", store => store.put(handle, storageKey));
+    await connectFolder(handle);
+    notice("Decisions now save automatically to " + handle.name + "/" + autosaveName + ".");
+  } catch (error) {
+    if (error.name !== "AbortError") notice("Could not use that folder. " + error.message);
+  }
+});
+
+(async () => {
+  if (folderSupported) {
+    try {
+      const handle = await handleStore("readonly", store => store.get(storageKey));
+      if (handle) {
+        if (await handle.queryPermission({mode: "readwrite"}) === "granted") await connectFolder(handle);
+        else pendingHandle = handle;
+      }
+    } catch {}
+  }
+  autosaveStatus();
+})();
 
 function legacyRecord(asset, note) {
   return {asset, candidate: "legacy-feedback", label: "Earlier feedback", decision: "",
@@ -469,10 +572,10 @@ el("feedback-file").addEventListener("change", async event => {
   finally { event.target.value = ""; }
 });
 el("export").addEventListener("click", () => {
-  const data = {format: "fforacle-asset-review", version: 2, assets: entries()};
+  const data = exportData();
   const link = node("a");
   link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2) + "\n"], {type: "application/json"}));
-  link.download = "fforacle-review-feedback.json";
+  link.download = storageKey + "-" + new Date().toISOString().slice(0, 10) + ".json";
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });

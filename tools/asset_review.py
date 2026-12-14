@@ -373,9 +373,37 @@ def atomic_text(path, content):
         tmp.unlink(missing_ok=True)
 
 
+DATA_BLOCK = re.compile(r'(<script type="application/json" id="review-data">)(.*?)(</script>)', re.S)
+
+
+def retemplate(path):
+    """Rebuild a generated review page around its existing data with the current template."""
+    html = path.read_text(encoding="utf-8")
+    match = DATA_BLOCK.search(html)
+    if match is None:
+        raise ValueError(f"No review data in {path}")
+    head = re.search(r"<title>(.*?)</title>", html)
+    title = re.search(r"<h1>(.*?)</h1>", html)
+    key = re.search(r'const storageKey = "([^"]+)";', html)
+    page = (TEMPLATE / "page.html").read_text(encoding="utf-8")
+    page = page.replace("/* REVIEW_CSS */", (TEMPLATE / "page.css").read_text(encoding="utf-8"))
+    script = (TEMPLATE / "page.js").read_text(encoding="utf-8")
+    if key:
+        script = script.replace('const storageKey = "fforacle-unified-review-v2";', f'const storageKey = "{key[1]}";')
+    page = page.replace("/* REVIEW_SCRIPT */", script)
+    page = DATA_BLOCK.sub(lambda m: m[1] + match[2] + m[3], page, count=1)
+    if head:
+        page = re.sub(r"<title>.*?</title>", lambda m: f"<title>{head[1]}</title>", page, count=1)
+    if title:
+        page = re.sub(r"<h1>.*?</h1>", lambda m: f"<h1>{title[1]}</h1>", page, count=1)
+    atomic_text(path, page)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--retemplate", type=Path, action="append", default=[],
+                        help="rebuild an existing review page with the current template, keeping its data")
     parser.add_argument("--history", type=Path, default=ROOT / "baked")
     parser.add_argument("--legacy-backup", type=Path, default=ROOT / "local/asset_review/legacy-unified.html")
     parser.add_argument("--portset", type=Path, action="append", default=[])
@@ -384,6 +412,11 @@ def main(argv=None):
     parser.add_argument("--proper", type=Path)
     parser.add_argument("--jar", type=Path)
     args = parser.parse_args(argv)
+    if args.retemplate:
+        for path in args.retemplate:
+            retemplate(path)
+            print(path)
+        return
     for p in [args.sp_dir, args.raw_dir, args.proper, args.jar, *args.portset]:
         if p and not p.exists():
             parser.error(f"Missing input: {p}")
