@@ -13,6 +13,8 @@ from .creator_bodies import starter_templates
 from .creator_model import (
     CHARACTERS, Character, Equipped, export_sheet, open_character, save_character,
 )
+from . import retail_wardrobe
+from .creator_model import lookup_item
 from .starter_wardrobe import COLORS, INVENTORY, ITEMS, PRESETS, SKINS, SOURCE, search
 
 
@@ -53,7 +55,8 @@ class CreatorView(tk.Toplevel):
         favorites = config.get("creator_favorites", [])
         if not isinstance(favorites, list):
             return set()
-        return {key for key in favorites if isinstance(key, str) and key in INVENTORY}
+        retail = retail_wardrobe.inventory()
+        return {key for key in favorites if isinstance(key, str) and (key in INVENTORY or key in retail)}
 
     def _layout(self):
         toolbar = ttk.Frame(self, padding=(12, 8))
@@ -146,9 +149,11 @@ class CreatorView(tk.Toplevel):
     def _inventory_panel(self, pane):
         filters = ttk.Frame(pane)
         filters.pack(fill="x")
-        categories = ("All categories", *dict.fromkeys(item.category for item in ITEMS))
+        retail = retail_wardrobe.load()
+        categories = ("All categories", *dict.fromkeys(item.category for item in (*ITEMS, *retail)))
         self.category = self._picker(filters, categories, self.refresh_inventory, width=15)
-        self.outfit = self._picker(filters, ("All wardrobes", *PRESETS), self.refresh_inventory, width=19)
+        self.outfit = self._picker(filters, ("All wardrobes", *PRESETS, *dict.fromkeys(item.outfit for item in retail)),
+                                   self.refresh_inventory, width=19)
         for box in (self.category, self.outfit):
             box.current(0)
             box.pack(side="left", fill="x", expand=True, padx=(0, 4))
@@ -230,8 +235,9 @@ class CreatorView(tk.Toplevel):
     def thumbnail(self, item):
         key = self.character.body, item.key
         if key not in self.thumbnails:
-            atlas = self.character.item_art("field", Equipped(item.key, item.variants[0]))[0]
-            rect = self.character.body.sheets["field"].poses[0].rect
+            kind = "battle" if retail_wardrobe.is_retail(item) else "field"
+            atlas = self.character.item_art(kind, Equipped(item.key, item.variants[0]))[0]
+            rect = self.character.body.sheets[kind].poses[0].rect
             cell = atlas.crop(rect)
             thumb = Image.new("RGBA", (36, 44))
             if bounds := cell.getbbox():
@@ -248,9 +254,10 @@ class CreatorView(tk.Toplevel):
         query = self.query.get()
         current = self.inventory.yview()[0]
         self.inventory.delete(*self.inventory.get_children())
-        results = search(category, query, outfit)
+        results = search(category, query, outfit) + retail_wardrobe.search(category, query, outfit)
         if query:
-            named = (item for item in search(category, outfit=outfit) if item.key in self.character.names)
+            named = (item for item in (*search(category, outfit=outfit), *retail_wardrobe.search(category, outfit=outfit))
+                     if item.key in self.character.names)
             results.extend(item for item in named if item not in results and all(
                 term in self.character.label(item.key).casefold() for term in query.casefold().split()))
         collection = self.collection.get()
@@ -258,7 +265,7 @@ class CreatorView(tk.Toplevel):
             results = [item for item in results if item.key in self.favorites]
         elif collection == "Recent":
             result_keys = {item.key for item in results}
-            results = [INVENTORY[key] for key in self.recent if key in result_keys]
+            results = [lookup_item(key) for key in self.recent if key in result_keys]
         active = {part.key for part in self.character.equipped}
         for item in results:
             label = self.character.label(item.key)
@@ -269,7 +276,9 @@ class CreatorView(tk.Toplevel):
                                   tags=("equipped",) if item.key in active else ())
         if self.inventory.get_children():
             self.inventory.yview_moveto(current)
-        self.item_summary.set(f"{len(results)} of {len(INVENTORY)} items · {SOURCE}")
+        retail = len(retail_wardrobe.load())
+        self.item_summary.set(f"{len(results)} of {len(INVENTORY) + retail} items · {SOURCE}"
+                              + (f" + {retail} retail reference items (not exportable)" if retail else ""))
 
     def refresh_item(self):
         part = self.selected_part()

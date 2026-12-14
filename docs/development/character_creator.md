@@ -60,6 +60,49 @@ that layer. Export writes one transparent 80 × 144 field or 112 × 48 battle
 PNG to a new file. These exports use the custom 16 × 24 cells. Runtime
 mapping and compatibility require platform-specific validation.
 
+## Retail reference wardrobe
+
+Audit snapshot: 2026-12-14.
+
+The Creator can list a second wardrobe of original Mobile pixels. Build it
+from the semantic component library and the Mobile scratchpads; the Android
+folder only supplies English job names:
+
+```sh
+python tools/character_retail_wardrobe.py --library local/character_component_library.json --mobile ../Mobile/Scratchpads --android ../Android/proper_obb --out local/character_retail_wardrobe.json
+```
+
+The Creator reads `local/character_retail_wardrobe.json` when present. Items
+appear under **Retail outfit** and **Retail identity** and in **Retail · …**
+wardrobes; the summary line counts them as not exportable. Each item is one
+job's outfit or one party member's identity details for a body cut. Its
+variants are the distinct source sheets (scratchpad, `chpk` entry, palette)
+that render those masks, recorded with a sheet hash.
+
+**HIGH — implementation (`ffd/character_workshop/retail_wardrobe.py`,
+`tests/test_character_workshop_retail.py`):** the library schema is
+`fforacle.character_workshop.retail_wardrobe/1` in the `retail` namespace.
+Items paint battle cells only; every field pose reports the item as missing.
+Saving a `.ffchar` or exporting a PNG raises an error while a retail item is
+equipped, so retail pixels never enter custom projects, exports or packs.
+Remove the retail items to save.
+
+**MEDIUM — cell correspondence:** cells are placed by position on the Mobile
+7 × 2 battle grid, which has the Creator's battle size. Rendering every item
+on the standard body put each pose type in the matching Creator pose,
+including the ground pose in cell 6. No native record names the Creator
+poses, so check any item you rely on.
+
+**LOW — usefulness as clothing:** masks are the component library's pending
+proposals. Outfit masks hold the pixels that differ between jobs, so garments
+are fragmentary, with gaps in outlines. Identity items are small accents such
+as hair tips or ribbons. Review and correct masks in **Component library**
+and rebuild the wardrobe to improve them.
+
+The 2026-12-14 local build produced 27 items (19 outfits, 8 identity sets)
+with 115 variants from 6,465 Mobile components. There is no field-pose
+library yet, because the component library covers battle sprites only.
+
 ## Source reference review
 
 **Source references…** uses the Workshop's native census to index party and

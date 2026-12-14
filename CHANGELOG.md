@@ -23,6 +23,12 @@ commit as the changelog entry.
 - Character Creator can browse native party, Mobile NPC and Android map-actor
   references, inspect source-frame mask outlines, and record separate human
   decisions. The Workshop CLI reports source and review coverage.
+- Character Creator lists an optional retail reference wardrobe built by
+  `tools/character_retail_wardrobe.py` from the semantic component library:
+  original Mobile battle-sprite outfit and identity pixels under their pending
+  masks, one item per job or party member. Retail items composite on battle
+  poses only, and the Creator refuses to save or export a character wearing
+  them, so retail pixels stay out of custom projects.
 
 ## [0.44.0] - 2026-12-12
 

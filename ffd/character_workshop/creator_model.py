@@ -13,10 +13,19 @@ from .body_project import (
     decode_project, load_project, project_bytes, save_project_bytes,
 )
 from .core import digest
+from . import retail_wardrobe
 from .starter_wardrobe import INVENTORY, PRESETS, SKINS, SOURCE, paint
 
 SCHEMA = "fforacle.character_workshop.character/1"
 CHARACTERS = PROJECTS.with_name("characters")
+def lookup_item(key):
+    """Starter wardrobe item, or a retail reference item from the local library."""
+    item = INVENTORY.get(key) or retail_wardrobe.lookup(key)
+    if item is None:
+        raise KeyError(key)
+    return item
+
+
 SLOT_ORDER = ("face", "rear_accessory", "rear_hair", "lower", "upper", "feet",
               "front_hair", "headgear", "belt", "front_accessory")
 
@@ -29,7 +38,7 @@ class Equipped:
 
     @property
     def item(self):
-        return INVENTORY[self.key]
+        return lookup_item(self.key)
 
 
 class Character:
@@ -76,13 +85,13 @@ class Character:
             self._restore(self._redo.pop())
 
     def label(self, key):
-        return self.names.get(key, INVENTORY[key].name)
+        return self.names.get(key, lookup_item(key).name)
 
     def rename(self, name):
         self._change(name=_name(name))
 
     def rename_item(self, key, name):
-        item = INVENTORY[key]
+        item = lookup_item(key)
         name = _name(name)
         names = {**self.names, key: name}
         if name == item.name:
@@ -98,7 +107,7 @@ class Character:
         self._change(body=body, overrides={})
 
     def equip(self, key, variant=None):
-        item = INVENTORY[key]
+        item = lookup_item(key)
         current = next((part for part in self.equipped if part.key == key), None)
         variant = variant or (current.variant if current else item.variants[0])
         part = replace(current, variant=variant) if current else Equipped(key, variant)
@@ -175,7 +184,10 @@ class Character:
             atlas = Image.new("RGBA", sheet.size)
             missing = []
             for index, pose in enumerate(sheet.poses):
-                cell = paint(part.item, part.variant, pose, _original(self.body, kind).crop(pose.rect))
+                if retail_wardrobe.is_retail(part.item):
+                    cell = retail_wardrobe.paint(part.item, part.variant, pose, kind)
+                else:
+                    cell = paint(part.item, part.variant, pose, _original(self.body, kind).crop(pose.rect))
                 if cell is None:
                     missing.append(index)
                     continue
@@ -228,6 +240,7 @@ def _validate_part(part):
 
 
 def character_bytes(character):
+    retail_wardrobe.refuse_retail(character.equipped, "Saving")
     output = io.BytesIO()
     body = project_bytes(character.body)
     data = {"schema": SCHEMA, "namespace": "custom", "source": SOURCE, "name": character.name,
@@ -314,6 +327,7 @@ def export_sheet(character, kind, path):
     path = Path(path)
     if path.suffix.casefold() != ".png":
         raise ValueError("Use the .png extension")
+    retail_wardrobe.refuse_retail(character.equipped, "Exporting")
     artwork = _png_bytes(character.composite(kind))
     with path.open("xb") as target:
         target.write(artwork)
