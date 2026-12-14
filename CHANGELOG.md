@@ -20,6 +20,14 @@ commit as the changelog entry.
 
 ### Added
 
+- Recreation generator G4 (`ffd/recreation`, `tools/recreation.py`): Ports
+  recipes can take `source.derive = "android"` to render Mobile-look art from
+  the Android original (2:1 majority reduction, hard alpha, closest Mobile
+  palette or hue-preserving k-means colours, 2x integer expansion). `derive`
+  drafts every atlas target without a Mobile source; `gallery` renders draft
+  portsets into a resumable review page with Implement / Needs fix decisions.
+- Correlation ground truth counts the battle-menu companion sheets written by
+  character recipes with `menu_sheet` on.
 - Correlation atlas (`ffd/correlation`, `tools/correlation.py`): a ground-truth
   index of every recipe and saved review verdict, and resumable, time-budgeted
   matching of Android monsters, tilesets, pictures and characters against all

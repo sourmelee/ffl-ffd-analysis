@@ -42,6 +42,17 @@ class GroundTruthTests(unittest.TestCase):
             self.assertNotIn("mon4_0", best)           # a revise verdict removes a non-approved record
             self.assertEqual(best["mon3_0"]["status"], "reviewed")
 
+    def test_character_menu_companions_count_as_covered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "data").mkdir()
+            item = {"id": "c", "enabled": True, "kind": "character", "source": {"slot": "Chapter1", "pack": "chpk.dat", "entry": 30, "palette": 2},
+                    "target": {"id": 30, "variant": 2, "mode": "replace"}, "options": {}}
+            off = dict(item, id="d", target={"id": 31, "variant": 0, "mode": "replace"}, options={"menu_sheet": False})
+            (root / "data/approved_ports.json").write_text(json.dumps(portset(item, off)))
+            targets = {r["target"] for r in ground_truth.collect(root)}
+            self.assertEqual(targets, {"fldchr30_2", "fldchr30_2_1", "fldchr31_0"})
+
 
 class CalibrationAndTierTests(unittest.TestCase):
     def test_calibrate_counts_top_pick_and_entry(self):

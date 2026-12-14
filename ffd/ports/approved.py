@@ -51,6 +51,13 @@ def pending_tileset_references():
 def bind_source(item, sources, context):
     """Resolve a catalog source by scratchpad identity as well as slot label."""
     item = deepcopy(item)
+    if item.source.get("derive") == "android":
+        ramp = item.source.get("ramp")
+        if ramp:
+            ramp_item = deepcopy(item)
+            ramp_item.source = dict(ramp)
+            item.source["ramp"] = dict(ramp, slot=bind_source(ramp_item, sources, context).source["slot"])
+        return item
     expected = item.source["slot"]
     paths = context.get("sp_paths", {})
     aliases = {chapter_key(expected).casefold(), chapter_key(slot_label(expected)).casefold()}

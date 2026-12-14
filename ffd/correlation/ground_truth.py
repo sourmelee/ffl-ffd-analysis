@@ -9,7 +9,7 @@ A ``revise`` or ``keep-android`` verdict is kept as a negative label.
 import json
 from pathlib import Path
 
-from ..ports.model import load_portset, target_stem, effect_target_label
+from ..ports.model import effective_options, load_portset, target_stem, effect_target_label
 
 ROOT = Path(__file__).resolve().parents[2]
 STATUS_RANK = {"approved": 0, "reviewed": 1, "draft": 2, "saved": 3, "proposal": 4}
@@ -79,6 +79,10 @@ def collect(root=ROOT, feedback_folders=None):
                             "file": str(path.relative_to(root)) if path.is_relative_to(root) else str(path),
                             "source": dict(item.source), "mode": item.target.get("mode", "replace"),
                             "status": status_i, "verdicts": []})
+            stem = target_stem(item)
+            if item.kind == "character" and stem and effective_options(item).get("menu_sheet", True):
+                # Battle specs also write the menu companion fldchr{id}_{palette}_1 (character_battle_menu.json).
+                records.append(dict(records[-1], target=stem + "_1", companion=True, verdicts=[]))
     by_recipe = {}
     for rec in records:
         by_recipe.setdefault(rec["recipe"], []).append(rec)

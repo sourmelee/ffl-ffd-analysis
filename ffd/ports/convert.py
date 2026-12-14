@@ -250,7 +250,16 @@ def convert_item(item: PortItem, sources, base: AndroidBase, ctx: Optional[dict]
         raise ValueError(f"{item.id}: no target stem")
     meta = base.meta(stem)
     companions = []
-    if item.kind == "character":
+    if item.source.get("derive") == "android":
+        # G4 (recreation kit): Mobile-look art derived from the Android original, same canvas.
+        from ..recreation.derive import derived_image
+        canvas = derived_image(item, base, sources)
+        src = canvas
+        content = canvas.getbbox()
+        logical = _logical(dict(opts, logical=opts.get("logical", "original")),
+                           (content[2], content[3]) if content else canvas.size, canvas, meta)
+        notes = ["derived from Android art (2:1 reduction, Mobile ramp)"]
+    elif item.kind == "character":
         canvas, notes, src = _character(item, sources, base, opts, ctx, companions)
         content = canvas.getbbox()
         logical = _logical(dict(opts, logical=opts.get("logical", "original")),
