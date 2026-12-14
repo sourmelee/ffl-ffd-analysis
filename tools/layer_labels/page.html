@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>FFOracle layer labels</title>
+<style>
+:root{--bg:#1d1f24;--panel:#262931;--line:#3a3e48;--text:#e6e6e6;--dim:#9aa0aa;--accent:#6cb6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,sans-serif;display:grid;grid-template-columns:230px 1fr;height:100vh}
+header{grid-column:1/3;display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:15px;margin:0 12px 0 0}header .grow{flex:1}button,select{background:#323642;color:var(--text);border:1px solid var(--line);border-radius:4px;padding:4px 9px;cursor:pointer}
+button:hover{border-color:var(--accent)}button.on{background:#2b4a6b;border-color:var(--accent)}
+nav{overflow:auto;border-right:1px solid var(--line);padding:6px}nav div{padding:4px 6px;border-radius:4px;cursor:pointer;display:flex;justify-content:space-between}
+nav div:hover{background:#2c3039}nav div.sel{background:#2b4a6b}nav .q{color:#ffb35c}nav .ok{color:#7ddc8a}
+main{overflow:auto;padding:12px}.views{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}.views figure{margin:0}.views figcaption{color:var(--dim);margin-bottom:3px}
+canvas{image-rendering:pixelated;background:repeating-conic-gradient(#444 0 25%,#555 0 50%) 0 0/16px 16px;border:1px solid var(--line)}
+table{border-collapse:collapse;margin-top:12px}td,th{padding:3px 8px;border-bottom:1px solid var(--line);text-align:left}tr.focus{background:#2b4a6b}tr:hover{background:#2c3039}
+.sw{display:inline-block;width:14px;height:14px;border:1px solid #000;margin-right:1px;vertical-align:middle}.conf{font-size:11px;color:var(--dim)}.conf.LOW{color:#ffb35c}.conf.set{color:#7ddc8a}
+.members button{padding:2px 7px}.legend span{margin-right:10px}.hint{color:var(--dim);margin:8px 0}
+</style></head><body>
+<header><h1>Layer labels</h1><span id="progress"></span><span class="grow"></span>
+<button id="reviewed">Mark sheet reviewed</button><button id="folder">Save to folder…</button><span id="fstatus" class="conf"></span>
+<button id="download">Download JSON</button><label><button id="loadbtn">Load JSON</button><input id="load" type="file" accept=".json" hidden></label></header>
+<nav id="list"></nav>
+<main><div class="views"><figure><figcaption>Original</figcaption><canvas id="orig"></canvas></figure>
+<figure><figcaption>Roles</figcaption><canvas id="roles"></canvas></figure>
+<figure><figcaption>Layer: <select id="group"></select></figcaption><canvas id="layer"></canvas></figure></div>
+<div class="members" id="members"></div><div class="legend" id="legend"></div>
+<div class="hint">Hover a row to highlight its pixels, click a pixel to jump to its index, keys 1-7 set the focused row's role. Roles you set are green; suggestions show their confidence.</div>
+<table><thead><tr><th>Index</th><th>Member colours</th><th>Pixels</th><th>Role</th><th></th></tr></thead><tbody id="rows"></tbody></table></main>
+<script>const DATA = __DATA__;</script>
+<script>
+const KEY = DATA.storageKey, ROLES = DATA.roles, TINT = {outline:[40,40,40],skin:[255,190,140],eyes:[255,255,255],hair:[255,80,200],outfit:[60,200,255],accent:[255,220,60],prop:[150,255,120]};
+let labels = {}, stored = {}; try { stored = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
+let cur = 0, member = 0, focus = null, hover = null, folder = null, timer = null;
+const $ = id => document.getElementById(id);
+DATA.sheets.forEach(s => { const b = atob(s.index); s.idx = Uint8Array.from(b, c => c.charCodeAt(0)); });
+function roleOf(s, k) { const l = labels[s.key]; return (l && l.roles && l.roles[k]) || s.suggest[k][0]; }
+function isSet(s, k) { const l = labels[s.key]; return !!(l && l.roles && l.roles[k]); }
+function queue(s) { const l = labels[s.key]; if (l && l.reviewed) return 0; return Object.keys(s.suggest).filter(k => !isSet(s, k) && s.suggest[k][1] !== "HIGH").length; }
+function exportData() { return {schema: DATA.schema, saved: new Date().toISOString(), sheets: labels}; }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(labels)); } catch (e) {} if (folder) { clearTimeout(timer); timer = setTimeout(writeFolder, 400); } list(); progress(); }
+async function writeFolder() { try { const f = await folder.getFileHandle("layer_labels.json", {create: true}); const w = await f.createWritable(); await w.write(JSON.stringify(exportData(), null, 1)); await w.close(); $("fstatus").textContent = "saved " + new Date().toLocaleTimeString(); } catch (e) { $("fstatus").textContent = "save failed: " + e.message; } }
+function merge(d) { if (!d || d.schema !== DATA.schema) { alert("Not a layer-label file"); return; } for (const [k, v] of Object.entries(d.sheets || {})) { labels[k] = Object.assign({roles: {}}, labels[k] || {}, v, {roles: Object.assign({}, (labels[k] || {}).roles, v.roles)}); } }
+function progress() { const done = DATA.sheets.filter(s => labels[s.key] && labels[s.key].reviewed).length, q = DATA.sheets.reduce((a, s) => a + queue(s), 0); $("progress").textContent = done + " / " + DATA.sheets.length + " sheets reviewed · " + q + " indices to check"; }
+function list() { $("list").innerHTML = ""; DATA.sheets.forEach((s, i) => { const d = document.createElement("div"), q = queue(s); d.className = i === cur ? "sel" : ""; d.innerHTML = "<span>" + s.label + "</span>" + (q ? "<span class=q>" + q + "</span>" : "<span class=ok>✓</span>"); d.onclick = () => { cur = i; member = 0; focus = null; render(); }; $("list").appendChild(d); }); }
+function paint(canvas, s, fn) { const sc = s.kind === "battle" ? 4 : 3; canvas.width = s.w; canvas.height = s.h; canvas.style.width = s.w * sc + "px"; canvas.style.height = s.h * sc + "px"; const ctx = canvas.getContext("2d"), im = ctx.createImageData(s.w, s.h); for (let i = 0; i < s.idx.length; i++) { const k = s.idx[i]; if (!k) continue; const c = fn(k); if (!c) continue; im.data.set([c[0], c[1], c[2], c[3] === undefined ? 255 : c[3]], i * 4); } ctx.putImageData(im, 0, 0); }
+function draw() { const s = DATA.sheets[cur], pal = s.palettes[s.members[member]], hl = hover !== null ? hover : focus;
+  const dim = (k, c) => hl !== null && String(k) !== String(hl) ? [c[0] * .35, c[1] * .35, c[2] * .35] : c;
+  paint($("orig"), s, k => dim(k, pal[k])); paint($("roles"), s, k => dim(k, TINT[roleOf(s, k)]));
+  const g = DATA.groups[$("group").value]; paint($("layer"), s, k => g.includes(roleOf(s, k)) ? pal[k] : null); }
+function render() { const s = DATA.sheets[cur]; list(); progress();
+  $("members").innerHTML = "Member palette: "; s.members.forEach((m, i) => { const b = document.createElement("button"); b.textContent = s.member_names[i]; b.className = i === member ? "on" : ""; b.onclick = () => { member = i; render(); }; $("members").appendChild(b); });
+  const tb = $("rows"); tb.innerHTML = "";
+  Object.keys(s.suggest).forEach(k => { const tr = document.createElement("tr"); tr.dataset.k = k; if (String(k) === String(focus)) tr.className = "focus";
+    const sw = s.members.map(m => { const c = s.palettes[m][k]; return "<span class=sw style='background:rgb(" + c.join(",") + ")'></span>"; }).join("");
+    const sel = "<select>" + ROLES.map((r, i) => "<option value=" + r + (r === roleOf(s, k) ? " selected" : "") + ">" + (i + 1) + " " + r + "</option>").join("") + "</select>";
+    const conf = isSet(s, k) ? "<span class='conf set'>set</span>" : "<span class='conf " + s.suggest[k][1] + "'>suggested · " + s.suggest[k][1] + "</span>";
+    tr.innerHTML = "<td>" + k + "</td><td>" + sw + "</td><td>" + s.counts[k] + "</td><td>" + sel + "</td><td>" + conf + "</td>";
+    tr.querySelector("select").onchange = e => setRole(s, k, e.target.value);
+    tr.onmouseenter = () => { hover = k; draw(); }; tr.onmouseleave = () => { hover = null; draw(); }; tr.onclick = e => { if (e.target.tagName !== "SELECT") { focus = k; render(); } };
+    tb.appendChild(tr); });
+  draw(); }
+function setRole(s, k, r) { labels[s.key] = labels[s.key] || {roles: {}}; labels[s.key].roles = labels[s.key].roles || {}; labels[s.key].roles[k] = r; save(); render(); }
+$("group").innerHTML = Object.keys(DATA.groups).map(g => "<option>" + g + "</option>").join(""); $("group").onchange = draw;
+$("legend").innerHTML = ROLES.map(r => "<span><span class=sw style='background:rgb(" + TINT[r].join(",") + ")'></span>" + r + "</span>").join("");
+$("orig").onclick = e => { const s = DATA.sheets[cur], r = e.target.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * s.w), y = Math.floor((e.clientY - r.top) / r.height * s.h), k = s.idx[y * s.w + x]; if (k) { focus = k; render(); const row = document.querySelector("tr[data-k='" + k + "']"); if (row) row.scrollIntoView({block: "nearest"}); } };
+$("roles").onclick = $("orig").onclick;
+document.addEventListener("keydown", e => { if (focus === null || e.target.tagName === "SELECT") return; const n = parseInt(e.key); if (n >= 1 && n <= ROLES.length) setRole(DATA.sheets[cur], focus, ROLES[n - 1]); });
+$("reviewed").onclick = () => { const s = DATA.sheets[cur]; labels[s.key] = labels[s.key] || {roles: {}}; Object.keys(s.suggest).forEach(k => { labels[s.key].roles[k] = roleOf(s, k); }); labels[s.key].reviewed = true; save(); if (cur < DATA.sheets.length - 1) { cur++; member = 0; focus = null; } render(); };
+$("download").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(exportData(), null, 1)], {type: "application/json"})); a.download = "layer_labels.json"; a.click(); };
+$("loadbtn").onclick = () => $("load").click(); $("load").onchange = async e => { const f = e.target.files[0]; if (f) { merge(JSON.parse(await f.text())); save(); render(); } };
+if (!window.showDirectoryPicker) { $("folder").disabled = true; $("fstatus").textContent = "folder save needs Chrome or Edge"; }
+$("folder").onclick = async () => { try { folder = await window.showDirectoryPicker({id: "fforacle-layers", mode: "readwrite"}); try { const f = await (await folder.getFileHandle("layer_labels.json")).getFile(); merge(JSON.parse(await f.text())); } catch (e) {} save(); render(); $("folder").className = "on"; } catch (e) {} };
+if (DATA.initial) merge(DATA.initial);
+merge({schema: DATA.schema, sheets: stored});
+render();
+</script></body></html>

@@ -20,6 +20,14 @@ commit as the changelog entry.
 
 ### Added
 
+- Recreation M3 layer decomposition (`ffd/recreation/layers.py`): census-bound
+  Mobile party sheets (31 battle job sheets, 20 field sheets) are split into
+  body / identity / outfit / prop layers by palette-index role. Roles are
+  suggested with confidence labels and reviewed on a new label page
+  (`tools/recreation.py layers-page`, folder auto-save of
+  `layer_labels.json`); `layers-export` writes per-member layer PNGs and a
+  `layer_library.json` manifest listing still-unreviewed indices.
+
 - Recreation generator G4 (`ffd/recreation`, `tools/recreation.py`): Ports
   recipes can take `source.derive = "android"` to render Mobile-look art from
   the Android original (2:1 majority reduction, hard alpha, closest Mobile

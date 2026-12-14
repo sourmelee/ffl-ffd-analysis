@@ -4,7 +4,8 @@
 
 Audit snapshot: 2026-12-14. Status: **M0 and M1 implemented** for monsters,
 tilesets, pictures and characters ([correlation atlas](correlation.md)); M2
-started with G4; G1–G3, G5 and M3–M5 planned. Decisions below were made on 2026-12-14.
+started with G4; M3 has its label page and layer export (roles awaiting
+review); G1–G3, G5, M4 and M5 planned. Decisions below were made on 2026-12-14.
 
 ## Goal
 
@@ -114,9 +115,57 @@ rendered draft and continues on rerun. 2026-12-14: 642 drafts (103 monsters,
 Mobile-style pixel art in spot checks; title-text textures (`efcimg3`, e.g.
 後編) lose legibility at half resolution and belong to G5 (redraw drafts).
 
-## Open questions
+## M3 status (2026-12-14)
 
-- Whether Mobile field sheets vary by job as battle sheets do; M3 measures
-  this before field outfits are promised.
+**Sheets.** 51 bound party sheets: 31 battle job sheets (112×48, chpk
+entries 5, 30–49, 123–146; one index map, a palette per member, only the
+census-bound members counted: entries 30/32/… for members 0, 1, 2, 4, 7 and
+31/33/… for 3, 5, 6) and 20 field sheets (80×144, one drawing and palette per
+chara_set member, entries 13–29 plus 1 and 3; status-form sheets with 13–22
+palettes are excluded). Bindings come from the Character Workshop census and
+are cached in `local/recreation/party_bindings.json`. HIGH.
+
+**Field sheets do not vary by job** (answers the old open question): each
+member has one field drawing in one outfit, so field layers separate body,
+hair and that outfit only. HIGH.
+
+**Negative results.** Pixel consensus across one member's jobs fails (every
+job is drawn in its own poses; only ~300–400 of 5,376 pixels agree). Exact
+recurrence of member colours across jobs fails too: 430 of 438 eight-member
+colour vectors occur on one sheet only, because skin and hair are retouched
+per job by 1–16 levels. HIGH.
+
+**Method.** Layers are index roles, so every layer is a complete region of
+the original indexed drawing. `ffd/recreation/layers.py` suggests a role per
+sheet and index — `outline` (near-black for every member, HIGH), `skin`
+(skin tone for every member, MEDIUM), `hair` (member-varying colour that
+recurs on the member's other job sheets within 20 levels, or sits mostly in
+the head rows of each battle cell, LOW), `accent` (member-varying, job
+specific, MEDIUM), `outfit` (shared by all members, HIGH on battle sheets) —
+and field hair when a colour matches that member's recurring battle hair on
+at least two sheets (LOW). `eyes` and `prop` are only set by hand. Groups:
+body = outline + skin + eyes, identity = hair, outfit = outfit + accent,
+prop = prop.
+
+**Review.** Suggestions are a starting point; reviewed labels always win.
+
+```sh
+python tools/recreation.py layers-page     # baked/Recreation review/Layer labels.html
+python tools/recreation.py layers-export   # local/recreation/layers/ + layer_library.json
+```
+
+The page shows each sheet in any member's palette, a role-tinted view and
+the selected layer; hovering a row highlights its pixels, clicking a pixel
+jumps to its index, keys 1–7 set roles, **Mark sheet reviewed** accepts the
+rest. **Save to folder…** writes `layer_labels.json`
+(`fforacle.recreation.layer_labels/1`) — point it at `local/recreation/`.
+2026-12-14: 752 of 925 indices await review (every non-HIGH suggestion).
+The export records the unreviewed indices per sheet so M4 can mark parts
+cut from unreviewed roles. Spot checks: hair, skin and body read well on the
+monk, white-mage and thief sheets; hooded and hatted jobs put hat or robe
+colours into `hair`, and member 0's field shirt was caught by the battle-hair
+match before it was limited to recurring colours — both are LOW and queued.
+
+## Open questions
 - Effect sequences cannot be judged from sampled stills; they need an
   in-motion comparison before generators touch them.

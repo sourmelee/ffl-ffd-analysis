@@ -45,6 +45,7 @@ projects contain and how to keep research portable.
 | Browse retail Mobile outfits as a reference wardrobe | `tools/character_retail_wardrobe.py`, then Character Creator | [Retail reference wardrobe](docs/development/character_creator.md#retail-reference-wardrobe) |
 | Correlate every Mobile asset with Android and measure confidence | `tools/correlation.py` | [Correlation atlas](docs/development/correlation.md) |
 | Draft Mobile-look recreations for assets with no Mobile source | `tools/recreation.py derive`, then `gallery` | [Recreation kit](docs/development/recreation_kit.md#m2-status-2026-12-14) |
+| Label palette-index roles of Mobile party sprites and cut them into layers | `tools/recreation.py layers-page`, then `layers-export` | [Recreation kit](docs/development/recreation_kit.md#m3-status-2026-12-14) |
 | Review source character and NPC references | Character Creator → Source references | [Source reference review](docs/user_guide/graphics.md#source-reference-review) |
 | Add hair, clothing and accessories to a custom body | Graphics → Character Workshop → Custom bodies | [Custom body editor](docs/development/character_body_editor.md) |
 | Browse images, palettes and monster records | Graphics → Characters; World → Tilesets / Backgrounds; Game data → Monsters | [Graphics browsing and exports](docs/user_guide/graphics.md) |

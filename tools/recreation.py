@@ -13,6 +13,16 @@ k-means colours, re-expanded 2x). Run ``tools/correlation.py atlas`` first.
 ``gallery`` renders draft portsets through the Ports converter into
 ``baked/Recreation review/Review recreation.html`` (Implement / Needs fix /
 Keep Android; folder auto-save like the other review pages).
+
+    python tools/recreation.py layers-page
+    python tools/recreation.py layers-export
+
+M3 layer decomposition. ``layers-page`` writes ``baked/Recreation review/Layer
+labels.html``: every bound party sheet (31 battle job sheets, field sheets) with
+suggested index roles to confirm or change; save its ``layer_labels.json`` into
+``local/recreation/``. ``layers-export`` cuts every sheet and member into body /
+identity / outfit / prop layers under ``local/recreation/layers/`` with a
+``layer_library.json`` manifest that records which indices are still unreviewed.
 """
 import argparse
 from collections import Counter
@@ -127,6 +137,74 @@ def cmd_gallery(args):
     sys.exit(0 if not pending else 3)
 
 
+def _layer_inputs():
+    from ffd.recreation import layers
+    _, sources, _ = inputs.load()
+    sheets = layers.party_sheets(sources, layers.load_bindings())
+    return layers, sheets, layers.suggest(sheets)
+
+
+def _member_names():
+    try:
+        from ffd.constants import CHARA_TABLE
+        return {int(row[0]): str(row[2]) for row in CHARA_TABLE}
+    except Exception:
+        return {}
+
+
+def cmd_layers_page(args):
+    import base64
+    layers, sheets, suggestions = _layer_inputs()
+    names = _member_names()
+    initial = None
+    if layers.DEFAULT_LABELS.is_file():
+        initial = json.loads(layers.DEFAULT_LABELS.read_text(encoding="utf-8"))
+    data = {"schema": layers.SCHEMA, "storageKey": args.storage_key, "roles": list(layers.ROLES),
+            "groups": {k: list(v) for k, v in layers.GROUPS.items()}, "initial": initial, "sheets": []}
+    for s in sheets:
+        used = layers.used_indices(s)
+        counts = Counter(s["index"][s["index"] > 0].tolist())
+        data["sheets"].append({
+            "key": s["key"], "kind": s["kind"], "label": f'{s["kind"]} {s["entry"]}' + (f' · {names.get(s["members"][0], s["members"][0])}' if s["kind"] == "field" else ""),
+            "w": int(s["index"].shape[1]), "h": int(s["index"].shape[0]), "slots": s["slots"],
+            "index": base64.b64encode(s["index"].astype("uint8").tobytes()).decode("ascii"),
+            "members": s["members"], "member_names": [names.get(m, str(m)) for m in s["members"]],
+            "palettes": {m: {k: [int(v) for v in s["palettes"][s["slot_of"][m]][k]] for k in used} for m in s["members"]},
+            "suggest": {k: list(suggestions[s["key"]][k]) for k in used}, "counts": {k: counts[k] for k in used}})
+    template = (ROOT / "tools/layer_labels/page.html").read_text(encoding="utf-8")
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(template.replace("__DATA__", json.dumps(data, separators=(",", ":"))), encoding="utf-8")
+    queue = sum(len(layers.resolve(s, suggestions, layers.load_labels())[1]) for s in sheets)
+    print(f"{args.out}: {len(sheets)} sheets, {queue} indices awaiting review")
+
+
+def cmd_layers_export(args):
+    layers, sheets, suggestions = _layer_inputs()
+    labels = layers.load_labels(args.labels)
+    names = _member_names()
+    out = args.out
+    manifest = {"schema": "fforacle.recreation.layer_library/1", "labels": str(args.labels.relative_to(ROOT)) if args.labels.is_relative_to(ROOT) else str(args.labels),
+                "groups": {k: list(v) for k, v in layers.GROUPS.items()}, "sheets": []}
+    for s in sheets:
+        roles, queue = layers.resolve(s, suggestions, labels)
+        folder = out / s["key"].replace(":", "_")
+        folder.mkdir(parents=True, exist_ok=True)
+        files = {}
+        for m in s["members"]:
+            for group, image in layers.layer_images(s, m, roles).items():
+                if image.getbbox():
+                    path = folder / f"m{m}_{group}.png"
+                    image.save(path)
+                    files.setdefault(str(m), {})[group] = path.relative_to(out).as_posix()
+        manifest["sheets"].append({"key": s["key"], "kind": s["kind"], "entry": s["entry"], "slots": s["slots"],
+                                   "members": {str(m): names.get(m, str(m)) for m in s["members"]},
+                                   "roles": {str(k): r for k, r in roles.items()}, "unreviewed": queue,
+                                   "reviewed": s["key"] in labels, "files": files})
+    (out / "layer_library.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    pending = sum(1 for sh in manifest["sheets"] if sh["unreviewed"])
+    print(f"{out}: {len(sheets)} sheets, {pending} with unreviewed indices")
+
+
 def generate_target(item):
     s = item.source
     return s.get("stem") or item.id
@@ -149,6 +227,14 @@ def main(argv=None):
     g.add_argument("--budget", type=float, default=140.0, help="seconds of rendering before writing the page")
     g.add_argument("--restart", action="store_true", help="discard the render cache")
     g.set_defaults(func=cmd_gallery)
+    lp = sub.add_parser("layers-page", help="M3: index-role label page for Mobile party sheets")
+    lp.add_argument("--out", type=Path, default=ROOT / "baked/Recreation review/Layer labels.html")
+    lp.add_argument("--storage-key", default="fforacle-layer-labels")
+    lp.set_defaults(func=cmd_layers_page)
+    le = sub.add_parser("layers-export", help="M3: cut party sheets into body / identity / outfit / prop layers")
+    le.add_argument("--labels", type=Path, default=ROOT / "local/recreation/layer_labels.json")
+    le.add_argument("--out", type=Path, default=ROOT / "local/recreation/layers")
+    le.set_defaults(func=cmd_layers_export)
     args = parser.parse_args(argv)
     args.func(args)
 
