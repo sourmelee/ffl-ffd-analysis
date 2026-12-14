@@ -2,8 +2,9 @@
 
 [Development index](README.md) · [Unified graphics review](asset_review.md) · [Character Workshop](character_workshop.md)
 
-Audit snapshot: 2026-12-14. Status: **planned**; decisions below were made on
-2026-12-14. Nothing here is implemented yet unless a milestone says so.
+Audit snapshot: 2026-12-14. Status: **M0 and M1 implemented** for monsters,
+tilesets, pictures and characters ([correlation atlas](correlation.md)); M2–M5
+planned. Decisions below were made on 2026-12-14.
 
 ## Goal
 
@@ -37,11 +38,11 @@ provenance.
 
 ## Milestones
 
-**M0 — Ground truth.** Index approved recipes, draft recipes, saved
+**M0 — Ground truth** (done, `tools/correlation.py ground-truth`). Index approved recipes, draft recipes, saved
 comparisons and exported gallery feedback into one table of known
 correspondences, with their review state.
 
-**M1 — Correlation atlas (`ffd/correlation`, `tools/correlation.py`).**
+**M1 — Correlation atlas** (done for four families, `tools/correlation.py run` / `atlas`).
 Per asset family (monsters, characters, tilesets per cell, effect textures and
 sequences, battle backgrounds, field textures, UI and standalone pictures,
 weapons): candidates by exact pixels, palette partition, shape at integer

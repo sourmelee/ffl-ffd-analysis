@@ -20,6 +20,11 @@ commit as the changelog entry.
 
 ### Added
 
+- Correlation atlas (`ffd/correlation`, `tools/correlation.py`): a ground-truth
+  index of every recipe and saved review verdict, and resumable, time-budgeted
+  matching of Android monsters, tilesets, pictures and characters against all
+  Mobile sources. Each confidence tier is calibrated against approved recipes,
+  and strong matches without an approved recipe are listed as opportunities.
 - Review pages save decisions automatically: **Save to folder…** (Chrome,
   Edge) writes the page's feedback JSON to a chosen folder after every change,
   remembers the folder and merges an existing file on connect. Downloads are

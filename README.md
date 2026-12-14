@@ -43,6 +43,7 @@ projects contain and how to keep research portable.
 | Align and review unresolved party poses | Graphics → Character Workshop → Party poses | [Party pose alignment](docs/development/character_party_poses.md) |
 | Create a character from a custom wardrobe | Graphics → Character Workshop → Character Creator | [Character Creator](docs/user_guide/graphics.md#character-creator) |
 | Browse retail Mobile outfits as a reference wardrobe | `tools/character_retail_wardrobe.py`, then Character Creator | [Retail reference wardrobe](docs/development/character_creator.md#retail-reference-wardrobe) |
+| Correlate every Mobile asset with Android and measure confidence | `tools/correlation.py` | [Correlation atlas](docs/development/correlation.md) |
 | Review source character and NPC references | Character Creator → Source references | [Source reference review](docs/user_guide/graphics.md#source-reference-review) |
 | Add hair, clothing and accessories to a custom body | Graphics → Character Workshop → Custom bodies | [Custom body editor](docs/development/character_body_editor.md) |
 | Browse images, palettes and monster records | Graphics → Characters; World → Tilesets / Backgrounds; Game data → Monsters | [Graphics browsing and exports](docs/user_guide/graphics.md) |
