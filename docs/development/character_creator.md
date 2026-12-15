@@ -62,46 +62,76 @@ mapping and compatibility require platform-specific validation.
 
 ## Retail reference wardrobe
 
-Audit snapshot: 2026-12-14.
+Audit snapshot: 2026-12-15.
 
-The Creator can list a second wardrobe of original Mobile pixels. Build it
-from the semantic component library and the Mobile scratchpads; the Android
-folder only supplies English job names:
+The Creator can list a second wardrobe of original Mobile pixels. The default
+build cuts every census-bound Mobile battle job sheet into layers by palette
+index role (recreation kit M3, [roles and review](recreation_kit.md#m3-status-2026-12-14)):
 
 ```sh
-python tools/character_retail_wardrobe.py --library local/character_component_library.json --mobile ../Mobile/Scratchpads --android ../Android/proper_obb --out local/character_retail_wardrobe.json
+python tools/character_retail_wardrobe.py                 # layer wardrobe (default)
+python tools/character_retail_wardrobe.py --source components --library local/character_component_library.json --mobile ../Mobile/Scratchpads --android ../Android/proper_obb
 ```
 
-The Creator reads `local/character_retail_wardrobe.json` when present. Items
-appear under **Retail outfit** and **Retail identity** and in **Retail · …**
-wardrobes; the summary line counts them as not exportable. Each item is one
-job's outfit or one party member's identity details for a body cut. Its
-variants are the distinct source sheets (scratchpad, `chpk` entry, palette)
-that render those masks, recorded with a sheet hash.
+The Creator reads `local/character_retail_wardrobe.json` when present. Each job
+sheet (and body cut) gives up to four items under **Retail body**, **Retail
+identity** (hair), **Retail outfit** and **Retail prop**, grouped in **Retail ·
+<job>** wardrobes. An item is one indexed drawing; its variants are palettes,
+so choosing a variant is a ramp swap of the original pixels:
+
+- `<member> colours` — the eight member colour schemes Mobile ships on every
+  job sheet, including the other body cut's members (marked "other cut");
+- `Android fit · <member>` (outfits) — that member's colours snapped to the
+  Android `fldchr{job}_{member}` sheet's 32 most common colours;
+- `Ramp · <name>` — every named custom ramp in `local/recreation/ramps.json`
+  (`python tools/recreation.py ramp NAME GROUP-OR-ROLE #rrggbb …`, then rebuild).
+
+Mixing items of one drawing (for example a body in Sol's colours, hair in
+Sarah's and an outfit fitted to Glaive's Android sheet) recombines the original
+drawing exactly; items of different jobs follow different poses and will not
+line up.
 
 **HIGH — implementation (`ffd/character_workshop/retail_wardrobe.py`,
-`tests/test_character_workshop_retail.py`):** the library schema is
-`fforacle.character_workshop.retail_wardrobe/1` in the `retail` namespace.
-Items paint battle cells only; every field pose reports the item as missing.
-Saving a `.ffchar` or exporting a PNG raises an error while a retail item is
-equipped, so retail pixels never enter custom projects, exports or packs.
-Remove the retail items to save.
+`tests/test_character_workshop_retail.py`):** schema
+`fforacle.character_workshop.retail_wardrobe/1`, `retail` namespace. Items
+carry either RGBA cells per variant (component build) or `indexed` cells plus a
+`palette` per variant (layer build). Items paint battle cells only; field poses
+report them as missing. Saving a `.ffchar` stays refused while a retail item is
+equipped. **Export PNG…** is allowed only into the local working folder
+(`Python/local/`), and writes a `.retail.json` sidecar
+(`fforacle.character_workshop.retail_export/1`) naming each item, variant,
+status and source; when every retail item comes from one drawing it also holds
+the composition recipe (`fforacle.recreation.composition/1`) that rebuilds the
+sheet. `tools/recreation.py compose --from <sidecar>` turns that into a
+disabled Ports recipe for the recreation gallery. Retail exports must not be
+distributed.
+
+**HIGH — recipe fidelity:** rendering a sidecar's composition through
+`ffd/recreation/compose.py` reproduced the Creator's retail pixels exactly in a
+2026-12-15 check (3,946 of 3,946 pixels, Warrior sheet, mixed variants), and the
+Ports conversion of the recipe kept the approved recipe's frame mapping.
 
 **MEDIUM — cell correspondence:** cells are placed by position on the Mobile
-7 × 2 battle grid, which has the Creator's battle size. Rendering every item
-on the standard body put each pose type in the matching Creator pose,
-including the ground pose in cell 6. No native record names the Creator
-poses, so check any item you rely on.
+7 × 2 battle grid, which has the Creator's battle size. No native record names
+the Creator poses, so check any item you rely on. The retail body layer sits on
+the Clothing layer above the Creator body, so the custom body can show at the
+edges of the original silhouette.
 
-**LOW — usefulness as clothing:** masks are the component library's pending
-proposals. Outfit masks hold the pixels that differ between jobs, so garments
-are fragmentary, with gaps in outlines. Identity items are small accents such
-as hair tips or ribbons. Review and correct masks in **Component library**
-and rebuild the wardrobe to improve them.
+**MEDIUM/LOW — roles:** an item is `reviewed` only when every index it uses has
+a reviewed role in `local/recreation/layer_labels.json`; until then roles are
+M3 suggestions (hats and hoods can land in hair). Re-run the wardrobe build
+after labelling.
 
-The 2026-12-14 local build produced 27 items (19 outfits, 8 identity sets)
-with 115 variants from 6,465 Mobile components. There is no field-pose
-library yet, because the component library covers battle sprites only.
+**LOW — Android fit:** snapping keeps the Mobile colour structure; it cannot add
+details Android recoloured differently (Android Alba's White Mage trim is red,
+her Mobile palette has none).
+
+The 2026-12-15 local build produced 86 items (31 body, 24 hair, 31 outfit) with
+852 variants from 31 battle job sheets; 2 items were fully reviewed. The older
+component build (27 items, 115 variants) is kept as
+`local/character_retail_wardrobe_components_2026-12-14.json`. Field sheets are
+not in the wardrobe: the Creator's field poses are not yet mapped to Mobile's
+80 × 144 field grid.
 
 ## Source reference review
 

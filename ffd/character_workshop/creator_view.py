@@ -278,7 +278,7 @@ class CreatorView(tk.Toplevel):
             self.inventory.yview_moveto(current)
         retail = len(retail_wardrobe.load())
         self.item_summary.set(f"{len(results)} of {len(INVENTORY) + retail} items · {SOURCE}"
-                              + (f" + {retail} retail reference items (not exportable)" if retail else ""))
+                              + (f" + {retail} retail reference items (export into local/ only)" if retail else ""))
 
     def refresh_item(self):
         part = self.selected_part()

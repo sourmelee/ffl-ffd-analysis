@@ -20,6 +20,17 @@ commit as the changelog entry.
 
 ### Added
 
+- Recreation G3 / M4 (`ffd/recreation/compose.py`): composition recipes recolour
+  one Mobile party drawing layer by layer (same-sheet palettes, borrowed member
+  or job colours, Android-fitted colours, named custom ramps). Ports character
+  sources accept `compose`. `tools/recreation.py ramp` manages
+  `local/recreation/ramps.json`; `compose` turns a Creator retail export into a
+  disabled Ports recipe for the recreation gallery.
+- The retail wardrobe builds from M3 layer roles by default: per battle job
+  sheet a body, hair and outfit item with palette variants (all eight member
+  schemes, Android fits, custom ramps). Retail items can carry indexed cells
+  with a palette per variant.
+
 - Recreation M3 layer decomposition (`ffd/recreation/layers.py`): census-bound
   Mobile party sheets (31 battle job sheets, 20 field sheets) are split into
   body / identity / outfit / prop layers by palette-index role. Roles are
@@ -55,6 +66,14 @@ commit as the changelog entry.
   masks, one item per job or party member. Retail items composite on battle
   poses only, and the Creator refuses to save or export a character wearing
   them, so retail pixels stay out of custom projects.
+
+### Changed
+
+- Character Creator exports sheets that wear retail items into the local
+  working folder (`Python/local/`) only, with a `.retail.json` sidecar naming
+  the items and the composition recipe; saving `.ffchar` projects with retail
+  items stays refused. Retail hair items use the Front hair layer.
+- Party bindings for recreation layers record each battle sheet's job.
 
 ## [0.44.0] - 2026-12-12
 

@@ -1,5 +1,15 @@
 #!/usr/bin/env python3
-"""Build the Character Creator's retail reference wardrobe from the semantic component library.
+"""Build the Character Creator's retail reference wardrobe.
+
+Default (``--source layers``): from the recreation kit's M3 layer roles. Every
+Mobile battle job sheet gives up to four items (body, hair, outfit, prop), each
+one indexed drawing with a palette per variant: the eight member colour schemes
+Mobile ships on every job sheet, the outfit snapped to each Android
+``fldchr{entry}_{member}`` sheet's colours, and every named custom ramp in
+``local/recreation/ramps.json``. Variants are composition sources, so a local
+export can name the recipe that rebuilds it (``ffd/recreation/compose.py``).
+
+``--source components`` keeps the older build from the semantic component library:
 
 Each Mobile component family (outfit of one job, or identity details of one
 party member, per body cut) becomes one wardrobe item. Its cells hold the
@@ -14,7 +24,8 @@ unreviewed proposals, so every item is ``status: pending``.
 
 Example, from ``Python/``::
 
-    python tools/character_retail_wardrobe.py --library local/character_component_library.json \\
+    python tools/character_retail_wardrobe.py
+    python tools/character_retail_wardrobe.py --source components --library local/character_component_library.json \\
         --mobile ../Mobile/Scratchpads --android ../Android/proper_obb --out local/character_retail_wardrobe.json
 """
 import argparse
@@ -148,22 +159,115 @@ def build(library, mobile_dir, android_dir=None, max_variants=6):
     return doc, dict(skipped)
 
 
+GROUP_NAMES = {"body": "body", "identity": "hair", "outfit": "outfit", "prop": "prop"}
+
+
+def _indexed_png(array):
+    out = io.BytesIO()
+    Image.fromarray(array.astype("uint8"), "L").save(out, format="PNG")
+    return base64.b64encode(out.getvalue()).decode("ascii")
+
+
+def build_from_layers(android_names=True):
+    """Layer-role wardrobe items for every bound Mobile battle job sheet."""
+    import numpy as np
+    from ffd.correlation import inputs
+    from ffd.recreation import compose, layers
+    base, sources, _ = inputs.load()
+    ctx = compose.Context.from_sources(sources, android=base.original_image)
+    msd = None
+    for candidate in (ROOT.parent / "Android/proper_obb", ):
+        if candidate.is_dir():
+            msd = candidate
+    jobs, members = _names(msd)
+    binds = layers.load_bindings()
+    cols, rows = GRIDS["battle"]
+    android_id = {}
+    for entry, job in binds["jobs"].items():
+        android_id[job] = min(entry, android_id.get(job, entry))
+    items, counts = [], defaultdict(int)
+    for sheet in ctx.sheets:
+        if sheet["kind"] != "battle":
+            continue
+        roles, queue = ctx.roles(sheet)
+        job = binds["jobs"].get(sheet["entry"])
+        job_name = jobs.get(job) or (f"Job {job}" if job is not None else f"chpk {sheet['entry']}")
+        bound = sheet["members"]
+        cut = "" if len(bound) == len(sheet["palettes"]) else " · " + "/".join(members.get(m, str(m)) for m in bound)
+        lead = bound[0]
+        for group, group_roles in layers.GROUPS.items():
+            ks = sorted(k for k, r in roles.items() if r in group_roles)
+            if not ks:
+                continue
+            mask = np.isin(sheet["index"], ks)
+            cells = {}
+            for i in range(cols * rows):
+                x, y = (i % cols) * CELL[0], (i // cols) * CELL[1]
+                cell = np.where(mask, sheet["index"], 0)[y:y + CELL[1], x:x + CELL[0]]
+                if cell.any():
+                    cells[str(i)] = _indexed_png(cell)
+            if not cells:
+                continue
+            specs = [(f"{members.get(m, f'Member {m}')} colours" + ("" if m in bound else " (other cut)"), m, {"palette": m})
+                     for m in range(len(sheet["palettes"]))]
+            if group == "outfit" and android_names:
+                for m in range(len(sheet["palettes"])):
+                    stem = f"fldchr{android_id.get(job, sheet['entry'])}_{m}"   # Android: one id per job (lower entry)
+                    if base.original_image(stem) is not None:
+                        specs.append((f"Android fit · {members.get(m, f'Member {m}')}", m, {"android": stem, "base": m}))
+            for name, ramp in ctx.ramps.items():
+                if any(ramp.get(r) for r in group_roles) or ramp.get(group):
+                    specs.append((f"Ramp · {name}", lead, {"ramp": name, "base": lead}))
+            variants = []
+            for name, slot, spec in specs:
+                try:
+                    pal, notes = compose.palette(ctx, sheet, slot, {group: spec})
+                except ValueError as exc:
+                    counts[f"skipped variant: {exc}"] += 1
+                    continue
+                variants.append({"name": name, "palette": {str(k): "#%02x%02x%02x" % tuple(int(v) for v in pal[k]) for k in ks},
+                                 "source": {"sheet": sheet["key"], "slot": sheet["slot"], "entry": sheet["entry"], "pack": "chpk.dat",
+                                            "base_palette": slot, "roles": {str(k): roles[k] for k in ks},
+                                            "compose": {group: spec}, "notes": notes}})
+            reviewed = not any(k in queue for k in ks)
+            items.append({"key": f"retail:{group}:{sheet['entry']}:{sheet['key'].rsplit(':', 1)[1]}", "role": group,
+                          "owner": job, "name": f"{job_name} {GROUP_NAMES[group]}{cut}", "outfit": f"Retail · {job_name}",
+                          "status": "reviewed" if reviewed else "pending", "indexed": {"battle": cells}, "variants": variants})
+            counts[group] += 1
+            counts["reviewed" if reviewed else "pending"] += 1
+    doc = OrderedDict(schema=SCHEMA, namespace=NAMESPACE, source=SOURCE,
+                      generated_from={"layers": "fforacle.recreation.layer_labels/1 + M3 suggestions",
+                                      "labels": layers.DEFAULT_LABELS.is_file()},
+                      note="Original Mobile drawings with palette variants. Reference only: the Creator will not save "
+                           "characters wearing these items and exports them only into local/.",
+                      items=items)
+    parse(doc)
+    return doc, dict(counts)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--source", choices=("layers", "components"), default="layers")
     parser.add_argument("--library", type=Path, default=ROOT / "local/character_component_library.json")
-    parser.add_argument("--mobile", type=Path, required=True, help="folder with the Mobile .sp scratchpads")
+    parser.add_argument("--mobile", type=Path, help="folder with the Mobile .sp scratchpads (components source)")
     parser.add_argument("--android", type=Path, help="Android proper_obb folder (for English job names)")
     parser.add_argument("--out", type=Path, default=ROOT / "local/character_retail_wardrobe.json")
     parser.add_argument("--max-variants", type=int, default=6)
     args = parser.parse_args(argv)
-    library = json.loads(args.library.read_text(encoding="utf-8"))
-    doc, skipped = build(library, args.mobile, args.android, args.max_variants)
+    if args.source == "layers":
+        doc, skipped = build_from_layers()
+    else:
+        if not args.mobile:
+            parser.error("--mobile is required with --source components")
+        library = json.loads(args.library.read_text(encoding="utf-8"))
+        doc, skipped = build(library, args.mobile, args.android, args.max_variants)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
     roles = defaultdict(int)
     for item in doc["items"]:
         roles[item["role"]] += 1
-    print(f"{len(doc['items'])} items {dict(roles)}, {sum(len(i['variants']) for i in doc['items'])} variants; skipped {skipped}")
+    label = "counts" if args.source == "layers" else "skipped"
+    print(f"{len(doc['items'])} items {dict(roles)}, {sum(len(i['variants']) for i in doc['items'])} variants; {label} {skipped}")
     print(args.out)
 
 

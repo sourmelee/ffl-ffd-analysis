@@ -26,7 +26,7 @@ def lookup_item(key):
     return item
 
 
-SLOT_ORDER = ("face", "rear_accessory", "rear_hair", "lower", "upper", "feet",
+SLOT_ORDER = ("face", "rear_accessory", "rear_hair", "retail_body", "lower", "upper", "feet",
               "front_hair", "headgear", "belt", "front_accessory")
 
 
@@ -327,7 +327,14 @@ def export_sheet(character, kind, path):
     path = Path(path)
     if path.suffix.casefold() != ".png":
         raise ValueError("Use the .png extension")
-    retail_wardrobe.refuse_retail(character.equipped, "Exporting")
+    retail = any(retail_wardrobe.is_retail(part.item) for part in character.equipped)
+    if retail and not retail_wardrobe.in_local(path):
+        retail_wardrobe.refuse_retail(character.equipped, "Exporting here",
+                                      f"Export into {retail_wardrobe.LOCAL} (local reference only) or remove them.")
     artwork = _png_bytes(character.composite(kind))
     with path.open("xb") as target:
         target.write(artwork)
+    if retail:
+        note = retail_wardrobe.export_note(character.equipped, path)
+        note["kind"] = kind
+        path.with_suffix(".retail.json").write_text(json.dumps(note, indent=1, ensure_ascii=False), encoding="utf-8")

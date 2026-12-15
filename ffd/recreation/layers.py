@@ -46,8 +46,8 @@ def _palette(image):
 
 
 def bindings(assets):
-    """Party bindings from census assets (``owners`` lists): battle entry -> members, field entry -> member."""
-    battle, field = defaultdict(set), {}
+    """Party bindings from census assets (``owners`` lists): battle entry -> members, field entry -> member, battle entry -> job."""
+    battle, field, jobs = defaultdict(set), {}, {}
     for a in assets:
         if a.get("platform") != "mobile" or a.get("member") not in (None, "chpk.dat"):
             continue
@@ -55,9 +55,10 @@ def bindings(assets):
             if m := re.search(r"job (\d+), chara_set member (\d+)", o):
                 if int(m[2]) == a["palette"]:
                     battle[a["entry"]].add(int(m[2]))
+                    jobs.setdefault(a["entry"], int(m[1]))
             elif (m := re.fullmatch(r"chara_set member (\d+)", o)) and a["palette"] == 0 and tuple(a.get("size") or FIELD) == FIELD:
                 field.setdefault(a["entry"], int(m[1]))
-    return {"battle": {e: sorted(v) for e, v in battle.items()}, "field": dict(field)}
+    return {"battle": {e: sorted(v) for e, v in battle.items()}, "field": dict(field), "jobs": dict(jobs)}
 
 
 def load_bindings(path=DEFAULT_BINDINGS, census=None):
@@ -65,7 +66,8 @@ def load_bindings(path=DEFAULT_BINDINGS, census=None):
     path = Path(path)
     if path.is_file():
         raw = json.loads(path.read_text(encoding="utf-8"))
-        return {"battle": {int(e): v for e, v in raw["battle"].items()}, "field": {int(e): v for e, v in raw["field"].items()}}
+        if "jobs" in raw:
+            return {k: {int(e): v for e, v in raw[k].items()} for k in ("battle", "field", "jobs")}
     from ..correlation.characters import DEFAULT_CENSUS, read_census
     b = bindings(read_census(census or DEFAULT_CENSUS))
     path.parent.mkdir(parents=True, exist_ok=True)

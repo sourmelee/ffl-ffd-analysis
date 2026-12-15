@@ -23,6 +23,16 @@ suggested index roles to confirm or change; save its ``layer_labels.json`` into
 ``local/recreation/``. ``layers-export`` cuts every sheet and member into body /
 identity / outfit / prop layers under ``local/recreation/layers/`` with a
 ``layer_library.json`` manifest that records which indices are still unreviewed.
+
+    python tools/recreation.py ramp Ember outfit "#200808" "#7a1e10" "#d0502a" "#f8b070"
+    python tools/recreation.py compose --from local/my-sol.retail.json --target-id 30 --variant 0
+
+M4 / G3. ``ramp`` adds or replaces a named custom ramp (dark to light) for a
+layer group or role in ``local/recreation/ramps.json``; rebuild the retail
+wardrobe to offer it as a variant. ``compose`` turns a Creator retail export's
+sidecar (or a composition JSON) into a disabled Ports character recipe in
+``local/recreation/g3_compositions.json``: the approved recipe for that drawing
+with ``source.compose`` added, for the ``gallery`` review like any draft.
 """
 import argparse
 from collections import Counter
@@ -205,6 +215,46 @@ def cmd_layers_export(args):
     print(f"{out}: {len(sheets)} sheets, {pending} with unreviewed indices")
 
 
+def cmd_ramp(args):
+    from ffd.recreation import compose, layers
+    if args.part not in layers.GROUPS and args.part not in layers.ROLES:
+        raise SystemExit(f"{args.part}: use a layer group ({', '.join(layers.GROUPS)}) or role ({', '.join(layers.ROLES)})")
+    colours = [compose.hex_rgb(c) for c in args.colours]
+    path = args.file
+    data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"schema": compose.RAMPS_SCHEMA, "ramps": {}}
+    data["ramps"].setdefault(args.name, {})[args.part] = ["#%02x%02x%02x" % c for c in sorted(colours, key=compose.luminance)]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    compose.load_ramps(path)
+    print(f"{path}: ramp {args.name} / {args.part} = {data['ramps'][args.name][args.part]}")
+
+
+def cmd_compose(args):
+    from ffd.ports.approved import approved_catalog
+    raw = json.loads(args.source.read_text(encoding="utf-8"))
+    recipe = raw.get("composition") if "composition" in raw else raw
+    if not recipe or recipe.get("schema") != "fforacle.recreation.composition/1":
+        raise SystemExit(f"{args.source}: no composition recipe (export retail layers that all come from one drawing)")
+    entry, palette = int(recipe["entry"]), int(recipe.get("palette", 0))
+    approved = [i for i in approved_catalog().items if i.kind == "character" and int(i.source.get("entry", -1)) == entry]
+    template = approved[0].to_json() if approved else {"kind": "character", "options": {}, "target": {"id": entry, "mode": "replace"}}
+    source = {"slot": recipe["slot"], "pack": "chpk.dat", "entry": entry, "palette": palette,
+              "compose": {"schema": recipe["schema"], "groups": recipe["groups"]}}
+    target = {"id": args.target_id if args.target_id is not None else template["target"].get("id", entry),
+              "variant": args.variant if args.variant is not None else palette, "mode": args.mode}
+    groups = ", ".join(f"{g}: {json.dumps(v, sort_keys=True)}" for g, v in recipe["groups"].items())
+    item = {"id": f"g3-{entry}-{palette}-{target['id']}_{target['variant']}", "enabled": False, "kind": "character",
+            "source": source, "target": target, "options": dict(template.get("options") or {}),
+            "note": f"[recreation G3] Mobile chpk {entry} drawing recoloured by layer ({groups})."
+                    + ("" if approved else " No approved recipe for this drawing: default options.")}
+    out = args.out
+    data = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else {"format": "fforacle-ports", "version": 1, "items": []}
+    data["items"] = [i for i in data["items"] if i["id"] != item["id"]] + [item]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    print(f"{out}: {item['id']} -> fldchr{target['id']}_{target['variant']} ({len(data['items'])} compositions)")
+
+
 def generate_target(item):
     s = item.source
     return s.get("stem") or item.id
@@ -235,6 +285,19 @@ def main(argv=None):
     le.add_argument("--labels", type=Path, default=ROOT / "local/recreation/layer_labels.json")
     le.add_argument("--out", type=Path, default=ROOT / "local/recreation/layers")
     le.set_defaults(func=cmd_layers_export)
+    ra = sub.add_parser("ramp", help="M4: add a named custom ramp (dark to light) for a layer group or role")
+    ra.add_argument("name")
+    ra.add_argument("part", help="layer group (body, identity, outfit, prop) or role (skin, hair, ...)")
+    ra.add_argument("colours", nargs="+", help="#rrggbb colours")
+    ra.add_argument("--file", type=Path, default=ROOT / "local/recreation/ramps.json")
+    ra.set_defaults(func=cmd_ramp)
+    co = sub.add_parser("compose", help="G3: Ports recipe from a Creator retail export or a composition JSON")
+    co.add_argument("--from", dest="source", type=Path, required=True)
+    co.add_argument("--target-id", type=int)
+    co.add_argument("--variant", type=int)
+    co.add_argument("--mode", choices=("replace", "add"), default="replace")
+    co.add_argument("--out", type=Path, default=ROOT / "local/recreation/g3_compositions.json")
+    co.set_defaults(func=cmd_compose)
     args = parser.parse_args(argv)
     args.func(args)
 

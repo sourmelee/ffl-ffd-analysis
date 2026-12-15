@@ -81,7 +81,7 @@ class LayerTests(unittest.TestCase):
                   {"platform": "mobile", "member": "chpk.dat", "entry": 30, "palette": 3, "owners": ["boot job 2, chara_set member 2"]},
                   {"platform": "mobile", "member": "chpk.dat", "entry": 14, "palette": 0, "owners": ["chara_set member 1"]}]
         b = layers.bindings(assets)
-        self.assertEqual(b, {"battle": {30: [2]}, "field": {14: 1}})
+        self.assertEqual(b, {"battle": {30: [2]}, "field": {14: 1}, "jobs": {30: 2}})
 
 
 if __name__ == "__main__":

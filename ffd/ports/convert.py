@@ -361,7 +361,12 @@ def _character(item, sources, base, opts, ctx, companions=None):
     from ..sprites.mobile_to_android import load_mapping_spec, convert_mobile_sheet_to_android
     from ..animation.parser import parse_field_anm, parse_btl_anm
     s = item.source
-    mob = sources.image(s["slot"], "chpk.dat", int(s["entry"]), int(s.get("palette", 0)))
+    if s.get("compose"):
+        # G3 (recreation kit): the same drawing, recoloured layer by layer.
+        from ..recreation.compose import composed_image
+        mob = composed_image(s, sources, base)
+    else:
+        mob = sources.image(s["slot"], "chpk.dat", int(s["entry"]), int(s.get("palette", 0)))
     if mob is None:
         raise LookupError(f"{s['slot']}: chpk entry {s['entry']} is empty")
     if opts.get("recolor") is not None:

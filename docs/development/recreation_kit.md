@@ -4,8 +4,9 @@
 
 Audit snapshot: 2026-12-14. Status: **M0 and M1 implemented** for monsters,
 tilesets, pictures and characters ([correlation atlas](correlation.md)); M2
-started with G4; M3 has its label page and layer export (roles awaiting
-review); G1–G3, G5, M4 and M5 planned. Decisions below were made on 2026-12-14.
+G3 and G4 implemented; M3 has its label page and layer export (roles awaiting
+review); M4 has the layer wardrobe, ramps and local retail export; G1, G2, G5
+and M5 planned. Decisions below were made on 2026-12-14.
 
 ## Goal
 
@@ -165,6 +166,45 @@ cut from unreviewed roles. Spot checks: hair, skin and body read well on the
 monk, white-mage and thief sheets; hooded and hatted jobs put hat or robe
 colours into `hair`, and member 0's field shirt was caught by the battle-hair
 match before it was limited to recurring colours — both are LOW and queued.
+
+## M4 status (2026-12-15)
+
+**Studio = Character Creator + layer wardrobe.** `tools/character_retail_wardrobe.py`
+now builds the retail wardrobe from M3 roles: per battle job sheet a body,
+hair, outfit (and prop) item, each one indexed drawing with palette variants —
+the eight member schemes, outfits fitted to Android, named custom ramps. See
+[Retail reference wardrobe](character_creator.md#retail-reference-wardrobe).
+
+**Finding (HIGH):** every Mobile battle job sheet carries all eight member
+palettes, including the members of the other body cut (Sarah, Alba and Diana's
+colours on the men's Warrior sheet are complete, deliberate schemes), so
+cross-member swaps on one drawing are retail-authentic colour sets.
+
+**G3 — layer recolour compositions (implemented, `ffd/recreation/compose.py`).**
+A composition keeps one Mobile drawing and gives each layer group a ramp
+source: `palette` (same sheet), `member` (same sheet on battle sheets, else
+borrowed from the member's battle sheets by role and luminance rank), `sheet` +
+`member` (another job's colours), `android` (snap to an Android sheet's 32 most
+common colours), `ramp` (named custom ramp) or `colours` (inline), each with an
+optional `base` palette. A Ports character source with
+`"compose": {"groups": {...}}` renders through the normal character conversion,
+so approved frame mappings apply unchanged.
+
+```sh
+python tools/recreation.py ramp Ember outfit "#200808" "#7a1e10" "#d0502a" "#f8b070"
+python tools/character_retail_wardrobe.py                     # offer the ramp as variants
+# Creator: equip retail items, Export PNG… into Python/local/ (writes .retail.json)
+python tools/recreation.py compose --from local/<name>.retail.json --target-id 30 --variant 0
+python tools/recreation.py gallery --portset local/recreation/g3_compositions.json
+```
+
+**Validation:** synthetic tests (`tests/test_recreation_compose.py`, retail
+layered tests); a Creator export's recipe re-rendered pixel-identical; the
+Ports conversion of a composed Warrior recipe kept the approved silhouette
+(alpha identical, 7,760 recoloured pixels) and rendered in the gallery with no
+errors. The 68 missing character sheets are NPC sheets (fldchr60, 110–234),
+not party jobs, so G3 does not fill them; it serves custom and alternate party
+colourings.
 
 ## Open questions
 - Effect sequences cannot be judged from sampled stills; they need an
