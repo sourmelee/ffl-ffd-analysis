@@ -14,10 +14,13 @@ TAG = "[recreation G4]"
 
 
 def missing(family, atlas_path=ATLAS):
-    """Targets with no strong Mobile source and no approved or reviewed recipe."""
+    """Targets with no strong Mobile source, no approved or reviewed recipe, not kept as Android in review."""
+    from .review_loop import rejected_targets
     fam = json.loads(Path(atlas_path).read_text(encoding="utf-8"))["families"][family]["targets"]
+    skip = rejected_targets()
     return sorted(k for k, v in fam.items()
-                  if v["tier"] not in STRONG[family] and not (v["known"] and v["known"]["status"] in ("approved", "reviewed")))
+                  if v["tier"] not in STRONG[family] and k not in skip
+                  and not (v["known"] and v["known"]["status"] in ("approved", "reviewed")))
 
 
 def ramp_library(sources, packs=("ene.dat",)):

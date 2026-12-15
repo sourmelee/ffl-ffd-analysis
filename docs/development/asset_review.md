@@ -43,7 +43,11 @@ battle backgrounds, field textures, weapon pictures, battle UI and effects.
 The page stores feedback in the current browser when local storage is
 available. Export before switching browsers or moving the page. Feedback
 records a review decision for the exact option. FFOracle's conversion
-catalog is updated separately after reviewing that feedback.
+catalog is updated separately after reviewing that feedback: for recreation
+drafts and generated proposals, `python tools/recreation.py review` sorts the
+saved verdicts into accepted recipes, a fix queue and Keep-Android
+rejections, and `--promote` adds the accepted ones to the catalog
+([review loop](recreation_kit.md#m5-status-2026-12-15)).
 
 ## Refresh the same page
 

@@ -25,7 +25,9 @@ Roles come from the reviewed layer labels, else the M3 suggestions.
 
 Ports recipes use it through the normal character conversion: a character
 source with ``"compose": {"groups": {...}}`` renders its sheet recoloured,
-so the drawing's existing frame mapping applies unchanged.
+so the drawing's existing frame mapping applies unchanged. ``freeze`` turns a
+composition into explicit palette-index overrides (``"indices"``) so an
+accepted recipe no longer depends on local layer labels or the census.
 """
 import json
 from pathlib import Path
@@ -223,11 +225,47 @@ def context_for(sources, base=None):
     return ctx
 
 
+def _frozen_image(source, sources, indices):
+    from ..mobile.images import entry_image
+    pack = sources.pack(source["slot"], "chpk.dat")
+    if pack is None:
+        raise LookupError(f"{source['slot']}: no chpk.dat")
+    image = entry_image(pack, int(source["entry"]), int(source.get("palette", 0)), indexed=True)
+    if image is None:
+        raise LookupError(f"{source['slot']}: chpk entry {source['entry']} is empty")
+    index = np.asarray(image)
+    pal = np.array(image.getpalette()[:768], np.int32).reshape(256, 3)
+    for k, colour in indices.items():
+        pal[int(k)] = hex_rgb(colour)
+    return Image.fromarray(np.dstack([pal[index].astype(np.uint8), ((index > 0) * 255).astype(np.uint8)]), "RGBA")
+
+
+def freeze(source, sources, base=None):
+    """Self-contained form of a composition: the changed palette indices, no layer roles needed."""
+    spec = source["compose"]
+    if "indices" in spec:
+        return dict(spec)
+    ctx = context_for(sources, base)
+    sheet = ctx.sheet(source["entry"], source.get("slot"))
+    slot = int(source.get("palette", 0)) if sheet["kind"] == "battle" else 0
+    pal, _ = palette(ctx, sheet, slot, spec.get("groups"))
+    start = sheet["palettes"][slot]
+    changed = {str(k): "#%02x%02x%02x" % tuple(int(v) for v in pal[k])
+               for k in layers.used_indices(sheet) if tuple(pal[k]) != tuple(start[k])}
+    return {"schema": SCHEMA, "indices": changed, "from_groups": spec.get("groups", {})}
+
+
 def composed_image(source, sources, base=None):
-    """Ports hook: the character source's Mobile sheet with ``source['compose']`` applied."""
+    """Ports hook: the character source's Mobile sheet with ``source['compose']`` applied.
+
+    ``{"indices": {"7": "#rrggbb"}}`` (a frozen composition) only overrides palette
+    entries and needs no layer roles, so it works on any checkout with the
+    scratchpads; ``{"groups": ...}`` resolves roles from the local M3 state."""
     spec = source["compose"]
     if spec.get("schema", SCHEMA) != SCHEMA:
         raise ValueError(f"composition: expected {SCHEMA}")
+    if "indices" in spec:
+        return _frozen_image(source, sources, spec["indices"])
     ctx = context_for(sources, base)
     sheet = ctx.sheet(source["entry"], source.get("slot"))
     slot = sheet["slot_of"].get(int(source.get("palette", 0)), int(source.get("palette", 0)) if sheet["kind"] == "battle" else 0)

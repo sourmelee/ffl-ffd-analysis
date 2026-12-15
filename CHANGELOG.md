@@ -20,6 +20,15 @@ commit as the changelog entry.
 
 ### Added
 
+- Recreation M5 review loop (`ffd/recreation/review_loop.py`,
+  `tools/recreation.py review`): saved verdicts become accepted recipes
+  (`local/recreation/accepted.json`), a fix queue with the reviewer's
+  instructions, and Keep-Android rejections that `derive` skips; conflicts and
+  unmatched verdicts are reported. `--promote` appends accepted recipes to
+  `data/approved_ports.json` and disables the ones they supersede.
+- Compositions can be frozen to palette-index overrides
+  (`"compose": {"indices": ...}`) that render without local layer state.
+
 - Recreation G3 / M4 (`ffd/recreation/compose.py`): composition recipes recolour
   one Mobile party drawing layer by layer (same-sheet palettes, borrowed member
   or job colours, Android-fitted colours, named custom ramps). Ports character

@@ -5,8 +5,8 @@
 Audit snapshot: 2026-12-14. Status: **M0 and M1 implemented** for monsters,
 tilesets, pictures and characters ([correlation atlas](correlation.md)); M2
 G3 and G4 implemented; M3 has its label page and layer export (roles awaiting
-review); M4 has the layer wardrobe, ramps and local retail export; G1, G2, G5
-and M5 planned. Decisions below were made on 2026-12-14.
+review); M4 has the layer wardrobe, ramps and local retail export; M5's review
+loop is implemented; G1, G2 and G5 planned. Decisions below were made on 2026-12-14.
 
 ## Goal
 
@@ -205,6 +205,44 @@ Ports conversion of a composed Warrior recipe kept the approved silhouette
 errors. The 68 missing character sheets are NPC sheets (fldchr60, 110–234),
 not party jobs, so G3 does not fill them; it serves custom and alternate party
 colourings.
+
+## M5 status (2026-12-15)
+
+**Review loop (implemented, `ffd/recreation/review_loop.py`).** Verdicts saved
+with **Save to folder…** into `local/asset_review/feedback/` are matched by
+recipe id against the draft portsets (`local/recreation/g*_*.json`, generated
+proposals, any `--portset`):
+
+| Verdict | Result |
+|---|---|
+| Implement / Confirm | enabled copy in `local/recreation/accepted.json`, verdict appended to its note |
+| Needs fix / Request changes | disabled copy with instructions and directions in `local/recreation/fix_queue.json` |
+| Keep Android | target listed as rejected; `derive` skips it from then on |
+| two confirmed recipes for one target, confirm + keep Android, unknown recipe | reported as conflict or unmatched, never guessed |
+
+```sh
+python tools/recreation.py review              # writes accepted.json, fix_queue.json, review_state.json
+python tools/recreation.py review --promote    # also appends accepted recipes to data/approved_ports.json
+```
+
+`--promote` disables older enabled recipes for the same target (their notes
+name the replacement), so the catalog never holds two for one target; review
+the diff before committing. Accepted compositions are frozen to palette-index
+overrides (`"compose": {"indices": {...}}`), which render from the scratchpads
+alone — no local layer labels or census needed — and were checked
+pixel-identical to the role-based render.
+
+**Status 2026-12-15:** the feedback folder is still empty, so the loop has
+nothing to apply yet. A dry run with a throwaway verdict file sorted one
+accept, one fix (with directions), one keep-Android and one unmatched verdict
+correctly and was then cleared.
+
+**Remaining coverage (atlas 2026-12-14).** No party character sheet lacks a
+source. Without any recipe: 105 monsters, 4 tilesets, 444 textures; the 642 G4
+drafts cover these and the weak-tier targets that have no approved recipe. Drafts and proposals waiting
+for verdicts: 208 monsters, 83 tilesets, 30 pictures, 79 characters. G1
+(palette remap) has only 2 open monster targets because approved recipes
+already carry `palette_map`s; G2 targets the 22 low-tier tileset drafts.
 
 ## Open questions
 - Effect sequences cannot be judged from sampled stills; they need an

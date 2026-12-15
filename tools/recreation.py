@@ -33,6 +33,19 @@ wardrobe to offer it as a variant. ``compose`` turns a Creator retail export's
 sidecar (or a composition JSON) into a disabled Ports character recipe in
 ``local/recreation/g3_compositions.json``: the approved recipe for that drawing
 with ``source.compose`` added, for the ``gallery`` review like any draft.
+
+    python tools/recreation.py review
+    python tools/recreation.py review --promote
+
+M5. ``review`` reads the saved verdicts in ``local/asset_review/feedback/``
+(use **Save to folder…** on any review page), matches them to the draft
+portsets (G3/G4 drafts, generated proposals, ``--portset``) and writes
+``local/recreation/accepted.json`` (enabled, confirmed recipes),
+``fix_queue.json`` (Needs fix, with instructions) and ``review_state.json``
+(also the targets kept as Android, which ``derive`` then skips, plus conflicts
+and unmatched verdicts). Compositions are frozen to palette-index overrides.
+``--promote`` appends the accepted recipes to ``data/approved_ports.json`` and
+disables older recipes for the same targets; review the diff and commit it.
 """
 import argparse
 from collections import Counter
@@ -255,6 +268,29 @@ def cmd_compose(args):
     print(f"{out}: {item['id']} -> fldchr{target['id']}_{target['variant']} ({len(data['items'])} compositions)")
 
 
+def cmd_review(args):
+    from ffd.recreation import review_loop
+    drafts = review_loop.draft_files() + list(args.portset or [])
+    result = review_loop.run(args.feedback, drafts)
+    composed = [r["item"] for r in result["accepted"].values() if r["item"].source.get("compose")]
+    if composed:
+        from ffd.recreation import compose
+        base, sources, _ = inputs.load()
+        for item in composed:
+            item.source["compose"] = compose.freeze(item.source, sources, base)
+    review_loop.write(result)
+    counts = {k: len(v) for k, v in result.items()}
+    print(f"verdicts from {args.feedback}: {counts}")
+    for c in result["conflicts"]:
+        print(f"  conflict {c['asset']}: {c['reason']} ({', '.join(c['recipes'])})")
+    for u in result["unmatched"][:20]:
+        print(f"  unmatched {u['decision']} {u['asset']} recipe {u['recipe']} ({u['file']})")
+    print(review_loop.STATE)
+    if args.promote and result["accepted"]:
+        added, disabled = review_loop.promote(result)
+        print(f"promoted {len(added)} recipes into {review_loop.CATALOG.name}; disabled {len(disabled)} superseded: {', '.join(disabled) or '-'}")
+
+
 def generate_target(item):
     s = item.source
     return s.get("stem") or item.id
@@ -298,6 +334,11 @@ def main(argv=None):
     co.add_argument("--mode", choices=("replace", "add"), default="replace")
     co.add_argument("--out", type=Path, default=ROOT / "local/recreation/g3_compositions.json")
     co.set_defaults(func=cmd_compose)
+    rv = sub.add_parser("review", help="M5: apply saved review verdicts (accept, fix queue, keep Android)")
+    rv.add_argument("--feedback", type=Path, default=ROOT / "local/asset_review/feedback")
+    rv.add_argument("--portset", type=Path, action="append", help="extra draft portsets to match verdicts against")
+    rv.add_argument("--promote", action="store_true", help="append accepted recipes to data/approved_ports.json")
+    rv.set_defaults(func=cmd_review)
     args = parser.parse_args(argv)
     args.func(args)
 
