@@ -55,6 +55,8 @@ class SourceReferenceView(tk.Toplevel):
 
         controls = ttk.Frame(self, padding=8)
         controls.pack(fill="x")
+        from ..recreation.remaster_view import open_review
+        ttk.Button(controls, text="External sheets…", command=lambda: open_review(self)).pack(side="left")
         ttk.Button(controls, text="Previous", command=lambda: self.show_page(self.page - 1)).pack(side="left")
         ttk.Button(controls, text="Next", command=lambda: self.show_page(self.page + 1)).pack(side="left", padx=4)
         self.summary = tk.StringVar()

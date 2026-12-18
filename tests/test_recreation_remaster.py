@@ -1,0 +1,131 @@
+"""Synthetic external sheets only. No local game data is needed."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+import zlib
+
+from PIL import Image
+
+from ffd.ports.model import PortItem, PortSet, save_portset
+from ffd.recreation import remaster as R
+
+
+class ExternalReferences(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.sp = self.root / "sample.sp"
+        self.sp.write_bytes(b"synthetic")
+        self.catalog = self.root / "catalog.json"
+        save_portset(PortSet([]), self.catalog)
+        self.folder = self.root / "characters"
+        self.folder.mkdir()
+        (self.folder / "RECREATIONS.txt").write_text("190_00.png: drawn\n")
+        (self.folder / "STAND-INS.txt").write_text("")
+        self.image = Image.new("RGBA", (2, 1), "red")
+        self.png = self.folder / "190_00.png"
+        self.image.save(self.png)
+        self.image.save(self.folder / "001_00.png")
+        self.local = self.root / "local"
+        self.args = dict(directory=self.local, catalog=self.catalog)
+
+    def scan(self):
+        gaps = {(190, 0): [(self.sp.name, R.digest(self.sp.read_bytes()), 2, ["test"], [(0, 0, 2, 1, 0)])]}
+        sources = [dict(file=self.sp.name, sha256=R.digest(self.sp.read_bytes()))]
+        with patch.object(R, "mobile_evidence", return_value=(sources, {}, gaps, {})):
+            report = R.scan(self.folder, self.root, self.root, self.catalog, [])
+        self.assertEqual(report["rows"][0]["target"], "fldchr190_0")
+        return report, report["rows"][0]
+
+    def test_partial_donor_and_palette_rule(self):
+        animation = SimpleNamespace(sprites=[(0, 0, 2, 1, 0), (0, 1, 2, 1, 0)])
+        layouts = SimpleNamespace(record=lambda *_: animation, owners={(1, 0): {("boot_data.dat", 1): set()}})
+        donor = Image.new("P", (2, 1), 1)
+        donor.putpalette([0, 0, 0, 255, 0, 0])
+        regions = {}
+        R.add_regions(regions, donor, dict(entry=1, palette=0), layouts)
+        image = Image.new("RGBA", (2, 2))
+        image.paste(self.image)
+        def comparison():
+            check = R.region_evidence(image, regions)[0]
+            self.assertEqual(check["visible"], 1)
+            return check["parts"][0]["comparison"]
+        self.assertEqual(comparison(), "exact visible pixels")
+        image.paste("blue", (0, 0, 2, 1))
+        self.assertEqual(comparison(), "palette consistent")
+        image.putpixel((0, 0), (255, 0, 0, 255))
+        self.assertEqual(comparison(), "same silhouette only")
+        self.assertEqual(R.region_evidence(image, regions)[0]["parts"][0]["silhouette_only_entries"], [1])
+        image.putpixel((0, 0), (255, 0, 0, 0))
+        self.assertEqual(comparison(), "different silhouette")
+
+    def test_explicit_decision_then_separate_link(self):
+        before = self.catalog.read_bytes()
+        report, row = self.scan()
+        R.save_report(report, self.root / "report.json")
+        binding = row["missing_bindings"][0]
+        with self.assertRaises(ValueError):
+            R.trainman_link(report, row, binding, **self.args)
+        with self.assertRaises(ValueError):
+            R.decide(report, row, "accept-reference", "", "reason", **self.args)
+        R.decide(report, row, "accept-reference", "test", "reason", **self.args)
+        self.assertFalse((self.local / "trainman").exists())
+        with self.assertRaises(FileExistsError):
+            R.decide(report, row, "reject", "test", "reason", **self.args)
+        link = R.trainman_link(report, row, binding, **self.args)
+        crc, png_crc = zlib.crc32(self.sp.read_bytes()), zlib.crc32(self.png.read_bytes())
+        self.assertEqual(link.name, f"{crc}-190-0-2.ftref")
+        self.assertEqual(link.read_bytes(), f"FTREF1 reviewed {crc} 190 0 2 {png_crc}\n{self.png.resolve()}\n".encode())
+        self.assertEqual(before, self.catalog.read_bytes())
+        self.sp.write_bytes(b"new")
+        with self.assertRaisesRegex(ValueError, "Scratchpad changed"):
+            R.trainman_link(report, row, binding, **self.args)
+
+    def test_protected_and_stale(self):
+        item = PortItem(kind="picture", source={}, target={"stem": "fldchr190_0"}, enabled=True, id="old")
+        save_portset(PortSet([item]), self.catalog)
+        report, row = self.scan()
+        self.assertEqual(row["protected"], ["old"])
+        R.decide(report, row, "accept-reference", "test", "reason", **self.args)
+        with self.assertRaisesRegex(ValueError, "unprotected"):
+            R.trainman_link(report, row, row["missing_bindings"][0], **self.args)
+        with self.assertRaisesRegex(ValueError, "evidence changed"):
+            R.validate(report, dict(row, protected=[]), self.catalog)
+        self.image.transpose(Image.Transpose.FLIP_LEFT_RIGHT).convert("RGB").save(self.png)
+        with self.assertRaisesRegex(ValueError, "Sheet changed"):
+            R.validate(report, row, self.catalog)
+        self.assertEqual(R.review_state(self.scan()[1], self.local), "pending")
+        save_portset(PortSet([]), self.catalog)
+        with self.assertRaisesRegex(ValueError, "Catalog changed"):
+            R.validate(report, row, self.catalog)
+
+    def test_changed_provenance(self):
+        report, row = self.scan()
+        (self.folder / "RECREATIONS.txt").write_text("190_00.png: corrected source\n")
+        with self.assertRaisesRegex(ValueError, "Provenance changed"):
+            R.decide(report, row, "accept-reference", "test", "reason", **self.args)
+
+    def test_review_queue(self):
+        import tkinter as tk
+        from ffd.recreation.remaster_view import Review
+        report, row = self.scan()
+        try:
+            root = tk.Tk()
+        except tk.TclError as exc:
+            self.skipTest(str(exc))
+        self.addCleanup(root.destroy)
+        root.withdraw()
+        with patch.object(R, "review_state", return_value="pending"):
+            view = Review(root, report)
+            root.update()
+            self.assertEqual(view.row, row)
+            self.assertTrue(view.link.instate(["disabled"]))
+            view.filter.set("All")
+            view.refresh()
+            self.assertEqual(len(view.rows), 2)
+            view.query.set("absent")
+            self.assertIsNone(view.row)
+            self.assertTrue(all(b.instate(["disabled"]) for b in view.buttons))

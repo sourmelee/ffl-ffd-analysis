@@ -44,6 +44,7 @@ projects contain and how to keep research portable.
 | Create a character from a custom wardrobe | Graphics → Character Workshop → Character Creator | [Character Creator](docs/user_guide/graphics.md#character-creator) |
 | Mix retail Mobile body, hair and outfit layers with palette swaps (local export only) | `tools/character_retail_wardrobe.py`, then Character Creator | [Retail reference wardrobe](docs/development/character_creator.md#retail-reference-wardrobe) |
 | Turn a retail layer mix into a Ports recipe | `tools/recreation.py compose`, then `gallery` | [Recreation kit](docs/development/recreation_kit.md#m4-status-2026-12-15) |
+| Review external Mobile character sheets, starting with Tobikage | `python tools/recreation.py remaster --view` | [External references and protection](docs/development/recreation_kit.md#external-character-references) |
 | Apply saved review verdicts to recreation drafts (accept, fix queue, keep Android) | `tools/recreation.py review [--promote]` | [Recreation kit](docs/development/recreation_kit.md#m5-status-2026-12-15) |
 | Correlate every Mobile asset with Android and measure confidence | `tools/correlation.py` | [Correlation atlas](docs/development/correlation.md) |
 | Draft Mobile-look recreations for assets with no Mobile source | `tools/recreation.py derive`, then `gallery` | [Recreation kit](docs/development/recreation_kit.md#m2-status-2026-12-14) |

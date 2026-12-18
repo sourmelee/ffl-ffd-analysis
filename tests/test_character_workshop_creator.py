@@ -144,6 +144,7 @@ class CreatorTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "changed on disk"):
                 save_character(loaded, path, previous_hash=checksum)
 
+    @patch("ffd.character_workshop.retail_wardrobe.load", new=lambda path=None: ())
     def test_live_inventory_and_pose_preview(self):
         import tkinter as tk
 

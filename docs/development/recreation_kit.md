@@ -215,7 +215,7 @@ proposals, any `--portset`):
 
 | Verdict | Result |
 |---|---|
-| Implement / Confirm | enabled copy in `local/recreation/accepted.json`, verdict appended to its note |
+| Implement / Confirm | copy in `local/recreation/accepted.json`, protected replacements disabled, verdict appended to its note |
 | Needs fix / Request changes | disabled copy with instructions and directions in `local/recreation/fix_queue.json` |
 | Keep Android | target listed as rejected; `derive` skips it from then on |
 | two confirmed recipes for one target, confirm + keep Android, unknown recipe | reported as conflict or unmatched, never guessed |
@@ -225,9 +225,14 @@ python tools/recreation.py review              # writes accepted.json, fix_queue
 python tools/recreation.py review --promote    # also appends accepted recipes to data/approved_ports.json
 ```
 
-`--promote` disables older enabled recipes for the same target (their notes
-name the replacement), so the catalog never holds two for one target; review
-the diff before committing. Accepted compositions are frozen to palette-index
+`--promote` checks the current catalog again and refuses the batch if a
+protected output lacks separate review. For a deliberate replacement, review
+the old and new recipe definitions, then copy the printed JSON array into a
+local file. For each approved pair add `"decision": "replace"`, a nonempty
+`reviewer` and a `reason`. Pass `--promote --overrides local/overrides.json`.
+Both recipe IDs and hashes of their definitions must still match. Notes and
+enabled flags are excluded from the hashes. Review referenced external files
+separately. Check the diff before committing. Accepted compositions are frozen to palette-index
 overrides (`"compose": {"indices": {...}}`), which render from the scratchpads
 alone — no local layer labels or census needed — and were checked
 pixel-identical to the role-based render.
@@ -243,6 +248,54 @@ drafts cover these and the weak-tier targets that have no approved recipe. Draft
 for verdicts: 208 monsters, 83 tilesets, 30 pictures, 79 characters. G1
 (palette remap) has only 2 open monster targets because approved recipes
 already carry `palette_map`s; G2 targets the 22 low-tier tileset drafts.
+
+## External character references
+
+Run `python tools/recreation.py remaster --view` from FFOracle. The default
+inputs are the sibling workspace's `other_projects/FFD-pixel-remaster/assets/imode_extract/sprites/characters`,
+`Mobile/Scratchpads/*.sp` and `Android/proper_obb`. The two declaration files
+are required. Embedded PNG declarations are cross-checked when present.
+The command refreshes only `local/recreation/remaster/characters.json`.
+Reopen it from Creator → Source references → External sheets. All reports,
+reviews and links stay under ignored `local/recreation/remaster/`.
+
+The declared queue starts at `fldchr190_0`. Use **All** for unlisted files,
+**Unlocked donors** for unprotected Android targets with whole-sheet hits,
+and **Missing slot** for possible native gaps. IDs inferred from filenames
+are only hints. Exact comparison ignores RGB under fully transparent pixels.
+Palette consistency requires identical dimensions and alpha and one output
+colour per source index. Donors identify the scratchpad, chpk entry and palette.
+Whole-sheet misses with matching width and bounded height also receive a
+same-position check against Mobile field record 1. Only in-bounds, nonempty
+rectangles count. Regions can overlap and have different donors or colour
+mappings. They cannot establish a target binding or a working recipe.
+
+Enter reviewer and reason to accept a reference, request changes or reject.
+Each evidence revision accepts one decision. Changed evidence requires new
+review. Acceptance cannot produce a Ports recipe or change the approved catalog.
+**Link to FFTrainman** requires an accepted, unlocked reference and a single
+compatible missing field binding. Independently confirm the member or NPC
+before linking. An explicit link writes a local path and checksums only.
+Use FFTrainman 0.0.7 with `--field-references <absolute path to local/recreation/remaster/trainman>`.
+Remove the link to withdraw it. Existing links are independent of later catalog
+changes. FFSeraph continues to consume ordinary approved builds only.
+
+### Local assessment on 2026-12-18
+
+Six scratchpads yielded 1,954 sheet/palette occurrences. The 1,785 external
+files covered 637 distinct numeric targets. 1,678 matched visible pixels,
+20 met the palette test and 87 differed in silhouette. All 92 declared files
+had matching embedded provenance. Of these, 18 were protected, 64 had G4
+and proposal drafts, four had proposal drafts alone and six had neither.
+Draft presence does not establish that a draft can be replayed.
+
+Tobikage had four silhouette-only hits and nine different regions in 13
+visible record-1 regions. No missing field owner was found for that ID.
+The declared sheets had nine palette-consistent whole-sheet candidates,
+seven protected. The other two were `fldchr99_1` and `fldchr154_1`.
+Of 19 declared sheets checked regionally, only `fldchr183_0` had palette
+hits (3/25). Its Gladiator Hall member 19 binding is a hypothesis.
+No generation scripts were available to verify the external author's process.
 
 ## Open questions
 - Effect sequences cannot be judged from sampled stills; they need an

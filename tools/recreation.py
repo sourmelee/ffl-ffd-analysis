@@ -34,18 +34,18 @@ sidecar (or a composition JSON) into a disabled Ports character recipe in
 ``local/recreation/g3_compositions.json``: the approved recipe for that drawing
 with ``source.compose`` added, for the ``gallery`` review like any draft.
 
+    python tools/recreation.py remaster --view
     python tools/recreation.py review
     python tools/recreation.py review --promote
 
 M5. ``review`` reads the saved verdicts in ``local/asset_review/feedback/``
 (use **Save to folder…** on any review page), matches them to the draft
 portsets (G3/G4 drafts, generated proposals, ``--portset``) and writes
-``local/recreation/accepted.json`` (enabled, confirmed recipes),
+``local/recreation/accepted.json`` (confirmed, protected replacements disabled),
 ``fix_queue.json`` (Needs fix, with instructions) and ``review_state.json``
 (also the targets kept as Android, which ``derive`` then skips, plus conflicts
 and unmatched verdicts). Compositions are frozen to palette-index overrides.
-``--promote`` appends the accepted recipes to ``data/approved_ports.json`` and
-disables older recipes for the same targets; review the diff and commit it.
+``--promote`` protects existing conversions unless a separate override review matches.
 """
 import argparse
 from collections import Counter
@@ -278,6 +278,10 @@ def cmd_review(args):
         base, sources, _ = inputs.load()
         for item in composed:
             item.source["compose"] = compose.freeze(item.source, sources, base)
+    try:
+        _, requests = review_loop.promotion_plan(result, review_loop.raw_catalog(review_loop.CATALOG))
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     review_loop.write(result)
     counts = {k: len(v) for k, v in result.items()}
     print(f"verdicts from {args.feedback}: {counts}")
@@ -286,9 +290,46 @@ def cmd_review(args):
     for u in result["unmatched"][:20]:
         print(f"  unmatched {u['decision']} {u['asset']} recipe {u['recipe']} ({u['file']})")
     print(review_loop.STATE)
+    if requests:
+        print("Protected outputs need separate review:")
+        print(json.dumps(requests, indent=2))
     if args.promote and result["accepted"]:
-        added, disabled = review_loop.promote(result)
+        overrides = json.loads(args.overrides.read_text(encoding="utf-8")) if args.overrides else []
+        try:
+            added, disabled = review_loop.promote(result, overrides=overrides)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
         print(f"promoted {len(added)} recipes into {review_loop.CATALOG.name}; disabled {len(disabled)} superseded: {', '.join(disabled) or '-'}")
+
+
+def cmd_remaster(args):
+    from ffd.recreation import remaster
+    report = remaster.scan()
+    remaster.save_report(report)
+    print(remaster.REPORT)
+    print(sum(s["decoded"] for s in report["sources"]), "Mobile occurrences")
+    print("Layout warnings", sum(len(s["warnings"]) for s in report["sources"]))
+    for label in ("all", "RECREATIONS", "STAND-INS", "unlisted"):
+        rows = [r for r in report["rows"] if label == "all" or r["declared"] == label]
+        checks = [c for r in rows for c in r["region_checks"]]
+        print(label, len(rows), dict(Counter(r["comparison"] for r in rows)),
+              "locked", sum(bool(r["protected"]) for r in rows),
+              "unlocked with missing slot and fitting rectangles",
+              sum(not r["protected"] and any(b["fits"] for b in r["missing_bindings"]) for r in rows))
+        print("  Donor record 1 comparisons", len(checks), "sheets",
+              dict(Counter(p["comparison"] for c in checks for p in c["parts"])))
+    for row in report["rows"]:
+        if row["target"] == "fldchr190_0":
+            print(row["path"], row["comparison"], row["note"], "missing bindings", len(row["missing_bindings"]))
+            for check in row["region_checks"]:
+                print("Donor record 1", check["hits"], "hits in", check["visible"], "visible regions")
+    if args.view:
+        from ffd.recreation.remaster_view import Review
+        from ffd.gui_stub import tk
+        root = tk.Tk()
+        root.withdraw()
+        root.wait_window(Review(root, report))
+        root.destroy()
 
 
 def generate_target(item):
@@ -299,6 +340,9 @@ def generate_target(item):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
+    rm = sub.add_parser("remaster", help="compare local external character references with Mobile sources")
+    rm.add_argument("--view", action="store_true", help="open visual review after scanning")
+    rm.set_defaults(func=cmd_remaster)
     d = sub.add_parser("derive", help="G4: drafts derived from Android art for targets without Mobile sources")
     d.add_argument("--family", choices=tuple(KIND), required=True)
     d.add_argument("--atlas", type=Path, default=generate.ATLAS)
@@ -338,6 +382,7 @@ def main(argv=None):
     rv.add_argument("--feedback", type=Path, default=ROOT / "local/asset_review/feedback")
     rv.add_argument("--portset", type=Path, action="append", help="extra draft portsets to match verdicts against")
     rv.add_argument("--promote", action="store_true", help="append accepted recipes to data/approved_ports.json")
+    rv.add_argument("--overrides", type=Path, help="separate JSON array of reviewed replacement decisions")
     rv.set_defaults(func=cmd_review)
     args = parser.parse_args(argv)
     args.func(args)

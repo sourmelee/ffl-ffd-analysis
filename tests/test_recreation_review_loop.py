@@ -58,13 +58,39 @@ class ReviewLoopTests(unittest.TestCase):
         L.write(r, state=state, accepted=self.dir / "accepted.json", fixes=self.dir / "fixes.json")
         self.assertEqual(L.rejected_targets(state), {"efcimg1_9_0"})
         self.assertEqual([i.id for i in load_portset(self.dir / "accepted.json").items], ["a"])
-        added, disabled = L.promote(r, self.catalog_path)
+        self.assertFalse(load_portset(self.dir / "accepted.json").items[0].enabled)
+        before = self.catalog_path.read_bytes()
+        r["accepted"]["efcimg1_0_0"]["replaces"] = []  # stale state cannot bypass ownership
+        with self.assertRaisesRegex(ValueError, "Separate override"):
+            L.promote(r, self.catalog_path)
+        _, requests = L.promotion_plan(r, L.raw_catalog(self.catalog_path))
+        decision = dict(requests[0], decision="replace", reviewer="tester", reason="verified")
+        with self.assertRaises(ValueError):
+            L.promote(r, self.catalog_path, [dict(decision, candidate_revision="stale")])
+        self.assertEqual(self.catalog_path.read_bytes(), before)
+        added, disabled = L.promote(r, self.catalog_path, [decision])
+        self.assertEqual(L.promote(r, self.catalog_path), ([], []))
         self.assertEqual((added, disabled), (["a"], ["old"]))
         catalog = {i.id: i for i in load_portset(self.catalog_path).items}
         self.assertTrue(catalog["a"].enabled)
         self.assertFalse(catalog["old"].enabled)
         self.assertIn("superseded by a", catalog["old"].note)
         self.assertEqual(L.rejected_targets(self.dir / "absent.json"), set())
+
+    def test_conflicting_id_and_misdirected_verdict(self):
+        r = self.result([verdict("efcimg1_1_0", "b", "confirm")])
+        r["accepted"]["efcimg1_1_0"]["item"].id = "old"
+        with self.assertRaisesRegex(ValueError, "ID already"):
+            L.promote(r, self.catalog_path)
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            L.promote(self.result([verdict("other", "a", "confirm")]), self.catalog_path)
+
+    def test_menu_collision(self):
+        old = PortItem(kind="character", source={}, target={"id": 8, "variant": 0},
+                       options={"menu_sheet": True}, enabled=True, id="body")
+        new = item("menu", "fldchr8_0_1", enabled=True)
+        _, requests = L.promotion_plan({"accepted": {"fldchr8_0_1": {"item": new}}}, PortSet([old]))
+        self.assertEqual(requests[0]["existing"], "body")
 
 
 if __name__ == "__main__":

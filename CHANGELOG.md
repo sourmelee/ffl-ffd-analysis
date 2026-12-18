@@ -20,12 +20,18 @@ commit as the changelog entry.
 
 ### Added
 
+- External character review in Creator and `tools/recreation.py remaster --view`.
+  Compare local sheets against native Mobile donors and Android targets, check
+  field regions, and optionally link reviewed references for missing FFTrainman slots.
+- Separate replacement review for protected outputs in the recreation promotion
+  command. Confirming a conflicting draft alone leaves it disabled.
+
 - Recreation M5 review loop (`ffd/recreation/review_loop.py`,
   `tools/recreation.py review`): saved verdicts become accepted recipes
   (`local/recreation/accepted.json`), a fix queue with the reviewer's
   instructions, and Keep-Android rejections that `derive` skips; conflicts and
   unmatched verdicts are reported. `--promote` appends accepted recipes to
-  `data/approved_ports.json` and disables the ones they supersede.
+  `data/approved_ports.json` after the output protection checks.
 - Compositions can be frozen to palette-index overrides
   (`"compose": {"indices": ...}`) that render without local layer state.
 
