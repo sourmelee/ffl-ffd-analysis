@@ -251,6 +251,13 @@ def review_state(row, directory=LOCAL):
     return event["decision"] if event else "pending"
 
 
+def native_source(item):
+    source = item.source
+    if source.get("pack") == "chpk.dat" and not source.get("derive") and not source.get("compose"):
+        return slot_label(source.get("slot", "")), source.get("entry"), source.get("palette", 0)
+    return None
+
+
 def prior_conversions(catalog=CATALOG, feedback=FEEDBACK, drafts=None):
     """Index previous character decisions without changing the report or review revisions."""
     def field_target(item):
@@ -259,11 +266,14 @@ def prior_conversions(catalog=CATALOG, feedback=FEEDBACK, drafts=None):
                 and target and FIELD_TARGET.fullmatch(target)):
             return target
 
-    approved, confirmed = defaultdict(list), defaultdict(list)
+    approved, confirmed, approved_sources = defaultdict(list), defaultdict(list), defaultdict(list)
     for item in load_portset(catalog).items:
         target = field_target(item)
         if item.enabled and target:
             approved[target].append((item, catalog.name))
+            source = native_source(item)
+            if source:
+                approved_sources[source].append((target, item.id))
     decisions = verdicts(folders=[feedback])
     if decisions:
         known_drafts = load_drafts(draft_files() if drafts is None else drafts)
@@ -277,23 +287,31 @@ def prior_conversions(catalog=CATALOG, feedback=FEEDBACK, drafts=None):
                 item, _ = found
                 if field_target(item) == target:
                     confirmed[target].append((item, row["file"]))
-    return approved, confirmed
+    return approved, confirmed, approved_sources
 
 
 def prior_review(row, conversions):
     """A previous conversion confirms this sheet only if its source pixels match."""
-    approved, confirmed = conversions
+    approved, confirmed, approved_sources = conversions
     target = row["target"]
     donors = {(slot_label(Path(d["slot"]).stem), d["entry"], d["palette"]) for d in row["donors"]}
     for index, state in ((approved, "approved match"), (confirmed, "previously confirmed")):
         for item, evidence in index.get(target, ()):
             source = item.source
-            key = (slot_label(source.get("slot", "")), source.get("entry"), source.get("palette", 0))
-            if (row["comparison"] == "exact visible pixels" and source.get("pack") == "chpk.dat"
-                    and not source.get("derive") and not source.get("compose") and key in donors):
+            key = native_source(item)
+            if row["comparison"] == "exact visible pixels" and key in donors:
                 return state, f"{item.id} · {evidence} · {source['slot']} #{key[1]} p{key[2]}"
     if target in approved:
         return "conversion covered", "Approved conversion · " + ", ".join(item.id for item, _ in approved[target])
+    if row["comparison"] == "exact visible pixels" and FIELD_TARGET.fullmatch(target):
+        entry = int(target.removeprefix("fldchr").split("_")[0])
+        matches = [
+            f"{slot} #{entry} p{palette} → {destination} ({recipe})"
+            for slot, donor_entry, palette in sorted(donors) if donor_entry == entry
+            for destination, recipe in approved_sources.get((slot, donor_entry, palette), ())
+        ]
+        if matches:
+            return "approved source", "Approved recipes using these Mobile pixels · " + " / ".join(matches)
     return "pending", ""
 
 
@@ -310,6 +328,41 @@ def needs_review(row, state):
             and (row["declared"] != "unlisted"
                  or any(b["fits"] for b in row["missing_bindings"])
                  or (row["android_size"] is not None and row["comparison"] != "exact visible pixels")))
+
+
+def recovered_target_groups(report, conversions, directory=LOCAL):
+    groups = defaultdict(list)
+    for row in report["rows"]:
+        if not (row["android_size"] and not row["protected"] and row["comparison"] == "exact visible pixels"):
+            continue
+        try:
+            state, _ = queue_review(row, conversions, directory)
+        except (OSError, ValueError):
+            continue
+        if state == "pending":
+            groups[row["target"]].append(row)
+    for target, rows in groups.items():
+        # Each distinct donor set represents a different visible sheet. Show one copy of each.
+        variants = {}
+        for row in rows:
+            variants.setdefault(identity(row["donors"]), row)
+        yield dict(target=target, path=target, revision=identity(["recovered-target/1", target,
+                   sorted(row["revision"] for row in rows)]), rows=rows, variants=list(variants.values()))
+
+
+def decide_recovered_target(report, group, decision, reviewer, reason, directory=LOCAL, catalog=CATALOG):
+    if decision not in DECISIONS or not reviewer.strip() or not reason.strip():
+        raise ValueError("Choose a decision and enter a reviewer and rationale")
+    current = {g["target"]: g for g in recovered_target_groups(report, prior_conversions(catalog), directory)}
+    if current.get(group["target"]) != group:
+        raise ValueError("Target evidence changed. Reload the review queue.")
+    for row in group["variants"]:
+        validate(report, row, catalog)
+    # Validate duplicate PNGs too, since the decision covers all of them.
+    for row in group["rows"]:
+        if row not in group["variants"]:
+            inspect_pair(report, row)
+    write_review(group, decision, reviewer, reason, directory / "targets")
 
 
 def inspect_pair(report, row):
@@ -342,6 +395,10 @@ def decide(report, row, decision, reviewer, reason, directory=LOCAL, catalog=CAT
     if decision not in DECISIONS or not reviewer.strip() or not reason.strip():
         raise ValueError("Choose a decision and enter a reviewer and rationale")
     validate(report, row, catalog)
+    write_review(row, decision, reviewer, reason, directory)
+
+
+def write_review(row, decision, reviewer, reason, directory):
     event = dict(revision=row["revision"], target=row["target"], path=row["path"],
                  decision=decision, reviewer=reviewer.strip(), reason=reason.strip())
     file = review_path(row, directory)

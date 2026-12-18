@@ -20,11 +20,22 @@ commit as the changelog entry.
 
 ### Changed
 
+- Recovered exact Mobile copies can be reviewed once per Android target, with
+  separate previews for distinct artwork and a saved target-level decision.
+
+- External character review recognizes approved Mobile sources whose Android
+  recipe uses a different target ID or palette.
+
+- External character previews share a 1× to 8× integer zoom with scrollbars.
+
 - External character review recognizes exact sources of approved conversions
   and confirmed drafts, shows saved rationale, and highlights remaining
   candidates and requested changes.
 
 ### Added
+
+- Local palette and pose review for the `fldchr154_1` draft, with separate
+  visual decisions and integer-zoom comparisons of the existing sheets.
 
 - External character review in Creator and `tools/recreation.py remaster --view`.
   Compare local sheets against native Mobile donors and Android targets, check

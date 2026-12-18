@@ -147,6 +147,23 @@ class ExternalReferences(unittest.TestCase):
         file.write_text(json.dumps(dict(format="fforacle-asset-review", assets=[decision, keep])), encoding="utf-8")
         self.assertEqual(R.prior_review(row, R.prior_conversions(self.catalog, feedback, [draft]))[0], "pending")
 
+    def test_mobile_job_entry_can_feed_a_different_android_target(self):
+        source = {"slot": "Postgame", "pack": "chpk.dat", "entry": 190, "palette": 3}
+        item = PortItem(kind="character", source=source, target={"id": 40, "variant": 3},
+                        enabled=True, id="known")
+        save_portset(PortSet([item]), self.catalog)
+        report, row = self.scan()
+        conversions = R.prior_conversions(self.catalog, self.root / "feedback", [])
+        donor = dict(slot="ChapterGladiatorHall.sp", entry=190, palette=3)
+        exact = dict(row, donors=[donor], comparison="exact visible pixels")
+        state, detail = R.queue_review(exact, conversions, self.local)
+        self.assertEqual(state, "approved source")
+        self.assertIn("fldchr40_3", detail)
+        self.assertEqual(R.prior_review(dict(exact, target="fldchr191_0"), conversions)[0], "pending")
+        self.assertEqual(R.prior_review(dict(exact, comparison="palette consistent"), conversions)[0], "pending")
+        R.decide(report, row, "needs-changes", "tester", "check alignment", **self.args)
+        self.assertEqual(R.queue_review(exact, conversions, self.local)[0], "needs-changes")
+
     def test_review_queue(self):
         import tkinter as tk
         from ffd.recreation.remaster_view import Review
@@ -157,10 +174,14 @@ class ExternalReferences(unittest.TestCase):
             self.skipTest(str(exc))
         self.addCleanup(root.destroy)
         root.withdraw()
-        with patch.object(R, "prior_conversions", return_value=({}, {})):
+        with patch.object(R, "prior_conversions", return_value=({}, {}, {})):
             view = Review(root, report)
             root.update()
             self.assertEqual(view.row, row)
+            self.assertEqual(view.images[0].photo.width(), 2)
+            view.zoom.current(2)
+            view.render_previews()
+            self.assertEqual((view.images[0].photo.width(), view.images[0].photo.height()), (6, 3))
             self.assertTrue(view.link.instate(["disabled"]))
             view.filter.set("All")
             view.refresh()
@@ -168,3 +189,19 @@ class ExternalReferences(unittest.TestCase):
             view.query.set("absent")
             self.assertIsNone(view.row)
             self.assertTrue(all(b.instate(["disabled"]) for b in view.buttons))
+
+    def test_grouped_decision_is_saved_once_for_duplicate_sheets(self):
+        Image.new("RGBA", (2, 1), "blue").save(self.root / "fldchr190_0.png")
+        shape, exact, _ = R.pixels(self.image)
+        bank = {shape: {exact: [(dict(slot="sample.sp", entry=190, palette=0), None)]}}
+        source = dict(file=self.sp.name, sha256=R.digest(self.sp.read_bytes()))
+        (self.folder / "Duplicate").mkdir()
+        self.image.save(self.folder / "Duplicate/190_00.png")
+        with patch.object(R, "mobile_evidence", return_value=([source], bank, {}, {})):
+            report = R.scan(self.folder, self.root, self.root, self.catalog, [])
+        group, = R.recovered_target_groups(report, ({}, {}, {}), self.local)
+        self.assertEqual(len(group["rows"]), 2)
+        self.assertEqual(len(group["variants"]), 1)
+        R.decide_recovered_target(report, group, "accept-reference", "tester", "same donor", **self.args)
+        self.assertEqual(R.review_state(group, self.local / "targets"), "accept-reference")
+        self.assertTrue(all(R.review_state(row, self.local) == "pending" for row in group["rows"]))

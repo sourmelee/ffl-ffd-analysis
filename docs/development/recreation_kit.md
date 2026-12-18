@@ -279,6 +279,33 @@ recipe already covers the Android target. The external sheet may use other
 artwork. These statuses are calculated when opening the queue, and any
 saved decision for that sheet takes precedence.
 
+**Approved source** links an exact visible-pixel match to an enabled recipe
+whose Mobile entry matches the filename but whose Android target differs.
+The queue lists the actual donor slot, palette, destination and recipe ID.
+This identifies previously used source artwork and does not approve any
+additional Android conversion or Mobile field binding.
+
+Use **Recovered targets** to review exact recovered Mobile donors once per
+uncovered Android target. The target decision covers the listed copies.
+When alternatives have distinct visible pixels, choose a preview from the
+sheet selector. Target decisions are stored separately and tied to the
+member evidence revisions. Accepting a target records review feedback only.
+
+### Review the local fldchr154_1 draft
+
+Search for `fldchr154_1` in **Declared**, select `Postgame/154_01.png`, and
+choose **Review palette and pose order**. The window uses the existing
+Mobile donor, accepted reference, and Android variant 1 images. The three
+rows show proposed pose pairs from the approved variant 0 mapping. Select
+a zoom to inspect them at integer scale. The swatches show the visible
+Mobile source palette indices and their colors in the accepted reference.
+
+Choose a decision for each of **Palette** and **Pose order** and save with
+your name. The local review is tied to the draft hash and stored beside it
+in `local/recreation/remaster/drafts/`. Variant 1 lacks a direct Android
+field owner in the checked records. The review records your visual judgment.
+FFSeraph validation requires a separate approval.
+
 Use **Needs changes** for saved revision requests and their rationale.
 **Needs review** highlights pending declared sheets, plausible missing
 field bindings and nonidentical sheets with an Android target, excluding
