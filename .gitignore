@@ -29,6 +29,7 @@ desktop.ini
 # --- Project-specific ---
 # Historical snapshot of ffd_toolkit.py — superseded by git history
 ffd_toolkit_BACKUP.py
+reports
 
 # Per-user toolkit state: last-opened project + recent project list.
 # Written by ffd.project.serialize; not meant to be shared.
