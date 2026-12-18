@@ -322,6 +322,11 @@ Use FFTrainman 0.0.7 with `--field-references <absolute path to local/recreation
 Remove the link to withdraw it. Existing links are independent of later catalog
 changes. FFSeraph continues to consume ordinary approved builds only.
 
+For the 15 individual correction requests and 10 grouped donors, see
+[Field correction drafts](field_corrections.md). The guide covers retail
+preview commands, placement choices, validation limits and the distinction
+between accepting a reference and enabling a conversion.
+
 ### Local assessment on 2026-12-18
 
 Six scratchpads yielded 1,954 sheet/palette occurrences. The 1,785 external

@@ -1,0 +1,10 @@
+{
+  "format": "fforacle-ports",
+  "version": 1,
+  "name": "Field correction drafts - chapter 3 alternative",
+  "notes": "Human review required. Only preview these items. No approval or replacement is implied.",
+  "sources": {},
+  "items": [
+    {"id": "repair-fldchr94_0-chapter3", "enabled": false, "kind": "character", "source": {"pack": "chpk.dat", "entry": 94, "palette": 0, "sheet_sha256": "2f8f24bf9203d2ea8629d8bd3a5ddf7386963bebde24fda59624aa6dd6713e87", "slot": "Chapter 3", "field_repair": "props-v1", "repair_target": "fldchr94_0", "android_sha256": "7dd9c622939405669f8d30e5ff2f0b1effa548b0aa08b984272bc765ba6b8a14", "animation_sha256": "30ecb42ebf2bd8279369b7ff7ff5dffcc8f123f220b3e97ce503a20f0a3dd963", "boot_sha256": "f088146a5439e928f00be26c3e3d835b45d207c3d350090ba0a4d68c41c39843"}, "target": {"mode": "replace", "id": 94, "variant": 0}, "options": {"menu_sheet": false, "record": 15, "mobile_record": 15, "placements": [{"index": 5}, {"index": 6}, {"index": 0}, {"index": 1}, {"index": 0, "mirror": true}, {"index": 1, "mirror": true}, {"index": 0}, {"index": 1}, {"index": 0, "mirror": true}, {"index": 4}, {"index": 3}, {"index": 2}, {"index": 2}, {"index": 2}, {"index": 3}, {"index": 3, "fade": true}]}, "note": "Chapter3 lightning and spark shapes. Repeated arcs, mirrors and the fading spark approximate the additional Android phases. Compare both donor versions."}
+  ]
+}

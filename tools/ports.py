@@ -71,6 +71,15 @@ def _sp_paths(args, ps: PortSet = None) -> dict:
     for spec in getattr(args, "sp", None) or []:
         label, _, path = spec.partition("=")
         out[label] = path
+    # Keep the CLI's existing filenames for list/template. Bind workbench
+    # labels only when a loaded recipe needs them, after explicit overrides.
+    if ps is not None:
+        from ffd.ports.session import slot_label as workbench_label
+        requested = {item.source.get("slot") for item in ps.items}
+        for label, path in list(out.items()):
+            alias = workbench_label(label)
+            if alias in requested:
+                out.setdefault(alias, path)
     return out
 
 

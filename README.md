@@ -45,6 +45,7 @@ projects contain and how to keep research portable.
 | Mix retail Mobile body, hair and outfit layers with palette swaps (local export only) | `tools/character_retail_wardrobe.py`, then Character Creator | [Retail reference wardrobe](docs/development/character_creator.md#retail-reference-wardrobe) |
 | Turn a retail layer mix into a Ports recipe | `tools/recreation.py compose`, then `gallery` | [Recreation kit](docs/development/recreation_kit.md#m4-status-2026-12-15) |
 | Review external Mobile character sheets, recovered donors grouped by target, and the `fldchr154_1` palette and pose draft | `python tools/recreation.py remaster --view` | [External references and protection](docs/development/recreation_kit.md#external-character-references) |
+| Preview the 15 individual corrections and 10 donor groups | `python tools/ports.py preview` with disabled drafts included | [Field correction drafts](docs/development/field_corrections.md) |
 | Apply saved review verdicts to recreation drafts (accept, fix queue, keep Android) | `tools/recreation.py review [--promote]` | [Recreation kit](docs/development/recreation_kit.md#m5-status-2026-12-15) |
 | Correlate every Mobile asset with Android and measure confidence | `tools/correlation.py` | [Correlation atlas](docs/development/correlation.md) |
 | Draft Mobile-look recreations for assets with no Mobile source | `tools/recreation.py derive`, then `gallery` | [Recreation kit](docs/development/recreation_kit.md#m2-status-2026-12-14) |

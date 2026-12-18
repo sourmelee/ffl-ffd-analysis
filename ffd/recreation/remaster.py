@@ -252,7 +252,10 @@ def review_state(row, directory=LOCAL):
 
 
 def native_source(item):
+    """Only whole donors can confirm a reference by matching its source."""
     source = item.source
+    if "field_repair" in source or "field_effect" in source:
+        return None
     if source.get("pack") == "chpk.dat" and not source.get("derive") and not source.get("compose"):
         return slot_label(source.get("slot", "")), source.get("entry"), source.get("palette", 0)
     return None
