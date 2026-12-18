@@ -1,0 +1,224 @@
+{
+ "format": "fforacle-ports",
+ "version": 1,
+ "name": "Field effect drafts",
+ "notes": "Review only. Requires the matching original OBB and Chapter 1 scratchpad. Palette adjustments follow the external visual references.",
+ "sources": {},
+ "items": [
+  {
+   "id": "draft-fldchr198_0",
+   "enabled": false,
+   "kind": "character",
+   "source": {
+    "field_effect": "bubbles-v1",
+    "pack": "bip.dat#2",
+    "entry": 21,
+    "palette": 0,
+    "sheet_sha256": "613ed1929b33ed1aa888175f5391bf6a7adb1eddea9febf6d5d09ac4bedb26b8",
+    "slot": "Chapter 1",
+    "android_sha256": "92119b8c6c97bda667595f5c0852e0bbf85fbf1441c4311edf79fcb90f4b66f6",
+    "animation_sha256": "30ecb42ebf2bd8279369b7ff7ff5dffcc8f123f220b3e97ce503a20f0a3dd963"
+   },
+   "target": {
+    "id": 198,
+    "variant": 0,
+    "mode": "replace"
+   },
+   "options": {
+    "menu_sheet": false,
+    "ramps": [
+     [
+      "ba3c85ff",
+      "a22d81ff",
+      "c9418fff",
+      "d04ea1ff",
+      "d865daff"
+     ],
+     [
+      "691574ff",
+      "430d47ff",
+      "8724a4ff",
+      "873fa5ff",
+      "9a80bbff"
+     ],
+     [
+      "73187bff",
+      "41195fff",
+      "901b99ff",
+      "9833b6ff",
+      "a38bc0ff"
+     ]
+    ]
+   },
+   "note": "Record 28. Keep the Android fourth cell and clamped edge. Review all five keys."
+  },
+  {
+   "id": "draft-fldchr198_1",
+   "enabled": false,
+   "kind": "character",
+   "source": {
+    "field_effect": "bubbles-v1",
+    "pack": "bip.dat#2",
+    "entry": 21,
+    "palette": 0,
+    "sheet_sha256": "613ed1929b33ed1aa888175f5391bf6a7adb1eddea9febf6d5d09ac4bedb26b8",
+    "slot": "Chapter 1",
+    "android_sha256": "bec1e9330474e712a84a5feac0765b3ee7d7052d95db0e1145fe475ac1c6269f",
+    "animation_sha256": "30ecb42ebf2bd8279369b7ff7ff5dffcc8f123f220b3e97ce503a20f0a3dd963"
+   },
+   "target": {
+    "id": 198,
+    "variant": 1,
+    "mode": "replace"
+   },
+   "options": {
+    "menu_sheet": false,
+    "ramps": [
+     [
+      "8de8fdff",
+      "3ecfebff",
+      "abeeffff",
+      "baf1ffff",
+      "e8fcfdff"
+     ],
+     [
+      "46f4dbff",
+      "0fdec3ff",
+      "8dfcf1ff",
+      "a4fff6ff",
+      "dbfefaff"
+     ],
+     [
+      "19f09cff",
+      "04d283ff",
+      "71fdceff",
+      "95ffdcff",
+      "d9fef6ff"
+     ]
+    ]
+   },
+   "note": "Record 28. Keep the Android fourth cell and clamped edge. Review all five keys."
+  },
+  {
+   "id": "draft-fldchr198_2",
+   "enabled": false,
+   "kind": "character",
+   "source": {
+    "field_effect": "bubbles-v1",
+    "pack": "bip.dat#2",
+    "entry": 21,
+    "palette": 0,
+    "sheet_sha256": "613ed1929b33ed1aa888175f5391bf6a7adb1eddea9febf6d5d09ac4bedb26b8",
+    "slot": "Chapter 1",
+    "android_sha256": "4ec0047a766b997020ef05f5a5298459aaa0c1bb409115242e9fb28cb636da4a",
+    "animation_sha256": "30ecb42ebf2bd8279369b7ff7ff5dffcc8f123f220b3e97ce503a20f0a3dd963"
+   },
+   "target": {
+    "id": 198,
+    "variant": 2,
+    "mode": "replace"
+   },
+   "options": {
+    "menu_sheet": false,
+    "ramps": [
+     [
+      "fdca8eff",
+      "eb983fff",
+      "ffd8a9ff",
+      "ffdfbaff",
+      "fff4ecff"
+     ],
+     [
+      "f16f49ff",
+      "df400eff",
+      "fdaa8cff",
+      "ffbba3ff",
+      "ffe6d9ff"
+     ],
+     [
+      "e91d22ff",
+      "d70204ff",
+      "fc7774ff",
+      "ff9895ff",
+      "ffdbd3ff"
+     ]
+    ]
+   },
+   "note": "Record 28. Keep the Android fourth cell and clamped edge. Review all five keys."
+  },
+  {
+   "id": "draft-fldchr193_0",
+   "enabled": false,
+   "kind": "character",
+   "source": {
+    "field_effect": "crystal-v1",
+    "pack": "chpk.dat",
+    "entry": 87,
+    "palette": 0,
+    "sheet_sha256": "c54146885609481607aa7f026ba57a2a0eae8939d74730743fdcbc4e5ce8bbde",
+    "smoke": {
+     "pack": "bip.dat#2",
+     "entry": 16,
+     "palette": 0,
+     "sheet_sha256": "cff416b27366245abf6225e7d08b88025fd09a420e77b7df3406e6a4688cb4e0"
+    },
+    "slot": "Chapter 1",
+    "android_sha256": "ed9a2aefa38901328e02c2698ce8393c5ab7beb4cb1a8cd36f553076e8a2e5ab",
+    "animation_sha256": "30ecb42ebf2bd8279369b7ff7ff5dffcc8f123f220b3e97ce503a20f0a3dd963"
+   },
+   "target": {
+    "id": 193,
+    "variant": 0,
+    "mode": "replace"
+   },
+   "options": {
+    "menu_sheet": false,
+    "ramps": {
+     "blue": [
+      "115ed3ff",
+      "0b42b8ff",
+      "136cd9ff",
+      "1277ddff",
+      "137edfff",
+      "1183e1ff",
+      "1285e3ff",
+      "1389e4ff",
+      "148ee5ff",
+      "159bebff",
+      "27a9efff",
+      "3ec1f6ff"
+     ],
+     "silver": [
+      "536380ff",
+      "3a435aff",
+      "637899ff",
+      "6d84a2ff",
+      "7a8ea9ff",
+      "8495b0ff",
+      "8e9db5ff",
+      "98a7bcff",
+      "a3b0c1ff",
+      "b1bccbff",
+      "c9d3deff",
+      "e5eaf0ff"
+     ],
+     "shards": [
+      "788c9638",
+      "aabcc470",
+      "dce8ecb0"
+     ],
+     "glow": [
+      "2878d038",
+      "3084dc70",
+      "3890e8b0"
+     ],
+     "smoke": [
+      "b0baba38",
+      "ccd4d470"
+     ]
+    }
+   },
+   "note": "Record 42. Check the three shards, glow and smoke for bleed between frames."
+  }
+ ]
+}

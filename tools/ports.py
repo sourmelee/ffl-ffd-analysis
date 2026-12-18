@@ -316,6 +316,10 @@ def _template_effects(args, base, src, ps):
 def cmd_preview(args):
     from PIL import Image
     ps = load_portset(args.portset)
+    if args.include_disabled:
+        # This portset exists only for this preview. Never save the flags.
+        for item in ps.items:
+            item.enabled = True
     base = _base(args)
     src = _sources(args, base, ps)
     p = B.plan(ps, src, base, _ctx(), log=print)
@@ -418,6 +422,8 @@ def main(argv=None):
     t.add_argument("-o", "--output", required=True)
     pv = sub.add_parser("preview"); common(pv)
     pv.add_argument("portset"); pv.add_argument("--out", required=True)
+    pv.add_argument("--include-disabled", action="store_true",
+                    help="preview disabled drafts too, leaving the portset unchanged")
     pv.add_argument("--frames", type=int, default=12, help="frames per effect contact sheet")
     b = sub.add_parser("build"); common(b)
     b.add_argument("portset")
