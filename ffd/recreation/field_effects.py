@@ -1,4 +1,4 @@
-"""Retail-only field effect drafts. Layouts follow Android field records 28 and 42."""
+"""Retail-only field effects. Layouts follow Android field records 28 and 42."""
 from __future__ import annotations
 
 from hashlib import sha256
@@ -42,8 +42,9 @@ def _bubbles(donor, original, ramps):
     strip = Image.new("RGBA", (48, 16))
     for (x, y), cell, ramp in zip(((2, 2), (19, 3), (35, 3)), (large, small, small), ramps, strict=True):
         strip.paste(_paint(cell, ramp), (x, y))
-    # Record 28 also samples x=95 and x=129 (clamped to the last column).
-    # Retain this particular Android variant's colors in both samples.
+    # Keep the transparent separator at x=95 and the full 32x32 Android
+    # block at x=96..127, including its variant-specific alpha. Record 28
+    # samples the block directly and at x=129 (clamped to the last column).
     canvas = original.copy()
     canvas.paste(_double(strip).crop((0, 0, 95, 32)))
     return canvas

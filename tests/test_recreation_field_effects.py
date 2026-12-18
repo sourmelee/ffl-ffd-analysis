@@ -1,4 +1,4 @@
-"""Draft previews, including optional round trips with locally supplied archives."""
+"""Field effect catalog, review snapshots and optional retail round trips."""
 from hashlib import sha256
 from pathlib import Path
 import tempfile
@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 
 from ffd.ports.android import AndroidBase, decode_container, decode_icp_engine
+from ffd.ports.approved import approved_catalog, bind_source
 from ffd.ports.build import plan
 from ffd.ports.convert import convert_item
 from ffd.ports.model import load_portset, target_stem
@@ -32,6 +33,23 @@ EXPECTED = {
 class FieldDraftTests(unittest.TestCase):
     def setUp(self):
         self.ps = load_portset(DRAFTS)
+        self.approved = [i for i in approved_catalog().items if target_stem(i) in EXPECTED]
+
+    def test_promoted_once_with_reviewed_inputs(self):
+        self.assertCountEqual(map(target_stem, self.approved), EXPECTED)
+        drafts = {target_stem(i): i for i in self.ps.items}
+        for item in self.approved:
+            with self.subTest(item=item.id):
+                draft = drafts[target_stem(item)]
+                self.assertTrue(item.enabled)
+                self.assertEqual(item.kind, draft.kind)
+                self.assertEqual(item.target, draft.target)
+                self.assertEqual(item.options, draft.options)
+                # The launcher selects filename stems and the workbench uses GUI labels.
+                self.assertEqual(item.source, dict(draft.source, slot="Chapter1"))
+                sources = MobileSources({"Chapter 1": {"chpk.dat": b"test"}})
+                bound = bind_source(item, sources, {"sp_paths": {"Chapter 1": "Chapter1.sp"}})
+                self.assertEqual(bound.source, draft.source)
 
     def test_isolated_and_disabled(self):
         self.assertEqual(self.ps.problems(), [])
@@ -90,8 +108,8 @@ class FieldDraftTests(unittest.TestCase):
     @unittest.skipUnless(OBB.is_file() and SP.is_file(), "local main.obb and Chapter1.sp required")
     def test_retail_encoding_matches_trials(self):
         base = AndroidBase.from_obb(str(OBB))
-        sources = MobileSources.from_paths({"Chapter 1": str(SP)})
-        for item in self.ps.items:
+        sources = MobileSources.from_paths({"Chapter1": str(SP)})
+        for item in self.approved:
             with self.subTest(item=item.id):
                 result = convert_item(item, sources, base)
                 decoded = decode_container(result.raw)
@@ -103,3 +121,10 @@ class FieldDraftTests(unittest.TestCase):
                     engine, logical, _ = decode_icp_engine(result.raw)
                     self.assertEqual(engine.tobytes(), decoded.tobytes())
                     self.assertEqual(logical, result.logical)
+                    self.assertEqual(logical, (96, 32))
+                    self.assertEqual(engine.size, (128, 32))
+                    square = (96, 0, 128, 32)
+                    block = engine.crop(square)
+                    self.assertGreater(block.getchannel("A").getextrema()[0], 0)
+                    original = base.original_image(result.stem)
+                    self.assertEqual(block.tobytes(), original.crop(square).tobytes())

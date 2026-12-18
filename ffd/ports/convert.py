@@ -254,7 +254,7 @@ def convert_item(item: PortItem, sources, base: AndroidBase, ctx: Optional[dict]
         from ..recreation.field_effects import render_effect
         canvas, src = render_effect(item, sources, base, stem)
         logical = _logical(opts, canvas.size, canvas, meta)
-        notes = ["Mobile field effect draft for visual review"]
+        notes = ["Mobile field effect with Android field animation layout"]
     elif item.source.get("derive") == "android":
         # G4 (recreation kit): Mobile-look art derived from the Android original, same canvas.
         from ..recreation.derive import derived_image
