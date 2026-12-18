@@ -136,3 +136,7 @@ Mobile extraction and format research build on work by **GuyPerfect** and
 **PowerPanda**. Android extraction references **Colmines92's FFDimensionsTool**.
 See [credits and research sources](docs/reference/credits.md) for attribution and
 the project's AI-assisted development acknowledgement.
+
+## License and disclaimer
+
+Original code is licensed under [GPL-3.0-or-later](LICENSE). This independent project is unaffiliated with Square Enix. The license excludes game content and separately licensed components. See [credits, third-party terms and usage notes](NOTICE.md).
