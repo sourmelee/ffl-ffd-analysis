@@ -306,7 +306,19 @@ def cmd_remaster(args):
     from ffd.recreation import remaster
     report = remaster.scan()
     remaster.save_report(report)
+    conversions = remaster.prior_conversions()
+    states = Counter()
+    needs_review = 0
+    for row in report["rows"]:
+        try:
+            state, _ = remaster.queue_review(row, conversions)
+        except (OSError, ValueError):
+            state = "invalid"
+        states[state] += 1
+        needs_review += remaster.needs_review(row, state)
     print(remaster.REPORT)
+    print("Review queue", dict(states))
+    print("Needs review", needs_review)
     print(sum(s["decoded"] for s in report["sources"]), "Mobile occurrences")
     print("Layout warnings", sum(len(s["warnings"]) for s in report["sources"]))
     for label in ("all", "RECREATIONS", "STAND-INS", "unlisted"):

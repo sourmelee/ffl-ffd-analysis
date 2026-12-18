@@ -270,6 +270,21 @@ same-position check against Mobile field record 1. Only in-bounds, nonempty
 rectangles count. Regions can overlap and have different donors or colour
 mappings. They cannot establish a target binding or a working recipe.
 
+**Prior conversions** shows existing decisions from the approved Ports
+catalog, including field sheets stored as picture recipes, and saved review
+feedback for draft recipes. An **approved match**
+or **previously confirmed** row has the exact visible pixels of the recipe's
+Mobile source, including its palette. **Conversion covered** means an approved
+recipe already covers the Android target. The external sheet may use other
+artwork. These statuses are calculated when opening the queue, and any
+saved decision for that sheet takes precedence.
+
+Use **Needs changes** for saved revision requests and their rationale.
+**Needs review** highlights pending declared sheets, plausible missing
+field bindings and nonidentical sheets with an Android target, excluding
+protected conversions. **Pending** also includes unreviewed copies of
+recovered Mobile sheets.
+
 Enter reviewer and reason to accept a reference, request changes or reject.
 Each evidence revision accepts one decision. Changed evidence requires new
 review. Acceptance cannot produce a Ports recipe or change the approved catalog.

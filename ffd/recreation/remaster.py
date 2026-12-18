@@ -12,9 +12,11 @@ from PIL import Image
 from ..character_workshop.core import digest, identity
 from ..character_workshop.inventory import load_source
 from ..character_workshop.native_layout import NativeLayouts
+from ..correlation.ground_truth import verdicts
 from ..mobile.images import entry_blob, entry_image, iter_entries
 from ..ports.model import load_portset, target_stem
-from .review_loop import CATALOG, ROOT, draft_files, outputs
+from ..ports.session import slot_label
+from .review_loop import CATALOG, FEEDBACK, ROOT, draft_files, load_drafts, outputs
 
 WORKSPACE = ROOT.parent
 CHARACTERS = WORKSPACE / "other_projects/FFD-pixel-remaster/assets/imode_extract/sprites/characters"
@@ -23,6 +25,7 @@ REPORT = LOCAL / "characters.json"
 SCHEMA = "fforacle.external-characters/1"
 DECISIONS = ("accept-reference", "needs-changes", "reject")
 NAME = re.compile(r"(\d+)_(\d+)\.png")
+FIELD_TARGET = re.compile(r"fldchr\d+_\d+")
 
 
 def read_png(path):
@@ -230,17 +233,83 @@ def review_path(row, directory=LOCAL):
     return directory / "reviews" / (row["revision"] + ".json")
 
 
-def review_state(row, directory=LOCAL):
+def saved_review(row, directory=LOCAL):
     file = review_path(row, directory)
     if not file.exists():
-        return "pending"
+        return None
     event = json.loads(file.read_text(encoding="utf-8"))
     if (not isinstance(event, dict) or event.get("revision") != row["revision"]
             or event.get("decision") not in DECISIONS
             or not all(isinstance(event.get(k), str) and event[k].strip() for k in ("reviewer", "reason"))
             or event.get("target") != row["target"] or event.get("path") != row["path"]):
         raise ValueError("Invalid reference review")
-    return event["decision"]
+    return event
+
+
+def review_state(row, directory=LOCAL):
+    event = saved_review(row, directory)
+    return event["decision"] if event else "pending"
+
+
+def prior_conversions(catalog=CATALOG, feedback=FEEDBACK, drafts=None):
+    """Index previous character decisions without changing the report or review revisions."""
+    def field_target(item):
+        target = target_stem(item)
+        if (item.kind in ("character", "picture") and item.target.get("mode", "replace") == "replace"
+                and target and FIELD_TARGET.fullmatch(target)):
+            return target
+
+    approved, confirmed = defaultdict(list), defaultdict(list)
+    for item in load_portset(catalog).items:
+        target = field_target(item)
+        if item.enabled and target:
+            approved[target].append((item, catalog.name))
+    decisions = verdicts(folders=[feedback])
+    if decisions:
+        known_drafts = load_drafts(draft_files() if drafts is None else drafts)
+        keep_android = {row["asset"] for row in decisions.values() if row.get("decision") == "keep-android"}
+        for row in decisions.values():
+            target = row["asset"]
+            if row.get("decision") != "confirm" or target in keep_android:
+                continue
+            found = known_drafts.get(row.get("recipe"))
+            if found:
+                item, _ = found
+                if field_target(item) == target:
+                    confirmed[target].append((item, row["file"]))
+    return approved, confirmed
+
+
+def prior_review(row, conversions):
+    """A previous conversion confirms this sheet only if its source pixels match."""
+    approved, confirmed = conversions
+    target = row["target"]
+    donors = {(slot_label(Path(d["slot"]).stem), d["entry"], d["palette"]) for d in row["donors"]}
+    for index, state in ((approved, "approved match"), (confirmed, "previously confirmed")):
+        for item, evidence in index.get(target, ()):
+            source = item.source
+            key = (slot_label(source.get("slot", "")), source.get("entry"), source.get("palette", 0))
+            if (row["comparison"] == "exact visible pixels" and source.get("pack") == "chpk.dat"
+                    and not source.get("derive") and not source.get("compose") and key in donors):
+                return state, f"{item.id} · {evidence} · {source['slot']} #{key[1]} p{key[2]}"
+    if target in approved:
+        return "conversion covered", "Approved conversion · " + ", ".join(item.id for item, _ in approved[target])
+    return "pending", ""
+
+
+def queue_review(row, conversions, directory=LOCAL):
+    event = saved_review(row, directory)
+    if event:
+        return event["decision"], f"{event['reviewer']} · {event['reason']}"
+    return prior_review(row, conversions)
+
+
+def needs_review(row, state):
+    """Prioritize uncovered external artwork and plausible missing slots."""
+    return (state == "pending" and not row["protected"]
+            and (row["declared"] != "unlisted"
+                 or any(b["fits"] for b in row["missing_bindings"])
+                 or (row["android_size"] is not None and row["comparison"] != "exact visible pixels")))
 
 
 def inspect_pair(report, row):

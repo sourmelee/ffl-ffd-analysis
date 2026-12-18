@@ -18,6 +18,12 @@ commit as the changelog entry.
 
 ## [Unreleased]
 
+### Changed
+
+- External character review recognizes exact sources of approved conversions
+  and confirmed drafts, shows saved rationale, and highlights remaining
+  candidates and requested changes.
+
 ### Added
 
 - External character review in Creator and `tools/recreation.py remaster --view`.

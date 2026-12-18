@@ -1,4 +1,5 @@
 """Synthetic external sheets only. No local game data is needed."""
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -108,6 +109,44 @@ class ExternalReferences(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Provenance changed"):
             R.decide(report, row, "accept-reference", "test", "reason", **self.args)
 
+    def test_prior_match_requires_approved_source_and_exact_pixels(self):
+        source = {"slot": "Postgame", "pack": "chpk.dat", "entry": 4, "palette": 1}
+        item = PortItem(kind="picture", source=source, target={"stem": "fldchr190_0"},
+                        enabled=True, id="known")
+        save_portset(PortSet([item]), self.catalog)
+        report, row = self.scan()
+        conversions = R.prior_conversions(self.catalog, self.root / "feedback", [])
+        self.assertEqual(R.queue_review(row, conversions, self.local)[0], "conversion covered")
+        donor = dict(slot="ChapterGladiatorHall.sp", entry=4, palette=1)
+        exact = dict(row, donors=[donor], comparison="exact visible pixels")
+        self.assertEqual(R.queue_review(exact, conversions, self.local)[0], "approved match")
+        recolored = dict(exact, comparison="palette consistent")
+        self.assertEqual(R.queue_review(recolored, conversions, self.local)[0], "conversion covered")
+        wrong_palette = dict(exact, donors=[dict(donor, palette=0)])
+        self.assertEqual(R.queue_review(wrong_palette, conversions, self.local)[0], "conversion covered")
+        R.decide(report, row, "needs-changes", "tester", "check alignment", **self.args)
+        self.assertEqual(R.queue_review(exact, conversions, self.local),
+                         ("needs-changes", "tester · check alignment"))
+
+    def test_saved_verdicts_match_draft_source_and_honor_keep_android(self):
+        feedback = self.root / "feedback"
+        feedback.mkdir()
+        draft = self.root / "draft.json"
+        item = PortItem(kind="character", source={"slot": "Chapter 1", "pack": "chpk.dat", "entry": 4},
+                        target={"id": 190}, enabled=False, id="draft")
+        save_portset(PortSet([item]), draft)
+        _, row = self.scan()
+        row = dict(row, donors=[dict(slot="Chapter1.sp", entry=4, palette=0)], comparison="exact visible pixels")
+        decision = dict(asset=row["target"], candidate="recipe-draft", recipe="draft", decision="confirm")
+        file = feedback / "review.json"
+        (feedback / "unrelated.json").write_text("[]", encoding="utf-8")
+        file.write_text(json.dumps(dict(format="fforacle-asset-review", assets=[decision])), encoding="utf-8")
+        self.assertEqual(R.prior_review(row, R.prior_conversions(self.catalog, feedback, [draft]))[0],
+                         "previously confirmed")
+        keep = dict(decision, candidate="android", decision="keep-android")
+        file.write_text(json.dumps(dict(format="fforacle-asset-review", assets=[decision, keep])), encoding="utf-8")
+        self.assertEqual(R.prior_review(row, R.prior_conversions(self.catalog, feedback, [draft]))[0], "pending")
+
     def test_review_queue(self):
         import tkinter as tk
         from ffd.recreation.remaster_view import Review
@@ -118,7 +157,7 @@ class ExternalReferences(unittest.TestCase):
             self.skipTest(str(exc))
         self.addCleanup(root.destroy)
         root.withdraw()
-        with patch.object(R, "review_state", return_value="pending"):
+        with patch.object(R, "prior_conversions", return_value=({}, {})):
             view = Review(root, report)
             root.update()
             self.assertEqual(view.row, row)

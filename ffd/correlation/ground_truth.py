@@ -51,7 +51,8 @@ def verdicts(root=ROOT, folders=None):
                 data = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if data.get("format") != "fforacle-asset-review" or not isinstance(data.get("assets"), list):
+            if (not isinstance(data, dict) or data.get("format") != "fforacle-asset-review"
+                    or not isinstance(data.get("assets"), list)):
                 continue
             for row in data["assets"]:
                 if isinstance(row, dict) and row.get("asset") and row.get("candidate"):

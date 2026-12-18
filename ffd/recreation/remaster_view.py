@@ -23,6 +23,7 @@ class Review(tk.Toplevel):
         self.title("External character references · local review only")
         self.geometry("1060x740")
         self.report = report
+        self.conversions = R.prior_conversions()
         self.row = None
         self.query = tk.StringVar(self)
         self.reviewer = tk.StringVar(self)
@@ -32,7 +33,8 @@ class Review(tk.Toplevel):
         ttk.Label(bar, text="Search by sheet, note or comparison").pack(side="left")
         ttk.Entry(bar, textvariable=self.query).pack(side="left", fill="x", expand=True, padx=6)
         self.filter = ttk.Combobox(bar, state="readonly",
-                                   values=("Declared", "All", "Pending", "Missing slot", "Unlocked donors"))
+                                   values=("Declared", "All", "Pending", "Needs review", "Needs changes",
+                                           "Prior conversions", "Missing slot", "Unlocked donors"))
         self.filter.current(0)
         self.filter.pack(side="left")
         self.filter.bind("<<ComboboxSelected>>", self.refresh)
@@ -79,12 +81,18 @@ class Review(tk.Toplevel):
             if self.query.get().casefold() not in " ".join(row[k] for k in ("path", "target", "note", "comparison")).casefold():
                 continue
             try:
-                state = R.review_state(row)
+                state, evidence = R.queue_review(row, self.conversions)
             except (OSError, ValueError):
-                state = "invalid"
+                state, evidence = "invalid", "Saved review could not be read"
             if mode == "Pending" and state != "pending":
                 continue
-            self.rows.append((row, state))
+            if mode == "Needs review" and not R.needs_review(row, state):
+                continue
+            if mode == "Needs changes" and state != "needs-changes":
+                continue
+            if mode == "Prior conversions" and state not in ("approved match", "previously confirmed", "conversion covered"):
+                continue
+            self.rows.append((row, state, evidence))
             self.queue.insert("end", f"{row['path']}  {state}")
         if self.rows:
             index = min(index, len(self.rows) - 1)
@@ -102,7 +110,7 @@ class Review(tk.Toplevel):
             button.configure(state="disabled")
         if not self.queue.curselection():
             return
-        row, state = self.rows[self.queue.curselection()[0]]
+        row, state, evidence = self.rows[self.queue.curselection()[0]]
         try:
             pair = R.inspect_pair(self.report, row)
         except (ValueError, OSError) as exc:
@@ -131,6 +139,7 @@ class Review(tk.Toplevel):
                    f"{b['rectangles']} rectangles, fits={b['fits']}" for b in row["missing_bindings"]]
         self.info.configure(text="\n".join([
             f"{row['target']} · {row['declared']} · {state} · {row['comparison']}",
+            evidence,
             row["note"] or "No provenance declaration",
             "Protected by " + (", ".join(row["protected"]) or "no enabled recipe"),
             "Existing drafts · " + (", ".join(row["alternatives"]) or "none"),
@@ -138,7 +147,7 @@ class Review(tk.Toplevel):
             "Donor record 1 comparison · " + (", ".join(checks) or "not tested"),
             "Missing field bindings · " + (" / ".join(missing) or "none"),
             "Check identity independently. Acceptance never promotes a conversion."]))
-        if state == "pending":
+        if state in ("pending", "conversion covered"):
             for button in self.buttons:
                 button.configure(state="normal")
         if state == "accept-reference" and not row["protected"] and len(self.bindings) == 1:
