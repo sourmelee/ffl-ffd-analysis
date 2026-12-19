@@ -254,7 +254,7 @@ def convert_item(item: PortItem, sources, base: AndroidBase, ctx: Optional[dict]
         from ..recreation.field_repairs import render_repair
         canvas, src = render_repair(item, sources, base, stem)
         logical = _logical(opts, canvas.size, canvas, meta)
-        notes = ["Field correction draft for visual review"]
+        notes = ["Field correction with Android animation layout"]
     elif "field_effect" in item.source:
         from ..recreation.field_effects import render_effect
         canvas, src = render_effect(item, sources, base, stem)

@@ -1,4 +1,4 @@
-"""Disabled character correction recipes using original Android and Mobile inputs."""
+"""Character correction recipes using original Android and Mobile inputs."""
 from hashlib import sha256
 
 import numpy as np
@@ -180,7 +180,7 @@ def _party(original, donor, files, frames, options, lower=None):
 
 
 def render_repair(item, sources, base, stem):
-    """Replay one review candidate. Keep changes isolated from the approved path."""
+    """Render a field correction with its pinned source and target assets."""
     s, opts = item.source, item.options
     if (item.kind != "character" or item.target.get("mode") != "replace"
             or stem != target_stem(item) or stem != s["repair_target"]):

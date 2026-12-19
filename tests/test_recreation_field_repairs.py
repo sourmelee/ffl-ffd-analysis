@@ -1,4 +1,4 @@
-"""Field correction drafts, isolated from the verified conversion catalog."""
+"""Field correction snapshots and their reviewed catalog entries."""
 from hashlib import sha256
 from pathlib import Path
 import tempfile
@@ -8,7 +8,7 @@ import unittest
 from PIL import Image
 
 from ffd.ports.android import AndroidBase, decode_container, decode_icp_engine
-from ffd.ports.approved import approved_catalog
+from ffd.ports.approved import approved_catalog, bind_source
 from ffd.ports.build import plan
 from ffd.ports.convert import convert_item
 from ffd.ports.model import load_portset, target_stem
@@ -28,6 +28,7 @@ CHAPTERS = {"Chapter 1": "Chapter1", "Chapter 3": "Chapter3", "Chapter 4": "Chap
 INDIVIDUAL = ([f"131_{i}" for i in range(4)] + ["99_1"] +
               [f"{i}_0" for i in (165, 166, 167, 168, 171, 183, 189, 196, 197, 219)])
 GROUPS = [f"{i}_0" for i in (64, 65, 85, 92, 93, 94, 99, 138, 151, 200)]
+PROMOTED = {"fldchr" + stem for stem in GROUPS + ["99_1", "165_0", "166_0", "196_0", "219_0"]}
 
 
 class CorrectionTests(unittest.TestCase):
@@ -41,7 +42,7 @@ class CorrectionTests(unittest.TestCase):
                          ["Chapter 1", "Chapter 3"])
         protected = set()
         for item in approved_catalog().items:
-            if item.enabled:
+            if item.enabled and "field_repair" not in item.source:
                 protected.update(outputs(item))
         for ps in (main, alt):
             self.assertEqual(ps.problems(), [])
@@ -55,6 +56,25 @@ class CorrectionTests(unittest.TestCase):
                 self.assertEqual(item.source["repair_target"], target_stem(item))
                 self.assertIsNone(native_source(item))
                 self.assertTrue(item.note)
+
+    def test_promoted_entries_match_the_reviewed_recipes(self):
+        main, alt = load_portset(MAIN), load_portset(ALT)
+        drafts = {target_stem(i): i for i in main.items + alt.items}
+        approved = [i for i in approved_catalog().items if "field_repair" in i.source]
+        self.assertCountEqual(map(target_stem, approved), PROMOTED)
+        for item in approved:
+            with self.subTest(item=item.id):
+                draft = drafts[target_stem(item)]
+                label = draft.source["slot"]
+                self.assertTrue(item.enabled)
+                self.assertEqual(item.id, draft.id)
+                self.assertEqual(item.kind, draft.kind)
+                self.assertEqual(item.target, draft.target)
+                self.assertEqual(item.options, draft.options)
+                self.assertEqual(item.source, dict(draft.source, slot=CHAPTERS[label]))
+                sources = MobileSources({label: {"boot_data.dat": b"test"}})
+                ctx = {"sp_paths": {label: CHAPTERS[label] + ".sp"}}
+                self.assertEqual(bind_source(item, sources, ctx).source, draft.source)
 
     def test_composite_cannot_auto_confirm_its_donor(self):
         item = load_portset(MAIN).items[0]
@@ -73,6 +93,17 @@ class CorrectionTests(unittest.TestCase):
             self.assertEqual(ports._sp_paths(args, ps)["Postgame"], str(path))
             args.sp = ["Postgame=another.sp"]
             self.assertEqual(ports._sp_paths(args, ps)["Postgame"], "another.sp")
+
+    def test_folder_accepts_catalog_filename_without_overriding_explicit_sources(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Chapter3.sp"
+            path.touch()
+            args = SimpleNamespace(sp_dir=folder, sp=[])
+            self.assertEqual(ports._sp_paths(args), {"Chapter 3": str(path)})
+            ps = approved_catalog()
+            self.assertEqual(ports._sp_paths(args, ps)["Chapter3"], str(path))
+            args.sp = ["Chapter3=another.sp"]
+            self.assertEqual(ports._sp_paths(args, ps)["Chapter3"], "another.sp")
 
     def test_guard_target_and_both_archives(self):
         item = load_portset(MAIN).items[0]

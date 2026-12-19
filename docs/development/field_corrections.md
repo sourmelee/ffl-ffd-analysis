@@ -4,6 +4,21 @@
 
 The [main portset](../../data/drafts/field_repairs.json) covers 15 individual requests and 10 donor groups. The [alternate portset](../../data/drafts/field_repairs_alternate.json) supplies a second choice for `fldchr94_0`. Keep them separate because both choices write the same Android target. All 26 items start disabled. These previews leave the approved catalog, original files and saved review decisions alone.
 
+## Approved selections
+
+The [approved catalog](../../data/approved_ports.json) enables these 15 targets. Use **Ports → Port Builder → Add all approved conversions** with the Android OBB and the four Mobile scratchpads listed below. The FFSeraph source launcher selects these entries from the same catalog by scratchpad filename. Packaged launchers use the FFOracle revision pinned when the launcher was built.
+
+| Mobile scratchpad | Approved field IDs |
+| --- | --- |
+| `Chapter1.sp` | `fldchr64_0`, `fldchr65_0`, `fldchr85_0`, `fldchr92_0`, `fldchr93_0`, `fldchr99_0`, `fldchr99_1`, `fldchr219_0` |
+| `Chapter3.sp` | `fldchr94_0`, `fldchr138_0` |
+| `Chapter4.sp` | `fldchr151_0` |
+| `ChapterGladiatorHall.sp` | `fldchr165_0`, `fldchr166_0`, `fldchr196_0`, `fldchr200_0` |
+
+The review selected Chapter 3 for lightning and accepted both fire records 14 and 41. Eight requested revisions remain in the draft workflow. The review discarded the newer drafts for `fldchr189_0` and `fldchr197_0` in favor of their previous versions.
+
+FFSeraph `c40ad6f` loaded all 15 reviewed previews in an offscreen overlay check. All 221 visible samples across 268 keys in confirmed records matched the reviewed captures. Records 14 and 41 for `fldchr93_0` matched 19 and 21 visible samples respectively. The Chapter 3 lightning matched all 21 visible samples in record 15. The Elgo record was inferred, and the tent and cottage had full-sheet checks only.
+
 ## Reproduce the previews
 
 From FFOracle, point both commands at an original Android OBB and the folder containing `Chapter1.sp`, `Chapter3.sp`, `Chapter4.sp` and `ChapterGladiatorHall.sp`. The latter supplies the Postgame recipes. If using another directory layout, pass the corresponding paths. The original reference directory and previously extracted images are unnecessary for rendering.
