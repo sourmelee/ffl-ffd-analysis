@@ -35,6 +35,7 @@ export commands.
 | Compare maps and inspect cells | [Linked Maps](linked_maps.md) · [Tile inspector](tile_inspector.md) |
 | Find tile correspondences or seam problems | [Tileset matching](tileset_matching.md) · [Seam checker](seam_checker.md) |
 | Review and share conversions | [Tileset review](tileset_review.md) · [Bundled recipes](tileset_recipes.md) |
+| Review pending tilesets in animated map excerpts | [Visual tileset review queue](tileset_review_queue.md) |
 | Review graphics and give recipe directions | [Unified graphics review](asset_review.md) |
 | Plan the automated Mobile-asset recreation kit | [Recreation kit plan](recreation_kit.md) |
 | Preview corrected field sheets and compare donor variants | [Field correction drafts](field_corrections.md) |

@@ -171,6 +171,10 @@ Load the appropriate scratchpads and original Android base before enabling an
 entry. Mixed Maps retains the Android sheet for a pending candidate when the
 loaded reference matches the audited target. [Disabled review port set](../../data/tileset_review_candidates.json)
 
+Use the [visual tileset review queue](tileset_review_queue.md) to compare pending
+recipes on indexed Android maps, step through chip animations, highlight
+Android fallback and export individual review decisions.
+
 Generate an audit and a tileset-only port set from the repository root. The
 detailed JSON, previews and generated port sets belong under the ignored
 `local/` directory. Replace the example input paths with the files for the

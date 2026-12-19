@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FFOracle · Tileset review</title>
+<style>/* STYLES */</style>
+</head>
+<body>
+<header>
+  <h1>Tileset review</h1>
+  <p id="summary"></p>
+  <div class="toolbar">
+    <label>Find <input id="search" type="search" placeholder="Tileset or source"></label>
+    <label>Show <select id="filter">
+      <option value="all">All candidates</option>
+      <option value="pending">Pending or changed</option>
+      <option value="approved">Approved for promotion</option>
+      <option value="changes">Needs changes</option>
+      <option value="rejected">Keep Android</option>
+      <option value="animated">Animated map usage</option>
+      <option value="fallback">Android fallback or retained cells</option>
+      <option value="unavailable">Unavailable preview</option>
+    </select></label>
+    <button id="export" type="button">Export decisions</button>
+    <label class="file">Import decisions <input id="import" type="file" accept=".json,application/json"></label>
+  </div>
+</header>
+<div class="layout">
+  <nav id="queue" aria-label="Tileset queue"></nav>
+  <main>
+    <p id="empty" hidden>No matching candidates.</p>
+    <article id="details" hidden>
+      <h2 id="target"></h2>
+      <p id="source"></p>
+      <p id="recipe-note"></p>
+      <p id="coverage"></p>
+      <p id="error" class="warning" hidden></p>
+      <section id="preview" hidden>
+        <div class="toolbar">
+          <label><input id="fill" type="checkbox" checked> Preview with Android fallback</label>
+          <label><input id="marks" type="checkbox" checked> Highlight cells</label>
+          <label>Zoom <select id="zoom"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option></select></label>
+        </div>
+        <p class="legend"><span class="fallback">Android fallback</span><span class="gap">Unfilled cell</span><span class="retained">Retained Android</span><span class="motion">Animated chip</span></p>
+        <div id="map-panel" hidden>
+          <h3>Map excerpts</h3>
+          <div class="toolbar">
+            <label>Scene <select id="scene"></select></label>
+            <button type="button" id="play">Play</button>
+            <button type="button" id="step">Step one tick</button>
+            <label>Tick <input id="tick" type="range" min="0" max="0" value="0"></label>
+            <output id="time">0</output>
+          </div>
+          <p id="scene-info"></p>
+          <div class="comparison">
+            <figure><figcaption>Android</figcaption><canvas id="map-before" aria-label="Original Android map excerpt"></canvas></figure>
+            <figure><figcaption>Draft in the same scene</figcaption><canvas id="map-after" aria-label="Draft map excerpt"></canvas></figure>
+          </div>
+        </div>
+        <details id="sheet-panel">
+          <summary>Full tilesheets</summary>
+          <div class="comparison">
+            <figure><figcaption>Android</figcaption><canvas id="sheet-before" aria-label="Original Android tilesheet"></canvas></figure>
+            <figure><figcaption>Draft</figcaption><canvas id="sheet-after" aria-label="Draft tilesheet"></canvas></figure>
+          </div>
+          <p id="cell-list"></p>
+        </details>
+      </section>
+      <form id="review">
+        <h3>Review decision</h3>
+        <p id="decision-status"></p>
+        <div class="toolbar">
+          <label>Decision <select id="verdict">
+            <option value="">Choose a decision</option>
+            <option value="approved">Approve for promotion</option>
+            <option value="changes">Needs changes</option>
+            <option value="rejected">Keep Android</option>
+          </select></label>
+          <button type="submit" id="save">Save decision</button>
+        </div>
+        <label for="review-note">Review notes</label>
+        <textarea id="review-note" rows="3" maxlength="4000"></textarea>
+        <p>Saving records your decision for this preview. It does not publish a recipe.</p>
+      </form>
+    </article>
+    <p id="feedback" role="status"></p>
+  </main>
+</div>
+<script id="review-data" type="application/json">{{REVIEW_DATA}}</script>
+<script>/* SCRIPT */</script>
+</body>
+</html>

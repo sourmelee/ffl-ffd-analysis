@@ -59,6 +59,7 @@ projects contain and how to keep research portable.
 | Investigate Mobile art retained in Android | Load both source types; compare the galleries | [Mobile leftover investigation](docs/reverse_engineering/mobile_leftovers_2026-11-21.md) |
 | Study maps, events and tile relationships | World → Maps / Script Tools; Analysis → Tileset Genealogy | [Map research workflow](docs/user_guide/research_workflows.md#maps-events-and-tilesets) |
 | Compare or bake Mobile tileset replacements | Ports → Port Builder / Port Output | [Tileset conversion, review and build](docs/development/tileset_conversion_audit.md) |
+| Review pending tilesets with animated seams and Android fallback marks | `tools/tileset_review_queue.py` | [Visual tileset review queue](docs/development/tileset_review_queue.md) |
 | Research items, jobs, abilities and battle rules | Game data → Data Browser; Battle → Battle Sandbox | [Data and battle workflow](docs/user_guide/research_workflows.md#game-data-and-battle-behavior) |
 | Read text, edit saves or check FFSeraph game data compatibility | Text & audio → Text · Project → Save Editor | [Text](docs/formats/text.md) · [Saves](docs/formats/saves.md) |
 | Extract Mobile melodies and convert them to MIDI | Text & audio → Music → Extract all .mld + MIDI | [MLD and MIDI export](docs/formats/audio.md#export-mld-and-midi) |
